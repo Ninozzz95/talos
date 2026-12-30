@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
-import { DEFINIZIONE_IMPOSTAZIONI, cartaAncheInAccessoPieno } from '../src/kernel/impostazioni-app.mjs'
+import { DEFINIZIONE_IMPOSTAZIONI, cartaSoloDellaPersona } from '../src/kernel/impostazioni-app.mjs'
 import { voceDelCatalogo, catalogoPubblico } from '../src/impostazioni/catalogo-impostazioni.mjs'
 import { creaFontiDelServer } from '../src/impostazioni/fonti-impostazioni.mjs'
 import { creaServizioImpostazioni } from '../src/impostazioni/servizio-impostazioni.mjs'
@@ -46,7 +46,7 @@ test('PORTA-01: la voce conversation.folderTrust, gruppo sicurezza, trusted/notT
   assert.equal(v.gruppo, 'sicurezza')
   assert.deepEqual([...v.valori], ['trusted', 'notTrusted'])
   assert.deepEqual({ en: v.testo.en, it: v.testo.it }, { en: 'Trust this folder', it: 'Fidati di questa cartella' }, 'il nome della voce della pillola')
-  assert.equal(cartaAncheInAccessoPieno({ cambi: [{ gruppo: v.gruppo }] }), true, 'la carta anche in Accesso pieno')
+  assert.equal(cartaSoloDellaPersona({ cambi: [{ gruppo: v.gruppo }] }), true, 'quella carta la approva solo la persona (in Accesso pieno non c\'è più: owner 20/12/2026)')
   assert.match(DEFINIZIONE_IMPOSTAZIONI.description, /Secrets, accounts, hook and connector trust, and destructive actions are not settings here\.$/u)
   const pubblica = catalogoPubblico().find((p) => p.key === 'conversation.folderTrust')
   assert.equal(pubblica.scope, 'conversation')

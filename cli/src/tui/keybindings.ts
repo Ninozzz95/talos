@@ -149,6 +149,10 @@ function leadingKey(code:number):{ch:string;key:InkKeyLike}|null{
   return null;
 }
 export function splitInputChunk(ch:string,key:InkKeyLike):Array<{ch:string;key:InkKeyLike}>{
+  /* Row 316: Ctrl+X moves the keys between the question card and the composer, so glued to other keys it stays a key where it stands,
+     and what is on its two sides reaches the two places in order. A lone Enter or Tab beside it is still that key. */
+  if(typeof ch==='string'&&ch.length>1&&!key.ctrl&&!key.meta&&ch.includes('\x18'))return ch.split(/(\x18)/u).filter(Boolean).flatMap(piece=>
+    piece==='\t'?[{ch:'',key:{tab:true}}]:piece.length===1&&leadingKey(piece.charCodeAt(0))?[leadingKey(piece.charCodeAt(0))!]:splitInputChunk(piece,{}));
   if(typeof ch!=='string'||ch.length<=1||key.ctrl||key.meta||!CONTROL.test(ch.replace(/\n/gu,'')))return[{ch,key}];
   const parts:Array<{ch:string;key:InkKeyLike}>=[];
   const lead=leadingKey(ch.charCodeAt(0));

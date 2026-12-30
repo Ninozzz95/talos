@@ -156,3 +156,43 @@ test('PASSI-FE-10 la lista si toglie quando la chat cambia davvero, per ogni str
   assert.match(app, /passi: passiDelGiro\?\.istantanea\(\) \?\? null/u);
   assert.match(app, /passiNelPiede\(\)\?\.ripristina\(voce\.moduli\.passi\)/u);
 });
+
+test('PASSI-FE-11 riga 63 (d): a fine giro le voci aperte dicono «non finito», mai «fatto» né «ora»; niente punto vivo né secondi', () => {
+  const { p, nodo, corse } = vista();
+  p.aggiorna(lista(1, 8, 1));
+  const prima = corse.length;
+  p.fineGiro();
+  const righe = nodo.querySelectorAll('.talos-tool-row');
+  assert.deepEqual(righe.map((r) => r.dataset.passo), ['fatto', 'nonfinito', 'nonfinito', 'nonfinito', 'nonfinito']);
+  assert.equal(nodo.querySelector('.talos-dot--live'), null, 'nessun punto vivo');
+  assert.equal(righe[1].querySelector('.talos-tool-row__detail').dataset.attivitaDa, undefined, 'i secondi non corrono più');
+  assert.equal(righe[1].querySelector('.talos-tool-row__detail').textContent, 'non finito');
+  assert.equal(corse.length, prima, 'l\'orologio della riga viva non si riaccende');
+  assert.equal(nodo.querySelector('.talos-grow').textContent, 'Passi · 1 di 8', 'il conto resta vero');
+  assert.equal(nodo.querySelector('.talos-activity__body').hidden, false, 'resta aperta: si vede cosa manca');
+  const presa = p.istantanea();
+  p.azzera(); p.ripristina(presa);
+  assert.equal(nodo.querySelector('.talos-tool-row[data-passo="nonfinito"]') !== null, true, 'la chat tenuta pronta lo riporta');
+  assert.equal(p.aggiorna(lista(2, 8, 2)), true);
+  assert.deepEqual(nodo.querySelectorAll('.talos-tool-row').slice(0, 2).map((r) => r.dataset.passo), ['fatto', 'ora'], 'il giro dopo riprende la lista');
+  assert.equal(nodo.querySelector('.talos-tool-row[data-passo="nonfinito"]'), null);
+});
+
+test('PASSI-FE-12 riga 63 (d): «altri N» è un tasto vero, si apre e si chiude, aria-expanded e scritta per i lettori di schermo', () => {
+  const { p, nodo } = vista();
+  p.aggiorna(lista(1, 9, 0));
+  let altri = nodo.querySelector('.passi-altri');
+  assert.equal(altri.tagName.toLowerCase(), 'button', 'un button: Invio e Spazio lo aprono da tastiera');
+  assert.equal(altri.type, 'button');
+  assert.equal(altri.getAttribute('aria-expanded'), 'false');
+  assert.equal(altri.getAttribute('aria-label'), 'Mostra altri 4 passi');
+  clic(altri);
+  assert.equal(nomi(nodo).length, 9, 'aperto: tutte le voci');
+  altri = nodo.querySelector('.passi-altri');
+  assert.equal(altri.getAttribute('aria-expanded'), 'true');
+  assert.equal(altri.textContent, 'mostra meno');
+  assert.equal(nodo.ownerDocument.activeElement, altri, 'il fuoco resta sul tasto');
+  clic(altri);
+  assert.equal(nomi(nodo).length, 5, 'chiuso: di nuovo cinque');
+  assert.equal(nodo.querySelector('.passi-altri').getAttribute('aria-expanded'), 'false');
+});

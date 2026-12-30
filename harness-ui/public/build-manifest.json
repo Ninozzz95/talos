@@ -8,8 +8,8 @@
   "files": [
     {
       "path": "app.js",
-      "bytes": 8383278,
-      "sha256": "b4b2cc63677424aa7395cf9eada67f0efc818c00d4fb474700eb18b64d53d45e"
+      "bytes": 7514116,
+      "sha256": "af87f0a4c416c0de37c8aaed438df5711ee7ae869b26e94013595a7d821fa870"
     },
     {
       "path": "asset-manifest.json",
@@ -18,8 +18,8 @@
     },
     {
       "path": "avvio.js",
-      "bytes": 2303,
-      "sha256": "1727dd038f07f92be6a47aa6aed745b56209341c9dabb1ba20cd96232bf558db"
+      "bytes": 8571,
+      "sha256": "07ee75f566830ad676a13dbe223179f92ad962268121649d0d75ec64a2fe1218"
     },
     {
       "path": "bolla-stile.css",
@@ -33,8 +33,23 @@
     },
     {
       "path": "bolla.js",
-      "bytes": 2119529,
-      "sha256": "21b57c9f9fc813f797d3f34efb93cc2482df580eee973d55d26e43395a4c1e05"
+      "bytes": 2227622,
+      "sha256": "758a0321106d8d8b77e3aa99d1a30ca9c9054094de0a4f080d12dbca2212ffb4"
+    },
+    {
+      "path": "desktop-scenes.js",
+      "bytes": 63521,
+      "sha256": "7da4df53cbd8f1f5192ade8c0aa746ede700fc58bab048c5f8fb8878135e2dfb"
+    },
+    {
+      "path": "evoluzione-pezzo.css",
+      "bytes": 91812,
+      "sha256": "d2b65ff341d68b00f9a9c9ebca6bd8f90d50b40ba98b9ac59297b99e06be2571"
+    },
+    {
+      "path": "evoluzione-pezzo.js",
+      "bytes": 231667,
+      "sha256": "14c7c7c87caa0c8de562a0413c1ae1ab91c2696ece4ef2a442c3083d605eddc5"
     },
     {
       "path": "fonts/instrument-sans-latin-400-normal.woff2",
@@ -93,13 +108,13 @@
     },
     {
       "path": "index.html",
-      "bytes": 471576,
-      "sha256": "9933a018dd55ae896d3ec447ae4d73aa7a7384e9dfc37758e37669b642085453"
+      "bytes": 467769,
+      "sha256": "77dce93d6f08eaf65ffb82e11ef68d62e5bd0df35837bee7d77ffe52a18de1ca"
     },
     {
       "path": "lettore-foglio.js",
-      "bytes": 2321387,
-      "sha256": "bdacdd13c6114e6415e13a50e46a66caf65d6a5448678e9e97cb39520d0a893a"
+      "bytes": 2416690,
+      "sha256": "8fe6fe0ba2aebc4f5babe899130aa8e89298a169b73c13162be1f315247f4488"
     },
     {
       "path": "lettore-ospite-documento.js",
@@ -108,13 +123,18 @@
     },
     {
       "path": "lettore-ospite-presentazione.js",
-      "bytes": 4952570,
-      "sha256": "fa24d12d6e062dcafb183f6bf6c3179c9bb29d9425b4292aa65b4896b760b1c3"
+      "bytes": 5047908,
+      "sha256": "22162e597717a37a793b32d3ebcc440136154e61df4bc346fa389046409cbed0"
+    },
+    {
+      "path": "lingua-it.js",
+      "bytes": 944919,
+      "sha256": "71abcf7f740ba8e4312ee8b79dfaa3d8af86cb6456ee04032474031c7c1cbc5f"
     },
     {
       "path": "segno-stile.css",
-      "bytes": 31257,
-      "sha256": "a7884a6752b7476eb3141ddddc74359ed70a4688026f6da45f6644977d7ca71b"
+      "bytes": 34749,
+      "sha256": "d5e1a02a7c20ee022322f298d26a0524c4fb909477ca4c46df5c0d371b71f559"
     },
     {
       "path": "segno.html",
@@ -123,13 +143,13 @@
     },
     {
       "path": "segno.js",
-      "bytes": 20349,
-      "sha256": "f9072c2846954872b3ef99a95ac407044dbbebbda83a4810cd55d6ca4aa48c34"
+      "bytes": 32866,
+      "sha256": "f06c3c6ef30622334f05e2e28492c1711b445c9b30d9a8b037cb50d9638bf9cf"
     },
     {
       "path": "styles.css",
-      "bytes": 929452,
-      "sha256": "5631a426e6811f777f7ce747fdd5b21c6a9c793814868d42a7f5247fd558131b"
+      "bytes": 938542,
+      "sha256": "58d251e7b8ee5008f12cca1894f302d0fa352aa3957560093a11e3cc91912b79"
     },
     {
       "path": "talos/brand/logo-short.svg",

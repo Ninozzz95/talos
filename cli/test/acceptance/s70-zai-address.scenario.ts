@@ -26,9 +26,8 @@ after(async()=>{for(const t of sessions)await t.close();await fake?.close();awai
 
 async function zaiProfile(name:string):Promise<Profile>{
   const profile=createProfile({name,files:{'README.md':'# demo\n'},providerUrl:fake.url,extraEnv:sinkEnv(sink)});profiles.push(profile);
-  for(const args of [['model','use',FAKE_MODEL_ID,'--scope','user'],['project','trust','--include-nested']]){
-    const r=await profile.talos(args);if(r.status!==0)throw new Error(`${args.join(' ')} failed (${r.status}): ${r.stdout}${r.stderr}`);
-  }
+  const r=await profile.talos(['model','use',FAKE_MODEL_ID,'--scope','user']);if(r.status!==0)throw new Error(`model use failed (${r.status}): ${r.stdout}${r.stderr}`);
+  await profile.trustProject();
   return profile;
 }
 const hostsOf=(from:number)=>sink.hits.slice(from).map(hit=>hit.method==='CONNECT'?hit.url:hit.host??hit.url);

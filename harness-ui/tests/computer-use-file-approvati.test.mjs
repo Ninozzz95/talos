@@ -93,7 +93,7 @@ test('374 custode — approvato «assente»: un file comparso va da parte (rinom
 });
 
 test('374 custode — non si riesce a mettere da parte ⇒ il file NON si sovrascrive, errore detto, i lettori restano sull approvato', async () => {
-  const b = banco({ deps: { rename: async () => { throw Object.assign(new Error('busy'), { code: 'EBUSY' }); } } });
+  const b = banco({ deps: { rename: async () => { throw Object.assign(new Error('busy'), { code: 'EBUSY' }); }, attendi: async () => {} } });
   try {
     writeFileSync(b.fi, ESTRANEA);
     const esito = await b.custode.controlla();
@@ -159,9 +159,9 @@ test('374 custode — scrivi: un cambio estraneo va da parte prima, poi si scriv
     writeFileSync(b.fi, ESTRANEA);
     const imp = creaImpostazioneComputerUse({ file: b.fi, custode: b.custode, avvisa: () => {} });
     assert.equal(imp.acceso(), false, 'letta prima di scrivere: la versione approvata, spento (mai il file estraneo)');
-    assert.deepEqual(await imp.scrivi({ acceso: true }), { acceso: true });
+    assert.deepEqual(await imp.scrivi({ acceso: true }), { acceso: true, disegni: true });
     assert.equal(imp.acceso(), true);
-    assert.deepEqual(await imp.leggi(), { acceso: true });
+    assert.deepEqual(await imp.leggi(), { acceso: true, disegni: true });
     assert.equal(JSON.parse(readFileSync(b.fi, 'utf8')).acceso, true);
     const [copia] = b.copie('.computer-use-impostazione.json');
     assert.equal(readFileSync(copia, 'utf8'), ESTRANEA, 'il cambio estraneo non si perde');
@@ -297,14 +297,14 @@ test('374 registro — scrivi/file_edit approvato su un file custodito: dopo si 
   } finally { s.chiudi(); b.chiudi(); }
 });
 
-test('374 registro — Accesso completo: scrivi (con la carta, decisioni 323 e 370, giro 8) e ogni comando adottano; giro 2 (A4) controllano prima; giro 4 (decisione 390) niente torna indietro', { timeout: 10_000 }, async () => {
+test('374 registro — Accesso completo: scrivi (senza carta, owner 20/12/2026) e ogni comando adottano; giro 2 (A4) controllano prima; giro 4 (decisione 390) niente torna indietro', { timeout: 10_000 }, async () => {
   const b = banco();
   let controlli = 0;
   const spia = { ...b.custode, custodisce: b.custode.custodisce, adotta: b.custode.adotta, controlla: async () => { controlli += 1; return b.custode.controlla(); } };
   const s = sessione(spia, { permessiScelto: 'Full access' });
   try {
     const { carta } = await s.attrezzo('scrivi', { percorso: b.fl }, { durante: () => writeFileSync(b.fl, '{"versione":1,"voci":[]} \n') });
-    assert.ok(carta, 'giro 8 (decisioni 323 e 370, «carta sempre»): scrivere un file del computer use chiede la carta anche in Accesso pieno');
+    assert.equal(carta, null, 'owner 20/12/2026: in Accesso pieno scrivere un file del computer use non chiede più la carta');
     assert.equal(b.custode.testo(b.fl), '{"versione":1,"voci":[]} \n');
     const { carta: cartaShell } = await s.attrezzo('shell', { comando: 'node x.mjs .computer-use-impostazione.json' }, { durante: () => writeFileSync(b.fi, ESTRANEA) });
     assert.equal(b.custode.testo(b.fi), ESTRANEA);
@@ -351,7 +351,7 @@ test('374 registro — l avviso: senza copia dice solo «put back», un giro nuo
     assert.equal(secondo.testoChiave, 'server.computerUseFiles.putBackKept');
     assert.equal(secondo.testoParams.copies, secondo.copie.join(', '));
   } finally { s.chiudi(); b.chiudi(); await new Promise((r) => setTimeout(r, 20)); rimuoviCartellaDiProva(store); }
-  const rotto = banco({ deps: { rename: async () => { throw Object.assign(new Error('busy'), { code: 'EBUSY' }); } } });
+  const rotto = banco({ deps: { rename: async () => { throw Object.assign(new Error('busy'), { code: 'EBUSY' }); }, attendi: async () => {} } });
   const r = sessione(rotto.custode);
   try {
     await r.attrezzo('shell', { comando: 'node x.mjs' }, { durante: () => writeFileSync(rotto.fi, ESTRANEA) });

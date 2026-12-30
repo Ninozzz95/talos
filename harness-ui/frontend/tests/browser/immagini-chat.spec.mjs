@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { attendiFineStoria, flussoConConfine } from './aiuto-confine.mjs';
+import { catalogoModelliFisso } from './fixtures/catalogo-modelli-fisso.mjs';
 
 const png = new PNG({ width: 16, height: 16 }); png.data.fill(255);
 const bytes = PNG.sync.write(png);
@@ -18,6 +19,7 @@ async function attach(page) {
   await (await chooser).setFiles({ name: 'prova.png', mimeType: 'image/png', buffer: bytes });
 }
 test.beforeEach(async ({ page }) => {
+  await catalogoModelliFisso(page, [{ id: 'google/gemini-3.8-flash', nome: 'Google: Gemini 3.8 Flash', provider: 'google', contextLength: 1000000 }]);
   await page.route('**/api/v1/sessions/image-proof-*/events*', flussoConConfine);
   await page.route('**/api/v1/chat-images', r => r.fulfill({ json: envelope(image) }));
   await page.route('**/api/v1/chat-images/' + image.id, r => r.fulfill({ contentType: 'image/png', body: bytes }));
@@ -130,7 +132,7 @@ test('IMAGE-12 risposta resume tardiva non riapre la sessione precedente', async
   await expect(page.getByRole('heading',{name:'seconda',exact:true,level:1})).toBeVisible();
 });
 
-for (const via of ['Control+Enter','bivio']) test(`IMAGE-13 ${via} accoda anche i pixel`, async ({page}) => {
+for (const via of ['Control+Enter','Enter']) test(`IMAGE-13 ${via} accoda anche i pixel`, async ({page}) => {
   let submitted;
   await page.route('**/api/v1/sessions/image-proof-prima/queue', r => { submitted = r.request().postDataJSON(); return r.fulfill({json:envelope({accodato:true,coda:1})}); });
   await apri(page,'altra');
@@ -139,8 +141,7 @@ for (const via of ['Control+Enter','bivio']) test(`IMAGE-13 ${via} accoda anche 
   await attach(page); await expect(page.locator('.talos-image-card--compact')).toBeVisible();
   const composer = page.getByRole('textbox',{name:'Messaggio',exact:true});
   await composer.fill('Poi guarda anche questa');
-  await composer.press(via === 'bivio' ? 'Enter' : via);
-  if (via === 'bivio') await page.locator('[data-bivio="accoda"]').click();
+  await composer.press(via);
   await expect.poll(() => submitted?.immagini).toEqual([{id:image.id}]);
   await expect(page.locator('.talos-image-card--compact')).toHaveCount(0);
 });

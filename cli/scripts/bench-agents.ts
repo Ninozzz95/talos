@@ -50,7 +50,7 @@ export function agent(name:AgentName,home:string,fakeUrl:string,sink:Record<stri
     const main=join(CLI,'dist','main.js');
     Object.assign(env,{TALOS_TEST_PROFILE:'1',TALOS_CREDENTIAL_STORE:'memory',OLLAMA_BASE_URL:fakeUrl});
     return{env,print:(prompt)=>`${q(process.execPath)} ${q(main)} -p ${q(prompt)} --permission-mode bypassPermissions`,interactive:`${q(process.execPath)} ${q(main)}`,setup:(cwd)=>{
-      for(const a of [['model','use',`ollama:${MODEL}`,'--scope','user'],['project','trust','--include-nested']]){const r=spawnSync(process.execPath,[main,...a],{env,encoding:'utf8',cwd});if(r.status!==0)throw new Error(`talos ${a.join(' ')}: ${r.stderr||r.stdout}`);}
+      for(const a of [[main,'model','use',`ollama:${MODEL}`,'--scope','user'],[join(CLI,'scripts','trust-test-profile.ts'),'--project',cwd]]){const r=spawnSync(process.execPath,a,{env,encoding:'utf8',cwd});if(r.status!==0)throw new Error(`${a.join(' ')}: ${r.stderr||r.stdout}`);}
     }};
   }
   if(name==='pi'){

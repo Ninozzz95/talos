@@ -107,6 +107,55 @@ distribution; the notices of the monorepo are in [THIRD_PARTY_NOTICES.md](../THI
   `package.json`) carries no licence file in the package: the attribution
   is here.
 
+## Direct dependencies of the local server, checked on 29 December 2026
+
+Version, licence and holder are read from the `package.json` and the licence file of each installed package.
+
+| Package | Version | License | Upstream |
+|---|---:|---|---|
+| @modelcontextprotocol/client | 2.0.0 | MIT in `package.json`; its LICENSE also names Apache-2.0 (see below) | https://github.com/modelcontextprotocol/typescript-sdk |
+| @napi-rs/keyring | 1.3.0 | MIT | https://github.com/Brooooooklyn/keyring-node |
+| @vscode/ripgrep (with the `rg.exe` of `@vscode/ripgrep-win32-x64`) | 1.18.0 | MIT | https://github.com/microsoft/vscode-ripgrep |
+| canonicalize | 5.1.0 | Apache-2.0 | https://github.com/erdtman/canonicalize |
+| croner | 10.0.1 | MIT | https://github.com/hexagon/croner |
+| docx | 9.5.1 | MIT | https://github.com/dolanmiu/docx |
+| eld | 2.1.0 | Apache-2.0 | https://github.com/nitotm/efficient-language-detector-js |
+| eventsource-parser | 4.1.0 | MIT | https://github.com/rexxars/eventsource-parser |
+| iconv-lite | 0.7.3 | MIT | https://github.com/pillarjs/iconv-lite |
+| jszip | 3.10.1 | MIT, the alternative chosen from `MIT OR GPL-3.0-or-later` | https://github.com/Stuk/jszip |
+| markdown-it | 14.3.0 | MIT | https://github.com/markdown-it/markdown-it |
+| pdf-lib | 1.17.1 | MIT | https://github.com/Hopding/pdf-lib |
+| pdfjs-dist | 6.3.289 | Apache-2.0 | https://github.com/mozilla/pdf.js |
+| pdfmake | 0.3.11 | MIT | https://github.com/bpampuch/pdfmake |
+| pptxgenjs | 4.0.1 | MIT | https://github.com/gitbrent/PptxGenJS |
+| qrcode-generator | 2.0.4 | MIT | https://github.com/kazuhikoarase/qrcode-generator |
+| unicode-segmenter | 0.15.0 | MIT | https://github.com/cometkim/unicode-segmenter |
+| web-push | 3.6.7 | MPL-2.0 | https://github.com/web-push-libs/web-push |
+| ws | 8.21.3 | MIT | https://github.com/websockets/ws |
+
+- Copyright lines of the MIT packages: @napi-rs/keyring (c) 2020 N-API for Rust;
+  @vscode/ripgrep (c) Microsoft Corporation; croner (c) 2015-2021 Hexagon;
+  docx (c) 2016 Dolan; eventsource-parser (c) 2026 Espen Hovlandsdal;
+  iconv-lite (c) 2011 Alexander Shtuchkin; jszip (c) 2009-2016 Stuart Knightley,
+  David Duponchel, Franz Buchinger, António Afonso; markdown-it (c) 2014 Vitaly
+  Puzrin, Alex Kocharin; pdf-lib (c) 2019 Andrew Dillon; pdfmake (c) 2014-2015
+  bpampuch; pptxgenjs (c) 2015-2022 Brent Ely; unicode-segmenter (c) 2024
+  Hyeseong Kim; ws (c) 2011 Einar Otto Stangvik, 2013 Arnout Kazemier and
+  contributors, 2016 Luigi Pinca and contributors.
+- @modelcontextprotocol/client: copyright (c) 2024-2025 Model Context Protocol
+  a Series of LF Projects, LLC. Its LICENSE says that the project is moving from
+  MIT to Apache-2.0: new code is under Apache-2.0, the contributions not yet
+  relicensed stay under MIT. Keep its LICENSE in full.
+- eld: copyright 2023 Nito T.M. canonicalize: its LICENSE names no holder; the
+  contributors in `package.json` are Samuel Erdtman and Anders Rundgren.
+- pdfjs-dist: its LICENSE names no holder; `build/pdf.mjs` says «Copyright 2024
+  Mozilla Foundation». Also keep the licence files in its `cmaps`, `iccs`,
+  `standard_fonts` and `wasm` folders.
+- qrcode-generator: copyright (c) 2009 Kazuhiko Arase, from the header of
+  `dist/qrcode.mjs`. The package carries no licence file: the attribution is here.
+- web-push: copyright 2015 Marco Castelluccio, MPL-2.0. The source remains
+  available at the address in the table (MPL-2.0 §3.2(a)).
+
 The audit of the four lock files (backend, frontend, desktop, context-engine) includes
 development dependencies and optional platforms, not only the installed Windows
 product. No occurrence of SSPL, BUSL, CC-BY-NC or Elastic was found.

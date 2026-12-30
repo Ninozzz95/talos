@@ -107,7 +107,7 @@ export function creaFonteFiducia(fiduciaCartelle, registroFn) {
       if (![true, false, null].includes(patch.fidata)) throw rifiuto('QUERY_INVALID', 'folder trust is trusted or notTrusted.');
       const { r, cartella } = cartellaDi(sessionId);
       await fiduciaCartelle.imposta(cartella, patch.fidata);
-      r.riapplicaFiducia?.();
+      r.riapplicaFiducia?.(null, { chiesta: sessionId }); // the hand of the conversation that changes it
     },
   });
 }
@@ -117,7 +117,7 @@ export function creaFonteFiducia(fiduciaCartelle, registroFn) {
  * magazzino che quell'ospite non ha) non c'è: le sue voci non si offrono.
  */
 export function creaFontiDelServer({ impostazioniContesto = null, impostazioniComandi = null, finestraPienaFn = null, preferenzeWslStore = null,
-  searchSourceStore = null, registroFn = null, impostazioniChat = null, fiduciaCartelle = null, impostazioneComputerUse = null, catalogoPubblico = null, impostazioneCodeMode = null, impostazioneSeguiti = null } = {}) {
+  searchSourceStore = null, registroFn = null, impostazioniChat = null, fiduciaCartelle = null, impostazioneComputerUse = null, catalogoPubblico = null, impostazioneCodeMode = null, impostazioneSeguiti = null, impostazioneMessaggi = null } = {}) {
   const fonti = {};
   if (impostazioniContesto) {
     fonti.contesto = {
@@ -146,6 +146,10 @@ export function creaFontiDelServer({ impostazioniContesto = null, impostazioniCo
   /* riga 238 (0.2.7): «Proponi i prossimi messaggi» (`impostazione-seguiti.mjs`), spento di serie, voce `chat.followUps` */
   if (impostazioneSeguiti) {
     fonti.seguiti = { leggi: () => impostazioneSeguiti.leggi(), scrivi: (patch) => impostazioneSeguiti.scrivi(patch) };
+  }
+  /* riga 316: «Messaggi mentre TALOS lavora» (`impostazione-messaggi-durante-il-lavoro.mjs`), voce `chat.messageDuringRun` */
+  if (impostazioneMessaggi) {
+    fonti.messaggi = { leggi: () => impostazioneMessaggi.leggi(), scrivi: (patch) => impostazioneMessaggi.scrivi(patch) };
   }
   /* 0.2.2 (SignPath): «Catalogo pubblico dei modelli» (`catalogo-pubblico.mjs`), voce `models.publicCatalog`. Spento dalla variabile, la fonte
      rifiuta di accenderlo (`PUBLIC_CATALOG_LOCKED`): niente si salva come acceso se non lo sarebbe */

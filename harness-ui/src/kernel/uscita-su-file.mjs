@@ -22,7 +22,8 @@ import { mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } f
 import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { eUnaPaginaSalvata, salvaTestoNelFile, testaECodaDellaPagina } from './pagina-web-tagliata.mjs'
-import { oscuraFormeDiSegreto, SEGRETO_OSCURATO } from '../forme-di-segreto.mjs'
+import { SEGRETO_OSCURATO } from '../forme-di-segreto.mjs'
+import { formeENomiInsieme } from './segreti-nel-testo.mjs'
 
 /** C4: gli esiti di questi attrezzi non si salvano mai (sono già letture a pagine di un file o dei byte di un processo). */
 export const ATTREZZI_MAI_SALVATI = Object.freeze(new Set(['leggi', 'process_output']))
@@ -71,7 +72,7 @@ export function oscuraPerIlFile(testo, valoriNoti = []) {
     let fuori = String(testo ?? '')
     const valori = [...(valoriNoti ?? [])].filter((v) => typeof v === 'string' && v.length > 0).sort((a, b) => b.length - a.length)
     for (const v of valori) fuori = fuori.split(v).join(SEGRETO_OSCURATO)
-    return oscuraFormeDiSegreto(fuori)
+    return formeENomiInsieme(fuori) // coda 149 (a): anche «--token V» e «la password è V»
 }
 
 /*

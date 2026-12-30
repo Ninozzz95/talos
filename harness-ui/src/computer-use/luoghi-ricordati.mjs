@@ -7,13 +7,15 @@
  * - Si AGGIUNGE solo da una carta del compito («Consenti sempre»): nessuna rotta aggiunge. Un luogo scritto a mano salterebbe la carta
  *   senza che nessuno abbia visto il compito.
  * - Si TOGLIE da Impostazioni, uno o tutti: togliere vale subito, anche nel compito in corso (`perIlCiclo` riletto a ogni luogo).
- * - Un file illeggibile o storto vale come elenco VUOTO: nel dubbio TALOS chiede la carta, mai il contrario. Al primo salvataggio si
- *   riscrive pulito (temporaneo e rinomina, una coda sola: mai due scritture intrecciate).
+ * - Un file illeggibile o storto vale come elenco VUOTO: nel dubbio TALOS chiede la carta, mai il contrario. Al primo salvataggio il file
+ *   rotto si mette da parte (`file-rotto.mjs`) e se ne scrive uno pulito (temporaneo e rinomina, una coda sola: mai due scritture
+ *   intrecciate); quello che non si legge non si riscrive.
  * - Domini in minuscolo e senza spazi; programmi col nome esatto. Al più 500 voci: oltre, si tengono le più recenti.
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { prontoDaRiscrivere } from '../file-rotto.mjs';
 import { dominioValido, dominioCanonico, eLuogoConSchema } from './protezioni.mjs';
 
 export const TETTO_LUOGHI = 500;
@@ -77,9 +79,20 @@ export function creaRegistroLuoghi({ file, adesso = Date.now, custode = null }) 
     scadenza = voci.reduce((limite, v) => v.expiresAt && attiva(v)
       ? Math.min(limite, Date.parse(v.expiresAt)) : limite, Infinity);
   }
-  const leggi = async () => {
-    let grezzo;
-    try { grezzo = JSON.parse(custode ? custode.testo(file) : await readFile(file, 'utf8')); } catch { return []; }
+  /** Le voci e il `guasto` di quella lettura (`file-rotto.mjs`), per chi poi riscrive. Col custode è sempre null: il file lo protegge lui. */
+  const leggiTutto = async () => {
+    let grezzo = null;
+    let guasto = null;
+    try {
+      const testo = custode ? custode.testo(file) : await readFile(file, 'utf8');
+      try { grezzo = JSON.parse(testo); } catch { /* rotto, qui sotto */ }
+      if (!Array.isArray(grezzo?.voci)) guasto = 'rotto';
+    } catch (e) { if (e?.code !== 'ENOENT') guasto = e; }
+    if (custode) guasto = null;
+    return { voci: vociDa(grezzo), guasto };
+  };
+  const leggi = async () => (await leggiTutto()).voci;
+  const vociDa = (grezzo) => {
     const voci = Array.isArray(grezzo?.voci) ? [...grezzo.voci, ...(Array.isArray(grezzo.revocate) ? grezzo.revocate.filter(v => v?.revokedAt) : [])] : [];
     const viste = new Map();
     for (const v of voci) { const p = vocePulita(v); if (p) viste.set(chiave(p), p); }
@@ -87,12 +100,13 @@ export function creaRegistroLuoghi({ file, adesso = Date.now, custode = null }) 
     aggiornaTermine(tutte);
     return tutte;
   };
-  const scrivi = async (voci) => {
+  const scrivi = async (voci, guasto) => {
     const revocate = voci.filter(v => v.revokedAt);
     voci = voci.filter(v => !v.revokedAt);
     const testo = JSON.stringify({ versione: 1, voci, ...(revocate.length ? { revocate } : {}) }, null, 1) + '\n';
     if (custode) await custode.scrivi(file, testo);
     else {
+      prontoDaRiscrivere(file, guasto, (m) => console.warn(m));
       await mkdir(dirname(file), { recursive: true });
       const tmp = `${file}.${process.pid}.tmp`;
       await writeFile(tmp, testo, 'utf8');
@@ -112,12 +126,12 @@ export function creaRegistroLuoghi({ file, adesso = Date.now, custode = null }) 
     },
     revoca(id) {
       return inCoda(async () => {
-        const voci = await leggi();
+        const { voci, guasto } = await leggiTutto();
         const v = voci.find(v => v.id === id && !v.revokedAt);
         if (!v) return { tolti: 0 };
         versione++;
         v.revokedAt = new Date(adesso()).toISOString();
-        await scrivi(voci);
+        await scrivi(voci, guasto);
         return { tolti: 1 };
       });
     },
@@ -136,14 +150,15 @@ export function creaRegistroLuoghi({ file, adesso = Date.now, custode = null }) 
         const nuove = [...(Array.isArray(domini) ? domini : []).map((nome) => ({ tipo: 'dominio', nome })), ...(Array.isArray(app) ? app : []).map((nome) => ({ tipo: 'app', nome }))]
           .map((v) => vocePulita({ ...v, quando: new Date(adesso()).toISOString() })).filter(Boolean);
         if (!nuove.length) return { aggiunti: 0 };
-        const voci = new Map((await leggi()).map((v) => [chiave(v), v]));
+        const { voci: lette, guasto } = await leggiTutto();
+        const voci = new Map(lette.map((v) => [chiave(v), v]));
         if (expiresAt !== null && (!dataValida(expiresAt) || Date.parse(expiresAt) <= adesso())) return { aggiunti: 0 };
         for (const v of nuove) {
           voci.delete(chiave(v));
           voci.set(chiave(v), { ...v, id: randomUUID(), source: 'consent', expiresAt });
         }
         const tutte = [...voci.values()].sort((a, b) => (a.quando ?? '').localeCompare(b.quando ?? ''));
-        await scrivi(tutte.slice(-TETTO_LUOGHI));
+        await scrivi(tutte.slice(-TETTO_LUOGHI), guasto);
         return { aggiunti: nuove.length };
       });
     },
@@ -151,17 +166,17 @@ export function creaRegistroLuoghi({ file, adesso = Date.now, custode = null }) 
       return inCoda(async () => {
         const n = TIPI.has(tipo) ? nomeDi(tipo, nome) : null;
         if (!n) return { tolti: 0 };
-        const voci = await leggi();
+        const { voci, guasto } = await leggiTutto();
         const resto = voci.filter((v) => !(v.tipo === tipo && v.nome === n));
-        if (resto.length !== voci.length) { versione++; await scrivi(resto); }
+        if (resto.length !== voci.length) { versione++; await scrivi(resto, guasto); }
         return { tolti: voci.length - resto.length };
       });
     },
     svuota() {
       return inCoda(async () => {
-        const voci = await leggi();
+        const { voci, guasto } = await leggiTutto();
         versione++;
-        await scrivi([]);
+        await scrivi([], guasto);
         return { tolti: voci.length };
       });
     },

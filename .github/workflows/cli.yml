@@ -27,7 +27,11 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: '24.18.0'
-      - name: install CLI dependencies
+      # 22/12/2026, 0.2.10: one run shows every red. A step after the installation runs when the run is not cancelled and the steps it
+      # uses are green (the ids in its condition); the job stays red with a single red step. The dependencies are written in
+      # harness-ui/desktop/tests/workflow-visible-steps.test.mjs.
+      - id: dipendenze
+        name: install CLI dependencies
         shell: pwsh
         run: |
           npm --prefix cli install --package-lock-only --ignore-scripts --no-audit --no-fund
@@ -43,13 +47,24 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "context-engine dependency install failed with exit code $LASTEXITCODE" }
           npm --prefix harness-ui ci
           if ($LASTEXITCODE -ne 0) { throw "harness-ui dependency install failed with exit code $LASTEXITCODE" }
-      - name: typecheck, build and test
+        id: runtime
+      - name: CLI typecheck
+        if: "!cancelled() && steps.dipendenze.outcome == 'success'"
         shell: pwsh
         run: |
           npm --prefix cli run typecheck
           if ($LASTEXITCODE -ne 0) { throw "CLI typecheck failed with exit code $LASTEXITCODE" }
+      - id: build
+        name: CLI build
+        if: "!cancelled() && steps.runtime.outcome == 'success'"
+        shell: pwsh
+        run: |
           npm --prefix cli run build
           if ($LASTEXITCODE -ne 0) { throw "CLI build failed with exit code $LASTEXITCODE" }
+      - name: CLI tests
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        shell: pwsh
+        run: |
           npm --prefix cli test
           if ($LASTEXITCODE -ne 0) { throw "CLI tests failed with exit code $LASTEXITCODE" }
 
@@ -68,11 +83,13 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: '24.18.0'
-      - name: install shared runtime dependencies
+      - id: dipendenze
+        name: install shared runtime dependencies
         run: |
           npm --prefix harness-ui ci --ignore-scripts
           npm --prefix context-engine ci
       - name: shared runtime boundary
+        if: "!cancelled() && steps.dipendenze.outcome == 'success'"
         working-directory: harness-ui
         # The keyring trip wire on every node --test (owner 11/11; harness-ui SHELL-KEYRING-HOOK-EVERY-LAUNCH checks it).
         run: |
@@ -90,7 +107,9 @@ jobs:
             tests/session-registry.test.mjs \
             tests/sessione-pronta.test.mjs
       - name: M1-E focused kernel tests
+        if: "!cancelled() && steps.dipendenze.outcome == 'success'"
         working-directory: harness-ui
         run: node --test --import=./desktop/tests/gancio-portachiavi.mjs --test-name-pattern='M1-E-' src/kernel/talosHarness.test.mjs
       - name: TALOS kernel source check
+        if: "!cancelled() && steps.dipendenze.outcome == 'success'"
         run: npm --prefix harness-ui run kernel:controlla

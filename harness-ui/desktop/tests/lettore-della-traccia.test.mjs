@@ -222,6 +222,7 @@ export function lanciDelRepo(repo) {
     for (const d of readdirSync(dir, { withFileTypes: true })) {
       if (d.isSymbolicLink()) continue;
       const r = rel ? rel + '/' + d.name : d.name;
+      if (r === 'cli/kernel' || r === 'cli/vendor') continue; // copies made by the terminal build, not in git (cli/.gitignore)
       if (d.isDirectory()) { if (!FUORI_DAL_CAMMINO.has(d.name) && !d.name.startsWith('.prove')) cammina(join(dir, d.name), r, inScripts || d.name === 'scripts'); continue; }
       if (d.name === 'package.json') {
         let pacchetto;

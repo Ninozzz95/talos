@@ -10,17 +10,18 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {basename, dirname, join} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import test, {after} from 'node:test';
 import {ESENZIONE_FINTI, GANCIO_ATTACCATO, GANCIO_COPIA, GANCIO_DELLA_LINEA, IMPRONTE_DI_K, PREFISSO_CARTELLA_FINTI, RADICE_CLI, RADICE_LINEA, VARIABILE_FINTI, ambienteConGancio, gancioInUso, opzioniDelGancio} from '../../scripts/gancio/percorsi.mjs';
+import {removeTemp} from '../support/remove-temp.ts';
 
 const SEGNO = Symbol.for('talos.prova.gancioPortachiavi');
 const sha = (file:string)=>createHash('sha256').update(readFileSync(file)).digest('hex');
 const created:string[]=[];
-after(()=>{for(const dir of created)rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:100});});
+after(async()=>{for(const dir of created)await removeTemp(dir);});
 /* Judge v1534: while the wire is detached from the runners (GANCIO_ATTACCATO false), this process has none, and the probes below
    hand it to their child explicitly, so the copy and the exemption stay proven. Attached again, the child gets it by itself. */
 const hooked=()=>{if(GANCIO_ATTACCATO&&!(globalThis as any)[SEGNO])assert.fail('no keyring trip wire in this test process: run it through scripts/run-tests.mjs (npm test)');};
@@ -40,10 +41,10 @@ test('KEYRING-HOOK-1 (judge v1534): detached, no test process carries the trip w
   assert.equal(realpathSync(folder),realpathSync(tmpdir()),'the fakes folder must be this run\'s private temp, nothing wider');
 });
 
-test('KEYRING-HOOK-2: the copy is byte-identical to the pinned commit (9ce0bfdf6); once k is on the line, to the line\'s file',()=>{
+test('KEYRING-HOOK-2: the copy is byte-identical to branch k (9ce0bfdf6); once k is on the line, to the line\'s file',()=>{
   for(const [name,expected] of Object.entries(IMPRONTE_DI_K)){
     const copy=join(dirname(GANCIO_COPIA),name);
-    assert.equal(sha(copy),expected,`${name}: the terminal's copy differs from 9ce0bfdf6; copy the line's file again, never edit it here`);
+    assert.equal(sha(copy),expected,`${name}: the terminal's copy differs from k 9ce0bfdf6; copy k's file again, never edit it here`);
     const onLine=join(dirname(GANCIO_DELLA_LINEA),name);
     if(existsSync(onLine))assert.equal(sha(copy),sha(onLine),`${name}: the line now has k's file and the copy differs from it`);
   }

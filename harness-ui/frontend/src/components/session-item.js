@@ -144,16 +144,20 @@ export function statoSessione(sessione) {
  * corta oltre la settimana. Il momento di riferimento si passa da fuori, così
  * la prova non dipende dall'orologio della macchina.
  */
+/* 0.2.10: written by hand, because `toLocaleTimeString`/`toLocaleDateString` build a formatter at EVERY row (19-30 ms of the start with 200
+   conversations). Same characters as `it-IT`/`en-GB` with two digits and `en-US` with the short month: `ora-compatta-avvio.test.mjs`. */
+const dueCifre = (n) => String(n).padStart(2, '0');
+const MESI_INGLESI = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export function oraCompatta(iso, adesso = new Date()) {
   const data = new Date(iso);
   if (Number.isNaN(data.getTime())) return '';
   const giorno = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const differenza = Math.round((giorno(adesso) - giorno(data)) / 86_400_000);
   const inglese = linguaCorrenteDiT() === 'en';
-  if (differenza <= 0) return data.toLocaleTimeString(inglese ? 'en-GB' : 'it-IT', { hour: '2-digit', minute: '2-digit' });
+  if (differenza <= 0) return `${dueCifre(data.getHours())}:${dueCifre(data.getMinutes())}`;
   if (differenza === 1) return tr('processi.session.yesterday');
   if (differenza < 7) return tr('processi.session.daysShort', { n: differenza });
-  return inglese ? data.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : data.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' });
+  return inglese ? `${MESI_INGLESI[data.getMonth()]} ${data.getDate()}` : `${dueCifre(data.getDate())}/${dueCifre(data.getMonth() + 1)}`;
 }
 
 /**

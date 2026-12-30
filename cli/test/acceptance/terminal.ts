@@ -217,10 +217,14 @@ export class TerminalSession{
   async observe(ms:number):Promise<OutputCount>{
     const m=this.meter();await new Promise(r=>setTimeout(r,ms));await this.settled();this.meters.delete(m);return m.stop();
   }
-  /** Resolves once the pty has written nothing for `quietMs` (used to let a trivial child's start-up bytes pass). */
+  /** Resolves once the pty has written nothing for `quietMs` (used to let a trivial child's start-up bytes pass). The clock alone does not
+   *  prove silence: on a machine that stood still the bytes can be waiting to be read, so the event loop first gets a full turn. */
   async quiet(quietMs:number,{timeout=10_000}={}):Promise<boolean>{
     const until=Date.now()+timeout;
-    for(;;){const idle=Date.now()-this.lastByteAt;if(idle>=quietMs)return true;if(Date.now()>=until)return false;await new Promise(r=>setTimeout(r,Math.min(quietMs-idle,until-Date.now())+5));}
+    for(;;){
+      const seen=this.bytes;
+      if(Date.now()-this.lastByteAt>=quietMs){for(let turn=0;turn<2;turn++)await new Promise(r=>setImmediate(r));if(this.bytes===seen)return true;}
+      const idle=Date.now()-this.lastByteAt;if(Date.now()>=until)return false;await new Promise(r=>setTimeout(r,Math.min(quietMs-idle,until-Date.now())+5));}
   }
   /** The normal buffer (scrollback + screen) as logical lines: rows the terminal soft-wrapped are joined back. */
   normalLines():string[]{

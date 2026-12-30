@@ -23,12 +23,42 @@ const PROFONDITA_MASSIMA = 8;
  */
 export function versioniDelPunto(righe, sorgente, giro) {
   if (typeof sorgente !== 'string' || typeof giro !== 'string' || !Array.isArray(righe)) return [];
-  const rami = righe
-    .filter((r) => r && r.forkDa === sorgente && r.forkPrimaDelGiro === giro && typeof r.sessionId === 'string')
-    .sort((a, b) => String(a.avviataAlle ?? '').localeCompare(String(b.avviataAlle ?? '')) || a.sessionId.localeCompare(b.sessionId));
-  const sorgenteInElenco = righe.some((r) => r?.sessionId === sorgente);
-  const versioni = [...(sorgenteInElenco ? [sorgente] : []), ...rami.map((r) => r.sessionId)];
-  return rami.length && versioni.length >= 2 ? versioni : [];
+  const rami = righe.filter((r) => r && r.forkDa === sorgente && r.forkPrimaDelGiro === giro && typeof r.sessionId === 'string');
+  return versioniOrdinate(rami, sorgente, righe.some((r) => r?.sessionId === sorgente));
+}
+
+function versioniOrdinate(rami, sorgente, presente) {
+  if (!rami.length || (!presente && rami.length < 2)) return [];
+  rami.sort((a, b) => String(a.avviataAlle ?? '').localeCompare(String(b.avviataAlle ?? '')) || a.sessionId.localeCompare(b.sessionId));
+  const versioni = presente ? [sorgente] : [];
+  for (const r of rami) versioni.push(r.sessionId);
+  return versioni;
+}
+
+/** Un indice per disegno. Le due chiavi restano separate perché entrambe possono contenere qualunque separatore. */
+export function indiceVersioniPerPunto(righe) {
+  const perSorgente = new Map();
+  for (const r of Array.isArray(righe) ? righe : []) {
+    if (typeof r?.forkDa !== 'string' || typeof r.forkPrimaDelGiro !== 'string' || typeof r.sessionId !== 'string') continue;
+    const { forkDa, forkPrimaDelGiro } = r;
+    if (!perSorgente.has(forkDa)) perSorgente.set(forkDa, { presente: false, giri: new Map() });
+    const { giri } = perSorgente.get(forkDa);
+    if (!giri.has(forkPrimaDelGiro)) giri.set(forkPrimaDelGiro, { rami: [] });
+    giri.get(forkPrimaDelGiro).rami.push(r);
+  }
+  if (!perSorgente.size) return () => [];
+  for (const r of righe) {
+    const origine = perSorgente.get(r?.sessionId);
+    if (origine) origine.presente = true;
+  }
+  return (sorgente, giro) => {
+    const origine = perSorgente.get(sorgente);
+    const punto = origine?.giri.get(giro);
+    if (!punto) return [];
+    // Ordina soltanto i punti che si vedono, una volta per disegno.
+    punto.versioni ??= versioniOrdinate(punto.rami, sorgente, origine.presente);
+    return punto.versioni;
+  };
 }
 
 /**

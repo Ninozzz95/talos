@@ -25,7 +25,7 @@ async function compose(h:Hermetic,endpoints:Record<string,string>){
   const {composeTalosRuntime}=await import('../../src/runtime/talos-composition.ts');
   writeProviderRuntime(h.paths,endpoints);
   const keyring=fakeKeyring();
-  const context:any=await composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:'openai:gpt-5-mini',env:{...process.env},environmentKeys:'consent',keyring} as any);
+  const context:any=h.closeAtEnd(await composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:'openai:gpt-5-mini',env:{...process.env},environmentKeys:'consent',keyring} as any));
   return{context,keyring};
 }
 

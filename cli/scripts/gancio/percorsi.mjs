@@ -25,7 +25,7 @@ export const GANCIO_COPIA = join(qui, 'gancio-portachiavi.mjs');
 /** The desktop's file, once branch k is on the line. */
 export const GANCIO_DELLA_LINEA = join(RADICE_LINEA, 'harness-ui', 'desktop', 'tests', 'gancio-portachiavi.mjs');
 export const ESENZIONE_FINTI = join(qui, 'finti-portachiavi.mjs');
-/** sha256 of `harness-ui/desktop/tests/gancio-portachiavi.mjs` and `esenzioni-utente-vero.mjs` at the line's `9ce0bfdf6` (the trip wire was 8bea5fef… at k a47b37a9b and 1f0686cb… at 0cf0f34d3; the exemptions did not change). */
+/** sha256 of `harness-ui/desktop/tests/gancio-portachiavi.mjs` and `esenzioni-utente-vero.mjs` at `9ce0bfdf6` (9ce0bfdf6 of 20/12 changed the trip wire: the names of the environment first, then one value; it was 8bea5fef… at a47b37a9b and 1f0686cb… at 0cf0f34d3; the exemptions did not change). */
 export const IMPRONTE_DI_K = Object.freeze({
   'gancio-portachiavi.mjs': 'ef8d369f52797b1c7d924ff8b57136d190f64a4eb91527dd94533a9c79ee53c5',
   'esenzioni-utente-vero.mjs': 'e79c9b85098af5a489b8df6c43b3122c27e2d3123c77e9a851086c0047ace3b7',

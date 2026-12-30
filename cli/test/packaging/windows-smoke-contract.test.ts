@@ -42,7 +42,9 @@ test('windows installed smoke uses bundled node and validates runtime from an ex
   assert.match(text,/\$codingProject\s*=\s*Join-Path\s+\$codingFixtureRoot\s+'coding'/u);
   assert.doesNotMatch(text,/\$codingProject\s*=\s*Join-Path\s+\$env:TEMP/u);
   assert.equal((text.match(/Remove-Item -Recurse -Force -ErrorAction SilentlyContinue \$codingFixtureRoot/gu)??[]).length,2);
-  assert.ok(text.indexOf('project trust --include-nested')<text.indexOf("model use 'ollama:qwen3-coder-test'"),'project trust must be established before project model configuration');
+  assert.match(text,/throw 'project trust did not ask a person'/u);
+  assert.match(text,/finally \{ \$env:TALOS_TEST_PROFILE = \$previous \}/u,'the test profile switch lives only around the helper');
+  assert.ok(text.indexOf('Set-TestProjectTrust $Project')>0&&text.indexOf('Set-TestProjectTrust $Project')<text.indexOf("model use 'ollama:qwen3-coder-test'"),'project trust must be established before project model configuration');
   assert.match(text,/--permission-mode.+dontAsk/isu);
   assert.match(text,/--output-format.+stream-json/isu);
   assert.match(text,/installed.+--project.+\$outside.+-p.+--json/isu);
@@ -68,7 +70,7 @@ test('windows smoke trusts the folder outside the checkout before any headless r
   /* Since 11/11/2026 `talos -p` does not run in a folder nobody decided (src/security/project-trust-gate.ts, assertProjectTrusted).
      The steps after the version check never ran in CI; run by hand for judge v2679, every -p outside ended PROJECT_TRUST_REQUIRED. */
   const text=await readFile(new URL('../../e2e/windows-smoke.ps1',import.meta.url),'utf8');
-  const trust=text.search(/& \$talos --project \$outside project trust \| Out-Null\r?\n\s*if \(\$LASTEXITCODE -ne 0\) \{ throw 'outside folder trust failed' \}/u);
+  const trust=text.search(/Set-TestProjectTrust \$outside\r?\n\s*if \(\$LASTEXITCODE -ne 0\) \{ throw 'outside folder trust failed' \}/u);
   assert.ok(trust>=0,'the outside folder is trusted and a failure stops the smoke');
   for(const run of ["-p 'reply OK'","--resume last","--output-format stream-json","-p 'reply OK from installed CLI'"]){
     const at=text.indexOf(run);assert.ok(at>=0,run);

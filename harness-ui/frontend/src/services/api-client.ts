@@ -9,6 +9,8 @@ export interface PublicProblem {
   reason?: string;
   /** I valori dentro le frasi (un percorso, un nome), coi nomi dei segnaposto del dizionario: l'interfaccia li mette nella frase della sua lingua. */
   params?: Record<string, string | number>;
+  /** Riga 316 (24/12/2026): la coda dei messaggi com'è adesso, accanto a un rifiuto `queue-changed`; la rende sicura `normalizzaStatoCoda`. */
+  coda?: Record<string, unknown>;
 }
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -52,6 +54,7 @@ export function publicProblem(value: unknown): PublicProblem {
     for (const [key, value] of Object.entries(source.params)) if (typeof value === 'string' || typeof value === 'number') params[key] = value;
     if (Object.keys(params).length > 0) problem.params = params;
   }
+  if (object(source.coda)) problem.coda = source.coda;
   return problem;
 }
 export function createApiClient({

@@ -21,13 +21,16 @@
  *     `goose-2026-11-01/ui/desktop/src/main.ts:2398`: non si copia).
  *   Diverso da Hermes: la sua finestra rapida si nasconde quando perde il fuoco; la nostra bolla resta a riposo come pillola, e aperta/chiusa li decide la pagina col fuoco.
  *
- * ⛔ Spenta di serie (`--talos-bolla` sulla riga di comando) finché il computer use non è montato: una pillola sullo schermo che non fa niente sarebbe una funzione finta.
+ * Owner 28/12/2026 («Interruttore, acceso»): finestra, scorciatoia e voce del vassoio esistono solo mentre un compito è in corso (`accendi`, deciso da
+ *   `disegni-computer-use.mjs`): a riposo una pillola che non fa niente sarebbe una funzione finta. `--talos-bolla` la tiene sempre, per le prove.
  * ⛔ La combinazione Ctrl+Alt+Space è DECISA dall'owner (decisione 58 del registro; ricerca `RICERCA-SCORCIATOIA-BOLLA-2026-11-03.md`, A: non scrive niente con AltGr).
  *   La decisione 136 ha cambiato solo il tasto del freno (Esc), non questa. Il freno da tastiera
  *   NON è qui: sta nell'aiutante del computer use, e oggi non esiste.
  */
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { creaScansa } from './bolla-scansa.mjs';
 import { calcolaGeometria } from './geometria-computer-use.mjs';
+import { idNativo } from './segno-finestra.mjs';
 
 export const ARGOMENTO_BOLLA = '--talos-bolla';
 export const SCORCIATOIA_BOLLA = 'Control+Alt+Space';
@@ -107,10 +110,12 @@ function stessaOrigine(indirizzo, base) {
  *   `quandoPronta`: la pagina è arrivata con 200 e ha finito di caricare (FE-073: il segno le dice, su Windows vecchio, che il cursore non si vede).
  */
 export function creaBolla({ accesa, BrowserWindow, globalShortcut, screen, registro, portaDavanti, riduciChat, filePosto, lingua, scorciatoia = SCORCIATOIA_BOLLA, ritardoSalva = 300, quandoPronta = () => {} }) {
+  const daArgomento = accesa;
   let finestra = null; let base = null; let generazione = null; let caricata = null;
   let stato = { registrata: false, occupata: false, scorciatoia };
   let pronta = false; // N5: la pagina della bolla è arrivata con 200
   let protetta = null;
+  let dettoScoperta = false; // «resta nelle foto»: nel registro una volta per avvio
   let hud = false, ultimo = null, altezza = 240, epoch = 0, erroreHud = false;
   const eventi = ['display-added', 'display-removed', 'display-metrics-changed'];
   const cambia = () => { epoch++; };
@@ -133,7 +138,8 @@ export function creaBolla({ accesa, BrowserWindow, globalShortcut, screen, regis
     for (const e of eventi) {
       if (si) screen.on(e, cambia); else screen.removeListener(e, cambia);
     }
-    if (!si && accesa && base) aggiorna(base, generazione).catch(() => registro('Bolla non caricata.'));
+    /* chiusa la barra approvata torna la bolla solo da riga di comando; con un compito la rifà `accendi` al compito dopo, mai un lampo alla fine */
+    if (!si && daArgomento && base) aggiorna(base, generazione).catch(() => registro('Bolla non caricata.'));
   }
   function verificaHud(w) {
     try {
@@ -187,7 +193,43 @@ export function creaBolla({ accesa, BrowserWindow, globalShortcut, screen, regis
 
   const areaDi = (confini) => { try { return screen.getDisplayMatching(confini).workArea; } catch { return screen.getPrimaryDisplay().workArea; } };
 
+  /** Un rettangolo di `w` in PIXEL FISICI. Su Windows converte il sistema (scala dello schermo della finestra); altrove la scala dello schermo che lo contiene. */
+  function fisico(w, logico) {
+    if (typeof screen.dipToScreenRect === 'function') return screen.dipToScreenRect(w, logico);
+    let scala = 1;
+    try { scala = Number(screen.getDisplayMatching(logico)?.scaleFactor) || 1; } catch { /* nessuno schermo: scala 1 */ }
+    const per = (v) => Math.round(v * scala);
+    return { x: per(logico.x), y: per(logico.y), width: per(logico.width), height: per(logico.height) };
+  }
+
+  /* 0.2.10: la barra si toglie da sotto i clic del modello (`bolla-scansa.mjs`). La barra approvata (`hud`) ha il suo posto e le sue zone: non si muove */
+  const scansa = creaScansa({ finestra: () => (hud ? null : finestra), area: areaDi, fisico, appari });
+
+  /**
+   * 0.2.10: `w` è fuori dalle foto dello schermo? Windows può rifiutare la protezione senza errore, e può perderla: se manca si richiede una volta. Senza, la barra
+   *   finirebbe nelle foto del modello, che la leggerebbe e ci cliccherebbe: allora non si mostra, come fa già il segno (`segno-finestra.mjs`). Esc ferma lo stesso.
+   */
+  function fuoriDalleFoto(w) {
+    try {
+      if (w.isContentProtected() !== true) w.setContentProtection(true);
+      if (w.isContentProtected() === true) return true;
+    } catch { /* non si può sapere: vale come rifiutata */ }
+    if (!dettoScoperta) registro('Bolla: Windows non la toglie dalle foto dello schermo; la bolla resta nascosta, Esc ferma lo stesso.');
+    dettoScoperta = true;
+    return false;
+  }
+
+  /** L'unica strada con cui la bolla compare. ⇒ vero se ora si vede. */
+  function appari(w, come = () => w.showInactive()) {
+    if (hud || !pronta || w.isDestroyed() || !fuoriDalleFoto(w) || !scansa.puoComparire(w)) return false;
+    come();
+    if (fuoriDalleFoto(w)) return true;
+    w.hide(); // persa nel comparire
+    return false;
+  }
+
   function crea() {
+    scansa.azzera();
     const primaria = screen.getPrimaryDisplay().workArea;
     const posto = leggiPosto(filePosto) ?? { centro: Math.round(primaria.x + primaria.width / 2), fondo: primaria.y + primaria.height - MISURA_BOLLA.margine };
     const prima = { x: Math.round(posto.centro - MISURA_BOLLA.larghezza / 2), y: posto.fondo - MISURA_BOLLA.altezza, width: MISURA_BOLLA.larghezza, height: MISURA_BOLLA.altezza };
@@ -207,8 +249,8 @@ export function creaBolla({ accesa, BrowserWindow, globalShortcut, screen, regis
     }
     /*
      * fuori dalle catture (Windows: WDA_EXCLUDEFROMCAPTURE), come vuole il bozzetto («bolla e cursore non compaiono»). ⛔ N4 della seconda revisione: il modello quindi
-     *   NON la vede, ma i suoi clic la colpiscono lo stesso, perché sta sopra a tutto e non lascia passare i clic. Per questo il guscio dice dove sta (`rettangoloFisico()`, in pixel fisici):
-     *   il computer use esclude quel rettangolo. Hermes fa passare i clic con un canale verso la pagina (`hud-ipc.ts:173`), che qui non c'è.
+     *   NON la vede, ma i suoi clic la colpirebbero, perché sta sopra a tutto e non lascia passare i clic. Per questo prima di ogni clic il server dice dove va, e la
+     *   bolla si toglie da lì (`bolla-scansa.mjs`). Hermes fa passare i clic con un canale verso la pagina (`hud-ipc.ts:173`), che qui non c'è.
      */
     protetta = null;
     try { questa.setContentProtection(true); protetta = questa; } catch { registro('Bolla: protezione dalle catture non disponibile.'); }
@@ -249,7 +291,7 @@ export function creaBolla({ accesa, BrowserWindow, globalShortcut, screen, regis
         return;
       }
       const attuali = questa.getBounds();
-      questa.setBounds(nuoviConfini(attuali, misura, areaDi(attuali)));
+      scansa.ridimensiona(questa, attuali, nuoviConfini(attuali, misura, areaDi(attuali)));
     });
     let timer = null;
     questa.on('move', () => {
@@ -258,11 +300,12 @@ export function creaBolla({ accesa, BrowserWindow, globalShortcut, screen, regis
       timer = setTimeout(() => {
         if (questa.isDestroyed()) return;
         const { x, y, width, height } = questa.getBounds();
+        if (!scansa.mossaDallaPersona({ x, y, width, height })) return; // si è scansata da sola: il posto della persona resta quello
         try { salvaPosto(filePosto, { centro: Math.round(x + width / 2), fondo: y + height }); } catch { registro('Bolla: impossibile salvare il posto.'); }
       }, ritardoSalva);
     });
     /* a riposo resta una pillola: si mostra senza rubare il fuoco */
-    questa.once('ready-to-show', () => { if (!hud && pronta && !questa.isDestroyed()) questa.showInactive(); });
+    questa.once('ready-to-show', () => { appari(questa); });
     /* una finestra distrutta si riconosce da `isDestroyed()`: `aggiorna` e `mostra` la rifanno, e la creazione azzera `caricata` */
     questa.on('closed', () => { clearTimeout(timer); });
     return questa;
@@ -286,23 +329,21 @@ export function creaBolla({ accesa, BrowserWindow, globalShortcut, screen, regis
     if ((!finestra || finestra.isDestroyed()) && base) aggiorna(base, generazione).catch(() => registro('Bolla: caricamento non riuscito.'));
     if (!finestra || finestra.isDestroyed()) return;
     if (!pronta) { registro('Bolla: la pagina non è pronta, la bolla non si apre.'); return; }
-    finestra.show(); finestra.focus();
+    const questa = finestra;
+    appari(questa, () => { questa.show(); questa.focus(); });
   }
 
   /**
    * N4: dove sta la bolla visibile, in PIXEL FISICI dello schermo, per chi deve evitarla (il computer use cattura e clicca in pixel fisici); `null` se non si vede.
-   * 03/11 (Computer use): `getBounds()` è in DIP, e a scala 150% la zona finiva altrove. Su Windows converte il sistema (`dipToScreenRect`, solo Windows, scala
-   * dello schermo della finestra); altrove la scala dello schermo che la contiene.
+   * 03/11 (Computer use): `getBounds()` è in DIP, e a scala 150% la zona finiva altrove (`fisico`).
    */
   function rettangoloFisico() {
     if (!finestra || finestra.isDestroyed() || !finestra.isVisible()) return null; // spenta non ha mai una finestra
-    const logico = finestra.getBounds();
-    if (typeof screen.dipToScreenRect === 'function') return screen.dipToScreenRect(finestra, logico);
-    let scala = 1;
-    try { scala = Number(screen.getDisplayMatching(logico)?.scaleFactor) || 1; } catch { /* nessuno schermo: scala 1 */ }
-    const per = (v) => Math.round(v * scala);
-    return { x: per(logico.x), y: per(logico.y), width: per(logico.width), height: per(logico.height) };
+    return fisico(finestra, finestra.getBounds());
   }
+
+  /** Il numero della finestra per Windows: il server la salta quando conta chi prende i clic, perché si scansa. `null` senza finestra o con la barra approvata. */
+  function numero() { return hud || !finestra || finestra.isDestroyed() ? null : idNativo(finestra); }
 
   /**
    * FE-073: un messaggio nella pagina della bolla, con `postMessage` sulla sua stessa finestra (la pagina accetta solo quella sorgente e quell'origine, `bolla.js`).
@@ -328,11 +369,30 @@ export function creaBolla({ accesa, BrowserWindow, globalShortcut, screen, regis
     return accesa ? { id: 'mostra-bolla', label: etichettaBolla(typeof lingua === 'function' ? lingua() : lingua, stato), click: mostra } : null;
   }
 
-  function chiudi() {
+  function rilasciaScorciatoia() {
     if (stato.registrata) { try { globalShortcut.unregister(scorciatoia); } catch { /* già rilasciata */ } }
     stato = { ...stato, registrata: false };
+  }
+
+  function chiudi() {
+    rilasciaScorciatoia();
     if (finestra && !finestra.isDestroyed()) finestra.destroy();
   }
+
+  /** Owner 28/12/2026: accesa solo mentre un compito è in corso. La finestra la fa `aggiorna`; spenta non restano finestra, scorciatoia né voce del vassoio. */
+  function accendi(si) {
+    const ora = daArgomento || si;
+    if (!si && daArgomento) scansa.torna();
+    if (ora === accesa) return;
+    accesa = ora;
+    if (ora) { if (!hud) registraScorciatoia(); return; }
+    rilasciaScorciatoia();
+    if (!hud && finestra && !finestra.isDestroyed()) finestra.destroy(); // la barra approvata ha la sua vita (`modalitaHud`)
+    scansa.abbandona();
+  }
+
+  /** La persona ci sta scrivendo o cliccando: non si toglie da sotto le mani. */
+  function aFuoco() { try { return Boolean(finestra) && !finestra.isDestroyed() && finestra.isFocused() === true; } catch { return false; } }
 
   function protezioneAttiva() {
     try {
@@ -340,7 +400,7 @@ export function creaBolla({ accesa, BrowserWindow, globalShortcut, screen, regis
         && finestra.isVisible() === true && finestra.webContents.isCrashed() === false && finestra.isContentProtected() === true;
     } catch { return false; }
   }
-  return { aggiorna, mostra, registraScorciatoia, voceDelMenu, chiudi, rettangoloFisico, posta, protezioneAttiva,
+  return { aggiorna, mostra, accendi, aFuoco, registraScorciatoia, voceDelMenu, chiudi, rettangoloFisico, scansa, numero, posta, protezioneAttiva,
     modalitaHud, preparaHud, statoHud, misuraHud, tornaAllaBarra };
 }
 

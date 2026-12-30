@@ -22,6 +22,7 @@
  */
 
 import { ALPN_ACCOPPIAMENTO, ALPN_LAVORO } from './accoppiamento.mjs';
+import { nonProtetto } from './dispositivi.mjs';
 import { BYTE_MASSIMI, codifica, creaLettore, messaggioDiErrore } from './filo.mjs';
 import { LETTURE_DEL_CONTRATTO, senzaPercorsiAssoluti } from './operazioni.mjs';
 
@@ -206,7 +207,7 @@ export function creaServizioRemoto({
     let insieme = vive.get(dispositivo.id);
     if (!insieme) { insieme = new Set(); vive.set(dispositivo.id, insieme); }
     insieme.add(connessione);
-    avvisa({ tipo: 'telefono-collegato', id: dispositivo.id });
+    avvisa({ tipo: 'telefono-collegato', id: dispositivo.id, ...(dispositivo.ultimaVoltaAlle ? {} : { nuovo: String(dispositivo.nome || '?') }) }); // mai visto prima: il PC lo dice
     dispositivi.visto?.(dispositivo.id)?.catch?.(() => {});
     const iscrizioni = new Map();
     const filo = scrittureInOrdine(stream);
@@ -379,22 +380,22 @@ export function creaServizioRemoto({
 
     /** «Collega» sul PC: registra il telefono, poi sveglia la connessione d'accoppiamento che aspetta. */
     async conferma(idAttesa) {
-      const d = accoppiamento.dati(idAttesa);
-      const voce = await dispositivi.aggiungi({ endpointId: d.telefonoId, nome: d.nome, piattaforma: d.piattaforma, sveglia: d.sveglia });
+      const d = accoppiamento.dati(idAttesa); let guasto = null; // riga 132: scritto ma non protetto ⇒ il telefono è collegato, e il PC lo dice
+      const voce = await dispositivi.aggiungi({ endpointId: d.telefonoId, nome: d.nome, piattaforma: d.piattaforma, sveglia: d.sveglia })
+        .catch(async (e) => { guasto = nonProtetto(e); const v = await dispositivi.ammesso(d.telefonoId); if (!v) throw e; return v; });
       /* Se l'attesa è scaduta mentre si scriveva il file, il telefono non lo saprà mai: la voce appena scritta si ritira. */
       try { accoppiamento.conferma(idAttesa, { dispositivo: voce }); } catch (e) { await dispositivi.revoca(voce.id, 'pc').catch(() => {}); throw e; }
-      return voce;
+      if (guasto) throw guasto; return voce;
     },
 
     rifiuta(idAttesa) { return accoppiamento.rifiuta(idAttesa); },
 
     /** Revoca dal PC: l'elenco prima, poi la chiusura SUBITO delle connessioni vive. */
     async revoca(id, da = 'pc') {
-      const voce = await dispositivi.revoca(id, da);
+      let guasto = null; const voce = await dispositivi.revoca(id, da).catch((e) => { guasto = nonProtetto(e); }); // le connessioni si chiudono comunque
       for (const c of vive.get(id) ?? []) { try { c.chiudi('REVOKED'); } catch { /* niente */ } }
-      vive.delete(id);
-      ricordate.delete(id);
-      return voce;
+      vive.delete(id); ricordate.delete(id);
+      if (guasto) throw guasto; return voce;
     },
 
     /** Chi è in linea adesso (il pallino verde dell'icona). */

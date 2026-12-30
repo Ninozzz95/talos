@@ -20,6 +20,9 @@
 .cf-sub[data-tone="warn"] b { color: var(--talos-warning); }
 .cf-sub[data-tone="bad"] b { color: var(--talos-danger); }
 .cf-sub[data-tone="ok"] b { color: var(--talos-success); }
+/* the notice after a command («there was nothing to close»): under the card, aligned with its status line; red only for a refusal */
+.cf-avviso { margin: 6px 0 0; padding: 0 14px 0 37px; line-height: 1.45; color: var(--talos-muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.cf-avviso[role="alert"] { color: var(--talos-danger); }
 .cf-flow .cf-cd { display: block; height: 3px; margin: 0 14px 10px 37px; border-radius: 2px; background: var(--talos-border-subtle); overflow: hidden; }
 .cf-cd span { display: block; height: 100%; width: var(--p, 100%); background: var(--talos-warning); transition: width 1s linear; }
 
@@ -113,10 +116,15 @@
 .cf-sheet .cf-menu__voce { min-height: 48px; font-size: 15px; }
 .cf-sheet__grip { justify-self: center; width: 36px; height: 4px; margin: 2px 0 8px; border-radius: 2px; background: var(--talos-border-strong); }
 /* funzione 029: the phone full sheet of «Open graph» (top to bottom) and the host of the right panel in the Agents tab */
-.cf-foglio-grafo { position: fixed; inset: 0; z-index: 40; display: grid; grid-template-rows: auto 1fr; padding: calc(8px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)); background: var(--talos-panel); overflow: auto; }
+/* 0.2.10: the phone sheets sit in the product's modal layer (.overlay-layer), which brings its own level and backdrop */
+.cf-velo { padding: 0; }
+.cf-foglio-grafo { position: fixed; inset: 0; display: grid; grid-template-rows: auto 1fr; padding: calc(8px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)); background: var(--talos-panel); overflow: auto; }
 .cf-foglio-grafo > [data-azione="chiudiFoglio"] { justify-self: end; }
-.cf-panel-host:empty { display: none; }
-.cf-panel-host { margin-bottom: 12px; }
+/* the place of a run whose helpers are not known yet */
+.cf-host:empty { display: none; }
+/* 0.2.10: the host stands right before the visible Agents section (monta.js hostDelPannello) and hides with it; both scroll on their own */
+.cf-panel-host { flex: 0 1 auto; min-height: 0; max-height: 75%; overflow-y: auto; padding: 0 0 12px; border-bottom: 1px solid var(--talos-border); }
+.cf-panel-host:empty, .cf-panel-host:has(+ #railAgenti[hidden]) { display: none; }
 .cf-menu__annulla { color: var(--talos-muted); }
 
 /* right panel and graph */
@@ -131,7 +139,7 @@
 /* the live diagram's box: tall enough to read in the panel, the whole row in the phone sheet, the page on the PC */
 .cf-grafo-vivo { position: relative; min-width: 0; display: flex; flex-direction: column; }
 .cf-grafo-vivo > .talos-grafo { flex: 1 1 auto; min-height: 0; }
-.cf-panel .cf-grafo-vivo { height: min(70vh, 720px); min-height: 360px; }
+.cf-panel .cf-grafo-vivo { height: min(50vh, 720px); min-height: 300px; }
 .cf-foglio-grafo .cf-grafo-vivo { min-height: 0; height: 100%; }
 
 /* phone: compact card, rows wrap, the graph is a full sheet */

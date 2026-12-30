@@ -29,7 +29,11 @@ windows-sys = { version = "=0.61.2", features = [
   "Win32_System_Environment",
   "Win32_System_IO",
   "Win32_System_JobObjects",
+  "Win32_System_LibraryLoader",
   "Win32_System_Threading",
+  # «Risparmia le finestre» (owner 19/12/2026): Stop riconosce le app con una finestra visibile (EnumWindows) e le lascia vive.
+  # Il lanciatore apre user32 SOLO allo Stop (LoadLibraryW): ogni avvio resta senza user32. Qui serve alla finestra di prova.
+  "Win32_UI_WindowsAndMessaging",
 ] }
 
 [profile.release]

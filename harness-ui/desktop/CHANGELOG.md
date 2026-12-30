@@ -6,6 +6,220 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versions
 
 ## Unreleased
 
+## desktop-v0.2.10 — 2026-12-30
+
+A release on top of 0.2.9. TALOS starts faster, opens long chats with less work and keeps your connectors running between
+messages. It saves your chats when you close it or when Windows shuts down, never runs a tool call that arrived cut, and puts
+your own name on commits made in WSL. You can write while TALOS works, and see on the screen what it is pointing at. There is
+also a new look for the installer, fewer approval cards in Full access, and a security round on connected devices and on secrets in tool results.
+
+### New
+
+- **Write while TALOS works.** A message you send during a turn no longer stops it and no longer asks what to do: TALOS reads
+  it as soon as the current step ends and goes on. If you prefer, Settings lets it wait until the work is finished. Waiting
+  messages sit at the bottom of the chat, where you can edit, reorder or remove them, or press «Send now»; a mark says when
+  TALOS read each one. «Send now» cuts only the sentence being written, or a step that
+  cannot go on in the background: commands and sub-agents continue there.
+- **An open question or permission no longer holds your message back.** TALOS reads what you wrote and goes on, and the card stays
+  there to be answered later. A late yes to a permission counts once, only for that exact action. The card says when TALOS
+  has kept working since it asked, and TALOS asks again when files may have changed after your yes. A plan you have not
+  answered stays open too. Some cards still wait for your answer first, and say so: computer use, connector requests, Claude on a
+  subscription (off by default), sub-agents and flows, and a few others.
+- **Drawings on the screen.** Computer use is still a preview, and you turn it on in Settings. While TALOS uses the computer
+  you now see the border of the window it works in and a small bar with Stop. TALOS can also circle, box, point at and
+  highlight real controls, with the real name of the control. Each mark goes away after 30 seconds and there are at most 8.
+  The bar moves out of the way of the clicks of TALOS and never appears in the pictures the model gets. The drawings come with
+  computer use and need Windows 10 version 2004 or later; «Drawings on the screen» in Settings, Agent tools and permissions,
+  turns them off. Esc stops TALOS even with the drawings off; while computer use starts, Esc may not work for some seconds.
+- **Remote connectors.** Connect MCP servers by address, not only the ones installed on your computer; each one needs your
+  trust first. You add the address (`url`) in the project's connector file, `.talos/mcp.json` or `.harness-ui-mcp.json`. It must
+  start with `https`; plain `http` works only for a server on this computer. Servers that need a sign-in or a key are not
+  supported yet.
+- **A new look for the installer.** Setup and uninstall now use the dark TALOS colours. When you uninstall, a page asks what to
+  do with your data: "Keep my data" is already chosen, and deleting it is a separate choice that says what you lose.
+- **Create a Linux user for WSL.** When a WSL distribution runs as root, TALOS shows the ready command with a name you can
+  change and a Copy button. On Debian, Ubuntu and Kali there is also a Create user button that opens a Windows terminal: you
+  type the password there and TALOS never sees it. Other distributions get a command to adapt. The button works only from the
+  computer, not from a connected device.
+- **Chrome link, preview (still off by default, behind `TALOS_ESTENSIONE_CHROME=1`).** The source of the Chrome extension
+  announced with 0.2.9 is now public, in `harness-ui/chrome/`; its tests are in `harness-ui/tests/`.
+
+### Improved
+
+- **Faster start-up.**
+  - The window appears at once, in the colours TALOS had the last time, while the local server is still starting.
+  - The page gets its scripts and fonts without waiting for the whole server, so Home and the last conversation take your
+    typing sooner.
+  - Your conversations and the context archive load at the same time. An archive that cannot open still turns the context
+    engine off for that run, and the log says why.
+  - A message typed while the last conversation is coming back waits until its model and permission are known, then leaves
+    once. A kept draft is no longer replaced by it, and on Home the words typed early open the writing screen.
+- **Long chats open with less work.** While a long conversation is being restored, TALOS no longer lays out every turn behind
+  the cover, and it shows the chat already at its end.
+- **Less work while TALOS starts, reads and waits.** The provider libraries load right after the start instead of before it, and the
+  terminal loads the first time you open it. A long chat updates only the turn that changed, the moving background redraws less
+  while you read, and the lists of processes and notifications take less work.
+- **Connectors stay running between messages.** The local MCP servers you trust used to start again on every message. Now they
+  stay on while you use the chat: with small test servers, getting a message ready took about 10 ms instead of about 100. They
+  close with the chat, after 10 minutes without use, when more than eight are idle, when you remove the trust or when their
+  settings change. Stop now also
+  reaches a connector call that is still running.
+- **Computer use takes fewer steps.** The pointer moves faster (about 0.7 seconds less per action on our test bench). Scrolling
+  and opening the find bar on the window you chose need no model call, and a task made of a single click can close as soon as
+  TALOS has checked the result twice.
+- **Two chats on one local model.** When two conversations, or a chat and its sub-agent, share the local engine, TALOS uses the
+  state the engine still has in memory, so it often reads less text again when you switch. It uses less memory for this when
+  the computer has little free.
+- **Long chats cost less to summarize.** A new summary starts from the last one and reads only what came after, and after
+  five updates in a row the next one is redone in full.
+- **Stop spares the programs you can see.** A program that a command opened stays open when its window is visible on the screen,
+  and a line says which ones are still open. The rest is closed, also a minimized window, which is listed. If Windows does not
+  let TALOS tell them apart, everything the command opened is closed.
+- **Program flows in Full access** (program flows are off by default) start without an approval card; every other level still
+  asks.
+- **Full access asks less for research and devices.** No card for deep research, remote control, the pairing QR code, or opening
+  a folder for a device. A notice stays in the chat with the opposite action: Stop, Turn off, Take back. The notice for a
+  research shows the question and the estimated price, or says the price is not known. It still asks from the fourth research
+  in a row without a message from you, for a folder you blocked, and for your user folder, a whole drive, a network folder or
+  one that holds passwords, keys or browser data. Remote control still asks when no relay is saved, or when the proposed relay
+  is a different one. A conversation that a connected device writes to, answers or changes asks until you write in it on the
+  computer. You still confirm the 6-digit code; not while TALOS is using the computer.
+- **Full access asks less for git and settings.** No card before changing git hooks or git configuration, the computer use
+  files, or TALOS settings (security and updates included). Git changes and computer use files show a line in the chat
+  instead; for git it has "Undo" when TALOS kept the earlier version. Critical deletions, credentials and commands that start
+  programs through git still ask, and so does every other access level.
+- **Full access no longer asks for a git command only because it turns off git's file monitor** (`core.fsmonitor` set to
+  `false`, `no`, `off` or `0`). Any other value can start a program, so it still asks.
+- **Usage counts everything.** The total of a conversation includes sub-agents at every depth, also after you delete one, and it is
+  the same number under the chat, on the Board and in the usage panel. It says how many requests have no usage data instead of
+  hiding them.
+- **Clearer chats exported as Markdown.** Questions, answers, background commands, stops and redirects are readable lines
+  instead of raw data, with secrets hidden in those lines. Tool results keep their full text.
+- **A tool call written as text gets its card.** Some models, often small or local ones, write a tool call in the answer instead
+  of sending it. When it is the last thing in the answer, TALOS shows the usual card with the whole call: nothing runs without
+  your yes, at every access level.
+- **Amounts in blocks use the currency of the data.** Tables, metrics, sliders and charts write amounts in your language with the
+  currency the data states; without one, only the number.
+- **A block the model updated says when**, under its version label.
+- **The PC stays awake while a turn waits for you**: a permission, a question, a plan or a connector request. The screen can
+  still turn off.
+
+### Fixed
+
+- **Closing TALOS saves your chats first.** The last lines of a conversation are written before the slow parts of the closing,
+  such as unloading a model. Before, a slow part or a slow disk could lose them.
+- **Shutting down Windows saves your chats too.** When Windows shuts down, restarts or signs you out with TALOS open, TALOS
+  writes what is still waiting before it closes. A very slow disk can still take longer than the time Windows gives. This does
+  not cover a TALOS that has no window yet: the first moments of start-up, or only an error dialog on the screen.
+- **A tool call that arrives cut never runs.** When an answer breaks off in the middle of a tool call, TALOS runs nothing for
+  that call, for any tool, connectors included, and with any model. The model is told to send the call again and, for long
+  content, to split it into smaller parts. The complete calls of the same answer still run.
+- **Undoing a turn no longer touches files you changed yourself.** Each file is checked again right before it is restored, and
+  TALOS lists what it left as it was.
+- **A bad connector entry no longer stops the others.** When one entry of a project's connector file is wrong, TALOS leaves out
+  that entry, says which one and why, and the other connectors work.
+- **A damaged settings file is kept, not overwritten.** When TALOS cannot read one of its settings, trust or device files, it
+  sets the file aside with the date in its name, and the app still starts.
+- **Uninstalling with "Delete my data too" also removes the keys and sign-ins TALOS saved in Windows Credential Manager**; only
+  empty placeholders stay, with no secrets. If Windows refuses, the data folder is not deleted and the uninstaller says so.
+- **A sub-agent's work copy that still holds files git ignores is kept**, except for known caches.
+- **Commits made in WSL carry your name.** They used to say "root". They now use the name and email of your Git for Windows,
+  unless the project or the distribution has its own. With no name at all, git stops and says so. It needs git 2.32 or later in
+  the distribution and does not cover `sudo git`.
+- **Keys after a line break are hidden too.** A key or a password written right after a written line break could stay visible in
+  the chat, in the activity and in the saved conversation.
+- **The terminal always says when the provider changes in another window.** A change made in the first moments could go unseen.
+- **Stop stays available when you come back to a running chat.** A list of the chats that arrived late could hide the Stop button
+  while TALOS was still working.
+- **Built-in browser: minimizing or covering the window no longer closes the page.** Your sign-in and a half-filled form are
+  still there when you come back. A page you have clicked or typed in stays for 60 minutes without use, any other for 10. An
+  older picture can no longer cover a newer one, a click or key that does not reach the page is reported, and the text copy of
+  a page now says it is a copy. If a separate space for the session cannot be created, the page is not opened.
+- **A new connection that drops is not sent twice.** When a new connection to a provider drops before any answer, TALOS no longer
+  sends the same request again on its own. It can still try again in other cases, for example when the connection had already
+  been used or when the provider does not start answering in time.
+- **A conversation on your ChatGPT plan never uses your OpenAI API key for its agents.** While it runs on the plan, TALOS neither
+  asks OpenAI for its model list with the key for those agents nor offers them models the key would pay for, in workflow drafts
+  too. Choose the key yourself and everything works as before.
+- **Flows card (off by default).** It stays alive after every message, comes back in the right place with the right outcome
+  after a reload, shows its graph in the Agents tab, and on the phone its sheets are no longer covered by the message box.
+- **A chat deleted from another device** no longer stays "working" and tries again forever: a notice says it was deleted.
+- **The draft of a new note** survives a page reload.
+- **Steps still open when a run ends** say "not finished", and "N more" opens and closes the full list.
+- **The settings card shows every change.** It names the provider when the provider changes or when two models have the same
+  name, says when a price is unknown, and lists a change it cannot describe instead of leaving it out.
+- **Retry starts from the right message.** When you send two messages quickly and TALOS refuses one, "Retry" and "Edit and
+  resend" now belong to the message that was accepted. The refused one says so once, next to itself.
+- **After a commit, the review card says where your changes go**: to the model of the chat, or nowhere when it runs on this
+  device.
+- **A paired phone can list the models of a computer that only has Ollama.**
+- **The small bar of the drawings on the screen** (computer use, preview) rises into place instead of sliding in from the right,
+  and its X works with the mouse already resting on it: before, the click could fall through to the app below until you moved
+  the mouse.
+- **Working window.** The context panel says "You chose a working window" only when you chose it, not when TALOS set it for the
+  model. For a model where TALOS stops before the whole window on its own (DeepSeek V4 Pro, 400k of 1M), the card in Settings
+  says so instead of "whole window", and the phone, from its next version, says whether you or TALOS chose that limit.
+- **The full-window error card** appears for every provider wording TALOS recognizes, with the measured numbers if given.
+- **When TALOS refuses a push, you can now read why in most cases**, in Italian and English. The text leaves out the address and
+  anything that looks like a key or a password. When the reason is a network setting of git, the message stays general and
+  Doctor names the setting. Push and skill refusals that had no translation now have one.
+- **Doctor no longer keeps the user name and password inside a web address**, or a key in a form TALOS knows, when git or gh wrote
+  them in an error message.
+- **Start-up on a busy computer.** The window no longer stays hidden for up to a second: the page waits for its first drawing for
+  150 ms at most, then the window is shown anyway.
+- **Start-up with an impossible address.** A request with an address that cannot exist (a port such as 99999) no longer ends the
+  local server while it starts; it is refused like any other foreign origin.
+- **A message you type in the Chrome panel (Windows, preview, off by default)** takes the conversation back from a connected
+  phone, as in the main window.
+- **A full disk no longer closes TALOS.** When the disk refuses to save a line of a chat, TALOS stays open and writes it in
+  its log. If the turn or a waiting message could not be saved, the chat says so, and the waiting message is paused, so you
+  choose when to send it.
+- **A very fast answer no longer stops half way on the screen.** When a short answer ended before TALOS had confirmed your
+  message, the page could show only its first letters until you opened the chat again. The whole answer was already saved. And
+  when TALOS comes back after a drop, the start of an answer in progress is no longer written twice.
+
+### Security
+
+- **Only the computer can open the door to a device.** At every access level, pairing a device, turning on remote control, and
+  opening or unblocking a folder for a device can be allowed only on the computer; a connected device can still deny them.
+- **Blocked folders stay blocked.** A fork, a retry, a plan continued in a clean conversation or an automation started from a
+  connected device follows the folders you blocked for that device from its first turn, also after a restart, and keeps asking
+  in Full access until you write in it on the computer. A device cannot start an automation made on another one.
+- **Secrets are hidden in tool results on the computer too**, as on the phone, in the forms TALOS knows: tokens, passwords and
+  private keys, in the chat (result, live output, browser text, sub-agent summary), in the agent terminal and in the Processes
+  page. Long output is covered before it is cut, and a secret split between two live chunks is still hidden. Download, export
+  and copying the transcript keep the full text.
+- **Known commands that show a saved credential ask first**, also in Full access: for example `gh auth token`, or the ones that print a
+  Google Cloud, AWS, Azure or npm token. Reading the file that holds it already asked. The yes counts for that time only, and with
+  nobody there the command does not run.
+- **The list of folders you trust is yours.** TALOS can no longer rewrite it with its file tools without your yes, not even in Full access.
+- **Trust counts for one project.** Your yes to the hooks, connectors and extensions of a project counts for that project and for
+  what you were shown. After the update, TALOS may ask you again once.
+- **Remote access files changed outside TALOS are not used.** If something else edits the list of paired devices, no device can
+  connect until you choose on the computer. A changed list of shared or blocked folders is not used until you choose.
+- **Formatting a disk asks first.** During computer use, a window that asks, in English or Italian, whether to format, wipe or
+  initialise a disk now needs your yes. TALOS reads the words of the window, so an unusual wording may not be recognised.
+
+### Known limits
+
+- Blocks with a currency need this version: an older phone or computer shows their text instead of drawing them. Copy and CSV
+  give the number without the currency.
+- A tool call that a model writes as text at the end of its answer is shown as a permission card. TALOS does not recognise a
+  copy of someone else's call when it is encoded in base64, written with look-alike letters or paraphrased: read the card,
+  which shows the whole call. If the same kind of call is already quoted in the conversation, a real call written as text also
+  stays text. An answer that is not streamed and is cut by its length stays text. After a written call longer than 64 KB, the
+  rest of the answer is not shown.
+- The reason why a connector entry was left out is in English only.
+- When you send two messages quickly from two windows, with different texts, TALOS may link a run to the message that has
+  waited longer.
+- If you open or reload a chat while TALOS is answering and messages are waiting below, the answer being written can stay
+  hidden behind your message at the top until the turn ends. Scroll up a little to see it.
+- The total under the chat includes a finished sub-agent after a few seconds, at the next reading of the list. The galaxy, the
+  sky and the tree of agents show each agent's own usage only. If TALOS is closed by force at the exact moment you delete a
+  sub-agent, the usage of that sub-agent can be missing from the total.
+- Dictation does not work yet on the PC. Pressing the microphone button can still start the speech recognition of the built-in
+  browser engine, which may send your voice to Google (see `PRIVACY.md`).
+
 ## desktop-v0.2.9 — 2026-12-22
 
 A feature release on top of 0.2.8. It adds your Claude subscription, a Kali console and a flows card, all off by default,
@@ -221,7 +435,8 @@ A feature release on top of 0.2.7. It adds large attachments, a working window y
   port, so they can return to their defaults; 0.2.9 will carry them over by itself. An automatic fix is planned for 0.2.9.
 - **When OpenRouter refuses a request because your credit is too low for it, TALOS can say that the budget is
   temporarily taken by other requests.** It does not say that the credit is low. If this keeps happening, check your
-  credit on OpenRouter. A clearer message is planned for 0.2.9.
+  credit on OpenRouter. Fixed in 0.2.9: when no other request to OpenRouter is open, TALOS says that the credit is
+  too low and how to add credit.
 - **A local model whose file was deleted outside TALOS can still be shown as ready.** A check is planned for 0.2.9.
 - **The refusal of publishing commands in automations covers only the forms listed above.** These are not
   recognised: an alias in your own git configuration (for example `git p` set up as `push` in `.gitconfig`),

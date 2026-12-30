@@ -1,4 +1,4 @@
-/* GENERATED from harness-ui/src/forme-di-segreto.mjs by harness-ui/scripts/genera-copie-segnalazione.mjs. Do not edit: regenerate. sha256:df999031839522a70e2843ed4e1a5770f574e58989c780c33f9015c4c3f6d2e8 */
+/* GENERATED from harness-ui/src/forme-di-segreto.mjs by harness-ui/scripts/genera-copie-segnalazione.mjs. Do not edit: regenerate. sha256:25d0dba9d4cff056dee76f9361d27ea5f92e9e33acbd1a290b7d1f2fcb1f2c26 */
 /*
  * ⭐ 14/10/2026, owner (regola unica per desktop e CLI): «I file con .example, .sample o .template si leggono senza chiedere, ma
  *   se dentro c'è qualcosa che sembra una chiave vera, TALOS chiede lo stesso.» Qui le FORME di una chiave vera.
@@ -16,6 +16,11 @@
  *   `DB_PASS: hunter2`) con un valore senza forma non scatta: è una scelta, non un buco — una regola sul NOME della variabile
  *   farebbe chiedere su ogni `.env.example` scritto bene (`PASSWORD=changeme`), e un sì cliccato senza leggere non protegge.
  */
+import {
+  SEGRETO_OSCURATO, AVVISO_ESECUZIONE, HA_UN_A_CAPO_SCRITTO, SEPARATORE_PEM_DI_PRIMA, SINTASSI, conACapoVeri, conSpazi, oscuraPemNelComando,
+  conIPercorsiInteri, maiMenoDi, piuCoperto, rileggiGliACapoScritti, unisciLeLetture,
+} from './segreti-viste.mjs';
+
 const T = 'A-Za-z0-9_\\-'; // caratteri da token: una corrispondenza non può essere incollata ad altri sui due lati
 const confinata = (sorgente) => new RegExp(`(?<![${T}])(?:${sorgente})(?![${T}])`, 'u');
 const DASH5 = '-{5}';
@@ -34,7 +39,7 @@ export const FORME_DI_SEGRETO = Object.freeze([
   confinata('hf_[A-Za-z0-9]{30,255}|npm_[A-Za-z0-9]{36,255}'),
   /* REV-ESEMPI-06 (revisione del bugfixer, 14/10/2026): `BEARER` di `redact.ts:39` — 20+ caratteri token68 con una cifra dopo
      «Bearer», così «the bearer of bad news» resta prosa. */
-  /(?<![A-Za-z0-9])bearer[ \t]+(?=[A-Za-z0-9._~+/-]{0,4095}\d)[A-Za-z0-9._~+/-]{20,4096}=*(?![A-Za-z0-9._~+/=-])/iu,
+  /(?<![A-Za-z0-9])bearer\s+(?=[A-Za-z0-9._~+/-]{0,4095}\d)[A-Za-z0-9._~+/-]{20,4096}=*(?![A-Za-z0-9._~+/=-])/iu,
   /* Riserva della stessa revisione: forme che la CLI non ha e Hermes sì (`agent/redact.py:141-215`, clone 2026-10-07), coi confini e
      i tetti della CLI. Da proporre anche alla CLI: la regola è una per tutti e due. */
   confinata('gsk_[A-Za-z0-9]{20,255}'), // Groq
@@ -68,7 +73,7 @@ const eUnSegnapostoNoto = (trovato) => SEGNAPOSTO_NOTI.includes(trovato) || trov
  *      contatori restano leggibili (`MAX_TOKENS=4096`, `total_tokens: 1234`): un `tokens` al PLURALE è un contatore, come COUNTER_KEY
  *      della CLI (`redact.ts:3`). Solo qui: per DOMANDARE la regola sul nome non vale (vedi il «Limite DICHIARATO» in testa).
  */
-export const SEGRETO_OSCURATO = '[redacted]';
+export { SEGRETO_OSCURATO, AVVISO_ESECUZIONE, conIPercorsiInteri, maiMenoDi, piuCoperto };
 /* Famiglia di comandoDiShell, anche se il connettore normalizza la chiave. Non usare il valore
    di un argomento «shell» per decidere come interpretare le virgolette di un altro argomento. */
 export const CHIAVI_DEL_COMANDO = Object.freeze(['comando', 'command', 'cmd']);
@@ -94,6 +99,8 @@ const BLOCCHI_PEM = Object.freeze([
      uno spazio, così «il resto…» della riga dopo resta. Prima restavano in chiaro il corpo su una riga e quello attaccato. */
   new RegExp(String.raw`${DASH5}BEGIN ${ETICHETTA_PRIVATA}${DASH5}(?:(?:\r?\n|(?:\\r)?\\n)?(?:[A-Za-z0-9+/=]{1,16384}|[A-Za-z][A-Za-z-]{0,31}: [^\r\n\\]{0,128})(?=\r?\n|(?:\\r)?\\n|$|["'])){0,1024}`, 'gu'),
 ]);
+/* Lo stesso blocco con gli a capo scritti da più barre: si AGGIUNGE alla lettura di prima, mai al suo posto (si prendeva un nome). */
+const BLOCCO_A_PIU_BARRE = new RegExp(String.raw`${DASH5}BEGIN ${ETICHETTA_PRIVATA}${DASH5}(?:(?:\r?\n|(?:\\+r)?\\+n)?(?:[A-Za-z0-9+/=]{1,16384}|[A-Za-z][A-Za-z-]{0,31}: [^\r\n\\]{0,128})(?=\r?\n|(?:\\+r)?\\+n|$|["'])){0,1024}`, 'gu');
 /* I NOMI di un segreto, in UN posto (cura gemella della 0.2.2, giro 3, giudice v1853 punto 2): li usano il valore dopo un nome nel
    testo, il campo JSON dentro un testo e il nome di un CAMPO (`nomeDiCampoSegreto`: la carta di un connettore nel nucleo e la carta
    «dal testo» nella pagina).
@@ -294,7 +301,7 @@ function oscuraValoriDopoUnNome(testo, soloSeSembraUnSegreto = false) {
       fine = parola.lastIndex;
     }
     const valore = dentro !== null ? testo.slice(inizio + dentro.length, fine - dentro.length) : testo.slice(inizio, fine);
-    if (valore === '' || valore === SEGRETO_OSCURATO || (VALORE_NULLO.test(valore) && !nomeDellaBase(nome)) || siNoLeggibile(nome, valore) || (esito === 'contatore' && CIFRE.test(valore.replace(/^["']|["']$/gu, ''))) || (soloSeSembraUnSegreto && !valoreCheSembraUnSegreto(valore, nome, dentro !== null || c === '"' || c === "'"))) continue;
+    if (valore === '' || eGiaCoperto(valore) || (VALORE_NULLO.test(valore) && !nomeDellaBase(nome)) || siNoLeggibile(nome, valore) || (esito === 'contatore' && CIFRE.test(valore.replace(/^["']|["']$/gu, ''))) || (soloSeSembraUnSegreto && !valoreCheSembraUnSegreto(valore, nome, dentro !== null || c === '"' || c === "'"))) continue;
     fuori += testo.slice(da, inizio) + (dentro !== null ? `${dentro}${SEGRETO_OSCURATO}${dentro}` : SEGRETO_OSCURATO);
     da = fine;
     CANDIDATO_DI_NOME.lastIndex = fine;
@@ -354,7 +361,13 @@ function scendi(valore, profondita, bilancio, comando = false) {
   // La memoria delle righe contiene solo la forma larga. Mai riusarla sul comando o viceversa.
   if (comando && typeof valore === 'string') return oscuraFormeDiSegreto(valore, { soloLaChiave: true });
   // Reperto E: la riga d attività del PC legge il comando con lo stesso lettore di parole della carta, poi la forma larga.
-  if (comando === null && typeof valore === 'string') return bilancio.oscura(comandoPerIlRegistro(valore));
+  // La seconda passata legge un testo già coperto, dove un nome o l inizio di un valore può non esserci più: resta coperto anche ciò che coprono le due passate senza viste
+  // e le credenziali lette sul testo di partenza (non i nomi: coprirebbero il comando accodato, «X_TOKEN="a"&echo ok»).
+  if (comando === null && typeof valore === 'string') {
+    const prima = comandoPerIlRegistro(valore), oggi = bilancio.oscura(prima), { letto } = testoLetto(valore);
+    const dueVolte = oscuraComeScritto(oscuraComandoComeScritto(valore, undefined, 'evento', false), false);
+    return piuCoperto(letto, piuCoperto(letto, oggi, dueVolte), oscuraCredenzialiDegliStrumenti(letto));
+  }
   if (typeof valore === 'string') return bilancio.oscura(valore);
   if (valore === null || typeof valore !== 'object') return valore;
   if (profondita >= PROFONDITA_DA_MOSTRARE) return TAGLIATO;
@@ -644,10 +657,6 @@ function oscuraCredenzialiDegliStrumenti(testo, carta = null) {
   }).join('');
 }
 
-/* Carta di un comando (174, 177, 179). I riconoscitori identificano l'INIZIO di un segreto.
-   Solo fineLetterale decide dove fermarsi. Si riparte da lì, anche se la parola continua:
-   nella parte eseguibile ci può essere un altro segreto. La ricevuta e la prosa restano larghe. */
-const SINTASSI = /[$\x60{}();&|<>\r\n\u2028\u2029]/u;
 const A_CAPO = /[\r\n\u2028\u2029]/u;
 /* G6: nella forma prudente un valore su più righe si copre riga per riga: niente in chiaro, e si vede quante righe copre. */
 const coperto = (valore, carta) => (carta.prudente && A_CAPO.test(valore) ? valore.replace(/[^\r\n\u2028\u2029]+/gu, SEGRETO_OSCURATO) : SEGRETO_OSCURATO);
@@ -669,67 +678,69 @@ const SCRIPT_ESPLICITO = /[ \t]*(?:\/(?:usr\/)?bin\/)?(bash|sh|pwsh|powershell)(
    alle righe da mostrare (PC, registro senza shell), che non danno consensi: lì si copre l UNIONE di ciò che coprirebbe ogni lettura
    (sh, cmd, PowerShell e la lettura ignota), così nessuna lettura lascia in chiaro un pezzo di segreto. Niente avviso di dubbio. */
 const LETTURE_DELL_IGNOTA = ['sh', 'cmd', 'powershell', undefined];
-/* Dove la copia di una lettura ha coperto il testo: la copia è il testo con dei tratti sostituiti da SEGRETO_OSCURATO e l avviso
-   AVVISO_ESECUZIONE aggiunto. null se non si allinea (allora l unione copre tutto). */
-function copertiDellaLettura(testo, copia) {
-  const tratti = copia.split(SEGRETO_OSCURATO).map((t) => {
-    const pezzi = t.split(AVVISO_ESECUZIONE), avvisi = [];
-    let lungo = 0;
-    for (let k = 0; k < pezzi.length - 1; k++) avvisi.push(lungo += pezzi[k].length);
-    return { letterale: pezzi.join(''), avvisi };
-  });
-  const coperti = [], avvisi = [];
-  let pos = 0;
-  for (let k = 0; k < tratti.length; k++) {
-    const { letterale, avvisi: dentro } = tratti[k];
-    const ultimo = k === tratti.length - 1;
-    const at = k === 0 ? (testo.startsWith(letterale) ? 0 : -1)
-      : ultimo ? (testo.endsWith(letterale) && testo.length - letterale.length >= pos ? testo.length - letterale.length : -1)
-        : testo.indexOf(letterale, pos);
-    if (at < 0) return null;
-    if (k > 0) coperti.push([pos, at]);
-    for (const a of dentro) avvisi.push(at + a);
-    pos = at + letterale.length;
-  }
-  return pos === testo.length ? { coperti, avvisi } : null;
-}
-function oscuraConLaShellIgnota(testo, destinazione) {
-  const coperto = new Uint8Array(testo.length), avvisi = new Set();
-  for (const shell of LETTURE_DELL_IGNOTA) {
-    const letta = copertiDellaLettura(testo, oscuraComando(testo, shell, destinazione, false, true));
-    if (!letta) return testo === '' ? '' : SEGRETO_OSCURATO;
-    for (const [da, a] of letta.coperti) coperto.fill(1, da, Math.max(a, da));
-    for (const a of letta.avvisi) avvisi.add(a);
-  }
+/* cmd toglie dei «^», e la sua copia può non allinearsi al testo. In una vista si allinea al testo che quella lettura ha letto: lì si può solo
+   coprire di più. Il testo di partenza che non si allinea si copre tutto, come prima, anche se non sembra avere segreti. */
+const comeSiLeggevaPrima = (testo, shell, destinazione) => {
   let fuori = '';
-  for (let i = 0; ;) {
-    if (i < testo.length && coperto[i]) {
-      const inizio = i;
-      while (i < testo.length && coperto[i]) i++;
-      fuori += SEGRETO_OSCURATO;
-      if ([...avvisi].some((a) => a > inizio && a <= i)) fuori += AVVISO_ESECUZIONE;
-      continue;
-    }
-    if (avvisi.has(i) && !fuori.endsWith(AVVISO_ESECUZIONE)) fuori += AVVISO_ESECUZIONE;
-    if (i >= testo.length) return fuori;
-    fuori += testo[i++];
-  }
+  perOgniParte(testo, shell, (parte, sua) => { fuori += oscuraParteDelComando(parte, sua, destinazione, testo, false, true); });
+  return fuori;
+};
+function oscuraConLaShellIgnota(testo, destinazione, vista) {
+  const letture = LETTURE_DELL_IGNOTA.map((shell) => {
+    const { letto, tolti } = testoLetto(testo, shell);
+    return [oscuraComando(testo, shell, destinazione, false, true), letto, tolti];
+  });
+  /* Ciò che si copriva per intero resta coperto per intero: una chiave letta meglio può far allineare la copia, e il resto tornerebbe in chiaro. */
+  if (!vista && letture.some(([, , tolti], i) => tolti.length > 0 && unisciLeLetture(testo, [[comeSiLeggevaPrima(testo, LETTURE_DELL_IGNOTA[i], destinazione)]]) === null)) return SEGRETO_OSCURATO;
+  return unisciLeLetture(testo, vista ? letture : letture.map(([copia]) => [copia])) ?? SEGRETO_OSCURATO;
+}
+/* Giro 1d (giudice 27/12): in cmd si copre un testo a cui sono già stati tolti dei «^» (senzaCaretInutili), e una copia si allinea solo su
+   quello. leggi dà il testo letto davvero e la posizione di ogni «^» tolto. Una vista può perderne altri (un a capo vero chiude le doppie):
+   ogni tratto torna prima alle posizioni di partenza, uguali per tutte, e poi a quelle del testo letto. */
+function testoLetto(testo, shell) {
+  const tolti = [];
+  let letto = '';
+  perOgniParte(testo, shell, (parte, sua, da) => {
+    letto += interpreteDellaCarta(parte, sua).cmd ? senzaCaretInutili(parte, (dove) => tolti.push(da + dove)) : parte;
+  });
+  return { letto, tolti };
 }
 function oscuraComando(testo, shell, destinazione = 'carta', dubbio = true, unaLettura = false) {
-  let da = 0, fuori = '';
+  if (unaLettura) return oscuraComandoComeScritto(testo, shell, destinazione, dubbio, true);
+  const avviso = `${AVVISO_DUBBIO}\n`;
+  const senzaAvviso = (s) => (s.startsWith(avviso) ? s.slice(avviso.length) : s);
+  const { cambiato, rimetti } = conISegniCambiati(senzaAvviso(testo));
+  /* giudice 27/12: fuori dalla carta, se un nostro segno già scritto faceva coprire tutto, si copre ancora tutto */
+  if (destinazione !== 'carta' && cambiato !== senzaAvviso(testo)) {
+    const conISegni = oscuraComandoComeScritto(testo, shell, destinazione, dubbio);
+    if (senzaAvviso(conISegni) === SEGRETO_OSCURATO) return conISegni;
+  }
+  const coperto = oscuraComandoComeScritto((testo.startsWith(avviso) ? avviso : '') + cambiato, shell, destinazione, dubbio);
+  if (!HA_UN_A_CAPO_SCRITTO.test(coperto)) return rimetti(coperto);
+  /* se una lettura non si allinea, il registro rilegge il testo coperto; la carta resta com'era, perché deve mostrare ciò che si esegue */
+  return rimetti((coperto.startsWith(avviso) ? avviso : '') + rileggiGliACapoScritti(cambiato, senzaAvviso(coperto), [conSpazi, conACapoVeri],
+    (vista) => senzaAvviso(oscuraComandoComeScritto(vista, shell, destinazione, dubbio, false, true)), destinazione === 'carta', (t) => testoLetto(t, shell)));
+}
+/* Uno script esplicito in testa si legge con la sua shell, il resto con quella del comando: fai riceve la parte, la sua shell e dove comincia. */
+function perOgniParte(testo, shell, fai) {
+  let da = 0;
+  SCRIPT_ESPLICITO.lastIndex = 0;
+  for (let m = SCRIPT_ESPLICITO.exec(testo); m; m = SCRIPT_ESPLICITO.exec(testo)) {
+    fai(m[0], m[1].toLowerCase(), da);
+    da = SCRIPT_ESPLICITO.lastIndex;
+  }
+  fai(testo.slice(da), shell, da);
+}
+function oscuraComandoComeScritto(testo, shell, destinazione, dubbio, unaLettura = false, vista = false) {
+  let fuori = '';
   const giaDetto = testo.startsWith(`${AVVISO_DUBBIO}\n`);
   const letto = giaDetto ? testo.slice(AVVISO_DUBBIO.length + 1) : testo;
   const lettura = interpreteDellaCarta(testo, shell);
   if (!unaLettura && destinazione !== 'carta' && !lettura.cmd && !lettura.ps && !lettura.posix) {
-    return (giaDetto ? `${AVVISO_DUBBIO}\n` : '') + oscuraConLaShellIgnota(letto, destinazione);
+    return (giaDetto ? `${AVVISO_DUBBIO}\n` : '') + oscuraConLaShellIgnota(letto, destinazione, vista);
   }
   const prudente = destinazione === 'carta' && dubbio && letturaDubbia(letto, lettura);
-  SCRIPT_ESPLICITO.lastIndex = 0;
-  for (let m = SCRIPT_ESPLICITO.exec(testo); m; m = SCRIPT_ESPLICITO.exec(testo)) {
-    fuori += oscuraParteDelComando(m[0], m[1].toLowerCase(), destinazione, testo, prudente);
-    da = SCRIPT_ESPLICITO.lastIndex;
-  }
-  fuori += oscuraParteDelComando(testo.slice(da), shell, destinazione, testo, prudente);
+  perOgniParte(testo, shell, (parte, sua) => { fuori += oscuraParteDelComando(parte, sua, destinazione, testo, prudente); });
   return prudente && !giaDetto ? `${AVVISO_DUBBIO}\n${fuori}` : fuori;
 }
 /* La parola della shell che parte in da: fin dove la shell la prende, -1 se resta aperta. */
@@ -844,7 +855,7 @@ function fineLetterale(testo, da, carta, { json = false, aperto = '', script = f
         continue;
       }
       if (protetto(testo, i, aperto, carta)) { i += 2; continue; }
-      if (testo.startsWith(AVVISO_ESECUZIONE, i)) break;
+      if (avvisoDiEsecuzioneIn(testo, i)) break;
       i++;
       continue;
     }
@@ -902,7 +913,7 @@ function fineLetterale(testo, da, carta, { json = false, aperto = '', script = f
       // In posix lo spazio è solo spazio, tab e a capo: gli spazi Unicode (U+00A0, U+2028, U+3000) fanno parte della parola.
       if ((carta.posix ? /[$\x60{}();&|<>\r\n]/u : SINTASSI).test(primo) || (!set && (!aperto || json || script) && (carta.posix ? /[ \t\n]/u : /\s/u).test(primo))
         || (json && /[,\]]/u.test(primo))) break;
-      if (testo.startsWith(AVVISO_ESECUZIONE, i)) break;
+      if (avvisoDiEsecuzioneIn(testo, i)) break;
       i++;
     }
   }
@@ -940,8 +951,6 @@ function copriDopo(testo, prefisso, carta, accetta = null) {
   return da ? fuori + testo.slice(da) : testo;
 }
 
-/* Solo per la vista. */
-const AVVISO_ESECUZIONE = ' [questo valore viene eseguito]';
 const SOLA_SOSTITUZIONE = /^\$\([^()\r\n]*\)"/u;
 const PAROLA_DELLA_RICEVUTA = new RegExp(VALORE_DI_OPZIONE, 'uy');
 function parolaDellaRicevuta(testo, da) {
@@ -1105,8 +1114,13 @@ const hereDoc = (testo, i, carta) => carta.posix && testo.startsWith('<<', i) &&
 const COMANDO_CIFRATO = /(?:^|[^\w.-])(?:powershell|pwsh)(?:\.exe)?["']?(?=[ \t])([^\r\n;&|]*)/giu;
 const opzioneCifrata = (p) => { const o = /^["']?(?:[-–—―]{1,2}|\/)([a-z]+)/iu.exec(p)?.[1]?.toLowerCase() ?? ''; return o === 'ec' || (o[0] === 'e' && 'encodedcommand'.startsWith(o)); };
 const cifrato = (testo) => [...testo.matchAll(COMANDO_CIFRATO)].some((m) => m[1].split(/[ \t]+/u).some(opzioneCifrata));
-/* G6 (reperto 4): in cmd un ^ fuori dalle doppie davanti a un carattere comune non cambia il comando (c^url è curl): si toglie prima. */
-const senzaCaretInutili = (testo) => testo.replace(/\^([\p{L}\p{N}_.:@/=+-])|\^[\s\S]|"[^"\r\n]*"?/gu, (m, c) => c ?? m);
+/* G6 (reperto 4): in cmd un ^ fuori dalle doppie davanti a un carattere comune non cambia il comando (c^url è curl): si toglie prima.
+   tolto riceve la posizione di ogni ^ che se ne va. */
+const senzaCaretInutili = (testo, tolto = () => {}) => testo.replace(/\^([\p{L}\p{N}_.:@/=+-])|\^[\s\S]|"[^"\r\n]*"?/gu, (m, c, dove) => {
+  if (c === undefined) return m;
+  tolto(dove);
+  return c;
+});
 function letturaDubbia(comando, cartaDelComando) {
   const carta = { ...cartaDelComando, rigida: true };
   if (cifrato(carta.cmd ? comando.replace(/\^/gu, '') : comando)) return true;
@@ -1120,6 +1134,34 @@ function letturaDubbia(comando, cartaDelComando) {
   return false;
 }
 export const AVVISO_LETTURA_DUBBIA = AVVISO_DUBBIO;
+/* Lotto 1c (giudice 27/12): i segni che mettiamo noi possono essere già scritti nel testo, e allora una lettura non si allinea. Prima di
+   tutte le letture l ultima «t» di ogni segno già scritto diventa un carattere privato che nel testo non c è, a pari lunghezza; alla fine
+   torna «t». Dell avviso si cambia la parte fra le quadre: lo spazio davanti può nascere da un a capo scritto. Chi riconosce un segno
+   apposta (valore già coperto, avviso già detto) accetta anche quello cambiato. Se i caratteri privati sono tutti presi, resta com è. */
+const conUnAltraT = (segno, t) => { const k = segno.lastIndexOf('t'); return segno.slice(0, k) + t + segno.slice(k + 1); };
+const SEGNI_NOSTRI = [SEGRETO_OSCURATO, AVVISO_ESECUZIONE.trim(), AVVISO_DUBBIO];
+const comeForma = (segno) => conUnAltraT(segno.replace(/[[\]]/gu, '\\$&'), '[t\\uE000-\\uF8FF]');
+const SEGNO_COPERTO = new RegExp(`^${comeForma(SEGRETO_OSCURATO)}$`, 'u');
+const AVVISO_QUI = new RegExp(comeForma(AVVISO_ESECUZIONE), 'uy');
+const AVVISO_IN_FONDO = new RegExp(`${comeForma(AVVISO_ESECUZIONE)}$`, 'u');
+const eGiaCoperto = (valore) => valore.length === SEGRETO_OSCURATO.length && SEGNO_COPERTO.test(valore);
+function avvisoDiEsecuzioneIn(testo, i) {
+  if (testo[i] !== ' ' || testo[i + 1] !== '[') return false;
+  AVVISO_QUI.lastIndex = i;
+  return AVVISO_QUI.test(testo);
+}
+function conISegniCambiati(testo) {
+  const comeEra = { cambiato: testo, rimetti: (s) => s };
+  if (!SEGNI_NOSTRI.some((segno) => testo.includes(segno))) return comeEra;
+  const presenti = new Set(testo.match(/[\uE000-\uF8FF]/gu));
+  let n = 0xe000;
+  while (n <= 0xf8ff && presenti.has(String.fromCharCode(n))) n++;
+  if (n > 0xf8ff) return comeEra;
+  const libero = String.fromCharCode(n);
+  let cambiato = testo;
+  for (const segno of SEGNI_NOSTRI) cambiato = cambiato.replaceAll(segno, conUnAltraT(segno, libero));
+  return { cambiato, rimetti: (s) => s.replaceAll(libero, 't') };
+}
 export function letturaDelComandoDubbia(testo, shell) {
   // Giro 4 (giudice 18/12): la shell della DOMANDA in attesa, quella vera della carta; nessuna lettura multipla.
   return typeof testo === 'string' && letturaDubbia(testo, interpreteDellaCarta(testo, shell));
@@ -1192,7 +1234,7 @@ function oscuraNomiNelComando(testo, carta) {
     const q = json && testo.startsWith(barre + m[2], inizio) ? barre + m[2] : '';
     const chiuso = q && testo.slice(fine - q.length, fine) === q;
     const valore = testo.slice(inizio + q.length, chiuso ? fine - q.length : fine);
-    if (!valore || valore.replace(QUOTATURA, '') === SEGRETO_OSCURATO || siNoLeggibile(nome, valore)
+    if (!valore || eGiaCoperto(valore.replace(QUOTATURA, '')) || siNoLeggibile(nome, valore)
       || (VALORE_NULLO.test(valore) && !nomeDellaBase(nome))
       || (esito === 'contatore' && CIFRE.test(valore.replace(/^["']|["']$/gu, '')))) continue;
     const rilegge = allaForma && (eseguitoPs || riletto(nome, m.index, fine));
@@ -1208,50 +1250,18 @@ function oscuraNomiNelComando(testo, carta) {
       // Giro 3: le doppie che racchiudono il valore si tolgono prima, PASSWORD="$(id)" vale come PASSWORD=$(id).
       const nudo = valore.length > 1 && valore.startsWith('"') && valore.endsWith('"') ? valore.slice(1, -1) : valore;
       const solaSostituzione = !rilegge && sostituzioni === valore && !/["']/u.test(nudo);
-      if (!solaSostituzione && !testo.startsWith(AVVISO_ESECUZIONE, fine) && !valore.endsWith(AVVISO_ESECUZIONE)) fuori += AVVISO_ESECUZIONE;
+      if (!solaSostituzione && !avvisoDiEsecuzioneIn(testo, fine) && !AVVISO_IN_FONDO.test(valore)) fuori += AVVISO_ESECUZIONE;
     } else fuori += testo.slice(da, inizio) + q + coperto(valore, carta) + (chiuso ? q : '');
     da = fine;
   }
   return da ? fuori + testo.slice(da) : testo;
 }
 
-/* Un BEGIN non dà licenza di coprire il testo fino a END. Ogni riga deve avere
-   la forma di una riga di chiave. Una riga diversa interrompe la lettura. */
+/* Inizio e fine del blocco di una chiave privata: il lettore delle righe sta in segreti-viste.mjs e li riceve da qui. */
 const INIZIO_PEM = new RegExp(FORME_DI_SEGRETO[0].source, 'gu');
 const FINE_PEM = new RegExp(`${DASH5}END ${ETICHETTA_PRIVATA}${DASH5}`, 'uy');
-const RIGA_PEM = /[A-Za-z][A-Za-z-]{0,31}: [^\r\n\\$\x60{}();&|<>\u2028\u2029]*|[A-Za-z0-9+/]+={0,2}/uy;
-const SEPARATORE_PEM = /(?:\r\n|[\n\r\u2028\u2029]|(?:\\r)?\\n)+/uy;
-function oscuraPemNelComando(testo) {
-  let fuori = '', da = 0, m;
-  while ((m = INIZIO_PEM.exec(testo)) !== null) {
-    fuori += testo.slice(da, m.index) + SEGRETO_OSCURATO;
-    da = INIZIO_PEM.lastIndex;
-    while (da < testo.length) {
-      SEPARATORE_PEM.lastIndex = da;
-      const sep = SEPARATORE_PEM.exec(testo)?.[0] ?? '';
-      const pos = da + sep.length;
-      FINE_PEM.lastIndex = RIGA_PEM.lastIndex = pos;
-      if (FINE_PEM.test(testo)) {
-        fuori += sep + (sep ? SEGRETO_OSCURATO : '');
-        da = FINE_PEM.lastIndex;
-        break;
-      }
-      const riga = RIGA_PEM.exec(testo)?.[0];
-      if (!riga || (riga.length < 16 && riga.length % 4 && !/[:=]/u.test(riga))) break;
-      // Una parola breve in una riga di shell può essere il programma stesso (curl, calc).
-      if (sep && /^[a-z]{1,15}$/u.test(riga)) break;
-      const fine = RIGA_PEM.lastIndex;
-      SEPARATORE_PEM.lastIndex = fine;
-      if (fine < testo.length && !/["']/u.test(testo[fine]) && !SINTASSI.test(testo[fine]) && !SEPARATORE_PEM.test(testo)) break;
-      if (sep) fuori += sep + SEGRETO_OSCURATO;
-      da = fine;
-    }
-    INIZIO_PEM.lastIndex = da;
-  }
-  return da ? fuori + testo.slice(da) : testo;
-}
 
-function oscuraParteDelComando(comando, shell, destinazione, intero = comando, prudente = false) {
+function oscuraParteDelComando(comando, shell, destinazione, intero = comando, prudente = false, comePrima = false) {
   const carta = interpreteDellaCarta(comando, shell);
   const testo = carta.cmd ? senzaCaretInutili(comando) : comando;
   carta.intero = intero;
@@ -1261,8 +1271,15 @@ function oscuraParteDelComando(comando, shell, destinazione, intero = comando, p
   if (carta.curve) carta.ps = true;
   carta.prudente = carta.mostraEseguiti && prudente;
   carta.disco = destinazione === 'disco';
-  let fuori = oscuraPemNelComando(testo);
-  for (const forma of FORME_GLOBALI) fuori = fuori.replace(forma, SEGRETO_OSCURATO);
+  if (comePrima) return oscuraDopoLeChiavi(oscuraPemNelComando(testo, INIZIO_PEM, FINE_PEM, SEPARATORE_PEM_DI_PRIMA), carta);
+  const senzaChiavi = oscuraPemNelComando(testo, INIZIO_PEM, FINE_PEM), oggi = oscuraDopoLeChiavi(senzaChiavi, carta);
+  return senzaChiavi === testo ? oggi : piuCoperto(testo, oggi, oscuraDopoLeChiavi(testo, carta));
+}
+/* `PASSWORD=` passa per una riga di chiave privata, e il valore dopo resta senza nome: col blocco di una chiave si legge anche il testo di
+   partenza e si uniscono i tratti (qui e in oscuraComeScritto). La riga resta coperta, perché una chiave può finire per caso con un nome. */
+function oscuraDopoLeChiavi(testo, carta) {
+  let fuori = testo;
+  for (const forma of FORME_DEL_COMANDO) fuori = fuori.replace(forma, SEGRETO_OSCURATO);
   fuori = oscuraCredenzialiDegliStrumenti(fuori, carta);
   fuori = oscuraNomiNelComando(fuori, carta);
   const finoA = statoApici(fuori, carta);
@@ -1310,19 +1327,81 @@ export function domandaPerIlDisco(record) {
   return { ...record, azione };
 }
 
+/* 0.2.10 (rilettura avversaria delle maschere del PC): nella PROSA (un file letto, una memoria) anche `Authorization: Basic <base64>`,
+   l intestazione di un curl o di un file .http, resta un segreto: utente:password in base64. Solo un valore con la forma di un segreto
+   (`valoreCheSembraUnSegreto`): «Authorization: Basic authentication» resta prosa. Hermes copre le intestazioni ovunque (`hermes-agent-2026-12-02/agent/redact.py:1576`). */
+const AUTORIZZAZIONE_BASIC = /(authorization["']?\s{0,16}:\s{0,16}["']?basic\s{1,16})([A-Za-z0-9+/]{8,4096}={0,2})(?![A-Za-z0-9+/=])/giu;
+const copriBasic = (tutto, davanti, valore) => (valoreCheSembraUnSegreto(valore) ? `${davanti}${SEGRETO_OSCURATO}` : tutto);
+
+/* 0.2.10, coda 149: `Basic` e `token` senza «Authorization:» davanti. Solo qui, dove si copre: in FORME_DI_SEGRETO farebbero nascere domande
+   nuove sui file. `Basic`: base64 di utente:password a ogni lunghezza, o 20+ con lettere e cifre. `token`: 20+ con lettere e cifre (uno sha
+   si copre); resta solo un percorso fatto di parole, con un'estensione in fondo. */
+const SCHEMA_BASIC = /(?<![A-Za-z0-9])(basic\s+)([A-Za-z0-9+/]+={0,2})/giu;
+const SCHEMA_TOKEN = /(?<![A-Za-z0-9])(token\s+)([A-Za-z0-9._~+/-]+=*)/giu;
+const PEZZO_DI_PERCORSO = /^(?:\.{0,2}|~|[A-Za-z]{1,24}\d{0,3}(?:[._-](?:[A-Za-z]{1,24}\d{0,3}|\d{1,4}))*)$/u;
+const lungoConCifre = (v) => v.length >= 20 && /[A-Za-z]/u.test(v) && /\d/u.test(v);
+const percorsoDiParole = (v) => v.includes('/') && /\.[A-Za-z]{1,5}\d?$/u.test(v) && v.split('/').every((p) => PEZZO_DI_PERCORSO.test(p));
+const ALFABETO_BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+function utenteEPassword(base64) {
+  const nudo = base64.replace(/=+$/u, '');
+  if (nudo.length % 4 === 1 || (nudo !== base64 && base64.length % 4 !== 0)) return false;
+  let resto = 0, bit = 0, ottetti = '';
+  for (const c of nudo) {
+    resto = ((resto << 6) | ALFABETO_BASE64.indexOf(c)) & 0xfff;
+    bit += 6;
+    if (bit >= 8) { bit -= 8; ottetti += `%${((resto >> bit) & 255).toString(16).padStart(2, '0')}`; }
+  }
+  try {
+    const letto = decodeURIComponent(ottetti);
+    return letto.includes(':') && !/\p{Cc}/u.test(letto);
+  } catch { return false; }
+}
+const copriSchemaBasic = (tutto, davanti, v) => (lungoConCifre(v) || utenteEPassword(v) ? `${davanti}${SEGRETO_OSCURATO}` : tutto);
+const copriSchemaToken = (tutto, davanti, v) => (lungoConCifre(v) && !percorsoDiParole(v) ? `${davanti}${SEGRETO_OSCURATO}` : tutto);
+
 function oscura(testo, soloSeSembraUnSegreto) {
   if (typeof testo !== 'string' || testo === '') return testo;
+  const coperta = oscuraComeScritto(testo, soloSeSembraUnSegreto);
+  if (!HA_UN_A_CAPO_SCRITTO.test(coperta)) return coperta;
+  const { cambiato, rimetti } = conISegniCambiati(testo);
+  return rimetti(rileggiGliACapoScritti(cambiato, cambiato === testo ? coperta : oscuraComeScritto(cambiato, soloSeSembraUnSegreto), [conACapoVeri],
+    (vista) => oscuraComeScritto(vista, soloSeSembraUnSegreto)));
+}
+/* Un a capo vero fra «Bearer» e il valore resta: si copre solo il valore, e il testo tiene le sue righe. */
+const BEARER_E_A_CAPO = /^bearer[^\S\r\n\u2028\u2029]*[\r\n\u2028\u2029]\s*/iu;
+const copriLaForma = (tutto) => (BEARER_E_A_CAPO.exec(tutto)?.[0] ?? '') + SEGRETO_OSCURATO;
+/* Su un comando un a capo vero dopo «bearer» apre un altro comando, che la carta deve mostrare: lì solo spazi e tabulazioni. */
+const FORME_DEL_COMANDO = Object.freeze(FORME_GLOBALI.map((forma) => new RegExp(forma.source.replace('bearer\\s+', () => 'bearer[ \\t]+'), forma.flags)));
+function oscuraComeScritto(testo, soloSeSembraUnSegreto) {
+  let senzaChiavi = testo;
+  for (const blocco of BLOCCHI_PEM) senzaChiavi = senzaChiavi.replace(blocco, SEGRETO_OSCURATO);
+  const oggi = oscuraFormeENomi(senzaChiavi, soloSeSembraUnSegreto);
+  /* una forma coperta può essersi presa il nome che le sta attaccato: credenziali e nomi si leggono anche sul testo di partenza */
+  if (oggi === testo) return oggi;
+  return piuCoperto(testo, piuCoperto(testo, oggi, oscuraCredenzialiENomi(testo, soloSeSembraUnSegreto)), testo.replace(BLOCCO_A_PIU_BARRE, SEGRETO_OSCURATO));
+}
+function oscuraCredenzialiENomi(testo, soloSeSembraUnSegreto) {
+  const fuori = soloSeSembraUnSegreto ? testo.replace(PYPI_GLOBALE, SEGRETO_OSCURATO).replace(AUTORIZZAZIONE_BASIC, copriBasic) : oscuraCredenzialiDegliStrumenti(testo);
+  return oscuraValoriDopoUnNome(fuori, soloSeSembraUnSegreto);
+}
+function oscuraFormeENomi(testo, soloSeSembraUnSegreto) {
   let fuori = testo;
-  for (const blocco of BLOCCHI_PEM) fuori = fuori.replace(blocco, SEGRETO_OSCURATO);
-  for (const forma of FORME_GLOBALI) fuori = fuori.replace(forma, SEGRETO_OSCURATO);
-  fuori = soloSeSembraUnSegreto ? fuori.replace(PYPI_GLOBALE, SEGRETO_OSCURATO) : oscuraCredenzialiDegliStrumenti(fuori);
-  fuori = oscuraValoriDopoUnNome(fuori, soloSeSembraUnSegreto);
-  return fuori.replace(URL_CON_CREDENZIALI, `$1${SEGRETO_OSCURATO}@`);
+  for (const forma of FORME_GLOBALI) fuori = fuori.replace(forma, copriLaForma);
+  fuori = oscuraCredenzialiENomi(fuori, soloSeSembraUnSegreto).replace(URL_CON_CREDENZIALI, `$1${SEGRETO_OSCURATO}@`);
+  return fuori.replace(SCHEMA_BASIC, copriSchemaBasic).replace(SCHEMA_TOKEN, copriSchemaToken);
+}
+/** La lettura di prima del 27/12/2026: chi unisce più letture la aggiunge, e ciò che copriva resta coperto per costruzione. */
+export function oscuraFormeComePrima(testo) {
+  const senzaChiavi = [...BLOCCHI_PEM, ...FORME_DEL_COMANDO].reduce((fuori, forma) => fuori.replace(forma, SEGRETO_OSCURATO), testo);
+  return oscuraCredenzialiENomi(senzaChiavi, false).replace(URL_CON_CREDENZIALI, `$1${SEGRETO_OSCURATO}@`);
 }
 
 /** Il testo contiene qualcosa che ha la forma di una chiave vera? Il NOME della forma, o `null`. */
 export function formaDiSegretoNelTesto(testo) {
   if (typeof testo !== 'string' || testo === '') return null;
+  return formaComeScritta(testo) ?? (HA_UN_A_CAPO_SCRITTO.test(testo) ? formaComeScritta(conACapoVeri(testo)) : null);
+}
+function formaComeScritta(testo) {
   for (const forma of FORME_DI_SEGRETO) {
     for (const trovato of testo.matchAll(new RegExp(forma.source, `${forma.flags}g`))) {
       if (!eUnSegnapostoNoto(trovato[0])) return forma.source.slice(0, 40);
@@ -1347,16 +1426,52 @@ const INIZI_DI_FORMA = Object.freeze(['sk-', 'sk_', 'rk_', 'ghp_', 'gho_', 'ghu_
 const apreUnaForma = (coda) => INIZI_DI_FORMA.some((inizio) => coda.startsWith(inizio) || (coda.length >= 2 && inizio.startsWith(coda)));
 const CARATTERE_DI_TOKEN = /[A-Za-z0-9_.+/=~-]/u;
 const CODA_MASSIMA = 20_000;
-const NOME_PRIMA_DELLA_CODA = /(?<![A-Za-z0-9_-])([A-Za-z0-9_-]{1,256})["']?\s*[:=]\s*["']?$/u;
+/* 0.2.10, coda 149: il separatore prima della coda (spazi, a capo veri o scritti) si salta all'indietro; oltre il tetto (-1) si trattiene. */
+const TETTO_DEL_SEPARATORE = 4096;
+const SCHEMA_PRIMA_DELLA_CODA = /(?:^|[_-])(?:basic|token)$|bearer$/iu;
+const eUnaLetteraDiACapo = (testo, i) => i > 0 && testo[i - 1] === '\\' && /[nrt]/u.test(testo[i] ?? '');
+function primaDelSeparatore(testo, fine) {
+  let i = fine;
+  while (i > 0 && fine - i <= TETTO_DEL_SEPARATORE) {
+    if (/\s/u.test(testo[i - 1])) i -= 1;
+    else if (eUnaLetteraDiACapo(testo, i - 1)) {
+      i -= 1;
+      while (i > 0 && testo[i - 1] === '\\' && fine - i <= TETTO_DEL_SEPARATORE) i -= 1;
+    } else return i;
+  }
+  return i > 0 ? -1 : 0;
+}
+function primaDellaVirgoletta(testo, fine) {
+  if (!/["']/u.test(testo[fine - 1] ?? '')) return fine;
+  let i = fine - 1;
+  while (i > 0 && testo[i - 1] === '\\' && fine - i <= TETTO_DEL_SEPARATORE) i -= 1;
+  return i;
+}
+/* la parola che finisce lì; se comincia con la lettera di un a capo scritto, anche senza quella lettera */
+function paroleCheFinisconoA(testo, fine) {
+  const parola = /[A-Za-z0-9_-]{1,256}$/u.exec(testo.slice(Math.max(0, fine - 257), fine))?.[0];
+  if (parola === undefined) return [];
+  return eUnaLetteraDiACapo(testo, fine - parola.length) && parola.length > 1 ? [parola, parola.slice(1)] : [parola];
+}
+function siTrattiene(testo, i) {
+  if (apreUnaForma(testo.slice(i))) return true;
+  const primaDi = primaDelSeparatore(testo, i);
+  if (primaDi === -1) return true;
+  if (primaDi < i && paroleCheFinisconoA(testo, primaDi).some((parola) => SCHEMA_PRIMA_DELLA_CODA.test(parola))) return true;
+  const uguale = primaDelSeparatore(testo, primaDellaVirgoletta(testo, primaDi));
+  if (uguale === -1) return true;
+  if (!/[:=]/u.test(testo[uguale - 1] ?? '')) return false;
+  const nome = primaDelSeparatore(testo, uguale - 1);
+  return nome === -1 || paroleCheFinisconoA(testo, primaDellaVirgoletta(testo, nome)).some((parola) => segretoNelNome(parola, false) !== false);
+}
 export function oscuraTestoInArrivo(testo) {
   if (typeof testo !== 'string' || testo === '') return testo;
   let i = testo.length;
   const limite = Math.max(0, testo.length - CODA_MASSIMA);
   while (i > limite && CARATTERE_DI_TOKEN.test(testo[i - 1])) i -= 1;
-  const coda = testo.slice(i);
-  if (coda === '') return oscuraFormeDiSegreto(testo);
-  const prima = testo.slice(Math.max(0, i - 300), i);
-  const dopoUnNome = NOME_PRIMA_DELLA_CODA.exec(prima);
-  const trattiene = apreUnaForma(coda) || /bearer[ \t]+$/iu.test(prima) || (dopoUnNome !== null && segretoNelNome(dopoUnNome[1], false) !== false);
-  return trattiene ? `${oscuraFormeDiSegreto(testo.slice(0, i))}${TAGLIATO}` : oscuraFormeDiSegreto(testo);
+  if (i === testo.length) return oscuraFormeDiSegreto(testo);
+  /* `\nsk-…`: la coda comincia dopo la lettera dell'a capo scritto; ma `\npm_…` può anche essere una barra e poi la chiave: si provano tutte e due */
+  const inizi = eUnaLetteraDiACapo(testo, i) && i + 1 < testo.length ? [i, i + 1] : [i];
+  const taglio = inizi.find((da) => siTrattiene(testo, da));
+  return taglio === undefined ? oscuraFormeDiSegreto(testo) : `${oscuraFormeDiSegreto(testo.slice(0, taglio))}${TAGLIATO}`;
 }

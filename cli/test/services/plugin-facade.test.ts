@@ -134,7 +134,7 @@ test('M8-C RED — dangerous or review-changed Guard refuses before unified trus
     scanPlugin:async(_plugin:any,review:any)=>{assert.equal(review.resources.length,2);return dangerousGuard;},
     trustCompatibility:async()=>order.push('mirror')
   }));
-  await assert.rejects(()=>facade.trust('demo'),(error:any)=>error?.code==='PLUGIN_DANGEROUS');
+  await assert.rejects(async()=>facade.trust('demo',(await facade.forConsent('demo')).fingerprint),(error:any)=>error?.code==='PLUGIN_DANGEROUS');
   assert.equal(auth.calls.some((row:any)=>row[0]==='trust'),false);
   assert.deepEqual(order,[]);
 });
@@ -147,7 +147,10 @@ test('M8-C RED — successful trust is snapshot-bound and mirrors only after uni
     scanPlugin:async(_plugin:any,review:any)=>{assert.equal(review.workspaceIdentityHash,'workspace-1');return safeGuard;},
     trustCompatibility:async(target:any)=>order.push('mirror:'+target.id)
   }));
-  const result=await facade.trust('demo');
+  /* 22/12/2026: the yes is for the files that were shown, any other writes nothing */
+  for(const other of [undefined,null,'','f'.repeat(64)])await assert.rejects(()=>facade.trust('demo',other),(error:any)=>error?.code==='PLUGIN_CHANGED');
+  assert.deepEqual(order,[]);
+  const result=await facade.trust('demo',(await facade.forConsent('demo')).fingerprint);
   assert.equal(result.changed,true);
   assert.equal(auth.calls.find((row:any)=>row[0]==='trust')?.[2]?.resources?.length,2);
   assert.deepEqual(order,['authority','mirror:demo']);

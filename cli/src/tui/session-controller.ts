@@ -3,7 +3,8 @@ import {savedOutputRoot,toolOutputRoot} from '../runtime/output-store.ts';
 import {WINDOW_TURNS} from './transcript-model.ts';
 import {randomUUID} from 'node:crypto';
 import type {CliAttachment} from '../runtime/attachments.ts';
-import {CliRuntimeError,type CliKernelQueue,type CliRuntime,type ElicitationResponse,type PlanDecisionKind,type QuestionResponse} from '../runtime/types.ts';
+import {heldQueue,screenQueue} from './queued-items.ts';import {createSendQueuedNow} from './send-queued-now.ts';import type {CliSendNowResult} from '../runtime/send-now.ts';import {createQueueEdits} from './queue-edit.ts';import {createQueueMoves} from './queue-move.ts';
+import {CliRuntimeError,type CliQueueWait,type CliRuntime,type ElicitationResponse,type PlanDecisionKind,type QuestionResponse} from '../runtime/types.ts';
 import {buildAgentTree} from '../runtime/agent-tree.ts';
 import type {PermissionAction,PermissionMode,RuleSetInput} from '../security/types.ts';
 import type {AutoClassifier} from '../security/permission-engine.ts';
@@ -22,7 +23,7 @@ import type {CliPaths} from '../paths.ts';
 import {EXECUTION_TEXT} from '../runtime/brokered-executor.ts';import {createRedactor,secretValuesFromEnvironment} from '../diagnostics/redact.ts';import {normalizeSessions} from './overlays/session-picker.ts';
 import {approvalForDisplay,explainApproval,type ApprovalExplanationData} from './overlays/approval-dialog.ts';
 import {kernelMasks} from '../runtime/secret-masks.ts';
-import {resolveProjectReferences} from './project-references.ts';
+import {resolveProjectReferences} from './project-references.ts';import {leftOpen,withNewPlan} from './question-aside.ts';import {createApprovalWorld,isWorldChanged,type PersonMark} from './approval-world.ts';import {isAnswerOrigin} from '../runtime/kernel-queue.ts';
 import {createQueueStore,type QueueStoreEntry} from './queue-store.ts';
 import {createCheckpointStore,type CheckpointHandle} from '../workspace/checkpoint-store.ts';
 import {developmentLog,developmentLogError,developmentTextEvidence} from '../diagnostics/development-log.ts';
@@ -43,18 +44,18 @@ export class TuiNotReadyError extends Error{code:string;provider:string|null;con
    by itself); `task` names the agent that asks. */
 export type PendingAgentQuestion={requestId:string;sessionId:string;task:string|null;questions:Extract<TuiEvent,{type:'question.required'}>['questions']};
 /* `asker`: set when a sub-agent's question was moved into the card (stage 6b), the agent's task, so the card says who asks. */
-export type PendingTuiQuestion={asker?:string;requestId:string;sessionId:string;questions:Extract<TuiEvent,{type:'question.required'}>['questions'];toolCallId?:string;origin?:{mode?:string;agent?:string}};
+export type PendingTuiQuestion={asker?:string;/* row 316: TALOS read the person's message and went on, the question stays (question-aside.ts) */deferred?:true;requestId:string;sessionId:string;questions:Extract<TuiEvent,{type:'question.required'}>['questions'];toolCallId?:string;origin?:{mode?:string;agent?:string}};
 /* Stage 3 (owner 02/10): the model's proposed plan, as the plan card shows it; the choice is bound to its hash. */
 /* Stage 3 (owner 02/10): an MCP server's request to the person (elicit-card.ts). */
 export type PendingTuiElicitation={requestId:string;sessionId:string;server:string;mode:'form'|'url';message:string;requestedSchema?:Record<string,unknown>;url?:string;domain?:string};
-export type PendingTuiPlan={requestId:string;sessionId:string;hash:string;content:string;revision?:number;toolCallId?:string};
-export type PendingTuiApproval={requestId:string;sessionId:string;action:PermissionAction;rawPayload:Record<string,unknown>;reason:string;rule?:string;runtimeHint?:string;origin?:{kind:'agent';task:string|null}}&ApprovalExplanationData;
+export type PendingTuiPlan={requestId:string;sessionId:string;hash:string;content:string;revision?:number;toolCallId?:string;/* row 316, as for a question */deferred?:true};
+export type PendingTuiApproval={/* row 316 (approval-world.ts): TALOS did other work while this waited; a delivery left it open; it is asked again (S5); the card may be set aside */otherWork?:true;leftOpen?:true;askedAgain?:true;postponable?:true;requestId:string;sessionId:string;action:PermissionAction;rawPayload:Record<string,unknown>;reason:string;rule?:string;runtimeHint?:string;origin?:{kind:'agent';task:string|null}}&ApprovalExplanationData;
 /* R5a S5 (owner decision Q-R5-8): `slash` is a command that changes the session (/model, /compact, /resume…) typed during a
    turn; it waits in the same ordered queue as prompts and `!` commands, is never written to the queue store (a screen
    command is not work to recover after a restart) and runs through `onQueuedSlash` when its turn in the queue comes. */
 export type TuiQueuedAction={kind:'prompt'|'command'|'slash';text:string;attachments?:CliAttachment[];attachIfTooLarge?:true};
 /* F-Q1 (owner 03/10): the kernel's queue of the current session, as the screen shows it (gray, inline). */
-export type TuiKernelQueue={items:readonly TuiKernelQueueItem[];paused:boolean};
+export type TuiKernelQueue={items:readonly TuiKernelQueueItem[];paused:boolean;revision?:number;waitingFor?:CliQueueWait};
 export type TuiQueueEntry={id:string;kind:'prompt'|'command'|'slash';text:string;status:'pending'|'uncertain';attachments?:CliAttachment[]};
 type ControllerQueueEntry=Omit<QueueStoreEntry,'kind'>&{kind:QueueStoreEntry['kind']|'slash'};
 const storedEntry=(entry:ControllerQueueEntry):entry is QueueStoreEntry=>entry.kind!=='slash';
@@ -129,7 +130,7 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
   // The coordinator owns the real command. The recent-decisions file and tool facts are diagnostics.
   const diagnostic=(text:string)=>redactor.text(kernelMasks?.oscuraFormeDiSegreto?.(text)??text);
   const OUTCOME:Record<string,DecisionOutcome>={'allow-once':'allowed-once','allow-session':'allowed-session','allow-always':'allowed-always','deny-once':'denied','deny-always':'denied-always',blocked:'blocked'};
-  const coordinator=createApprovalCoordinator({engine,answer:(sid,rid,approved,motive)=>motive?runtime.answerApproval(sid,rid,approved,motive):runtime.answerApproval(sid,rid,approved),interactive:true,mode:()=>currentMode,
+  const coordinator=createApprovalCoordinator({engine,answer:(sid,rid,approved,motive)=>motive?runtime.answerApproval(sid,rid,approved,motive):runtime.answerApproval(sid,rid,approved),interactive:true,mode:()=>currentMode,lateness:rid=>approvalWorld.lateness(rid),
     onDecided:({action,choice,code})=>{
       const logged=action.command?{...action,command:diagnostic(loggedCommands.get(action)??action.command)}:action;
       void decisionLog?.append({at:new Date().toISOString(),action:logged,outcome:OUTCOME[choice]!,...(code?{code}:{})}).catch(error=>developmentLogError('decisions.write',error,{sessionId:current},'tui-controller'));
@@ -143,9 +144,9 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
     }});
   const adapter=createTuiEventAdapter(secrets);
   /* P13: the approvals the current run's sub-agents ask for (descendant-approvals.ts), watched while that run is open. */
-  const descendants=createDescendantApprovals({runtime,secretValues:secrets,
+  const approvalWorld=createApprovalWorld(onApproval),descendants=createDescendantApprovals({runtime,secretValues:secrets,
     onRequired:(origin,event)=>requestApproval(origin.sessionId,event,origin),
-    onResolved:(_origin,requestId)=>approvalResolved(requestId),
+    onResolved:(_origin,requestId)=>approvalResolved(requestId),onOvertaken:(_origin,requestId)=>approvalWorld.changed(requestId),onRepeated:(_origin,requestId)=>approvalWorld.repeated(requestId),onLeftOpen:(_origin,requestIds)=>approvalWorld.left(requestIds),
     /* Stage 6b: a descendant's question waits in its own list (the panel's «needs you») until answered or resolved elsewhere. */
     onQuestion:(origin,event)=>agentQuestionAsked(origin,event),
     onQuestionResolved:(_origin,requestId)=>{agentQuestionGone(requestId);if(openQuestions.some(q=>q.requestId===requestId))questionClosed(requestId);},
@@ -166,11 +167,10 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
   const queueStore=paths?.queueRoot?createQueueStore({rootDir:paths.queueRoot}):null;
   let queuePausedState=false,drainingQueue=false,boundaryWhileDraining=false,queueEpoch=0;
   let kernelQueue:TuiKernelQueue={items:[],paused:false};
-  function screenQueue(queue:CliKernelQueue):TuiKernelQueue{return{items:queue.items.map(item=>item.origin==='person'?{id:item.id,origin:item.origin,text:item.text,...(item.images?{images:item.images}:{})}:{id:item.id,origin:item.origin,...(item.childId?{childId:item.childId}:{})}),paused:queue.paused};}
-  function setKernelQueue(next:TuiKernelQueue){kernelQueue={items:next.items.map(item=>({...item})),paused:next.paused&&next.items.length>0};onKernelQueue?.(kernelQueue);}
+  function setKernelQueue(next:TuiKernelQueue){kernelQueue=heldQueue(next);sendQueued.keepQueued(kernelQueue.items);onKernelQueue?.(kernelQueue);}
   let queueHydration:Promise<void>=Promise.resolve();
   let pendingSteer:{redirectId:string;text:string}|null=null;
-  let steerInvocation:{text:string}|null=null;
+  let steerInvocation:{text:string}|null=null;const sendQueued=createSendQueuedNow();
   let cancelling=false;
   const checkpointStore=paths?.checkpointsRoot?createCheckpointStore({rootDir:paths.checkpointsRoot,projectRoot}):null;
   const shellAwaitingStart:CheckpointHandle[]=[];
@@ -234,10 +234,10 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
     if(event.type==='run.started'){openRun=event.runId?{runId:event.runId}:{};if(!replayingHistory)turnEnded=false;if(replayingHistory)event={...event,history:true};else descendants.start(id);}
     /* ASYNC (owner 01/10): the run's end lets go of the descendants only once none is alive (`release`); a delegated agent
        announced by the kernel (`agent.changed`) is watched even when no run is open. */
-    else if(event.type==='run.completed'||event.type==='run.failed'||event.type==='run.cancelled'){openRun=null;runEpoch++;descendants.release();if(!replayingHistory){questionsOf(id,[]);plansOf(id);elicitationsOf(id);}
+    else if(event.type==='run.completed'||event.type==='run.failed'||event.type==='run.cancelled'){openRun=null;runEpoch++;descendants.release();if(!replayingHistory){questionsOf(id,[],event.type!=='run.cancelled');plansOf(id,event.type!=='run.cancelled');elicitationsOf(id);}
       /* the turn is over: the operating mode the kernel left for its end goes now (an error is said, the mode stays) */
       if(!replayingHistory&&operatingModePending===id&&id===current){operatingModePending=null;void setMode(currentMode).catch(onError);}}
-    else if(event.type==='queue.changed'&&id===current)setKernelQueue({items:event.items,paused:event.paused});
+    else if(event.type==='queue.changed'&&id===current)setKernelQueue(event);else if(event.type==='queue.delivered'){sendQueued.take(event.id);questionsLeftOpen(event.openQuestions);plansLeftOpen(event.openPlans);approvalWorld.left(event.openPermissions);}
     else if(event.type==='agent.changed'&&!replayingHistory){descendants.start(id);if(!openRun)descendants.release();else void descendants.sync();}
     onEvent(event);
     bypassWhy(event);
@@ -245,7 +245,7 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
     if(event.type==='approval.required'){
       if(replayingHistory)replayedApprovals.set(event.requestId,event);
       else requestApproval(id,event);
-    }else if(event.type==='approval.resolved')approvalResolved(event.requestId);
+    }else if(event.type==='approval.resolved')approvalResolved(event.requestId);else if(event.type==='approval.overtaken')approvalWorld.changed(event.requestId);else if(event.type==='approval.repeated')approvalWorld.repeated(event.requestId);
     else if(event.type==='question.required'){if(replayingHistory)replayedQuestions.set(event.requestId,event);else questionAsked(id,event);}
     else if(event.type==='question.resolved')questionClosed(event.requestId);
     else if(event.type==='elicitation.required'){if(replayingHistory)replayedElicitations.set(event.requestId,event);else elicitationAsked(id,event);}
@@ -331,14 +331,14 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
     if(!agentQuestions.some(q=>q.requestId===requestId))return;
     agentQuestions=agentQuestions.filter(q=>q.requestId!==requestId);onAgentQuestions?.(agentQuestions);
   }
-  const replayedQuestions=new Map<string,Extract<TuiEvent,{type:'question.required'}>>();
+  const replayedQuestions=new Map<string,Extract<TuiEvent,{type:'question.required'}>&{deferred?:true}>();
   const closedQuestions=new Set<string>();
-  function showQuestion(before:PendingTuiQuestion|null){const now=openQuestions[0]??null;if(now!==before)onQuestion?.(now);}
-  function questionsOf(sessionId:string|null,keep:PendingTuiQuestion[]){const before=openQuestions[0]??null;openQuestions=[...openQuestions.filter(q=>q.sessionId!==sessionId),...keep];showQuestion(before);}
-  function questionAsked(id:string,event:Extract<TuiEvent,{type:'question.required'}>){
+  function showQuestion(before:PendingTuiQuestion|null){const now=openQuestions[0]??null;if(now!==before)onQuestion?.(now);} function questionsLeftOpen(ids:readonly string[]|undefined){const before=openQuestions[0]??null;openQuestions=leftOpen(openQuestions,ids);for(const id of ids??[]){const kept=replayedQuestions.get(id);if(kept)replayedQuestions.set(id,{...kept,deferred:true});}showQuestion(before);}
+  function questionsOf(sessionId:string|null,keep:PendingTuiQuestion[],keepLeftOpen=false){const before=openQuestions[0]??null;openQuestions=[...openQuestions.filter(q=>q.sessionId!==sessionId||(keepLeftOpen&&q.deferred===true)),...keep];showQuestion(before);}
+  function questionAsked(id:string,event:Extract<TuiEvent,{type:'question.required'}>&{deferred?:true}){
     if(closedQuestions.has(event.requestId)||openQuestions.some(q=>q.requestId===event.requestId))return;
     const before=openQuestions[0]??null;
-    openQuestions=[...openQuestions,{requestId:event.requestId,sessionId:id,questions:event.questions,...(event.toolCallId?{toolCallId:event.toolCallId}:{}),...(event.origin?{origin:event.origin}:{})}];
+    openQuestions=[...openQuestions,{requestId:event.requestId,sessionId:id,questions:event.questions,...(event.deferred?{deferred:true as const}:{}),...(event.toolCallId?{toolCallId:event.toolCallId}:{}),...(event.origin?{origin:event.origin}:{})}];
     showQuestion(before);
   }
   /* Stage 3, MCP elicitation: the same rules as questions and plans. */
@@ -361,14 +361,14 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
   }
   /* Stage 3, the plan card: the same rules as the questions — one shown, closed from anywhere, replay only while its run waits. */
   let openPlans:PendingTuiPlan[]=[];
-  const replayedPlans=new Map<string,Extract<TuiEvent,{type:'plan.required'}>>();
+  const replayedPlans=new Map<string,Extract<TuiEvent,{type:'plan.required'}>&{deferred?:true}>();
   const closedPlans=new Set<string>();
-  function showPlan(before:PendingTuiPlan|null){const now=openPlans[0]??null;if(now!==before)onPlan?.(now);}
-  function plansOf(sessionId:string|null){const before=openPlans[0]??null;openPlans=sessionId===null?[]:openPlans.filter(p=>p.sessionId!==sessionId);showPlan(before);}
-  function planProposed(id:string,event:Extract<TuiEvent,{type:'plan.required'}>){
+  function showPlan(before:PendingTuiPlan|null){const now=openPlans[0]??null;if(now!==before)onPlan?.(now);} function plansLeftOpen(ids:readonly string[]|undefined){const before=openPlans[0]??null;openPlans=leftOpen(openPlans,ids);for(const id of ids??[]){const kept=replayedPlans.get(id);if(kept)replayedPlans.set(id,{...kept,deferred:true});}showPlan(before);}
+  function plansOf(sessionId:string|null,keepLeftOpen=false){const before=openPlans[0]??null;openPlans=sessionId===null?[]:openPlans.filter(p=>p.sessionId!==sessionId||(keepLeftOpen&&p.deferred===true));showPlan(before);}
+  function planProposed(id:string,event:Extract<TuiEvent,{type:'plan.required'}>&{deferred?:true}){
     if(closedPlans.has(event.requestId)||openPlans.some(p=>p.requestId===event.requestId))return;
     const before=openPlans[0]??null;
-    openPlans=[...openPlans,{requestId:event.requestId,sessionId:id,hash:event.hash,content:event.content,...(event.revision!==undefined?{revision:event.revision}:{}),...(event.toolCallId?{toolCallId:event.toolCallId}:{})}];
+    openPlans=withNewPlan<PendingTuiPlan>(openPlans,{requestId:event.requestId,sessionId:id,hash:event.hash,content:event.content,...(event.deferred?{deferred:true as const}:{}),...(event.revision!==undefined?{revision:event.revision}:{}),...(event.toolCallId?{toolCallId:event.toolCallId}:{})},closedPlans);
     showPlan(before);
   }
   /*
@@ -402,7 +402,7 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
   function approvalResolved(requestId:string){
     replayedApprovals.delete(requestId);approvalTools.delete(requestId);
     answeredApprovals.add(requestId);if(answeredApprovals.size>256)answeredApprovals.delete(answeredApprovals.values().next().value!);
-    onApproval?.(null);
+    approvalWorld.closed(requestId);
   }
   function requestApproval(id:string,event:Extract<TuiEvent,{type:'approval.required'}>,origin?:DescendantOrigin){
     const command=approvalCommandForPolicy(event);
@@ -429,8 +429,8 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
         if(event.toolCallId){approvalTools.set(event.requestId,event.toolCallId);coveredByAll.delete(event.toolCallId);/* its own card decides it */}
         const listed=(event.payload.gruppo as {chiamate?:Array<{toolCallId?:unknown}>}|undefined)?.chiamate;if(result.action.sameCalls&&Array.isArray(listed))groupCards.set(event.requestId,{ids:listed.map(call=>String(call?.toolCallId)),count:result.action.sameCalls});
         const runtimeHint=event.payload.trifecta===true?'trifecta':undefined;
-        onApproval?.(approvalForDisplay({
-          requestId:event.requestId,sessionId:id,...(origin?{origin:{kind:'agent',task:origin.task}}:{}),
+        approvalWorld.show(approvalForDisplay({
+          requestId:event.requestId,sessionId:id,...(origin?{origin:{kind:'agent',task:origin.task}}:{}),...(event.postponable?{postponable:true as const}:{}),
           action:result.action,rawPayload:approvalPayloadForDisplay(event),reason:result.reason,...(result.rule?{rule:result.rule}:{}),
           ...(runtimeHint?{runtimeHint}:{}),...explainApproval({rules,action:result.action,projectRoot,persists:Boolean(paths)&&!masked}),
         },diagnostic));
@@ -438,7 +438,7 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
         /* R3 gate E4 (Q-R3-3): why the engine let it run, on the tool's row. */
         const decision=result.allowed?decisionFromSource(result.source):null;
         if(decision&&event.toolCallId)emitDecision(event.toolCallId,decision.rule?{...decision,rule:diagnostic(decision.rule)}:decision);
-        onApproval?.(null);
+        approvalWorld.closed(event.requestId);
       }
     }).catch(onError);
   }
@@ -499,8 +499,8 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
     const row=raw as {type?:unknown;redirectId?:unknown;message?:unknown;code?:unknown};
     const type=typeof row.type==='string'?row.type:'',redirectId=typeof row.redirectId==='string'?row.redirectId:'';
     if(type==='RunRedirectRequested'){
-      if(!steerInvocation||pendingSteer||!redirectId)return;
-      pendingSteer={redirectId,text:steerInvocation.text};steerState({status:'requested',redirectId});return;
+      const text=steerInvocation?.text??sendQueued.take((raw as {codaId?:unknown}).codaId);if(text===undefined||pendingSteer||!redirectId)return;
+      pendingSteer={redirectId,text};steerState({status:'requested',redirectId});return;
     }
     if(!pendingSteer||pendingSteer.redirectId!==redirectId)return;
     if(type==='RunRedirectApplied'){steerState({status:'applied',redirectId});pendingSteer=null;return;}
@@ -533,7 +533,7 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
     await replaceQueue([...queuedEntries,entry],current);return entry;
   }
   function queuePosition(entry:ControllerQueueEntry){const index=queuedEntries.findIndex(row=>row.id===entry.id);return index<0?0:index+1;}
-  async function dispatchQueuedActions(id:string){
+  async function dispatchQueuedActions(id:string,now=false/* the person sends with this very gesture; otherwise the messages had waited */){
     await queueHydration;if(current!==id||queuePausedState||drainingQueue)return;drainingQueue=true;
     let followed:string|null=null;
     try{
@@ -563,7 +563,7 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
           await replaceQueue([...group,...rest],id);
           const text=group.map(entry=>entry.text).join('\n\n'),attachments=group.flatMap(entry=>entry.attachments??[]);
           const asAttachment=group.length===1&&group[0]!.attachIfTooLarge===true;
-          try{await runModelMutation('resume',id,()=>asAttachment?runtime.resume(id,text,attachments.length?attachments:undefined,{attachIfTooLarge:true}):runtime.resume(id,text,attachments.length?attachments:undefined));}
+          const options=asAttachment||!now?{...(asAttachment?{attachIfTooLarge:true}:{}),...(now?{}:{waited:true})}:null;try{await runModelMutation('resume',id,()=>options?runtime.resume(id,text,attachments.length?attachments:undefined,options):runtime.resume(id,text,attachments.length?attachments:undefined));}
           catch(error){if(current===id)await replaceQueue([...group.map(entry=>({...entry,status:'pending' as const})),...queuedEntries.filter(entry=>!group.some(sent=>sent.id===entry.id))],id).catch(onError);throw error;}
           /* 14/10/2026: what was queued while the turn was being started stays (it was dropped with the old `rest`) */
           await replaceQueue(queuedEntries.filter(entry=>!group.some(sent=>sent.id===entry.id)),id);for(const entry of group)onQueuedDispatch?.(actionOf(entry));return;
@@ -634,7 +634,7 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
   }
   let openRun:{runId?:string}|null=null;
   function attach(id:string,from=0,history=false){
-    unsubscribe();descendants.stop();adapter.bindSession(id,{fresh:history});current=id;openRun=null;replayedApprovals.clear();replayedQuestions.clear();{const before=openQuestions[0]??null;openQuestions=[];showQuestion(before);}replayedPlans.clear();plansOf(null);replayedElicitations.clear();elicitationsOf(null);personCommandNext=null;decidedTools.clear();toolModes.clear();const epoch=++queueEpoch;queueHydration=hydrateQueue(id,epoch);setKernelQueue({items:[],paused:false});
+    unsubscribe();descendants.stop();if(id!==current)void queueEdits.cancel();adapter.bindSession(id,{fresh:history});current=id;openRun=null;replayedApprovals.clear();approvalWorld.reset();replayedQuestions.clear();{const before=openQuestions[0]??null;openQuestions=[];showQuestion(before);}replayedPlans.clear();plansOf(null);replayedElicitations.clear();elicitationsOf(null);personCommandNext=null;decidedTools.clear();toolModes.clear();const epoch=++queueEpoch;queueHydration=hydrateQueue(id,epoch);setKernelQueue({items:[],paused:false});
     replayingHistory=history;replayCount=0;
     try{unsubscribe=runtime.subscribe(id,(raw)=>{if(handleCheckpointRaw(id,raw))return;processRawEvent(id,raw);},from,history?{resultsForScreen:true}:undefined);}
     finally{replayingHistory=false;if(history&&replayCount>0){developmentLog('runtime.replay.summary',{sessionId:id,rawEvents:replayCount},'debug','tui-controller');/* long chats, tappa D: the screen starts with the last turns; the older ones wait one page-load away */onEvent({type:'history.window',turns:WINDOW_TURNS});}}
@@ -658,7 +658,7 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
     const waitingQuestions=[...replayedQuestions.values()];replayedQuestions.clear();
     const waitingPlans=[...replayedPlans.values()];replayedPlans.clear();
     const waitingElicitations=[...replayedElicitations.values()];replayedElicitations.clear();
-    const open=openRun;if(!open||current!==id)return;
+    if(current===id){for(const event of waitingQuestions)if(event.deferred)questionAsked(id,event);for(const event of waitingPlans)if(event.deferred)planProposed(id,event);for(const event of waiting.splice(0))if(approvalWorld.overtaken(event.requestId))requestApproval(id,event);else waiting.push(event);} const open=openRun;if(!open||current!==id)return;
     let outcome:unknown=null;
     try{outcome=(await (attachedList?.id===id?attachedList.rows:runtime.listSessions({scope:'loaded'}))).find((row:any)=>row?.sessionId===id)?.outcome??null;}catch(error){developmentLogError('replay.settle.failure',error,{sessionId:id},'tui-controller');return;}
     if(current===id&&openRun===open&&outcome==='running'){for(const event of waiting)requestApproval(id,event);for(const event of waitingQuestions)questionAsked(id,event);for(const event of waitingPlans)planProposed(id,event);for(const event of waitingElicitations)elicitationAsked(id,event);descendants.start(id);return;}
@@ -683,7 +683,7 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
      new session; this one stays in the kernel. Refused while a turn runs or messages wait, so nothing queued is lost. */
   function startFresh({running}:{running:boolean}){
     if(running||queuedEntries.length)throw Object.assign(new Error('SESSION_BUSY'),{code:'SESSION_BUSY'});
-    unsubscribe();unsubscribe=()=>{};descendants.stop();current=null;openRun=null;replayedApprovals.clear();replayedQuestions.clear();{const before=openQuestions[0]??null;openQuestions=[];showQuestion(before);}replayedPlans.clear();plansOf(null);replayedElicitations.clear();elicitationsOf(null);personCommandNext=null;decidedTools.clear();toolModes.clear();++queueEpoch;
+    unsubscribe();unsubscribe=()=>{};descendants.stop();void queueEdits.cancel();current=null;openRun=null;replayedApprovals.clear();approvalWorld.reset();replayedQuestions.clear();{const before=openQuestions[0]??null;openQuestions=[];showQuestion(before);}replayedPlans.clear();plansOf(null);replayedElicitations.clear();elicitationsOf(null);personCommandNext=null;decidedTools.clear();toolModes.clear();++queueEpoch;
   }
   /* `attachIfTooLarge` (0.6.13, the screen's «Send as attachment»): the same text again with the kernel's run option
      `allegaSeTroppoGrande`, so a request too large for the model goes as head, tail and a file the model reads. It rides on the
@@ -697,7 +697,7 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
       if(!current)throw new Error(EXECUTION_TEXT.shellSessionRequired);
       if(running||queuedEntries.length){
         const action=await enqueue({kind:'command',text:command});
-        if(!running&&!queuePausedState)await dispatchQueuedActions(current);else if(turnEnded&&!drainingQueue)requestQueuedDrain(current);
+        if(!running&&!queuePausedState)await dispatchQueuedActions(current,true);else if(turnEnded&&!drainingQueue)requestQueuedDrain(current);
         const position=queuePosition(action);
         return{sessionId:current,kind:'command',queued:position>0,position};
       }
@@ -723,7 +723,7 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
          The screen also learns of the end after the controller: a message typed in that gap arrives with `running` still true.
          When the turn has ended (its end asked for the queue to go out) and none has started since, it goes now; a drain in
          flight starts a turn whose end takes it. */
-      if(!running&&!queuePausedState)await dispatchQueuedActions(current);else if(turnEnded&&!drainingQueue)requestQueuedDrain(current);
+      if(!running&&!queuePausedState)await dispatchQueuedActions(current,true);else if(turnEnded&&!drainingQueue)requestQueuedDrain(current);
       const position=queuePosition(action);
       return{sessionId:current,kind:'prompt',queued:position>0,position};
     }
@@ -755,7 +755,7 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
   async function moveQueue(id:string,direction:-1|1){await queueHydration;if(!current)throw new Error('SESSION_NOT_FOUND');const index=queuedEntries.findIndex(row=>row.id===id);if(index<0)throw new Error('QUEUE_ENTRY_NOT_FOUND');const target=Math.max(0,Math.min(queuedEntries.length-1,index+direction));if(target===index)return;const next=[...queuedEntries];const [entry]=next.splice(index,1);next.splice(target,0,entry!);await replaceQueue(next,current);}
   async function deleteQueue(id:string){await queueHydration;if(!current)throw new Error('SESSION_NOT_FOUND');const index=queuedEntries.findIndex(row=>row.id===id);if(index<0)return null;const next=[...queuedEntries];const [removed]=next.splice(index,1);await replaceQueue(next,current);if(next.length===0)queuePausedState=false;return removed?publicEntry(removed):null;}
   async function clearQueue(){await queueHydration;const dropped=queueSnapshot();if(current)await replaceQueue([],current);else{queuedEntries.length=0;notifyQueue();}queuePausedState=false;return dropped;}
-  async function dispatchQueue(){await queueHydration;if(!current)throw new Error('SESSION_NOT_FOUND');if(!queuedEntries.length){queuePausedState=false;return 0;}const normalized=queuedEntries.map(row=>row.status==='dispatching'?{...row,status:'pending' as const}:row);await replaceQueue(normalized,current);queuePausedState=false;await dispatchQueuedActions(current);return queuedEntries.length;}
+  async function dispatchQueue(){await queueHydration;if(!current)throw new Error('SESSION_NOT_FOUND');if(!queuedEntries.length){queuePausedState=false;return 0;}const normalized=queuedEntries.map(row=>row.status==='dispatching'?{...row,status:'pending' as const}:row);await replaceQueue(normalized,current);queuePausedState=false;await dispatchQueuedActions(current,true);return queuedEntries.length;}
   let interruptPromise:Promise<number>|null=null;
   let interruptTerminalSession:string|null=null;
   let interruptTerminalResolve:(()=>void)|null=null;
@@ -771,23 +771,18 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
   }
   /* F-Q1 (Claude Code: ↑ edits what is queued; Pi `restoreQueuedMessagesToEditor`): everything the person queued, back as one draft. */
   async function takeBackQueued():Promise<string|null>{if(!current)return null;const texts=await takeBackPrompts(current);return texts.length?texts.join('\n\n'):null;}
-  function kernelQueueOps(){if(!current||!runtime.unqueueMessage||!runtime.queueMessage)throw Object.assign(new Error('SESSION_QUEUE_UNAVAILABLE'),{code:'SESSION_QUEUE_UNAVAILABLE'});return{sessionId:current,unqueue:runtime.unqueueMessage.bind(runtime),queue:runtime.queueMessage.bind(runtime)};}
-  const delivered=()=>Object.assign(new Error('QUEUE_ENTRY_DELIVERED'),{code:'QUEUE_ENTRY_DELIVERED'});
-  /* F-Q1, /queue for a message in the kernel's queue (owner 03/10: no «move up» there — they all go in together). */
-  async function deleteKernelQueued(id:string){const ops=kernelQueueOps();return ops.unqueue(ops.sessionId,id);}
-  async function editKernelQueued(id:string,text:string){
-    const value=text.trim();if(!value)throw new Error('QUEUE_TEXT_REQUIRED');const ops=kernelQueueOps();
-    if(!await ops.unqueue(ops.sessionId,id))throw delivered();
-    const attachments=await referencesFor(value);
-    try{setKernelQueue(screenQueue(await ops.queue(ops.sessionId,value,attachments)));}
-    catch(error){developmentLogError('queue.kernel.refused',error,{sessionId:ops.sessionId},'tui-controller');await enqueue(promptAction(value,attachments));if(!openRun)requestQueuedDrain(ops.sessionId);}
-  }
-  async function steerKernelQueued(id:string,{running}:{running:boolean}):Promise<TuiSteerOutcome>{
-    const item=kernelQueue.items.find(row=>row.id===id&&row.origin==='person');if(!item?.text)throw new Error('QUEUE_ENTRY_NOT_FOUND');
-    const ops=kernelQueueOps();if(!await ops.unqueue(ops.sessionId,id))throw delivered();
-    const outcome=await steer(item.text,{running});
-    if(outcome.status!=='requested'){try{setKernelQueue(screenQueue(await ops.queue(ops.sessionId,item.text,await referencesFor(item.text))));}catch(error){onError(error);}}
-    return outcome;
+  function kernelQueueOps(id:string,sending=false){if(kernelQueue.items.some(row=>row.id===id&&row.origin!=='person'&&!(sending&&kernelQueue.paused&&isAnswerOrigin(row.origin))))/* row 316: only the person's own; a late answer in a paused queue can only be sent */throw new Error('QUEUE_ENTRY_NOT_FOUND');if(!current||!runtime.unqueueMessage||!runtime.queueMessage)throw Object.assign(new Error('SESSION_QUEUE_UNAVAILABLE'),{code:'SESSION_QUEUE_UNAVAILABLE'});return{sessionId:current,unqueue:runtime.unqueueMessage.bind(runtime)};}
+  /* F-Q1, /queue for a message in the kernel's queue: `d` takes it out; row 316, T5: `u` and `j`, on either queue (queue-move.ts) */
+  const queueMoves=createQueueMoves({runtime,session:()=>current,queue:()=>kernelQueue,take:setKernelQueue,local:queueEntriesSnapshot,moveLocal:moveQueue});
+  async function deleteKernelQueued(id:string){const ops=kernelQueueOps(id);return ops.unqueue(ops.sessionId,id);}
+  /** Row 316, T3: its edit, over the kernel's hold (queue-edit.ts): the message keeps its place. */const queueEdits=createQueueEdits({references:referencesFor,session:()=>current,revision:()=>kernelQueue.revision,
+    mine:id=>{const item=kernelQueue.items.find(row=>row.id===id);return item?item.origin==='person':null;},onError:error=>developmentLogError('queue.kernel.edit',error,{sessionId:current},'tui-controller'),
+    ask:async(sessionId,request)=>{if(!runtime.editQueuedMessage)throw Object.assign(new Error('SESSION_QUEUE_UNAVAILABLE'),{code:'SESSION_QUEUE_UNAVAILABLE'});return runtime.editQueuedMessage(sessionId,request);}});
+  /** Row 316, T2: the kernel's «send now» (send-now.ts): it stops nothing, and the message stays queued until the model reads it. */
+  async function steerKernelQueued(id:string):Promise<CliSendNowResult>{
+    const item=kernelQueue.items.find(row=>row.id===id);if(!item)return{status:'gone'};
+    const {sessionId}=kernelQueueOps(id,true),ask=runtime.sendQueuedMessage?.bind(runtime);if(!ask)throw Object.assign(new Error('SESSION_QUEUE_UNAVAILABLE'),{code:'SESSION_QUEUE_UNAVAILABLE'});
+    return item.urgent&&!kernelQueue.paused?{status:'taken'}:sendQueued.send(id,item.text??'',()=>ask(sessionId,id));
   }
   async function interrupt({send=false}:{send?:boolean}={}){
     await queueHydration;if(!current)return queuedEntries.length;if(interruptPromise)return interruptPromise;
@@ -805,7 +800,7 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
       const normalized=queuedEntries.map(row=>row.status==='dispatching'?{...row,status:'pending' as const}:row);
       if(send){
         const prompts:ControllerQueueEntry[]=[];for(const text of restored){const attachments=await referencesFor(text);prompts.push({id:randomUUID(),kind:'prompt',text,status:'pending',...(attachments.length?{attachments}:{})});}
-        await replaceQueue([...prompts,...normalized],sessionId);queuePausedState=false;await dispatchQueuedActions(sessionId);return queuedEntries.length;
+        await replaceQueue([...prompts,...normalized],sessionId);queuePausedState=false;await dispatchQueuedActions(sessionId,true);return queuedEntries.length;
       }
       if(restored.length)onComposerRestore?.(restored.join('\n\n'));
       await replaceQueue(normalized,sessionId);queuePausedState=normalized.length>0;return queuedEntries.length;
@@ -815,10 +810,10 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
   /* stage 7.21 (owner 03/10): a rule changed in /permissions is obeyed at once, by the engine this session decides with */
   const setRules=(next:RuleSetInput)=>engine.replaceRules(next);
   const decisions=async()=>decisionLog?await decisionLog.list():[];
-  return{initialize,attach,replaying:()=>replayingHistory,startFresh,sendQueuedNow,takeBackQueued,deleteKernelQueued,editKernelQueued,steerKernelQueued,kernelQueue:()=>kernelQueue,setRules,decisions,send,deferSlash,steer,listSessions,agentTree,resumeSession,forkSession,pendingCommands:()=>queuedEntries.filter(action=>action.kind==='command').length,pendingPrompts:()=>queuedEntries.filter(action=>action.kind==='prompt').length,queue:queueSnapshot,queueEntries:queueEntriesSnapshot,queuePaused:()=>queuePausedState,queueReady:()=>queueHydration,editQueue,moveQueue,deleteQueue,clearQueue,dispatchQueue,interrupt,current:()=>current,mode:()=>currentMode,setMode,model:()=>currentModel,setModel(next:string){if(typeof next!=='string'||!next.trim())throw new Error('MODEL_REQUIRED');currentModel=next.trim();},async compact(){if(!current)throw new Error('SESSION_NOT_FOUND');return runtime.compact(current);},async answerElicitation(requestId:string,response:ElicitationResponse){/* Stage 3: only an answer the kernel accepted takes the card away */const open=openElicitations.find(e=>e.requestId===requestId);if(!open)throw Object.assign(new Error('ELICITATION_NOT_OPEN'),{code:'ELICITATION_NOT_OPEN'});await runtime.answerElicitation(open.sessionId,requestId,response);elicitationClosed(requestId);},async answerPlan(requestId:string,decision:PlanDecisionKind,feedback?:string){/* Stage 3: the choice carries the hash of the plan on screen; only an accepted choice takes the card away. */const open=openPlans.find(p=>p.requestId===requestId);if(!open)throw Object.assign(new Error('PLAN_NOT_OPEN'),{code:'PLAN_NOT_OPEN'});await runtime.answerPlan(open.sessionId,{requestId,hash:open.hash,decision,...(feedback?{feedback}:{})});planClosed(requestId);},agentQuestions:()=>agentQuestions,
+  return{initialize,attach,replaying:()=>replayingHistory,startFresh,sendQueuedNow,takeBackQueued,deleteKernelQueued,queueEdits,queueMoves,steerKernelQueued,kernelQueue:()=>kernelQueue,setRules,decisions,send,deferSlash,steer,listSessions,agentTree,resumeSession,forkSession,pendingCommands:()=>queuedEntries.filter(action=>action.kind==='command').length,pendingPrompts:()=>queuedEntries.filter(action=>action.kind==='prompt').length,queue:queueSnapshot,queueEntries:queueEntriesSnapshot,queuePaused:()=>queuePausedState,queueReady:()=>queueHydration,editQueue,moveQueue,deleteQueue,clearQueue,dispatchQueue,interrupt,current:()=>current,mode:()=>currentMode,setMode,model:()=>currentModel,setModel(next:string){if(typeof next!=='string'||!next.trim())throw new Error('MODEL_REQUIRED');currentModel=next.trim();},async compact(){if(!current)throw new Error('SESSION_NOT_FOUND');return runtime.compact(current);},async answerElicitation(requestId:string,response:ElicitationResponse){/* Stage 3: only an answer the kernel accepted takes the card away */const open=openElicitations.find(e=>e.requestId===requestId);if(!open)throw Object.assign(new Error('ELICITATION_NOT_OPEN'),{code:'ELICITATION_NOT_OPEN'});await runtime.answerElicitation(open.sessionId,requestId,response);elicitationClosed(requestId);},async answerPlan(requestId:string,decision:PlanDecisionKind,feedback?:string){/* Stage 3: the choice carries the hash of the plan on screen; only an accepted choice takes the card away. */const open=openPlans.find(p=>p.requestId===requestId);if(!open)throw Object.assign(new Error('PLAN_NOT_OPEN'),{code:'PLAN_NOT_OPEN'});try{await runtime.answerPlan(open.sessionId,{requestId,hash:open.hash,decision,...(feedback?{feedback}:{})});}catch(error){/* row 316: as for a question below */if(open.deferred&&(error as {code?:string})?.code==='PLAN_NOT_PENDING')planClosed(requestId);throw error;}planClosed(requestId);},agentQuestions:()=>agentQuestions,
     /* Stage 6b: the answer from the agents page goes to the child's own session; only an accepted answer leaves the list. */
     async answerAgentQuestion(requestId:string,response:QuestionResponse){const open=agentQuestions.find(q=>q.requestId===requestId);if(!open)throw Object.assign(new Error('QUESTION_NOT_OPEN'),{code:'QUESTION_NOT_OPEN'});await runtime.answerQuestion(open.sessionId,requestId,response);questionClosed(requestId);},
     /* Stage 6b: several questions or choices — the child's question moves into the stage 3 card, first in line, naming its agent. */
     openAgentQuestion(requestId:string){const ask=agentQuestions.find(q=>q.requestId===requestId);if(!ask||openQuestions.some(q=>q.requestId===requestId))return;const before=openQuestions[0]??null;openQuestions=[{requestId:ask.requestId,sessionId:ask.sessionId,questions:ask.questions,asker:ask.task??''},...openQuestions];showQuestion(before);},
-    async answerQuestion(requestId:string,response:QuestionResponse){/* Stage 3: the kernel checks the answer against its contract; only an accepted answer takes the card away (a refusal leaves it and says why). */const open=openQuestions.find(q=>q.requestId===requestId);if(!open)throw Object.assign(new Error('QUESTION_NOT_OPEN'),{code:'QUESTION_NOT_OPEN'});await runtime.answerQuestion(open.sessionId,requestId,response);questionClosed(requestId);},async resolveApproval(requestId:string,choice:UserApprovalChoice,extra?:{domandaModificata:string}){/* R3 R3-ROW: the link is taken BEFORE the answer: the kernel's ApprovalResolved arrives during the await and drops it. */const toolCallId=approvalTools.get(requestId);approvalTools.delete(requestId);if(toolCallId&&!choice.startsWith('allow-'))adapter.noteDenial(toolCallId,{by:'person'});await coordinator.resolve(requestId,choice,extra);const group=groupCards.get(requestId);groupCards.delete(requestId);const all=choice==='allow-calls'&&group?group.count:0;if(all)for(const id of group!.ids)if(id!==toolCallId)coveredByAll.set(id,all);const decision=all?{kind:'all' as const,count:all}:decisionFromChoice(choice);if(toolCallId&&decision)emitDecision(toolCallId,decision);onApproval?.(null);},async cancel(){if(!current)return[] as TuiQueuedAction[];const sessionId=current;if(openRun)stopRequested=current;onEvent({type:'run.cancelled'});cancelling=true;try{await runtime.cancel(sessionId);/* F-Q1 (owner 03/10): the queued messages come back to the composer; only queued commands are dropped */const restored=await takeBackPrompts(sessionId);if(restored.length)onComposerRestore?.(restored.join('\n\n'));const dropped=queueSnapshot();await clearQueue();return dropped;}catch(error){queuePausedState=true;onError(error);throw error;}finally{cancelling=false;}},close(){if(closed)return;closed=true;developmentLog('controller.close',{sessionId:current,queueCount:queuedEntries.length},'info','tui-controller');descendants.stop();unsubscribe();}};
+    async answerQuestion(requestId:string,response:QuestionResponse){/* Stage 3: the kernel checks the answer against its contract; only an accepted answer takes the card away (a refusal leaves it and says why). */const open=openQuestions.find(q=>q.requestId===requestId);if(!open)throw Object.assign(new Error('QUESTION_NOT_OPEN'),{code:'QUESTION_NOT_OPEN'});try{await runtime.answerQuestion(open.sessionId,requestId,response);}catch(error){/* row 316: a question left open that the kernel no longer holds leaves the screen, with its reason */if(open.deferred&&(error as {code?:string})?.code==='QUESTION_NOT_PENDING')questionClosed(requestId);throw error;}questionClosed(requestId);},async resolveApproval(requestId:string,choice:UserApprovalChoice,extra?:{domandaModificata:string},/** the note of other work was on the card (approval-world.ts) */noteSeen=false,/** the person's own key or click */person?:PersonMark):Promise<UserApprovalChoice|null>{/* R3 R3-ROW: the link is taken BEFORE the answer: the kernel's ApprovalResolved arrives during the await and drops it. */const toolCallId=approvalTools.get(requestId);approvalTools.delete(requestId);if(toolCallId&&!choice.startsWith('allow-'))adapter.noteDenial(toolCallId,{by:'person'});let given:UserApprovalChoice|null=null;/* the card stays open: its row stays tied to it */const stays=()=>{if(toolCallId)approvalTools.set(requestId,toolCallId);};try{given=await coordinator.resolve(requestId,choice,extra,noteSeen,person);}catch(error){/* row 316: refused because the card did not say it: it stays open and says it now */if(isWorldChanged(error)){stays();approvalWorld.changed(requestId);}else if((error as {code?:string})?.code==='APPROVAL_ANSWER_FORBIDDEN')stays();/* closed elsewhere: its card has nothing left to ask */else if((error as {code?:string})?.code==='APPROVAL_NOT_PENDING')approvalWorld.closed(requestId);throw error;}/* T8: more than «once» on a card left open: nothing went out, the card asks again */if(given===null){stays();return null;}const group=groupCards.get(requestId);groupCards.delete(requestId);const all=given==='allow-calls'&&group?group.count:0;if(all)for(const id of group!.ids)if(id!==toolCallId)coveredByAll.set(id,all);const decision=all?{kind:'all' as const,count:all}:decisionFromChoice(given);if(toolCallId&&decision)emitDecision(toolCallId,decision);approvalWorld.closed(requestId);return given;},async cancel(){if(!current)return[] as TuiQueuedAction[];const sessionId=current;if(openRun)stopRequested=current;onEvent({type:'run.cancelled'});cancelling=true;try{await runtime.cancel(sessionId);/* F-Q1 (owner 03/10): the queued messages come back to the composer; only queued commands are dropped */const restored=await takeBackPrompts(sessionId);if(restored.length)onComposerRestore?.(restored.join('\n\n'));const dropped=queueSnapshot();await clearQueue();return dropped;}catch(error){queuePausedState=true;onError(error);throw error;}finally{cancelling=false;}},close(){if(closed)return;closed=true;void queueEdits.cancel();developmentLog('controller.close',{sessionId:current,queueCount:queuedEntries.length},'info','tui-controller');descendants.stop();unsubscribe();}};
 }

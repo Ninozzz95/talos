@@ -7,13 +7,14 @@
  * `withArchivableCapture`. Plus the prefix rule on its own.
  */
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {archivableHistory,withArchivableCapture} from '../../src/runtime/context-archive.ts';
 import {configureModelProfiles,resetModelProfiles} from '../../src/runtime/model-profile.ts';
+import {removeTemp,withCleanup} from '../support/remove-temp.ts';
 
 const ROOT=new URL('../../../',import.meta.url);
 const mod=(path:string)=>import(new URL(path,ROOT).href);
@@ -63,7 +64,7 @@ async function realService(){
   const profile={provider:'ollama',model:'fake',windowTokens:65_536,responseReserve:4_096};
   const engine=createContextEngine({store,model:{resolveModel:()=>profile,summarize:async()=>{throw new Error('no summary in this test');}},tokenCounter:{countPreparedContext:async()=>({inputTokens:10,method:'heuristic'})}});
   const service=createDesktopContextService({engine,store,readSession:async()=>({sessionId:'s1'}),isSessionEnabled:async()=>true,resolveSessionModel:async()=>profile});
-  return{service,close:async()=>{try{await store.close?.();}catch{}rmSync(dir,{recursive:true,force:true});}};
+  return{service,close:()=>withCleanup<void>(()=>store.close(),()=>removeTemp(dir))};
 }
 /* The kernel's capture points in an interrupted tool turn (talosHarness.mjs): 'start', 'response' (the model asked for a
    tool, not run yet), the turn stops; the next turn starts from the session's history, which drops the unanswered call. */
@@ -75,22 +76,22 @@ async function interruptedThenNext(hooks:any){
 
 test('P12: the service\'s own hooks archive the unanswered call, and the next turn is refused (the owner\'s session)',async()=>{
   const {service,close}=await realService();
-  try{
+  await withCleanup(async()=>{
     const hooks=await service.createKernelHooks({sessionId:'s1',runId:'r1'});
     await assert.rejects(()=>interruptedThenNext(hooks),(error:any)=>error?.code==='CTX_HISTORY_DIVERGED');
-  }finally{await close();}
+  },close);
 });
 
 test('P12: through the CLI bridge the unanswered call is not archived, and the next turn goes on',async()=>{
   const {service,close}=await realService();
-  try{
+  await withCleanup(async()=>{
     const hooks=withArchivableCapture(await service.createKernelHooks({sessionId:'s1',runId:'r1'}));
     await interruptedThenNext(hooks);
     /* and a tool turn that completes is archived whole, the prefix still holding */
     await hooks.capture({messages:[sys,u1,u2,call(['t2'])],reason:'response'});
     await hooks.capture({messages:[sys,u1,u2,call(['t2']),result('t2')],reason:'tool-result'});
     await hooks.capture({messages:[sys,u1,u2,call(['t2']),result('t2'),{role:'assistant',content:'done'}],reason:'finished'});
-  }finally{await close();}
+  },close);
 });
 
 /* The wiring, by behaviour and not by reading the source (Hermes AGENTS.md, "Never read source code in tests", read
@@ -98,7 +99,7 @@ test('P12: through the CLI bridge the unanswered call is not archived, and the n
    registry documents (1M window) turns the Context Engine on with no network. */
 test('P12: the hooks the CLI context bridge hands the kernel survive an interrupted tool turn',async()=>{
   const dir=mkdtempSync(join(tmpdir(),'p12-bridge-'));let bridge:any=null;
-  try{
+  await withCleanup(async()=>{
     const [{createCliContextBridge},{REGISTRO_FORNITORI:registry}]=await Promise.all([import('../../src/runtime/talos-composition.ts'),mod('harness-ui/src/provider-registry.mjs')]);
     resetModelProfiles();
     configureModelProfiles({registry,rowsFor:(provider:string)=>({runtime:[],registry:[...(registry[provider]?.modelliNoti??[]),...(registry[provider]?.modelliDiRiserva??[])]})});
@@ -112,5 +113,5 @@ test('P12: the hooks the CLI context bridge hands the kernel survive an interrup
     const hooks=await bridge.hooks({sessionId:'s1',runId:'r1'});
     assert.equal(typeof hooks?.capture,'function','the Context Engine is on for this session');
     await interruptedThenNext(hooks);
-  }finally{await bridge?.close();resetModelProfiles();rmSync(dir,{recursive:true,force:true,maxRetries:5});}
+  },()=>withCleanup<void>(()=>bridge?.close(),()=>{resetModelProfiles();return removeTemp(dir);}));
 });

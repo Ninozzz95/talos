@@ -69,8 +69,10 @@ test('BH-06 · il timbro nel documento porta LO STESSO nonce dell intestazione, 
   const nonce = nonceDellaCsp(risposta.headers.get('content-security-policy'), 'style-src');
   const html = await risposta.text();
   assert.ok(html.includes(`<script nonce="${nonce}">`), 'lo script che timbra deve portare il nonce di QUESTA risposta, o non gira nemmeno');
-  assert.ok(html.indexOf('<script nonce=') < html.indexOf('</head>'), 'deve essere installato prima di xterm, che sta in fondo al body');
-  assert.ok(html.indexOf('vendor/xterm/xterm.js') > html.indexOf('<script nonce='), 'xterm carica DOPO il timbro');
+  assert.ok(html.indexOf('<script nonce=') < html.indexOf('</head>'), 'deve essere installato prima dei moduli in fondo al body');
+  // 27/12/2026 (row 319, PR 39): the page no longer lists xterm.js, avvio-xterm.js loads it on first use. What loads it is app.js, so app.js must follow the stamp.
+  assert.ok(!/<script[^>]+vendor\/xterm\//.test(html), 'the terminal scripts are loaded on first use, not by the document');
+  assert.ok(html.indexOf('src="./app.js"') > html.indexOf('<script nonce='), 'app.js, che carica xterm, viene DOPO il timbro');
 });
 
 /*

@@ -1670,12 +1670,15 @@ test('R78-92 alberi degli attributi: HEAD staccato, reftable, sha256 non nato; e
 })
 
 test('R78-93 senza .git niente ombra: stringa vuota e nessuna cartella talos-ombra nuova', async t => {
-    const { ombraDelDeposito } = await import('../src/kernel/letture-su-richiesta.mjs')
+    const { ombraDelDeposito, cartellaDelleOmbre } = await import('../src/kernel/letture-su-richiesta.mjs')
     const vuota = realpathSync.native(mkdtempSync(join(tmpdir(), 'talos-78-')))
     t.after(() => rimuoviCartellaDiProva(vuota))
-    const prima = fsSync.readdirSync(tmpdir()).filter(n => n.startsWith('talos-ombra-')).length
+    // the shadows are born in the folder of this process, never in %TEMP%, which other processes write too
+    const base = await cartellaDelleOmbre()
+    const ombre = () => fsSync.readdirSync(base).filter(n => n.startsWith('talos-ombra-')).sort()
+    const prima = ombre()
     assert.equal(await ombraDelDeposito(vuota), '')
-    assert.equal(fsSync.readdirSync(tmpdir()).filter(n => n.startsWith('talos-ombra-')).length <= prima, true)
+    assert.deepEqual(ombre().filter(n => !prima.includes(n)), [])
 })
 
 /* Giro 9 (verifica r8): H6 l ombra trovabile in %TEMP%, H4 la corsa su objects/info/alternates, la pulizia. */
@@ -2190,13 +2193,13 @@ test('R78-96h R14-1 tetto dei 3 s: passato il tempo la cartella buona torna scar
     const { mod } = await cartellaPreparata(t, 'pulizia-h')
     const base = await mod.cartellaDelleOmbre(), gen = dirname(base)
     await mod.pulisciOmbreOrfane(base)
-    mortaDiProva(gen, 1, 'a'); mortaDiProva(gen, 2, 'b')
+    const morte = [mortaDiProva(gen, 1, 'a'), mortaDiProva(gen, 2, 'b')].map(m => basename(m))
     const vero = Date.now
     let n = 0
     Date.now = () => vero() + (n++) * 2000
     try { await mod.pulisciOmbreOrfane(base) } finally { Date.now = vero }
     const nomi = fsSync.readdirSync(gen)
-    assert.equal(nomi.filter(x => x.startsWith('ombre-git-99999990')).length, 0)
+    assert.deepEqual(nomi.filter(x => morte.includes(x)), [])
     assert.equal(nomi.filter(x => x.startsWith('ombre-scartata-')).length, 1)
     assert.equal(scartateIntere(gen).length, 1)
 })

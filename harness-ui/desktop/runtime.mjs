@@ -1,8 +1,8 @@
 import { createServer } from 'node:net';
 import { randomInt, randomUUID } from 'node:crypto';
-import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { execFile, spawnSync } from 'node:child_process';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export function risolviPercorsi({ appPath, isPackaged = false, resourcesPath, harnessDir } = {}) {
@@ -21,25 +21,47 @@ export function risolviPercorsi({ appPath, isPackaged = false, resourcesPath, ha
   return Object.freeze({ root: resolve(root), server: join(root, 'server.mjs'), bootstrap: join(appPath, 'child-bootstrap.mjs'), localRuntime, casaLinux, aiutantePc });
 }
 
-export function scegliMotoreLocale({ percorsi, env = process.env, sonda = spawnSync, preferenza = 'auto' }) {
+export const MOTIVO_NESSUNA_SCHEDA = 'Nessuna scheda grafica enumerata: uso il processore.';
+const OPZIONI_SONDA = Object.freeze({ windowsHide: true, shell: false, timeout: 15000, encoding: 'utf8', maxBuffer: 256 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+/* AVVIO FULMINE (20/12/2026): una scelta sola, due modi di sondare. I passi sono un generatore: ogni `yield` chiede una sonda. */
+export function scegliMotoreLocale({ sonda = spawnSync, ...opzioni }) {
+  const passi = passiDelMotore(opzioni); let giro = passi.next();
+  while (!giro.done) {
+    let esito; try { esito = sonda(giro.value.eseguibile, giro.value.args, OPZIONI_SONDA); } catch (error) { esito = { error }; }
+    giro = passi.next(esito);
+  }
+  return giro.value;
+}
+/** La stessa scelta senza fermare il guscio: il processo della sonda gira per conto suo (stessi argomenti, stesso tetto di 15 secondi). */
+export async function scegliMotoreLocaleSenzaFermare({ esegui = execFile, ...opzioni }) {
+  const passi = passiDelMotore(opzioni); let giro = passi.next();
+  while (!giro.done) {
+    const { eseguibile, args } = giro.value; const { stdio, ...come } = OPZIONI_SONDA;
+    giro = passi.next(await new Promise(fine => {
+      /* `execFile` mette in `code` il codice d'uscita (numero) o il motivo per cui non è partito (testo); una sonda scaduta è `killed` */
+      try { esegui(eseguibile, args, come, (error, stdout, stderr) => fine(!error ? { status: 0, stdout, stderr }
+        : typeof error.code === 'number' ? { status: error.code, stdout, stderr } : { status: null, error: error.killed ? { code: 'ETIMEDOUT' } : error, stdout, stderr })); }
+      catch (error) { fine({ error }); }
+    }));
+  }
+  return giro.value;
+}
+function* passiDelMotore({ percorsi, env = process.env, preferenza = 'auto' }) {
   if (env.TALOS_LLAMA_SERVER_PATH?.trim()) return { percorso: env.TALOS_LLAMA_SERVER_PATH.trim(), variante: 'personalizzato', dispositivi: [], motivo: 'Percorso imposto esplicitamente in ambiente.' };
   if (!percorsi.localRuntime) return undefined;
   // llama.cpp b10517, common/arg.cpp, consultato 13/09/2026:
   // --list-devices esce 0 ANCHE quando stampa (none).
-  const prova = (variante, args) => {
-    try { return sonda(percorsi.localRuntime[variante], args, { windowsHide: true, shell: false, timeout: 15000, encoding: 'utf8', maxBuffer: 256 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }); }
-    catch (error) { return { error }; }
-  };
+  const prova = (variante, args) => ({ eseguibile: percorsi.localRuntime[variante], args });
   const manuale = ['vulkan', 'cpu'].includes(preferenza);
-  const esito = preferenza === 'cpu' ? null : prova('vulkan', ['--list-devices']);
+  const esito = preferenza === 'cpu' ? null : yield prova('vulkan', ['--list-devices']);
   const dispositivi = esito && !esito.error && esito.status === 0
     ? [...`${esito.stdout ?? ''}\n${esito.stderr ?? ''}`.matchAll(/^\s*Vulkan\d+:\s*(.+?)\s*$/gm)].map(m => m[1].replace(/\s+\(\d+ MiB,.*\)$/, '')) : [];
   if (manuale) return { percorso: percorsi.localRuntime[preferenza], variante: preferenza, dispositivi: preferenza === 'vulkan' ? dispositivi : [],
     motivo: `Scelta manuale: ${preferenza === 'cpu' ? 'processore' : 'scheda grafica (Vulkan)'}${preferenza === 'vulkan' && !dispositivi.length ? '; la sonda non ha confermato dispositivi utilizzabili' : ''}.` };
   if (dispositivi.length) return { percorso: percorsi.localRuntime.vulkan, variante: 'vulkan', dispositivi, motivo: 'La scheda grafica è stata enumerata dal motore incluso.' };
-  const cpu = prova('cpu', ['--version']);
+  const cpu = yield prova('cpu', ['--version']);
   if (!cpu.error && cpu.status === 0) {
-    return { percorso: percorsi.localRuntime.cpu, variante: 'cpu', dispositivi: [], motivo: esito?.error || esito?.status !== 0 ? 'La verifica della scheda grafica è fallita o è scaduta: uso il processore.' : 'Nessuna scheda grafica enumerata: uso il processore.' };
+    return { percorso: percorsi.localRuntime.cpu, variante: 'cpu', dispositivi: [], motivo: esito?.error || esito?.status !== 0 ? 'La verifica della scheda grafica è fallita o è scaduta: uso il processore.' : MOTIVO_NESSUNA_SCHEDA };
   }
   /*
    * Cura B della 0.2.6 (giudice v3122, 03/12/2026): qui c'era un `throw`, e il ciclo di vita lo contava come avvio fallito
@@ -81,12 +103,21 @@ function avvisiKernelEreditato(env, adattatore) {
     .map(([, valore]) => 'Kernel: ignorata la variabile TALOS_OWNER_RUNTIME_MODULE ereditata dal sistema (' + valore.trim() + '). L’app installata usa il suo adattatore: ' + adattatore + '.');
 }
 
-export function creaAvvioFiglio({ execPath, percorsi, port, token, reportFile, dataDir, scratchDir, motoreLocale, env = process.env, keyringScope = 'desktop', installata = false, versione = null, segnoAcceso = false, segnoFinestre = [] }) {
+/* EV-1 (revisione della fusione 029, 16/12/2026): lo SPECCHIO nel guscio di `EVOLUZIONE_NEL_CODICE` (`src/evoluzione/interruttore.mjs`),
+   che il guscio impacchettato non può importare (`src/` sta nelle risorse, non in app.asar). Spenta: niente gettone della finestra del PC,
+   niente ascolto delle intestazioni (`main.mjs`), niente `--import` di Evolution nel figlio. Che i due valori coincidano lo prova EVV-D3. */
+export const EVOLUZIONE_NEL_GUSCIO = false;
+
+export function creaAvvioFiglio({ execPath, percorsi, port, token, reportFile, dataDir, scratchDir, motoreLocale, env = process.env, keyringScope = 'desktop', installata = false, versione = null, segnoAcceso = false, segnoFinestre = [], gettoneFinestraPC = null, evoluzione = EVOLUZIONE_NEL_GUSCIO }) {
   if (!isAbsolute(execPath ?? '')) throw new Error('Percorso eseguibile assoluto richiesto.');
   if (!portaValida(port)) throw new Error('La porta del figlio non è consentita.');
   if (!/^[a-f0-9]{64}$/.test(token ?? '')) throw new Error('Credenziale locale non valida.');
+  /* EV-1, lotto E: il gettone della finestra di questo PC (`finestra-pc.mjs`), solo su stdin; uno ereditato lo toglie il filtro qui sotto */
+  /* Revisione fusione 029, punto 2: a Evolution spenta il gettone non esiste (né controllo, né stdin, né filtro): l'avvio è quello della candidata fa2075d79 */
+  const gettone = evoluzione === true ? gettoneFinestraPC : null;
+  if (gettone !== null && !/^[a-f0-9]{64}$/.test(gettone ?? '')) throw new Error('Gettone della finestra del PC non valido.');
   if (!['desktop', 'desktop-preview'].includes(keyringScope)) throw new Error('Scope del portachiavi Desktop non valido.');
-  const ambiente = Object.fromEntries(Object.entries(env).filter(([k, v]) => v !== undefined && !/^(NODE_OPTIONS|NODE_PATH|TALOS_PACKAGED_NODE|ELECTRON_RUN_AS_NODE|ELECTRON_ENABLE_LOGGING|ELECTRON_LOG_FILE|ELECTRON_NO_ASAR|TALOS_HARNESS_UI_TOKEN|TALOS_SEGNO_ACCESO|TALOS_SEGNO_FINESTRE|TALOS_LOCAL_ENGINE_UNAVAILABLE)$/i.test(k) && !(installata && NOME_VARIABILE_KERNEL.test(k))));
+  const ambiente = Object.fromEntries(Object.entries(env).filter(([k, v]) => v !== undefined && !/^(NODE_OPTIONS|NODE_PATH|TALOS_PACKAGED_NODE|ELECTRON_RUN_AS_NODE|ELECTRON_ENABLE_LOGGING|ELECTRON_LOG_FILE|ELECTRON_NO_ASAR|TALOS_HARNESS_UI_TOKEN|TALOS_SEGNO_ACCESO|TALOS_SEGNO_FINESTRE|TALOS_LOCAL_ENGINE_UNAVAILABLE)$/i.test(k) && !(evoluzione === true && k.toUpperCase() === 'TALOS_FINESTRA_PC') && !(installata && NOME_VARIABILE_KERNEL.test(k))));
   /* Cura B della 0.2.6: il motore incluso non parte su questo PC. Nessun percorso al server (resta senza motore locale, come un clone
      senza `.local-runtime/`), solo il motivo, che vale per QUESTO avvio: uno ereditato lo toglie il filtro dei nomi qui sopra. */
   if (motoreLocale?.disponibile === false) ambiente.TALOS_LOCAL_ENGINE_UNAVAILABLE = motivoDelMotoreAssente(motoreLocale);
@@ -158,7 +189,11 @@ export function creaAvvioFiglio({ execPath, percorsi, port, token, reportFile, d
      while the server's module graph loads (~0.9-1.5 s) instead of after it: the first keychain access no longer waits for it.
      Same file the server imports third (`server.mjs:3`): one module, one read. No new trust channel: nothing is passed, only started. */
   const guardiaPortachiavi = pathToFileURL(join(percorsi.root, 'src', 'guardia-portachiavi-prove.avvio.mjs')).href;
-  return { avvisi, segreti: 'TALOS_HARNESS_UI_TOKEN=' + token + '\n', command: execPath, args: ['--import', pathToFileURL(percorsi.bootstrap).href, '--import', guardiaPortachiavi, percorsi.server], options: {
+  /* EV-1, lotto E (giudice 14/12, EVB-03): il solo punto dove Evolution si registra nella porta del server, nello stesso processo e prima di
+     lui; registra solo a Evolution accesa. Solo dal guscio del PC (la CLI e il telefono non lo caricano) e solo se l'albero lo ha. */
+  const avvioEvoluzione = join(percorsi.root, 'src', 'evoluzione', 'avvio-desktop.mjs');
+  const conEvoluzione = evoluzione === true && existsSync(avvioEvoluzione) ? ['--import', pathToFileURL(avvioEvoluzione).href] : [];
+  return { avvisi, segreti: 'TALOS_HARNESS_UI_TOKEN=' + token + '\n' + (gettone === null ? '' : 'TALOS_FINESTRA_PC=' + gettone + '\n'), command: execPath, args: ['--import', pathToFileURL(percorsi.bootstrap).href, '--import', guardiaPortachiavi, ...conEvoluzione, percorsi.server], options: {
     cwd: percorsi.root, env: ambiente, stdio: ['pipe', 'pipe', 'pipe', 'ipc'], windowsHide: true, shell: false,
   } };
 }
@@ -190,37 +225,60 @@ export async function scegliPortaEffimera() {
 
 // The pre-0.1.19 shell recorded its loopback port, but did not pin the Chromium origin.
 // Only the latest startup of this profile can identify the source of preferences.
-function ultimaPortaDalRegistro(file) {
-  let ultima = null;
+// `severo` (origine rotta): un registro che non si legge ferma l'avvio, salvo che uno più nuovo dica la porta.
+function ultimaPortaDalRegistro(file, severo = false) {
+  let ultima = null, guasto = null;
   for (const nome of [file + '.precedente', file]) {
     let contenuto;
     try {
       const stat = lstatSync(nome);
       if (!stat.isFile() || stat.size > 2_100_000) continue;
       contenuto = readFileSync(nome, 'utf8');
-    } catch { continue; }
+    } catch (error) { if (error?.code !== 'ENOENT') guasto = error; continue; }
     for (const riga of contenuto.split('\n')) {
       const match = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z) Servizio locale avviato: pid \d+, porta (\d+), generazione \d+\.$/u.exec(riga.trimEnd());
       if (!match) continue;
       const tempo = Date.parse(match[1]);
       const port = Number(match[2]);
       if (!Number.isFinite(tempo) || !portaValida(port)) continue;
-      if (!ultima || tempo >= ultima.tempo) ultima = { tempo, port };
+      if (!ultima || tempo >= ultima.tempo) { ultima = { tempo, port }; guasto = null; }
     }
   }
+  if (severo && guasto) throw new Error('Registro Desktop non leggibile (' + guasto.code + ').', { cause: guasto });
   return ultima?.port;
 }
 
-function leggiOrigine(file) {
-  let stat;
-  try { stat = lstatSync(file); }
-  catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
-  if (!stat.isFile() || stat.size > 256) throw new Error('File origine Desktop non valido.');
-  let record;
-  try { record = JSON.parse(readFileSync(file, 'utf8')); }
-  catch { throw new Error('File origine Desktop non valido.'); }
-  if (record?.version !== 1 || !portaValida(record.port)) throw new Error('Porta origine Desktop non valida.');
-  return record.port;
+// Copia di `mettiDaParte` (harness-ui/src/file-rotto.mjs): il guscio sta nell'asar e non vede `src`. Stesso nome, mai sopra un altro.
+function mettiDaParte(file) {
+  const base = file + '.rotto-' + new Date(Date.now()).toISOString().replace(/[:.]/gu, '-');
+  let accanto = base;
+  for (let n = 2; lstatSync(accanto, { throwIfNoEntry: false }); n += 1) accanto = base + '-' + n;
+  renameSync(file, accanto);
+  return accanto;
+}
+
+/*
+ * Riga 121 (22/12/2026): un'origine rotta (byte nulli dopo un crash, JSON troncato) impediva l'avvio per sempre. Si mette da parte e vale
+ * null: chi chiama riprende l'ultima porta del registro. Lo stesso per ciò che TALOS non ha scritto lì (oltre 256 byte, una cartella, un
+ * collegamento): il nome è suo, la rinomina sposta la voce senza aprirla né seguirla, e non si perde niente.
+ * Un file che non si LEGGE non è rotto: resta dov'è e l'avvio si ferma, perché un'altra porta nasconderebbe le preferenze.
+ */
+function leggiOrigine(file, registro) {
+  let testo = '';
+  try {
+    const stat = lstatSync(file);
+    if (stat.isFile() && stat.size <= 256) testo = readFileSync(file, 'utf8');
+  } catch (error) {
+    if (error?.code === 'ENOENT') return null;
+    throw new Error('File origine Desktop non leggibile (' + error?.code + ').', { cause: error });
+  }
+  let record = null;
+  try { record = JSON.parse(testo); } catch { /* rotto, qui sotto */ }
+  if (record?.version === 1 && portaValida(record.port)) return record.port;
+  ultimaPortaDalRegistro(join(dirname(file), 'registro.log'), true); // se si ferma qui, il prossimo avvio trova ancora l'origine rotta
+  const accanto = mettiDaParte(file);
+  registro?.('file origine Desktop rovinato: conservato come ' + basename(accanto));
+  return null;
 }
 
 function salvaOrigine(file, port, precedente) {
@@ -305,7 +363,7 @@ export async function scegliPortaPersistente(file, {
     throw erroreManuale('Porta Desktop non valida. Sono ammesse le porte da 1024 a 65535, esclusa la 4174.');
   }
   if (manuale && vietateHTTP.has(Number(portaManuale))) throw erroreManuale('Porta ' + Number(portaManuale) + ' bloccata dal browser.');
-  const pin = leggiOrigine(file);
+  const pin = leggiOrigine(file, registro);
   const vecchia = pin ?? ultimaPortaDalRegistro(join(dirname(file), 'registro.log'));
   let port = manuale ? Number(portaManuale) : vecchia;
   let motivo = 'scelta con TALOS_HARNESS_UI_PORT';

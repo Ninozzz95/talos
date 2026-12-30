@@ -135,8 +135,9 @@ test('⛔⛔ AL CONTRARIO — senza stop la coda SCORRE: il kernel la consegna, 
   const { sessionId, annunci } = await avvia(b);
   b.registro.accodaMessaggio(sessionId, 'e poi i test');
   assert.deepEqual(b.ultimo.input.codaMessaggiFn(), { testo: 'e poi i test', dallaPersona: true }) // richiesta CLI 15/10: la voce della persona arriva col suo segno;
-  assert.deepEqual(annunci.at(-1), { voci: [], inPausa: false });
-  assert.deepEqual(b.registro.statoCoda(sessionId), { ok: true, voci: [], inPausa: false });
+  const { revisione } = b.registro.statoCoda(sessionId); // riga 316, N1d: quale coda si sta guardando
+  assert.deepEqual(annunci.at(-1), { voci: [], inPausa: false, revisione });
+  assert.deepEqual(b.registro.statoCoda(sessionId), { ok: true, voci: [], inPausa: false, revisione });
 });
 
 test('⭐⭐ l’annuncio della coda è di SOLO TRASPORTO: arriva a chi ascolta, non entra negli eventi né sul disco come evento', async (t) => {
@@ -169,17 +170,18 @@ test('⭐⭐ «Togli» con l’id toglie QUEL messaggio — al contrario di prim
   assert.deepEqual(b.registro.statoCoda(sessionId).voci.map((v) => v.testo), ['secondo']);
 });
 
-test('⭐⭐ «Invia ora» a giro VIVO è una correzione: il messaggio lascia la coda ed entra come reindirizzamento', async (t) => {
+test('⭐⭐ «Invia ora» a giro VIVO è una correzione dello STESSO giro: il messaggio passa in testa e il nucleo lo legge, senza fermare niente', async (t) => {
   const b = banco();
   t.after(() => b.pulisci());
   const { sessionId } = await avvia(b);
-  const voce = b.registro.accodaMessaggio(sessionId, 'cambia strada: guarda il README').coda.voci[0];
-  const richieste = [];
-  b.registro.iscriviti(sessionId, (e) => { if (e.type === 'RunRedirectRequested') richieste.push(e); });
+  b.registro.accodaMessaggio(sessionId, 'un altro, prima');
+  const voce = b.registro.accodaMessaggio(sessionId, 'cambia strada: guarda il README').coda.voci[1];
   const esito = await b.registro.inviaDallaCoda(sessionId, voce.id);
   assert.equal(esito.modo, 'reindirizzato');
-  assert.deepEqual(esito.coda.voci, []);
-  assert.equal(richieste.at(-1).testo, 'cambia strada: guarda il README');
+  assert.deepEqual(esito.coda.voci.map((v) => [v.testo, v.urgente]), [['cambia strada: guarda il README', true], ['un altro, prima', undefined]]);
+  assert.equal(b.ultimo.input.segnaleStop.aborted, false, 'riga 316: il giro continua');
+  assert.equal(b.ultimo.input.codaMessaggiFn()?.testo, 'cambia strada: guarda il README');
+  assert.equal(b.giri.length, 1);
 });
 
 test('⛔⛔ AL CONTRARIO — se la porta rifiuta, il messaggio torna AL SUO POSTO (una parola della persona non si perde)', async (t) => {
@@ -209,7 +211,7 @@ test('⭐⭐ «Invia ora» a giro FERMO riprende la sessione con quel messaggio;
   assert.equal(b.giri.length, 2, 'un giro nuovo è partito');
   const ultimoMessaggio = b.ultimo.input.messaggiIniziali.at(-1);
   assert.equal(ultimoMessaggio.content, 'messaggio A', 'il giro nuovo parte DAL messaggio inviato');
-  assert.deepEqual(esito.coda, { voci: [{ id: esito.coda.voci[0].id, testo: 'messaggio B', immagini: 0 }], inPausa: true });
+  assert.deepEqual(esito.coda, { voci: [{ id: esito.coda.voci[0].id, testo: 'messaggio B', immagini: 0 }], inPausa: true, revisione: esito.coda.revisione });
   assert.equal(b.ultimo.input.codaMessaggiFn(), null, '⛔ B era fermo prima: resta fermo, non scivola in questo giro');
 
   b.registro.accodaMessaggio(sessionId, 'messaggio C');
@@ -243,5 +245,5 @@ test('⛔⛔ AL CONTRARIO — una coda svuotata prima del riavvio non torna', as
 
   const riaperto = banco({ cartellaStore: b.cartellaStore }).registro;
   await riaperto.ripristina();
-  assert.deepEqual(riaperto.statoCoda(sessionId), { ok: true, voci: [], inPausa: false });
+  assert.deepEqual(riaperto.statoCoda(sessionId), { ok: true, voci: [], inPausa: false, revisione: riaperto.statoCoda(sessionId).revisione });
 });

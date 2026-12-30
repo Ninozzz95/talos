@@ -130,6 +130,7 @@ test('CHAT01 sessione scelta, permessi non alterabili, senza sì nessun contesto
   assert.equal(sent[1],'ciao');
   assert.equal(sent[3].paginaBrowser,null);
   assert.equal(sent[3].dispositivoDelGiro,null);
+  assert.equal(sent[3].autore,'persona');
   assert.equal(sent[3].permessi,undefined);
   await chat.receive('stop',{});
   assert.equal(stopped,'a');

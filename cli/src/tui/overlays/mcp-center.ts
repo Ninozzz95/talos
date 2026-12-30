@@ -36,7 +36,7 @@ export function renderMcpCenterLines(model:McpCenterModel):string[]{
   const lines=[model.title,''];
   if(!model.rows.length)return[...lines,t('screen.mcp.empty'),'',t('screen.center.escQRefresh')];
   for(const [index,row] of model.rows.entries()){
-    lines.push((index===model.selected?'›':' ')+' '+shown(row.id)+' · '+row.health.state+' · '+(row.trust.trusted?'trusted':row.trust.state));
+    lines.push((index===model.selected?'›':' ')+' '+shown(row.id)+' · '+row.health.state+(row.health.state==='discarded'?'':' · '+(row.trust.trusted?'trusted':row.trust.state)));
   }
   const row=selectedMcpServer(model);if(!row)return lines;
   const capability=row.capabilities
@@ -52,6 +52,8 @@ export function renderMcpCenterLines(model:McpCenterModel):string[]{
   lines.push(
     '',
     'Selected: '+shown(row.id),
+    /* a row that is left out has an address and no transport */
+    ...(row.launch?.address?[t('screen.mcp.address',{address:shown(row.launch.address),transport:row.launch.transport?t(`screen.mcp.transport.${row.launch.transport}`):t('panel.capability.leftOut')})]:[]),
     'Health: '+row.health.state+(row.health.latencyMs!==null?' · '+row.health.latencyMs+' ms':'')+(row.health.phase?' · '+shown(row.health.phase):'')+(row.health.message?' · '+shown(row.health.message):''),
     'Trust: project '+yesNo(row.trust.projectTrusted)+' · resource '+row.trust.state+(row.trust.changed?' · fingerprint changed':''),
     'Fingerprint current: '+shortFingerprint(row.trust.currentFingerprint),

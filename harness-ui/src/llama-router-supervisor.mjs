@@ -171,7 +171,7 @@ const icaclsDiSistema = (args) => execFileSync(win32.join(radiceDiSistema(proces
  * Best effort like Atomic: without icacls the file keeps the folder's ACL, as before. @returns {boolean} true when the ACL is ours only.
  */
 export function scriviChiaveProtetta(percorso, testo, { piattaforma = process.platform, utente = () => userInfo().username,
-  eseguiIcacls = icaclsDiSistema, leggi = readFileSync } = {}) {
+  eseguiIcacls = icaclsDiSistema, leggi = readFileSync, scrivi = writeFileSync, rinomina = renameSync } = {}) {
   mkdirSync(dirname(percorso), { recursive: true });
   const temporaneo = `${percorso}.${process.pid}.tmp`;
   writeFileSync(temporaneo, '', { mode: 0o600 });
@@ -184,8 +184,13 @@ export function scriviChiaveProtetta(percorso, testo, { piattaforma = process.pl
       try { leggi(temporaneo); } catch { protetto = false; try { eseguiIcacls([temporaneo, '/reset']); } catch { /* the write below says it */ } }
     }
   }
-  writeFileSync(temporaneo, testo, 'utf8');
-  renameSync(temporaneo, percorso);
+  try {
+    scrivi(temporaneo, testo, 'utf8');
+    rinomina(temporaneo, percorso);
+  } catch (errore) { // row 138: a save that falls never leaves the key behind in the temporary file
+    try { rmSync(temporaneo, { force: true }); } catch { /* the error of the save is the one that counts */ }
+    throw errore;
+  }
   return protetto;
 }
 

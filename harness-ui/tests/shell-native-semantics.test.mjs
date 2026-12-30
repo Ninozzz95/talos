@@ -83,8 +83,8 @@ test('SHELL09-TIMEOUT-WINDOWS: the System32 utility retains exit1 and diagnostic
   assert.ok(r.output.content.trim().length > 'exit 1'.length,'Windows redirected-input diagnostic stays visible');
 });
 const pipeline = "$values = 'first', 'second'; $values | Select-Object -First 1";
+// d0dee41e0 (16/12): every -EncodedCommand asks one card, the floor cannot read what it runs
 test('SHELL09-ENCODED: supported UTF-16LE encoding preserves PowerShell variables and pipelines', windows, async t => {
-  // One card, asked and approved: since 3032f7f4b code hidden in an encoded command always asks, whatever it contains.
   const r = await compare(t, encoded(pipeline), 0, undefined, 1);
   assert.match(r.output.content, /first/);
   assert.doesNotMatch(r.output.content, /second/);

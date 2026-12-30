@@ -83,7 +83,7 @@ test('R26-04 il lavoro della PERSONA: git stash non parte, anche in Accesso pien
   const { c, git } = repository(t);
   writeFileSync(join(c, 'a.txt'), 'uno\nmodifica della persona\n');
   const esito = await giro(c, [[chiama('s', 'shell', { comando: 'git stash' })]]);
-  assert.match(esito('s'), /^REFUSED\. Nothing was run: `git stash` would set aside \(stash\) changes you did not make in this session — 1 file\(s\) the person changed and has not committed: a\.txt\./u);
+  assert.match(esito('s'), /^REFUSED\. Nothing was run: `git stash` would set aside \(stash\) changes you did not make in this session — 1 file\(s\) with uncommitted changes by the person or by a command: a\.txt\./u);
   /* owner 29/10/2026 sera, «al modello l'alternativa pronta»: il comando già scritto col file vero, non uno schema da riempire */
   assert.match(esito('s'), /`git show "HEAD:a\.txt"`/u);
   assert.match(esito('s'), /`git worktree add "[^"`]+talos-committed[^"`]*" HEAD`/u);

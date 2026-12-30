@@ -1,5 +1,6 @@
 import {readdir,rm,stat} from 'node:fs/promises';
 import {realpathTolerant as realpath} from '../security/real-path.ts';
+import {t} from '../i18n/index.ts';
 import {join} from 'node:path';
 import type {CliPaths} from '../paths.ts';
 import {normalizeProjectRoot} from '../paths.ts';
@@ -121,7 +122,7 @@ export function createHookFacade(input:HookFacadeInput,deps:HookFacadeDependenci
     if(!hook.hash)fail('HOOK_COMPATIBILITY_HASH_MISSING');
     const root=await compatibilityRoot();
     await rm(join(root,hookId(hook.id)+'.json'),{force:true});
-    await(await registry()).fidaHook({cartellaTrust:root,hookId:hook.id,hash:hook.hash});
+    await(await registry()).fidaHook({cartellaTrust:root,hookId:hook.id,hash:hook.hash,cartella:input.projectRoot});
   }
   const untrustCompatibility=deps.untrustCompatibility??defaultUntrustCompatibility;
   const trustCompatibility=deps.trustCompatibility??defaultTrustCompatibility;
@@ -239,8 +240,17 @@ export function createHookFacade(input:HookFacadeInput,deps:HookFacadeDependenci
       const shellOperators=hookShellOperators(hook.comando);
       return{realProcess:true,syntheticEvent:true,eventType,action:action??null,result:safeResult(result,secrets),...(shellOperators.length?{shellOperators}:{})};
     },
-    async trust(id:string){
-      const hook=await target(id);const reviewed=await authority.inspect();await assertLoadedFingerprint(hook,reviewed);
+    /** what the person reads before the yes: the whole command, when it runs, and its fingerprint */
+    async forConsent(id:string){
+      const hook=await target(id);const row=await assertLoadedFingerprint(hook,await authority.inspect());
+      const operators=hookShellOperators(hook.comando);
+      return{id:hook.id,what:redactor.text(hook.comando),fingerprint:row.currentFingerprint!,
+        notes:[t('screen.trustAsk.events',{events:hook.eventi.join(', ')}),...(operators.length?[t('screen.hooks.shellSyntax',{operators:operators.join(' ')})]:[])]};
+    },
+    /* `shown` is the fingerprint the person was looking at; a yes to anything else is refused before any trust file is written. */
+    async trust(id:string,shown:string|null|undefined){
+      const hook=await target(id);const reviewed=await authority.inspect();const row=await assertLoadedFingerprint(hook,reviewed);
+      if(!shown||shown!==row.currentFingerprint)fail('HOOK_CHANGED');
       const result=await authority.trustScope({kind:'hook',id:hook.id},{expected:reviewed});
       await trustCompatibility(hook);
       const shellOperators=hookShellOperators(hook.comando);

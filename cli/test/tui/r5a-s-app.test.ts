@@ -2,21 +2,24 @@
  * R5a lane S — the real app at 60 and 120 columns (common brief: "frames … or pure view tests at 60 and 120 columns").
  *   S1/S9  the status row is the last row (`model … · ctx ? · cost ?` while lane R's stubs answer null, E1); the header names
  *          the folder once, no `interactive`, no `session <uuid>` row, no idle row above the composer (review D-14);
- *   S5     while a turn runs the strip says what Enter does; Enter queues (default), steers or interrupts by `/busy`; the
- *          first time a one-time tip; a session command typed during a turn is queued with a line saying so (Q-R5-7/8);
+ *   S5     while a turn runs the strip says what Enter does; Enter queues or interrupts by `/busy`, which also says when
+ *          a queued message is read (row 316: the PC's setting); the first time a one-time tip; a session command typed during a turn is queued with a line saying so (Q-R5-7/8);
  *   S8     a hidden reasoning block leaves "Thought for N s · Ctrl+T shows"; Ctrl+T shows all and is remembered (Q-R5-9);
  *   S1     `/usage` runs and says what nobody knows (Q-R5-8, E1).
  * Hermetic: APPDATA/LOCALAPPDATA point at a temp folder for the whole file (r1-layout-fixture.ts hermeticProfile).
  */
 import assert from 'node:assert/strict';
-import {readFile,rm} from 'node:fs/promises';
-import {join} from 'node:path';
+import {mkdir,readFile,rm,writeFile} from 'node:fs/promises';
+import {dirname,join} from 'node:path';
 import test,{after} from 'node:test';
+import {desktopDataFolder,MESSAGE_DURING_RUN_FILE} from '../../src/runtime/message-during-run.ts';
 import {frameRowsFor} from '../../src/tui/components/terminal-shell.ts';
 import {brokenBorders,hermeticProfile,sleep,type Screen} from './r1-layout-fixture.ts';
 import {mountR5a,type R5aApp} from './r5a-s-fixture.ts';
 
 const env=hermeticProfile();after(()=>env.restore());
+/* row 316 (T4): the PC's data folder comes from the temp APPDATA, never from the shell that runs the tests */
+delete process.env.TALOS_DESKTOP_DATA_DIR;delete process.env.TALOS_DESKTOP_PROFILE;
 const SIZES=[{cols:60,rows:30},{cols:120,rows:40}] as const;
 const HISTORY=[
   {type:'run.started',data:{runId:'r0'}},
@@ -69,7 +72,7 @@ for(const size of SIZES){
       /* FE-048 (owner 01/11, «Fascia sopra il prompt»): the queued message waits in the band above the composer */
       s=await app.waitFor('the queued prompt',x=>/1 queued · goes in when the turn ends/u.test(x.text)&&/› follow up/u.test(x.text));
       assert.doesNotMatch(s.text,/queue · 1 pending/u,'no queue line under the composer');
-      assert.match(s.text.replace(/\s+/gu,' '),/Tip: while TALOS works, Enter queues your message until the turn ends; Alt\+S steers, Esc interrupts, \/busy changes it\./u,dump(s));
+      assert.match(s.text.replace(/\s+/gu,' '),/Tip: while TALOS works, your message is read as soon as the current step ends; Alt\+S steers, Esc interrupts, \/busy changes it\./u,dump(s));
       assert.deepEqual(app.calls,[],'nothing was sent while the turn runs');
       /* F-Q2 (owner 03/10): /model acts at once; a session command such as /compact still waits for the turn end */
       await app.type('/compact');app.press('\r');
@@ -84,19 +87,26 @@ for(const size of SIZES){
     });
   });
 
-  test(`S5 at ${size.cols}: /busy steer is remembered; Enter then steers; interrupt mode stops the turn and sends`,async()=>{
+  test(`S5 at ${size.cols}: /busy end is written where the PC reads it; Enter still queues; interrupt mode stops the turn and sends`,async()=>{
+    /* row 316 (T4): the choice is the PC's file, here in the temp profile; nothing of the real one may be reached */
+    const folder=desktopDataFolder({configRoot:env.paths.configRoot})!;assert.ok(folder.startsWith(env.root),`the data folder is the test's: ${folder}`);
+    const file=join(folder,MESSAGE_DURING_RUN_FILE);await rm(file,{force:true});
     await withApp(size,{history:HISTORY},async app=>{
-      await app.type('/busy steer');app.press('\r');
-      await app.waitFor('the busy choice',x=>x.text.includes('Busy input set to steer'));
-      /* the line is shown before the asynchronous save ends (ui-preferences.ts): wait for the file, up to 3 s — read at once
-         it failed 2 runs in ~6 (27/09) */
-      let saved:unknown;for(const until=Date.now()+3_000;Date.now()<until;await new Promise(resolve=>setTimeout(resolve,50))){saved=(await userConfig()).ui?.busyInput;if(saved==='steer')break;}
-      assert.equal(saved,'steer');
+      await app.settle();await assert.rejects(readFile(file,'utf8'),{code:'ENOENT'},'no choice, no file');
+      await app.type('/busy end');app.press('\r');
+      await app.waitFor('the busy choice',x=>x.text.includes('Busy input set to end'));
+      assert.equal(JSON.parse(await readFile(file,'utf8')).messageDuringRun,'fine','the sentence comes after the file');
+      /* the terminal's own preference is saved after the line is shown (ui-preferences.ts): wait for the file, up to 3 s — read at
+         once it failed 2 runs in ~6 (27/09) */
+      let saved:unknown;for(const until=Date.now()+3_000;Date.now()<until;await new Promise(resolve=>setTimeout(resolve,50))){saved=(await userConfig()).ui?.busyInput;if(saved==='queue')break;}
+      assert.equal(saved,'queue');
       app.emit('run.started',{runId:'r1'});
-      await app.waitFor('the steer line',x=>x.text.includes('Type to steer the turn · esc to stop'));
+      await app.waitFor('the busy line',x=>x.text.includes('Type to queue a message · esc to stop'));
       await app.type('go left');app.press('\r');
-      await app.waitFor('the steer call',()=>app.calls.includes('steer go left'));
+      await app.waitFor('the queued message',x=>/1 queued/u.test(x.text)&&/› go left/u.test(x.text));
+      assert.deepEqual(app.calls,[],'nothing was sent nor steered');
     });
+    await rm(file,{force:true});
     await withApp(size,{history:HISTORY,props:{busyInput:'interrupt'}},async app=>{
       app.emit('run.started',{runId:'r1'});
       await app.waitFor('the interrupt line',x=>x.text.includes('Type to stop the turn and send'));
@@ -105,6 +115,23 @@ for(const size of SIZES){
       app.emit('run.cancelled',{runId:'r1'});
       await app.waitFor('the new prompt sent',()=>app.calls.includes('resume do this instead'));
     });
+  });
+
+  test(`S5 at ${size.cols}: a /busy choice that could not be saved says so and changes nothing: Enter still interrupts`,async()=>{
+    const folder=desktopDataFolder({configRoot:env.paths.configRoot})!;assert.ok(folder.startsWith(env.root),`the data folder is the test's: ${folder}`);
+    /* a file stands where the PC's folder should be: nothing can be written inside it */
+    await rm(folder,{recursive:true,force:true});await mkdir(dirname(folder),{recursive:true});await writeFile(folder,'not a folder');
+    try{
+      await withApp(size,{history:HISTORY,props:{busyInput:'interrupt'}},async app=>{
+        await app.settle();await app.type('/busy end');app.press('\r');
+        const s=await app.waitFor('the answer to /busy',x=>/Not saved:|Busy input set to/u.test(x.text));
+        assert.match(s.text.replace(/\s+/gu,' '),/Not saved: your choice is back where it was\. Try again\./u,dump(s));
+        assert.doesNotMatch(s.text,/Busy input set to/u);
+        app.emit('run.started',{runId:'r1'});
+        await app.waitFor('the interrupt line, unchanged',x=>x.text.includes('Type to stop the turn and send'));
+        assert.equal((await userConfig()).ui?.busyInput,undefined,'the terminal\'s own preference is not rewritten either');
+      });
+    }finally{await rm(folder,{force:true});}
   });
 
   test(`S8 at ${size.cols}: a hidden reasoning block leaves one dim line; Ctrl+T shows all and the choice is remembered`,async()=>{

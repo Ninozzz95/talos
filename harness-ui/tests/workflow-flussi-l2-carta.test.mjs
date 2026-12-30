@@ -15,6 +15,7 @@ import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
 import { CARTA_SEMPRE, talosLavora } from '../src/kernel/talosHarness.mjs';
 import { chiaveSempreFlusso, sempreCopreFlusso } from '../src/workflow/flussi-sempre.mjs';
 import { improntaProgramma } from '../src/workflow/flussi-prova.mjs';
+import { FLUSSI_PER_IL_NUCLEO } from '../src/workflow/flussi-per-il-nucleo.mjs';
 
 const TASK = { consegna: 'lancia il programma delle tre letture' };
 const CONCLUSO = { role: 'assistant', content: 'fatto', tool_calls: [] };
@@ -68,7 +69,7 @@ function carte(consensi, risposta = 'si') {
 async function lancia({ cartella, consensi, ospiteFn, chiediFn, argomenti = {}, opzioni = {} }) {
   const r = rete(chiama({ programma: PROGRAMMA, ...argomenti }), CONCLUSO);
   await talosLavora({ cartella, task: TASK, modello: 'm', chiave: 'k', fetchDiRete: r.fetch, strumentiEstesi: ['workflow_run', 'workflow_guide'],
-    onFlussoFn: ospiteFn, chiediApprovazioneFn: chiediFn, consensiSessione: consensi, ...opzioni });
+    flussiFn: FLUSSI_PER_IL_NUCLEO, onFlussoFn: ospiteFn, chiediApprovazioneFn: chiediFn, consensiSessione: consensi, ...opzioni });
   return r;
 }
 
@@ -93,7 +94,7 @@ test('FL2-D-01 — condizione 3: giro a secco, UNA carta con fasi, agenti min/ma
   const r = rete(chiama({ programma: CICLO }), CONCLUSO);
   const inizio = Date.now();
   await talosLavora({ cartella, task: TASK, modello: 'm', chiave: 'k', fetchDiRete: r.fetch, strumentiEstesi: ['workflow_run', 'workflow_guide'],
-    onFlussoFn: o2.fn, chiediApprovazioneFn: c2.fn, consensiSessione: consensi });
+    flussiFn: FLUSSI_PER_IL_NUCLEO, onFlussoFn: o2.fn, chiediApprovazioneFn: c2.fn, consensiSessione: consensi });
   assert.ok(Date.now() - inizio < 30_000, 'the endless loop never holds the server');
   assert.match(esitoDelTool(r), /^REFUSED\. The dry run stopped the program \[[A-Z_]+\]/u);
   assert.equal(c2.viste.length, 0, 'no card');
@@ -116,7 +117,7 @@ test('FL2-D-02 — condizione 1: «sempre» = impronta + cartella + tetti; un by
 
   const r1 = rete(chiama({ programma: `${PROGRAMMA} ` }), CONCLUSO);
   await talosLavora({ cartella, task: TASK, modello: 'm', chiave: 'k', fetchDiRete: r1.fetch, strumentiEstesi: ['workflow_run'],
-    onFlussoFn: o.fn, chiediApprovazioneFn: c.fn, consensiSessione: consensi });
+    flussiFn: FLUSSI_PER_IL_NUCLEO, onFlussoFn: o.fn, chiediApprovazioneFn: c.fn, consensiSessione: consensi });
   assert.equal(c.viste.length, 1, 'one byte changed: the card comes back');
 
   await lancia({ cartella: nuovaCartella(t), consensi, ospiteFn: o.fn, chiediFn: c.fn });

@@ -3,7 +3,7 @@
  *   (PC, CLI, telefono): `preparaSegnalazione` prende ciò che la persona ha scelto e restituisce l anteprima, l indirizzo di GitHub e il
  *   file. NON apre niente, NON scrive file, NON usa la rete: lo fa l ospite (PC `apriIndirizzo`, CLI `openInBrowser`, telefono
  *   `openTalosLinkOnce(url, 'system_browser')`), che prima di aprire ricontrolla l indirizzo con `indirizzoAmmesso`.
- * ⛔ JS puro: nessun import di node:, del DOM o della rete. Importa solo `forme-di-segreto.mjs` (che non ha import). CLI e telefono non
+ * ⛔ JS puro: nessun import di node:, del DOM o della rete. Importa solo `forme-di-segreto.mjs` (che importa solo `segreti-viste.mjs`, senza import). CLI e telefono non
  *   importano harness-ui/src: avranno una copia GENERATA con la prova d impronta (lotto N1). Chi cambia questo file rigenera le copie.
  * La segnalazione su GitHub è PUBBLICA. Ordine fisso del mascheramento su OGNI campo (titolo, descrizione, diagnostica, ogni messaggio):
  *   0. testo invisibile e caratteri di controllo tolti PRIMA di tutto (cura 1, pezzo 3: prima si toglievano per ultimi);
@@ -15,7 +15,7 @@
  * Concorrenti: Gemini CLI apre un URL che le impostazioni possono sovrascrivere (bugCommand.ts:107-108) e senza mascheramento; qui base e
  *   modelli sono costanti congelate. Claude Code e Codex caricano sui loro server; qui niente parte: la persona invia col suo account.
  */
-import { oscuraFormeDiSegreto, formaDiSegretoNelTesto, FORME_DI_SEGRETO, SEGRETO_OSCURATO } from './forme-di-segreto.mjs';
+import { conIPercorsiInteri, oscuraFormeDiSegreto, formaDiSegretoNelTesto, FORME_DI_SEGRETO, SEGRETO_OSCURATO } from './forme-di-segreto.mjs';
 
 export const PRODOTTI = Object.freeze(['desktop', 'cli', 'mobile']);
 export const TIPI_DI_SEGNALAZIONE = Object.freeze(['bug', 'wrong_answer', 'idea']);
@@ -246,6 +246,7 @@ export function ripulisciTestoComune(testo, { nomi, percorsi = false, conta = ()
   const conto = (con) => (...a) => { conta(1); return typeof con === 'function' ? con(...a) : con; };
   fuori = fuori.replace(CASA, conto('~'));
   fuori = fuori.replace(ONEDRIVE, conto((_, p) => `${p}[org]`));
+  if (!percorsi) fuori = conIPercorsiInteri(testo.replace(CASA, '~').replace(ONEDRIVE, '$1[org]'), fuori, PERCORSI, '[path]');
   if (percorsi) fuori = fuori.replace(RADICE_UNC, conto('[path]'));
   if (!percorsi) for (const forma of PERCORSI) fuori = fuori.replace(forma, conto('[path]'));
   fuori = fuori.replace(EMAIL, conto('[email]'));

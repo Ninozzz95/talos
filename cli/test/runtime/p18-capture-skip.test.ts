@@ -4,11 +4,12 @@
  * change, and the archive must end up the same.
  */
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
 import {withArchivableCapture} from '../../src/runtime/context-archive.ts';
+import {removeTemp,withCleanup} from '../support/remove-temp.ts';
 
 const ROOT=new URL('../../../',import.meta.url);
 const mod=(path:string)=>import(new URL(path,ROOT).href);
@@ -65,17 +66,17 @@ async function realService(){
   const profile={provider:'ollama',model:'fake',windowTokens:65_536,responseReserve:4_096};
   const engine=createContextEngine({store,model:{resolveModel:()=>profile,summarize:async()=>{throw new Error('no summary in this test');}},tokenCounter:{countPreparedContext:async()=>({inputTokens:10,method:'heuristic'})}});
   const service=createDesktopContextService({engine,store,readSession:async()=>({sessionId:'s1'}),isSessionEnabled:async()=>true,resolveSessionModel:async()=>profile});
-  return{service,store,close:async()=>{try{await store.close?.();}catch{}rmSync(dir,{recursive:true,force:true});}};
+  return{service,store,close:()=>withCleanup<void>(()=>store.close(),()=>removeTemp(dir))};
 }
 
 test('P18: on the real service the archive after three tool turns is the whole history, message by message',async()=>{
   const {service,store,close}=await realService();
-  try{
+  await withCleanup(async()=>{
     const hooks:any=withArchivableCapture(await service.createKernelHooks({sessionId:'s1',runId:'r1'}));
     const history:any[]=[sys];
     for(const turn of [1,2,3])await toolTurn(hooks,history,turn);
     const records:any[]=await store.readOriginals({sessionId:'s1',afterSequence:0,limit:1000});
     assert.equal(records.length,history.length,'every message archived once');
     assert.deepEqual(records.map(r=>r.message),history);
-  }finally{await close();}
+  },close);
 });

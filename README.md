@@ -29,8 +29,8 @@
 | | **TALOS Desktop** (PC) | **TALOS CLI** (terminal) | **TALOS Mobile** (phone) |
 |---|---|---|---|
 | What it is | A Windows app for coding and everyday work: chat, terminal, review, browser, notes, library | A coding agent in your terminal: it reads, edits and runs code in your project | A personal agent for Android that reasons, remembers, researches and acts on the device; it also has a coding agent, Code |
-| Latest release | **0.2.9** (22 December 2026) | **0.7.3** (12 December 2026) | **0.1.54** (23 December 2026) |
-| Where to get it | [Release `desktop-v0.2.9`](https://github.com/Ninozzz95/talos/releases/tag/desktop-v0.2.9) | npm package [`talos-code`](https://www.npmjs.com/package/talos-code), command `talos` ([release `talos-cli-v0.7.3`](https://github.com/Ninozzz95/talos/releases/tag/talos-cli-v0.7.3)) | [Release `mobile-v0.1.54`](https://github.com/Ninozzz95/talos/releases/tag/mobile-v0.1.54) |
+| Latest release | **0.2.10** (30 December 2026) | **0.7.3** (12 December 2026) | **0.1.54** (23 December 2026) |
+| Where to get it | [Release `desktop-v0.2.10`](https://github.com/Ninozzz95/talos/releases/tag/desktop-v0.2.10) | npm package [`talos-code`](https://www.npmjs.com/package/talos-code), command `talos` ([release `talos-cli-v0.7.3`](https://github.com/Ninozzz95/talos/releases/tag/talos-cli-v0.7.3)) | [Release `mobile-v0.1.54`](https://github.com/Ninozzz95/talos/releases/tag/mobile-v0.1.54) |
 | Runs on | Windows 11 x64 (Windows 10 1809 or later declared, not yet tested); Node.js is included | Node.js 24 (24.18 or later in the 24 line); tested on Windows 11 x64 only | Android 8.0 or later, `arm64-v8a` |
 | Models | The provider you choose, or a local GGUF model | OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter and 19 more cloud providers; Ollama, LM Studio and llama.cpp locally, with no key | A GGUF model on the device, or the cloud model you choose |
 | What changed | [Desktop changelog](harness-ui/desktop/CHANGELOG.md) | [CLI changelog](cli/CHANGELOG.md) | [Mobile changelog](CHANGELOG.md) |
@@ -101,32 +101,51 @@ each, and where the result can be observed, success depends on what actually hap
 
 Each release lists what it still does not do in its notes. The main ones today:
 
-- **PC 0.2.9.** Windows only. Shell checks cannot predict every change a program makes. Expand long lines on approval
-  cards before approving. A password in double quotes next to a variable can be visible in full. The unsigned installer
-  may trigger a SmartScreen warning. Computer use is a preview, off by default. Esc may be unavailable during startup.
-  You can enable it in Settings → Tools. With two TALOS windows on the same chat, some secondary
-  settings of that chat may not be saved (your messages and the answers are saved). TALOS now picks tools by itself, so
-  it may create a document or a picture you did not ask for (the usual permissions still apply); start TALOS with
-  `TALOS_STRUMENTI_DA_SOLI=0` to turn this off. A save into a folder blocked for a remote device is refused only after
-  the approval step, so in Ask mode you may first see a card for it. Dictation does not work yet on the PC.
+- **PC 0.2.10.** Windows only. Shell checks cannot predict every change a program makes. Expand long lines on approval
+  cards before approving. On the card for a secret file such as `.env`, a password in double quotes next to a variable can be
+  visible in full. The unsigned installer may trigger a SmartScreen warning. Computer use is a preview, off by default; you
+  can enable it in Settings → Agent tools and permissions. While it starts, Esc may not work for some seconds: TALOS waits for it before it touches
+  the screen, and the Stop button works. With two TALOS windows on the same chat, some secondary settings of that chat may not
+  be saved (your messages and the answers are saved). TALOS picks tools by itself, so it may create a document or a picture you
+  did not ask for (the usual permissions still apply); start TALOS with `TALOS_STRUMENTI_DA_SOLI=0` to turn this off. A
+  document or picture that would be saved into a folder blocked for a remote device is refused only after the approval step, so
+  in Ask mode you may first see a card for it. Dictation does not work yet on the PC, but pressing the microphone button can
+  still start the speech recognition of the built-in browser engine, which may send your voice to Google (see
+  [PRIVACY.md](PRIVACY.md)). Secrets in tool results are covered on the screen only, in the common forms, not every one;
+  download, export and copying the transcript keep the full text. Commits made in WSL carry your Windows name only with
+  git 2.32 or later in the distribution, and not with `sudo git`. When Windows shuts down, a very slow disk can take longer
+  than the time Windows gives. Remote connectors that need a sign-in or a key are not supported yet.
+  - Blocks with a currency need this version: an older phone or computer shows their text instead of drawing them. Copy and
+    CSV give the number without the currency.
+  - A tool call that a model writes as text at the end of its answer is shown as a permission card. TALOS does not recognise a
+    copy of someone else's call when it is encoded in base64, written with look-alike letters or paraphrased: read the card,
+    which shows the whole call. If the same kind of call is already quoted in the conversation, a real call written as text
+    also stays text. An answer that is not streamed and is cut by its length stays text. After a written call longer than
+    64 KB, the rest of the answer is not shown.
+  - When you send two messages quickly from two windows, with different texts, TALOS may link a run to the message that has
+    waited longer.
+  - The total under the chat includes a finished sub-agent after a few seconds, at the next reading of the list. The galaxy,
+    the sky and the tree of agents show each agent's own usage only. If TALOS is closed by force at the exact moment you delete
+    a sub-agent, the usage of that sub-agent can be missing from the total.
 - **CLI 0.7.3.** Only Windows 11 x64 is tested; macOS and Linux are not tested yet. The permission check reads a command
   as it is written; it is not a sandbox, and `bypassPermissions` should run only inside an isolation boundary you control:
   a program that writes a secret file or git hooks by itself is not seen. Context compaction with a local Ollama model is
-  not yet verified end to end.
-- **Phone 0.1.54.** The fixes of this version are in Code; the Chat still runs on its own engine, with its own checks.
-  The Assistant and the folder trust of the PC app are not on the device. If the keyboard is open when a permission card
-  appears, the card can scroll out of view and show only its buttons: close the keyboard and read the whole card before
-  you choose. The new card for tools of connectors, plugins and Tool Forge is tested in the code, not yet live on a device.
-  In Code, keys and passwords in the results of tools are covered on the screen only. The cover knows the common forms,
-  not every secret: the result of reading an ordinary file can still show a short password, a password made only of
-  letters, the password of a `curl -u` command and an `Authorization: Basic` header. The exported session file keeps the
-  results as they were. The PC app does not cover the results of tools yet.
-- **Privacy policy.** [PRIVACY.md](PRIVACY.md) covers the PC app only; the phone app and the CLI are not covered yet.
+  not yet verified end to end. A local provider that answers 401/403 without needing a key can be set aside as if its key
+  were wrong.
+- **Phone 0.1.54.** The fixes of this version are in Code; the Chat still runs on its own engine, with its own checks and
+  its own list of cloud providers: the new ones are in Code only. The Assistant and the folder trust of the PC app are not on
+  the device. If the keyboard is open when a permission card appears, the card can scroll out of view and show only its
+  buttons: close the keyboard and read the whole card before you choose. The new card for tools of connectors, plugins and
+  Tool Forge is tested in the code, not yet live on a device. In Code, keys and passwords in the results of tools are covered
+  on the screen only. The cover knows the common forms, not every secret: the result of reading an ordinary file can still
+  show a short password, a password made only of letters, the password of a `curl -u` command and an `Authorization: Basic`
+  header. The exported session file keeps the results as they were.
+- **Privacy policy.** [PRIVACY.md](PRIVACY.md) covers the PC app, the CLI and the Android app.
 
 ## Install
 
 **PC** — download `TALOS-Setup-<version>.exe` from the
-[latest desktop release](https://github.com/Ninozzz95/talos/releases/tag/desktop-v0.2.9) (all releases: tags `desktop-v*`
+[latest desktop release](https://github.com/Ninozzz95/talos/releases/tag/desktop-v0.2.10) (all releases: tags `desktop-v*`
 on [Releases](https://github.com/Ninozzz95/talos/releases)), or extract the complete `TALOS-<version>-win.zip` and open
 `TALOS.exe`. Compare the files with `SHA256SUMS.txt` attached to the release:
 
@@ -163,7 +182,7 @@ gh attestation verify TALOS-<version>.apk --repo Ninozzz95/talos
 
 No telemetry.
 
-On its own, TALOS Desktop goes online only to check for updates on GitHub and, once the user picks an OpenRouter model, adds its key or turns it on (it is off by default, and an administrator setting can keep it off for the whole computer), to read OpenRouter's public model list; everything else happens because the user chose it.
+On its own, TALOS Desktop goes online only in the cases listed in [PRIVACY.md](PRIVACY.md) under "What TALOS sends on its own": update checks on GitHub, OpenRouter's public model data, a cloud agent the model hands a task to, and the first connection to the provider of the cloud model you picked. Everything else happens because the user chose it.
 
 The CLI sends your prompts and the files it reads only to the provider you chose; besides that, it reads the public model
 catalogue at models.dev and, once you add an OpenRouter key or pick an OpenRouter model, OpenRouter's public model list
@@ -174,7 +193,7 @@ catalogue at models.dev and, once you add an OpenRouter key or pick an OpenRoute
 - Not signed yet: TALOS Desktop releases are published as unsigned files today. Once code signing is in place, the files that will be signed are the Windows release binaries of TALOS Desktop built by this repository's release workflow (the app executable, the installer and the uninstaller). Third-party binaries shipped unchanged will keep their upstream state.
 - Committers and reviewers: [Ninozzz95](https://github.com/Ninozzz95) (single maintainer)
 - Approvers: [Ninozzz95](https://github.com/Ninozzz95); every signing request will be approved manually.
-- Privacy policy: [PRIVACY.md](PRIVACY.md), for the PC app only; the phone app and the CLI are not covered yet.
+- Privacy policy: [PRIVACY.md](PRIVACY.md), for the PC app, the CLI and the Android app.
 
 ## Repository map
 

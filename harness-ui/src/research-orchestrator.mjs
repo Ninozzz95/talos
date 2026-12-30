@@ -1975,7 +1975,7 @@ export function creaResearchOrchestrator({
     try { await scriviPianoFn({ cartella, id, piano }); } catch { /* come il giornale: il piano su disco è una prova, non una condizione per lavorare. */ }
     await registra(cartella, id, { kind: 'plan_approved', branches: piano, auto: true });
     const costo = await costoDetto(piano, modello);
-    avviaESeguiFn({
+    avviaESeguiFn({ guidaDellaNascita: 'eredita',
       /* ⭐ PO-26 — la sessione lavora nel PROGETTO; i suoi file (`cartella`) stanno nella cartella dati. Senza
          `cartellaLavoro` le due coincidono, come prima. */
       sessionId: id, cartella: cartellaLavoro ?? cartella, taskId: 'ricerca',

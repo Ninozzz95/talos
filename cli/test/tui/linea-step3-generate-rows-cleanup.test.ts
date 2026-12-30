@@ -8,17 +8,18 @@
  */
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync,readdirSync,rmSync} from 'node:fs';
+import {mkdtempSync,readdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import {removeTemp} from '../support/remove-temp.ts';
 
 const REPO=path.resolve(import.meta.dirname,'..','..','..');
 const GENERATOR=path.resolve(import.meta.dirname,'..','fixtures','kernel-compaction','generate-rows.mjs');
 
 test('LINEA-3 v1610: the kernel rows generator leaves no folder of its own in TEMP',{timeout:240_000},t=>{
   const temp=mkdtempSync(path.join(tmpdir(),'linea3-generator-'));
-  t.after(()=>rmSync(temp,{recursive:true,force:true,maxRetries:10,retryDelay:50}));
+  t.after(()=>removeTemp(temp));
   const out=path.join(temp,'rows.json');
   const {NODE_TEST_CONTEXT:_context,...environment}=process.env;
   const child=spawnSync(process.execPath,[GENERATOR,REPO,out,'adopted-after-refusal-cap-8k'],{cwd:REPO,encoding:'utf8',timeout:200_000,

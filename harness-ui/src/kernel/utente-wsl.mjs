@@ -23,6 +23,11 @@ export const SCRIPT_FATTI_WSL = [
     "awk '$2 ~ /^\\/mnt\\/[a-z]$/ {print \"montaggio=\" $2 \" \" $4}' /proc/mounts",
 ].join('\n')
 
+/* F009 — i fatti di ogni distro, per 5 minuti (`fattiWsl` del kernel). Riga 9 (owner 19/12/2026): «Ricontrolla adesso» li
+   svuota per una distro, così dopo «Crea utente» la carta di root non resta fino alla scadenza. */
+export const fattiWslCache = new Map()
+export function dimenticaFattiWsl(distro) { return fattiWslCache.delete(distro) }
+
 const NOME_UTENTE = /^[a-z_][a-z0-9_-]{0,31}\$?$/iu
 
 /** I fatti dalla risposta della sonda; `null` se la risposta non dice almeno utente e uid. */

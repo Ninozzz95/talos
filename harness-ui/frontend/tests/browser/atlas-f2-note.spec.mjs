@@ -323,3 +323,23 @@ test('ATLAS-F2-12 · L\'estratto della card è testo continuo: tre righe piene, 
   }
   expect(nonGet).toEqual([]);
 });
+
+test('ATLAS-F2-13 · Riga 63 (a): la bozza della nota nuova sopravvive alla ricarica, e «Annulla» la toglie', async ({ page }) => {
+  const nonGet = await apri(page);
+  await page.locator(`${NOTA} .td-intro > [data-nuova]`).click();
+  await page.locator(`${NOTA} .td-edit-title`).fill('Bozza riga 63 titolo');
+  await page.locator(`${NOTA} .td-edit-body`).fill('Testo che non va perso');
+  await page.reload();
+  await expect(page.locator('.talos-nav-item[data-vaia="chat"]').first()).toBeVisible();
+  await page.locator('#talosAvvio').waitFor({ state: 'detached', timeout: 10000 }).catch(() => {});
+  await page.evaluate(({ SID, M }) => window.__talosHarnessUiRuntime.passaASessione(SID, 'workspace', 'Note di prova', M, { conclusa: true, modello: M }), { SID, M: MODELLO });
+  await page.waitForTimeout(600);
+  await page.evaluate(() => document.querySelector('.talos-sidebar [data-vaia="note"]').click());
+  await page.locator(`${NOTA} .td-intro > [data-nuova]`).click();
+  await expect(page.locator(`${NOTA} .td-edit-title`)).toHaveValue('Bozza riga 63 titolo');
+  await expect(page.locator(`${NOTA} .td-edit-body`)).toHaveValue('Testo che non va perso');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('talos.bozza-nota.v1')).valori.titolo)).toBe('Bozza riga 63 titolo');
+  await page.locator(`${NOTA} .td-detail-footer button`, { hasText: 'Annulla' }).click();
+  expect(await page.evaluate(() => localStorage.getItem('talos.bozza-nota.v1')), 'scartata: niente bozza').toBeNull();
+  expect(nonGet).toEqual([]);
+});

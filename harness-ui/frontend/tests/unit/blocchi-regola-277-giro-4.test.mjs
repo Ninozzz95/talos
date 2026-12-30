@@ -160,7 +160,8 @@ test('E1 the hook is reset in ONE place: nuovaGenerazioneSessione, right after t
 test('E1 every caller that changes chat goes through the reset (no `continua`), the resumes do not', () => {
   /* righe 223-224: il primo invio di una chat in attesa dice che è la stessa chat (`primoInvio`), non una ripresa */
   for (const [nome] of CHIAMANTI) assert.deepEqual(argomentiDi(nome), nome === 'startCustomSession' ? [{ primoInvio: true }] : [], nome);
-  for (const nome of ['resumeSession', 'runDirectShell']) assert.deepEqual(argomentiDi(nome), [{ continua: true }], `${nome}: a resume`);
+  assert.deepEqual(argomentiDi('runDirectShell'), [{ continua: true }], 'runDirectShell: a resume');
+  for (const giroArrivato of [true, false]) assert.deepEqual(argomentiDi('resumeSession', { giroArrivato }), [{ continua: true, giroArrivato }], 'resumeSession: a resume');
 });
 
 for (const [chiamante, tipo, figlio] of CHIAMANTI) {
@@ -202,8 +203,8 @@ test('E1 a resume (continua: true) keeps the open page\'s answers: a tail redraw
   const m1 = h.inMessaggio('m1', h.a.blocco(SCELTE, true));
   await assestato();
   clicca(h, m1, 'Continua');
-  assert.deepEqual(argomentiDi('resumeSession'), [{ continua: true }]);
-  h.genera('resumeSession', argomentiDi('resumeSession')); // the follow-up message of the open chat
+  assert.deepEqual(argomentiDi('resumeSession', { giroArrivato: false }), [{ continua: true, giroArrivato: false }]);
+  h.genera('resumeSession', argomentiDi('resumeSession', { giroArrivato: false })); // the follow-up message of the open chat
   const ri = h.a.blocco(SCELTE, true);
   m1.replaceWith(ri);
   await assestato();

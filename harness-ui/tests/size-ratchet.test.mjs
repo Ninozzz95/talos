@@ -205,7 +205,7 @@ test('SIZE-RATCHET-TREE: the real tree holds the baseline, in seconds', (t) => {
   const waiting = phoneWaits ? all.filter((v) => v.startsWith('mobile/')) : [];
   const violations = all.filter((v) => !waiting.includes(v));
   if (phoneWaits) t.diagnostic(`not checked here, the published phone still follows an older PC: ${waiting.length} under mobile/: ${waiting.join(' | ')}`);
-  assert.deepEqual(violations, [],`size ratchet violations (lower with: ${LOWER_COMMAND}):\n${violations.join('\n')}`);
+  assert.deepEqual(violations, [], `size ratchet violations (lower with: ${LOWER_COMMAND}):\n${violations.join('\n')}`);
   assert.ok(tree.size > 1000, `only ${tree.size} files measured: the source roots are not being read`);
   assert.ok(ms < 60_000, `the ratchet took ${Math.round(ms)} ms`);
 });

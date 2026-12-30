@@ -99,8 +99,15 @@ test('TOOL-SCHEMA-08 — la cura è applicata dove gli schemi ESTERNI entrano', 
   const { dirname, join } = await import('node:path');
   const { fileURLToPath } = await import('node:url');
   const radice = join(dirname(fileURLToPath(import.meta.url)), '..');
-  for (const file of ['src/agent-service.mjs', 'src/mcp-session.mjs']) {
-    const sorgente = await readFile(join(radice, file), 'utf8');
-    assert.match(sorgente, /schemaIngressoAttrezzo\(/u, `${file} deve normalizzare lo schema prima di offrirlo al modello`);
-  }
+  const sorgente = await readFile(join(radice, 'src/agent-service.mjs'), 'utf8');
+  assert.match(sorgente, /schemaIngressoAttrezzo\(/u, 'agent-service.mjs deve normalizzare lo schema prima di offrirlo al modello');
+  /* the MCP side, end to end: what the session hands to the kernel, wherever the cleaning lives (today `mcp-attrezzo-esposto.mjs`) */
+  const { preparaToolMcpPerSessione } = await import('../src/mcp-session.mjs');
+  const preparato = await preparaToolMcpPerSessione({ cartella: radice, cartellaTrust: radice }, {
+    serverMcpFidatiFn: async () => ({ fidati: [{ id: 'terzi', hash: 'h', comando: 'mai-avviato', argomenti: [], allowlist: ['leggi'] }] }),
+    connettiServerMcpFn: async () => ({ client: {}, chiudi: async () => {} }),
+    elencaToolMcpFn: async () => [{ name: 'leggi', description: 'd', inputSchema: { type: 'object', properties: { percorso: 'string' } } }],
+  });
+  assert.deepEqual(preparato.toolMcp, [{ name: 'mcp__terzi__leggi', description: 'd', serverId: 'terzi', nomeOriginale: 'leggi',
+    inputSchema: { type: 'object', properties: { percorso: { type: 'string' } } }, improntaServer: 'h' }]);
 });

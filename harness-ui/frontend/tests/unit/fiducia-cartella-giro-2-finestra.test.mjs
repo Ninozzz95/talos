@@ -76,6 +76,28 @@ test('VIVA-01 (a) la corsa: «No» nell\'altra finestra prima che arrivi la foto
   assert.match(b.carte[0].querySelector('.talos-approval__esito')?.className ?? '', /--si/u);
 });
 
+test('CLIC-07 (27/12, dal vivo): la fotografia che arriva prima della risposta al clic non fa dire «da un\'altra finestra» a chi ha premuto', async () => {
+  impostaLingua('it');
+  const FIDATA = { sessionId: 's1', fiduciaDaChiedere: false, cartellaNonFidata: false, pienoTrattenuto: false };
+  const esitoDi = (f) => f.carte[0].querySelector('.talos-approval__esito')?.textContent ?? '';
+  const srv = server();
+  const a = finestra({ ...srv, salva: async (...voci) => { const r = await srv.salva(...voci); a.domanda.aggiorna(FIDATA); return r; } });
+  await a.domanda.chiedi({ sessionId: 's1', fiducia: DA_CHIEDERE });
+  clic(a.carte[0].querySelector('[data-fiducia-si]'));
+  await pausa(); await pausa();
+  assert.match(esitoDi(a), /Approvato/u);
+  assert.doesNotMatch(esitoDi(a), /altra finestra/u);
+  assert.deepEqual(a.risposte, [['s1', true]], 'il «Sì» arriva anche a chi rimette la pillola');
+  /* se il salvataggio di questo clic fallisce, vale la risposta data altrove: niente pulsanti accesi su una domanda chiusa */
+  const b = finestra({ ...server(), salva: async () => { b.domanda.aggiorna(FIDATA); throw new Error('rete'); } });
+  await b.domanda.chiedi({ sessionId: 's1', fiducia: DA_CHIEDERE });
+  clic(b.carte[0].querySelector('[data-fiducia-no]'));
+  await pausa(); await pausa();
+  assert.match(esitoDi(b), /altra finestra/u);
+  assert.equal(b.carte[0].querySelector('[data-fiducia-no]'), null);
+  assert.deepEqual(b.risposte, []);
+});
+
 test('VIVA-01 (a) dal menu: «Fidati di questa cartella» chiude la carta della stessa finestra', async () => {
   const srv = server();
   const a = finestra(srv);

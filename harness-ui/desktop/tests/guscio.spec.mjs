@@ -138,7 +138,7 @@ test('R01-GUSCIO — finestra reale, cookie, Terminale, temi, riavvio, vassoio, 
     const testata = pagina.locator('#testataGruppoLavoro').first();
     if (await testata.getAttribute('aria-expanded') === 'false') await testata.click();
     await pagina.locator('.talos-sidebar [data-vaia="chat"]').first().click();
-    assert.equal(await osservaTerminali(pagina), true, 'xterm caricato prima di aprire il Terminale');
+    assert.equal(await osservaTerminali(pagina), true, 'xterm osservato prima di aprire il Terminale');
     await pagina.locator('[data-mode="terminal"]').first().click();
     const tastiera = pagina.locator('.xterm-helper-textarea').first();
     await tastiera.waitFor({ state: 'attached' });
@@ -171,7 +171,7 @@ test('R01-GUSCIO — finestra reale, cookie, Terminale, temi, riavvio, vassoio, 
        schermo. Rossa 2 volte nel worktree (1 su 10 senza carico, 1 su 5 sotto carico) senza diagnosi; 20 corse strumentate senza
        carico non l'hanno rifatta, quindi la causa NON è misurata. Stesso schema del difetto 1: si aspetta lo schermo della shell
        (il server rigioca il suo arretrato all'aggancio) e solo allora si scrive; al guasto il messaggio porta righe, flusso e controlli. */
-    assert.equal(await osservaTerminali(pagina), true, 'xterm caricato prima di riaprire il Terminale');
+    assert.equal(await osservaTerminali(pagina), true, 'xterm osservato prima di riaprire il Terminale');
     await pagina.locator('[data-mode="terminal"]').first().click();
     await finche(async () => (await righeDelTerminale(pagina)).some(riga => riga.trim()), 60000)
       .catch(errore => { throw new Error(`${errore.message} La shell riagganciata non è comparsa. Controlli: ${JSON.stringify(controlli)}`); });

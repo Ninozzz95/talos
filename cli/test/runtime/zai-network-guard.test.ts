@@ -30,7 +30,7 @@ async function compose(h:Hermetic,{chosen}:{chosen:string|null}){
   const {composeTalosRuntime}=await import('../../src/runtime/talos-composition.ts');
   writeProviderRuntime(h.paths,{});
   const keyring=fakeKeyring();
-  const context:any=await composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:'zai:glm-5.3-flash',env:{...process.env,ZAI_API_KEY:undefined},environmentKeys:'consent',keyring} as any);
+  const context:any=h.closeAtEnd(await composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:'zai:glm-5.3-flash',env:{...process.env,ZAI_API_KEY:undefined},environmentKeys:'consent',keyring} as any));
   context.providerStore.setKey('zai',dummyKey('zai-saved'));
   if(chosen)context.providerStore.setRuntime('zai',{endpoint:chosen});
   return context;

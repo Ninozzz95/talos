@@ -101,7 +101,7 @@ export function collegaChat({ registry, send, share, turns = new Map() }) {
       turns.set(id,turn);
       try {
         const result = registry.resume(id,data.text,[],{
-          paginaBrowser:shared?.page ?? null, onConclusioneFn:finish, dispositivoDelGiro:null,
+          paginaBrowser:shared?.page ?? null, onConclusioneFn:finish, autore:'persona', dispositivoDelGiro:null,
         });
         if (!result || result.erroreAvvio) throw Error('session');
       } catch (e) { finish(); throw e; }

@@ -26,6 +26,8 @@ const PROVE = [];
 const prova = (...argomenti) => { PROVE.push(argomenti); };
 
 const BLOCCATO = { code: 'FOLDER_BLOCKED', stato: 409, reason: 'folder-blocked' };
+/* The cost under test is work of this process: its own CPU time does not grow when the machine is busy, as the clock did (3.9 s on a loaded one). */
+const cpuMs = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
 const RISERVATO = 'RIGA-SEGRETA\n'.repeat(6);
 const conSegreta = ({ dir, g, stato }) => {
   mkdirSync(join(dir, 'segreta'));
@@ -254,9 +256,9 @@ test('RINOMINE-PONTE-17 N2: mille nomi legati e cento percorsi non fermano il co
   const operazioni = operazioniConLettore(m, async () => ({ radiceRepo: dir, coppie }));
   const percorsi = Array.from({ length: 100 }, (_, i) => `libero${i}.txt`);
   for (const p of percorsi) writeFileSync(join(dir, p), 'x\n');
-  const inizio = performance.now();
+  const inizio = cpuMs();
   await operazioni.esegui('session.git.stage', { sessionId: 's1', corpo: { percorsi } }, contesto);
-  assert.ok(performance.now() - inizio < 8000, 'prima della cura erano 80 s');
+  assert.ok(cpuMs() - inizio < 8000, 'prima della cura erano 80 s');
   await assert.rejects(operazioni.esegui('session.git.stage', { sessionId: 's1', corpo: { percorsi: ['libero1.txt', 'legati/n999.txt'] } }, contesto), BLOCCATO);
   await assert.rejects(operazioni.esegui('session.git.stage', { sessionId: 's1', corpo: { percorsi: ['legati'] } }, contesto), BLOCCATO, 'anche la cartella che lo contiene');
 });
@@ -265,9 +267,9 @@ test('RINOMINE-PONTE-18 N2: venti blocchi e mille percorsi', async (t) => {
   const m = mondoPonteGit(t, { stampo });
   const { dir, op, stato } = m;
   stato.bloccate = Array.from({ length: 20 }, (_, i) => join(dir, `fermo${i}`));
-  const inizio = performance.now();
+  const inizio = cpuMs();
   await assert.rejects(op('stage', { corpo: { percorsi: [...Array.from({ length: 999 }, (_, i) => `assente${i}.txt`), 'fermo7/x.txt'] } }), BLOCCATO);
-  assert.ok(performance.now() - inizio < 3000, 'prima della cura erano 7-8 s');
+  assert.ok(cpuMs() - inizio < 3000, 'prima della cura erano 7-8 s');
 });
 
 prova('RINOMINE-PONTE-19 un blocco fuori dal repository non costa nessuna lettura delle rinomine', async (t) => {
@@ -291,9 +293,9 @@ test('RINOMINE-PONTE-20 D1: dodicimila rinomine libere e venti blocchi non costa
   writeFileSync(join(dir, 'a.txt'), 'cambiato\n');
   const coppie = Array.from({ length: 12_000 }, (_, i) => ({ prima: `vecchi/n${i}.txt`, percorso: `nuovi/n${i}.txt` }));
   const operazioni = operazioniConLettore(m, async () => ({ radiceRepo: dir, coppie }));
-  const inizio = performance.now();
+  const inizio = cpuMs();
   await operazioni.esegui('session.git.diff', { sessionId: 's1', percorso: 'a.txt', area: 'lavoro' }, contesto);
-  assert.ok(performance.now() - inizio < 1500, 'prima della cura 6000 rinomine costavano 2 s');
+  assert.ok(cpuMs() - inizio < 1500, 'prima della cura 6000 rinomine costavano 2 s');
 });
 
 describe('remoto-ponte-rinomine col mondo git vero, insieme (ognuna con la sua copia dello stampo)', { concurrency: true }, () => {

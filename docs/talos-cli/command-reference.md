@@ -16,7 +16,7 @@
 | `/effort [level]` | Choose reasoning effort |
 | `/finestra [tokens\|auto]` | Show or choose the working window of the model |
 | `/queue [show\|clear\|run]` | Show or manage queued follow-ups |
-| `/busy [queue\|steer\|interrupt]` | Choose what Enter does while TALOS works |
+| `/busy [step\|end\|interrupt]` | Choose what Enter does while TALOS works |
 | `/permissions [trust \| dry-run <shell command>]` | Permission mode and rules |
 | `/plan` | Plan first, change nothing until you approve |
 | `/zen` | Zen view: only the chat and the prompt |
@@ -72,7 +72,7 @@ Interactive `/help` renders the effective keymap after user/project-user overrid
 
 | Action | Context | Keys | Description |
 | --- | --- | --- | --- |
-| `submit` | `composer` | `Enter` | Send prompt; while TALOS works, queue, steer or interrupt as /busy says, queue by default |
+| `submit` | `composer` | `Enter` | Send prompt; while TALOS works, queue or interrupt as /busy says, queue by default |
 | `newline` | `composer` | `Shift+Enter` / `Ctrl+J` | Insert newline |
 | `interrupt` | `global` | `Ctrl+C` / `Esc` | Cancel the run; close a dialog; clear the draft (Up brings it back) |
 | `exit` | `global` | `Ctrl+D` / `Ctrl+C Ctrl+C` | Exit: press twice on an empty composer |

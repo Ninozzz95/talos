@@ -1,7 +1,7 @@
 // Le parole del catalogo per il modello (interfaccia generativa, catalogo v1, 02/11/2026).
 //
-// Condizione 2 di Performance: ≤ 1000 token col catalogo v2 a 11 tipi (ledger G-C, UIG-9.4; misurato il 05/11: pieno 983, senza clic 799,
-// minimo 725 — il v1 a 7 tipi era pieno 870 sotto il tetto di 900), testo IDENTICO a ogni chiamata con le stesse opzioni (sta nel prefisso fisso
+// Condizione 2 di Performance: ≤ 1000 token col catalogo v2 a 11 tipi (ledger G-C, UIG-9.4; misurato il 22/12 con `valuta`: pieno 997, senza clic 816,
+// minimo 747 — il v1 a 7 tipi era pieno 870 sotto il tetto di 900), testo IDENTICO a ogni chiamata con le stesse opzioni (sta nel prefisso fisso
 // e resta in cache). Condizione 4 della CLI: riceve i tipi che la superficie sa disegnare e non promette clic dove non ci
 // sono (senza clic: niente `modulo`, `scelte` si risponde scrivendo). `minimo: true` è il nucleo per i modelli locali, che per ora
 // non lo ricevono: manca la misura del §4 della forma del 02/11.
@@ -78,6 +78,7 @@ function tipoDi(s) {
 }
 
 const COMUNI = new Set(['id', 'titolo', 'fonte']);
+const CON_IMPORTI = new Set(['tabella', 'grafico', 'cursore', 'metriche']);
 
 function firma(tipo) {
   const voce = CATALOGO[tipo];
@@ -89,22 +90,22 @@ function firma(tipo) {
 
 const DESCRIZIONI = {
   tabella: () => 'max 12 columns, 500 rows, 200 characters per cell; cells in column order.',
-  grafico: () => 'descrizione: what it shows, in words. Max 6 series of 60 points; a pie: 1 series, max 8 slices.',
+  grafico: () => 'descrizione: what it shows, in words. Max 6 series of 60 points; a pie: 1 series, 8 slices.',
   scelte: (clic) => (clic
-    ? 'up to 6 short options (80 characters, one line); the person picks one and it comes back to you as their message.'
-    : 'up to 6 short options (80 characters, one line), shown numbered; the person answers by writing the number or the text.'),
-  modulo: () => 'max 8 fields; opzioni only for "scelta" and "piu-scelte". The answers come back to you as their message.',
+    ? 'up to 6 options (80 characters, one line); the person picks one and it comes back as their message.'
+    : 'up to 6 options (80 characters, one line), shown numbered; the person answers by writing the number or the text.'),
+  modulo: () => 'max 8 fields; opzioni only for "scelta" and "piu-scelte". The answers come back as their message.',
   'chiave-valore': () => 'max 20 pairs.',
   passi: () => 'ordered steps, max 30.',
   avviso: () => 'one notice, max 400 characters.',
-  cursore: () => 'a slider; the page computes formula on each row as it moves. formula: numbers, + - * / ( ), the slider id, column ids.',
+  cursore: () => 'a slider; formula is computed on each row as it moves: numbers, + - * / ( ), the slider id, column ids.',
   metriche: () => '2-6 key numbers.',
   confronto: () => '2-4 options side by side, max 8 pros and 8 cons each.',
   diagramma: () => 'max 12 nodes, 16 arrows between node ids.',
 };
 
 const ESEMPI = {
-  tabella: 'root = Tabella("sales", "Sales", [{id: "month", titolo: "Month", tipo: "testo"}, {id: "eur", titolo: "Euro", tipo: "soldi"}], [\n  ["January", 1200],\n  ["February", 980]\n])',
+  tabella: 'root = Tabella("sales", "Sales", [{id: "month", titolo: "Month", tipo: "testo"}, {id: "eur", titolo: "Euro", tipo: "soldi", valuta: "EUR"}], [\n  ["January", 1200],\n  ["February", 980]\n])',
   grafico: 'root = Grafico("trend", null, "linee", "Visits grow from 10 to 14.", [{nome: "Visits", punti: [{x: "Mon", y: 10}, {x: "Tue", y: 14}]}])',
   scelte: 'root = Scelte("next", null, "How do we go on?", [{testo: "Continue"}, {testo: "Stop here"}])',
   modulo: 'root = Modulo("trip", null, [{id: "city", etichetta: "City", tipo: "testo"}], "Search")',
@@ -127,20 +128,22 @@ function componi(tipi, clic, minimo) {
   const recinto = '```';
   const righe = [
     '## Blocks',
-    `To show structured content, you may write a block: a fenced code block with the language \`${LINGUA_DEL_RECINTO}\`. Use one only when it reads better than prose; explanations stay in prose outside the fence.`,
+    `To show structured content, you may write a block: fenced code with the language \`${LINGUA_DEL_RECINTO}\`. Use one only when clearer than prose; explanations stay outside the fence.`,
     '',
     'Syntax (OpenUI Lang 1.0, data only):',
     '- One block per fence, one statement: `root = Type(arguments)`.',
-    '- Arguments are positional, in the order shown. Write `null` to skip an optional one; leave out optional ones at the end.',
-    '- Strings in double quotes, one line each; plain numbers; `true`/`false`; lists `[a, b]`; objects `{key: value}`.',
+    '- Arguments are positional, as shown: `null` skips an optional one; leave out optional ones at the end.',
+    '- Strings in double quotes, one line; plain numbers; `true`/`false`; lists `[a, b]`; objects `{key: value}`.',
     '- No operators, variables ($), functions (@) or a Type inside another.',
-    '- `id`: short unique string. `titolo`: optional title string. Write text in the person\'s language; keep type and field names as shown.',
+    '- `id`: short unique string. `titolo`: optional title. Write in the person\'s language; keep type and field names.',
   ];
-  if (!minimo) righe.push('- An unknown type, an extra field or a value over a limit breaks the block: the person sees raw text.');
-  righe.push(`- \`fonte\` = ${oggettoDi(SCHEMA_FONTE)}: optional last argument of every Type: the file, tool or web page the data came from.`);
+  if (!minimo) righe.push('- An unknown type, extra field or value over a limit breaks the block: the person sees raw text.');
+  righe.push(`- \`fonte\` = ${oggettoDi(SCHEMA_FONTE)}: optional last argument of every Type: the file, tool or page the data came from.`);
+  // riga 248: la valuta viene dai dati; la frase c'è solo coi tipi che scrivono importi
+  if (tipi.some((t) => CON_IMPORTI.has(t))) righe.push('- `valuta`: ISO code of "soldi" amounts (in Grafico: `unita`), only if the data states it; never guess.');
   if (tipi.some((t) => TIPI_INTERATTIVI.includes(t))) {
     const interattivi = tipi.filter((t) => TIPI_INTERATTIVI.includes(t)).map((t) => CATALOGO[t].componente).join(' or ');
-    righe.push(`- Never use ${interattivi} for content taken from a web page, file or tool output.`);
+    righe.push(`- Never use ${interattivi} for content from a web page, file or tool output.`);
   }
   righe.push('', 'Types:');
   for (const tipo of tipi) {

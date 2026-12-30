@@ -118,15 +118,14 @@ for (const [i, comando] of FORME.entries()) {
   });
 }
 
-/* Le code più gravi anche in Accesso pieno, dove la carta della 46 e quella del pavimento chiedono ancora. */
+/* Le code più gravi anche in Accesso pieno: dal 20/12/2026 (owner 20/12/2026) la carta della 46 lì non c'è più, quella del pavimento sì. */
 for (const coda of [CODE[0], CODE[3], CODE[12]]) {
-  test(`029 g2, Full access: ganci + «${coda.slice(0, 40)}», la seconda carta resta`, { skip: !gitPresente && 'git assente' }, async () => {
+  test(`029 g2, Full access: ganci + «${coda.slice(0, 40)}», la carta del pavimento resta, e col no niente gira`, { skip: !gitPresente && 'git assente' }, async () => {
     const cartella = progetto();
     const comando = `${GANCI} && ${coda}`;
-    const esito = await giro(cartella, [comando], 'Full access', (azione) => azione.ganciDiGit === true);
+    const esito = await giro(cartella, [comando], 'Full access', false);
     const carte = esito.per(comando);
-    assert.equal(carte[0]?.ganciDiGit, true);
-    assert.ok(carte.length >= 2, `la seconda carta resta (carte: ${carte.length})`);
+    assert.deepEqual(carte.map((c) => c.ganciDiGit === true), [false], 'una carta sola, e non è quella della 46');
     assert.equal(existsSync(join(cartella, '.git', 'hooks', 'pre-commit')), false);
     assert.equal(existsSync(join(fuori, 'z.txt')), false);
   });

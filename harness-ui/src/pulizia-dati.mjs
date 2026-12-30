@@ -7,8 +7,9 @@
  * QUESTO modulo e esce col suo codice: 0 = tutto pulito, non-0 = fallimento onesto (allora
  * l'uninstaller mostra l'errore e NON cancella i dati: una pulizia a metà non si nasconde).
  *
- * Cosa cancella: SOLO il namespace `-desktop` del portachiavi di sistema — le chiavi provider e
- * le chiavi di ricerca registrate dall'app INSTALLATA. NON si tocca mai:
+ * Cosa cancella: SOLO il namespace `-desktop` del portachiavi di sistema, TUTTO ciò che l'app
+ * INSTALLATA vi ha registrato: chiavi provider e di ricerca, accesso ChatGPT, chiavi dell'accesso
+ * remoto, impronte dei file approvati, orfane comprese (22/12/2026). NON si tocca mai:
  *   - i servizi SENZA suffisso (`talos-harness-provider`, `talos-harness-search`): sono lo
  *     sviluppo da sorgente (4174), su un'altra istanza e con un'altra volontà;
  *   - le cartelle `.harness-ui-library` / `.harness-ui-research` nei progetti dell'utente
@@ -30,12 +31,19 @@
 import { SCOPE_DESKTOP, avvolgiAdattatoreKeyring, creaAdattatorePortachiaviSistema, serverDelPacchetto } from './adattatore-keyring.mjs';
 import { PROVIDER_IDS, createProviderCredentialStore } from './provider-credential-store.mjs';
 import { FONTI_RICERCA_IDS, createSearchSourceStore } from './search-source-store.mjs';
+import { SERVIZIO_CHATGPT } from './chatgpt-custodia.mjs';
+import { SERVIZIO_IMPRONTE_COMPUTER_USE } from './computer-use/file-approvati.mjs';
+import { SERVIZIO_IMPRONTE_REMOTO } from './remoto/archivi-custoditi.mjs';
+import { SERVIZI_ELENCATI } from './segnalazione-segreti-portachiavi.mjs';
+
+/* Every service the app writes, but the pool index: its empty entries are the mark that keeps an old key from coming back, and hold no secret. */
+const SERVIZI_DA_SVUOTARE = Object.freeze([...SERVIZI_ELENCATI, SERVIZIO_CHATGPT, SERVIZIO_IMPRONTE_COMPUTER_USE, SERVIZIO_IMPRONTE_REMOTO]);
 
 /**
- * Cancella il namespace `-desktop` del portachiavi. `keyring` è un adattatore `{get,set,remove}`
+ * Cancella il namespace `-desktop` del portachiavi. `keyring` è un adattatore `{get,set,remove,elenca}`
  * INIETTABILE per i test; senza, si costruisce quello di sistema (la stessa fabbrica del server).
  *
- * @param {{keyring?: {get:Function,set:Function,remove:Function}|null, logger?: {log:Function,error:Function}}} [opzioni]
+ * @param {{keyring?: {get:Function,set:Function,remove:Function,elenca:Function}|null, logger?: {log:Function,error:Function}}} [opzioni]
  * @returns {{cancellati: Array<{tipo:string, id:string}>, errori: Array<{tipo:string, id:string, messaggio:string}>, ok: boolean}}
  *   Il riepilogo stampato su stdout contiene SOLO nomi e conteggi: mai il valore di una chiave
  *   (che non entra nemmeno in questo modulo — i negozi non lo espongono).
@@ -73,7 +81,29 @@ export async function puliziaDatiDesktop({ keyring, logger = console, delPacchet
     } catch (errore) { segnala('ricerca', id, errore); }
   }
 
-  logger.log?.(`TALOS data cleanup: ${cancellati.filter((v) => v.tipo === 'provider').length} provider keys, ${cancellati.filter((v) => v.tipo === 'ricerca').length} search sources; errors: ${errori.length}.`);
+  /*
+   * 22/12/2026: then every entry left in the app's services, asked to the keychain itself: the ChatGPT sign-in, the remote access keys, the
+   * approved-file fingerprints and any orphan no index names any more. The list may carry accounts of a service with a longer name (the
+   * preview): the removal is by exact service, so for those it finds nothing. A refused removal gives `false`, like an absent entry: so the
+   * list is asked again, and an entry still there that still gives a value was refused (one that cannot be read counts too). The provider
+   * and search services are in the list, so what `clearKey` could not remove above is caught here. The messages are fixed, with counts
+   * only: never an account, a value or the platform's own text.
+   */
+  const contiDi = async (servizio) => {
+    try { const conti = await portachiavi.elenca(servizio); return Array.isArray(conti) ? new Set(conti) : null; } catch { return null; }
+  };
+  for (const servizio of SERVIZI_DA_SVUOTARE) {
+    for (const conto of await contiDi(servizio) ?? []) try { await portachiavi.remove(servizio, conto); } catch { /* the second list tells */ }
+    const rimasti = await contiDi(servizio);
+    if (!rimasti) { segnala('servizio', servizio, 'the keychain does not list its entries'); continue; }
+    let rifiutate = 0;
+    for (const conto of rimasti) try { if (await portachiavi.get(servizio, conto)) rifiutate += 1; } catch { rifiutate += 1; }
+    if (rifiutate) segnala('servizio', servizio, `${rifiutate} keychain entries could not be removed`);
+    else cancellati.push({ tipo: 'servizio', id: servizio });
+  }
+
+  const quanti = (tipo) => cancellati.filter((v) => v.tipo === tipo).length;
+  logger.log?.(`TALOS data cleanup: ${quanti('provider')} provider keys, ${quanti('ricerca')} search sources, ${quanti('servizio')} keychain services; errors: ${errori.length}.`);
   if (errori.length) logger.error?.(`Pulizia incompleta: ${errori.map((v) => `${v.tipo} ${v.id}: ${v.messaggio}`).join('; ')}`);
   return Object.freeze({ cancellati, errori, ok: errori.length === 0 });
 }

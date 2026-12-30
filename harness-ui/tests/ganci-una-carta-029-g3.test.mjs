@@ -17,7 +17,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createSessionRegistry } from '../src/session-registry.mjs';
-import { talosLavora } from '../src/kernel/talosHarness.mjs';
+import { talosLavora, verificaPermessoScrittura } from '../src/kernel/talosHarness.mjs';
+import { bloccoDelPavimento } from '../src/kernel/pavimento-comandi.mjs';
+import { soloGitSenzaAltro } from '../src/git-senza-carta.mjs';
 import { rimuoviCartellaDiProvaAttesa } from './aiuto/rimuovi-cartella-di-prova.mjs';
 
 const radice = realpathSync.native(mkdtempSync(join(tmpdir(), 'talos-ganci-029-g3-')));
@@ -128,15 +130,28 @@ for (const [i, comando] of STESSO_PEZZO.entries()) {
   });
 }
 
-/* Le più gravi anche in Accesso pieno. */
-for (const coda of [CODE[0], CODE[1], CODE[10]]) {
-  test(`029 g3, Full access: ganci + «${coda.slice(0, 48)}», la seconda carta resta`, { skip: !gitPresente && 'git assente' }, async () => {
+/* Le più gravi anche in Accesso pieno, dove la carta della 46 non c'è più (owner 20/12/2026) e quella del pavimento resta. Quelle che cancellano
+   si VALUTANO e basta, senza mai darle a una shell: il comando non è «solo git» e il pavimento lo legge come da chiedere. */
+for (const coda of [CODE[0], CODE[1]]) {
+  test(`029 g3, Full access, solo valutato: ganci + «${coda.slice(0, 24)}», il pavimento chiede ancora`, async () => {
     const cartella = progetto();
     const comando = `${GANCI} && ${coda}`;
-    const esito = await giro(cartella, [comando], 'Full access', (azione) => azione.ganciDiGit === true);
+    assert.equal(soloGitSenzaAltro(cartella, comando), null);
+    const daChiedere = bloccoDelPavimento(comando, { cartella })?.tipo === 'troppo-complesso'; // come fa la chiamata della shell nel kernel
+    const carte = [];
+    const esito = await verificaPermessoScrittura({ tipo: 'shell', comando }, { livelloAccesso: 'accesso-pieno', cartella, daChiedere, chiediApprovazioneFn: async (a) => { carte.push(a); return false; } });
+    assert.equal(carte.length, 1, JSON.stringify(esito));
+    assert.ok(carte[0].cancellazioneCritica);
+    assert.equal(esito.consentito, false);
+  });
+}
+for (const coda of [CODE[10]]) {
+  test(`029 g3, Full access: ganci + «${coda.slice(0, 48)}», la carta del pavimento resta, e col no niente gira`, { skip: !gitPresente && 'git assente' }, async () => {
+    const cartella = progetto();
+    const comando = `${GANCI} && ${coda}`;
+    const esito = await giro(cartella, [comando], 'Full access', false);
     const carte = esito.per(comando);
-    assert.equal(carte[0]?.ganciDiGit, true);
-    assert.ok(carte.length >= 2, `la seconda carta resta (carte: ${carte.length})`);
+    assert.deepEqual(carte.map((c) => c.ganciDiGit === true), [false], 'una carta sola, e non è quella della 46');
     assert.equal(existsSync(join(fuori, 'tieni.txt')), true);
   });
 }

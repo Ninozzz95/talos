@@ -1,4 +1,6 @@
 import { createScope, createRevision } from '../../app/lifecycle.ts';
+import { colonnaDellAgente, rigaCompatta } from './workspace-chrome-parti.ts'; import { sintesiSessione } from '../../components/sintesi-sessione.js';
+import { t as traduci } from '../../components/lingua.js';
 import { createWorkspacePreferences } from '../../services/workspace-preferences.ts';
 import type { View } from '../../domain/navigation.ts';
 import { nomeModello } from '../../components/session-item.js'; // 25/10/2026: la riga di «Riprendi il lavoro» come quella della barra
@@ -59,6 +61,8 @@ export function createWorkspaceChrome(options: WorkspaceChromeOptions) {
   if (!root) return null;
   const t = options.translate;
   let sessions: SessionSummary[] = [];
+  let refreshed = false;
+  root.addEventListener?.('talos:riquadri', render, { signal:scope.signal });
   let setup: Record<string, unknown> | null = null;
   let loading = false; let failed = false; let notice = ''; let hasLoaded = false;
   /*
@@ -98,8 +102,10 @@ export function createWorkspaceChrome(options: WorkspaceChromeOptions) {
     if (symbol) b.append(icon(symbol)); b.append(node('span', '', text));
     b.addEventListener('click', action, { signal: renderScope.signal }); return b;
   }
+  const kit = { node, icon, button };
   function render() {
     if (scope.disposed || !root) return;
+    const compact = root.dataset?.riquadri === '1';
     const active = doc.activeElement;
     const focused = active && root.contains(active) ? {
       session: active.getAttribute('data-session'), action: active.getAttribute('data-home-action'),
@@ -121,7 +127,9 @@ export function createWorkspaceChrome(options: WorkspaceChromeOptions) {
       ['home.research', 'home.gatherAndCompareSources', 'i-telescope', () => options.navigate('ricerca')],
     ] as const) {
       const b = button(label, action, 'workspace-action', symbol);
-      b.append(node('small', '', subtitle), icon('i-chevron-right')); actions.append(b);
+      if (compact) b.querySelector('span')?.replaceChildren(node('b', '', label), node('small', '', subtitle));
+      else b.append(node('small', '', subtitle), icon('i-chevron-right'));
+      actions.append(b);
     }
     fragment.append(actions);
     if (notice) { const n = node('p', 'workspace-notice', notice); n.setAttribute('role', 'status'); fragment.append(n); }
@@ -136,9 +144,15 @@ export function createWorkspaceChrome(options: WorkspaceChromeOptions) {
     const recent = node('section', 'workspace-card workspace-recents'); recent.setAttribute('aria-labelledby', 'homeRecentTitle');
     const titlebar = node('div', 'workspace-card__heading');
     const title = node('h2', '', 'home.pickUpYourWork'); title.id = 'homeRecentTitle';
-    const refresh = button('home.refresh', () => { void load(); }, 'talos-button talos-button--ghost', 'i-refresh'); refresh.disabled = loading;
+    const refresh = button('home.refresh', () => { void load(true); }, 'talos-button talos-button--ghost', 'i-refresh'); refresh.disabled = loading;
     refresh.dataset.homeAction = 'refresh'; titlebar.append(title, refresh); recent.append(titlebar);
     recent.setAttribute('aria-busy', String(loading));
+    if (compact && refreshed) {
+      const status = node('span','evo-aggiornato');
+      status.setAttribute('role','status');
+      status.append(icon('evo-check'), traduci('evoluzione.surface.updated',{n:sessioniDaRiprendere(sessions,4).length}));
+      recent.append(status);
+    }
     if (loading && !hasLoaded) {
       const p = node('p', 'workspace-empty', 'home.loadingSessions'); p.setAttribute('role', 'status'); recent.append(p);
     } else if (failed && !hasLoaded) {
@@ -153,13 +167,14 @@ export function createWorkspaceChrome(options: WorkspaceChromeOptions) {
     } else {
       if (failed) { const msg = node('p', 'workspace-notice', 'home.refreshFailedYouAreSeeing'); msg.setAttribute('role', 'status'); recent.append(msg); }
       const list = node('ul', 'workspace-recents__list');
-      for (const row of sessioniDaRiprendere(sessions)) {
+      for (const row of sessioniDaRiprendere(sessions, compact ? 4 : 8)) {
         const li = node('li', '');
-        const b = button('home.untitledSession', () => options.openSession(row), 'workspace-recent', 'i-list');
+        const b = button('home.untitledSession', () => options.openSession(row), 'workspace-recent', compact ? 'evo-chat' : 'i-list');
         const sessionLabel = b.querySelector('span');
         if (sessionLabel && typeof row.nome === 'string' && row.nome) sessionLabel.textContent = row.nome;
         b.dataset.session = row.sessionId;
         const details = node('small', 'workspace-recent__meta');
+        if (compact && sessionLabel) { rigaCompatta(kit, b, sessionLabel, details, sintesiSessione(row)); li.append(b); list.append(li); continue; }
         details.append(node('span', 'workspace-state', options.describeSession(row)));
         /* ⛔ 25/10/2026 (foto del 4174): qui andava il modello grezzo — «chatgpt:gpt-6-luna» e la targa intera di un GGUF locale — mentre
            la stessa sessione nella barra diceva «gpt-6-luna» e «LFM2 5 24B…». Il nome si fa in UN posto solo: `nomeModello` della barra */
@@ -167,38 +182,23 @@ export function createWorkspaceChrome(options: WorkspaceChromeOptions) {
         if (modelName) { const modelLabel = node('span', ''); modelLabel.textContent = modelName; details.append(modelLabel); }
         b.append(details, icon('i-chevron-right')); li.append(b); list.append(li);
       }
-      recent.append(list, button('home.allSessions', () => options.navigate('dashboard'), 'talos-button talos-button--ghost workspace-recent__tutte', 'i-grid'));
+      recent.append(list);
+      if (!compact) recent.append(button('home.allSessions', () => options.navigate('dashboard'), 'talos-button talos-button--ghost workspace-recent__tutte', 'i-grid'));
     }
-    const aside = node('aside', 'workspace-home__aside');
-    const readiness = node('section', 'workspace-card');
-    readiness.append(node('p', 'workspace-eyebrow', 'home.beforeYourNextRequest'), node('h2', '', 'home.yourAgent'));
-    const model = options.currentModel(); modelloDisegnato = model || '';
-    const provider = setup && isObject(setup.provider) ? setup.provider : null;
-    const ready = provider?.pronto === true;
-    const modelLabel = node('p', 'workspace-model', 'home.noModelSelected');
-    // UX 37 (04/11): il nome della barra (`nomeModello`), come la riga di «Riprendi il lavoro», mai il valore grezzo del selettore
-    if (model) modelLabel.textContent = nomeModello(model) || model; readiness.append(modelLabel);
-    readiness.append(node('p', 'workspace-muted', model && ready
-      ? 'home.modelSelectedPermissionsWillBe'
-      : 'home.youCanExploreYourWorkspace'));
-    readiness.append(button(model ? 'home.changeModel' : 'home.chooseAModel', options.openModel, 'talos-button talos-button--secondary', 'i-cpu'));
-    // Una porta sola verso lo stesso posto nella stessa schermata: con la banda accesa, la porta è la sua.
-    if (!providerMancante) readiness.append(button('home.providersAndAccess', options.openProviders, 'talos-button talos-button--ghost', 'i-key'));
-    const shortcuts = node('section', 'workspace-card workspace-links');
-    shortcuts.append(node('h2', '', 'home.organizeYourWork'));
-    for (const [label, view, symbol] of [['home.projects', 'progetti', 'i-folder'], ['home.tasks', 'attivita', 'i-list-todo'], ['home.notes', 'note', 'i-sticky-note'], ['home.automations', 'automations', 'i-calendar-clock']] as const) {
-      shortcuts.append(button(label, () => options.navigate(view), 'talos-button talos-button--ghost', symbol));
-    }
-    aside.append(readiness, shortcuts); columns.append(recent, aside); fragment.append(columns);
+    const { aside, model } = colonnaDellAgente(kit, options, setup, providerMancante); modelloDisegnato = model;
+    columns.append(recent);
+    if (!compact) columns.append(aside);
+    fragment.append(columns);
     const foot = node('p', 'workspace-home__foot', 'home.noOperationsAreStartedAutomatically');
-    fragment.append(foot); root.replaceChildren(fragment);
+    if (!compact) fragment.append(foot);
+    root.replaceChildren(fragment);
     const focusKey = focused?.session ? `[data-session="${CSS.escape(focused.session)}"]`
       : focused?.action ? `[data-home-action="${CSS.escape(focused.action)}"]` : null;
     if (focusKey) root.querySelector<HTMLButtonElement>(focusKey)?.focus({ preventScroll: true });
   }
-  async function load(): Promise<void> {
+  async function load(manual = false): Promise<void> {
     if (loading || scope.disposed) return;
-    const issued = requests.next(); loading = true; failed = false; render();
+    const issued = requests.next(); loading = true; failed = false; refreshed = false; render();
     const controller = new AbortController(); readController = controller;
     const release = scope.own(() => controller.abort());
     const [rows, readiness] = await Promise.allSettled([options.apiGet('/api/v1/sessions', { signal: controller.signal }), options.apiGet('/api/v1/setup/stato', { signal: controller.signal })]);
@@ -206,7 +206,7 @@ export function createWorkspaceChrome(options: WorkspaceChromeOptions) {
     if (readController === controller) readController = null;
     if (scope.disposed || cancelled || !requests.isCurrent(issued)) return;
     loading = false; failed = rows.status === 'rejected' || !isObject(rows.value) || !Array.isArray(rows.value.items);
-    if (rows.status === 'fulfilled' && !failed) { sessions = normalizeSessions(rows.value); hasLoaded = true; }
+    if (rows.status === 'fulfilled' && !failed) { sessions = normalizeSessions(rows.value); hasLoaded = true; refreshed = manual; }
     if (readiness.status === 'fulfilled' && isObject(readiness.value)) setup = readiness.value;
     const letto = readiness.status === 'fulfilled' && isObject(readiness.value) && isObject(readiness.value.provider) ? readiness.value.provider : null;
     providerMancante = letto !== null && letto.pronto === false;

@@ -49,8 +49,48 @@ export function quandoDetto(iso, adesso = new Date()) {
   return d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
-const MOTIVI_NOTI = Object.freeze({ 'git-assente': 'gitAssente', 'git-vecchio': 'gitVecchio', 'cartella-troppo-larga': 'cartellaTroppoLarga', 'troppi-file': 'troppiFile' });
+const MOTIVI_NOTI = Object.freeze({ 'git-assente': 'gitAssente', 'git-vecchio': 'gitVecchio', 'cartella-troppo-larga': 'cartellaTroppoLarga', 'troppi-file': 'troppiFile', 'copia-di-sicurezza-fallita': 'copiaFallita', 'gia-rifatto': 'giaRifatto', 'non-rimessi': 'nonRimessi' });
 const motivoDetto = (m) => t(`annulla.reason.${MOTIVI_NOTI[m] ?? 'other'}`);
+
+const MOTIVI_DEI_SALTATI = Object.freeze({ persona: 'person', 'non-nella-foto': 'notInPhoto', 'altra-chat': 'otherChat', interrotto: 'interrupted', bloccato: 'locked', illeggibile: 'unreadable', 'altro-archivio': 'otherRepo' });
+/** Perché un file resta com'è: l'ha toccato la persona, un comando o un'altra conversazione, non c'è una copia, o un annullo si è fermato a metà. */
+export const motivoDelSaltato = (voce) => t(`annulla.reason.${MOTIVI_DEI_SALTATI[voce?.motivo] ?? 'command'}`);
+/** «Includi» si offre solo se c'è una copia da rimettere: senza, includere un file vorrebbe dire cancellarlo. */
+export const includibile = (voce) => !['non-nella-foto', 'bloccato', 'illeggibile', 'altro-archivio'].includes(voce?.motivo);
+
+const percorsiDetti = (l) => l.slice(0, 5).join(', ') + (l.length > 5 ? ` (+${l.length - 5})` : '');
+/** I file rimasti per un motivo che si conosce: una riga per motivo, coi nomi. */
+function rimastiPerMotivo({ senzaCopia, bloccati, altroArchivio } = {}) {
+  const righe = [];
+  if (senzaCopia?.length) righe.push(t('annulla.done.noCopy', { paths: percorsiDetti(senzaCopia) }));
+  if (bloccati?.length) righe.push(tn('annulla.done.lockedOne', 'annulla.done.lockedMany', bloccati.length, { paths: percorsiDetti(bloccati) }));
+  if (altroArchivio?.length) righe.push(t('annulla.done.otherRepo', { paths: percorsiDetti(altroArchivio) }));
+  return righe;
+}
+
+/** L'esito di «Annulla» in parole: quanti file sono tornati e, per nome, quelli rimasti com'erano perché non si poteva fare altro. */
+export function esitoDetto(r) {
+  const n = r?.ripristinati?.length ?? 0;
+  const righe = [tn('annulla.done.bodyOne', 'annulla.done.bodyMany', n, { n })];
+  const falliti = [...(r?.nonTolti ?? []), ...(r?.nonRimessi ?? [])];
+  if (falliti.length) righe.push(t('annulla.done.failedPaths', { paths: percorsiDetti(falliti) }));
+  return [...righe, ...rimastiPerMotivo(r)].join('. ');
+}
+
+/**
+ * L'avviso dopo «Annulla»: `rifai` solo se almeno un file è tornato com'era (altrimenti non c'è niente da rifare). Senza nemmeno un file il
+ * titolo lo dice, e i file rimasti si nominano una volta sola, ognuno col motivo che si conosce.
+ */
+export function avvisoDellAnnullo(r) {
+  if (r?.ripristinati?.length) return { titolo: t('annulla.done.title'), corpo: esitoDetto(r), rifai: true };
+  const falliti = [...(r?.nonTolti ?? []), ...(r?.nonRimessi ?? [])];
+  const spiegati = [...falliti, ...(r?.senzaCopia ?? []), ...(r?.bloccati ?? []), ...(r?.altroArchivio ?? [])];
+  const lasciati = (r?.saltati ?? []).filter((p) => !spiegati.includes(p));
+  const righe = [];
+  if (lasciati.length) righe.push(t('annulla.done.left', { paths: percorsiDetti(lasciati) }));
+  if (falliti.length) righe.push(t('annulla.done.failedPaths', { paths: percorsiDetti(falliti) }));
+  return { titolo: t('annulla.done.nothingTitle'), corpo: [...righe, ...rimastiPerMotivo(r)].join('. '), rifai: false };
+}
 
 function nodo(doc, tag, classe, testo) {
   const n = doc.createElement(tag);
@@ -100,7 +140,7 @@ export function creaBloccoCartaAnnulla(doc, azione) {
     return g;
   };
   if (tornano.length) blocco.append(gruppo(t('annulla.group.back'), tornano, (v) => (inclusi.has(v.percorso) ? t('annulla.card.included') : null)));
-  if (restano.length) blocco.append(gruppo(t('annulla.group.left'), restano, (v) => t(v.motivo === 'persona' ? 'annulla.reason.person' : 'annulla.reason.command')));
+  if (restano.length) blocco.append(gruppo(t('annulla.group.left'), restano, motivoDelSaltato));
   const fuori = azione?.fuori?.length ?? 0;
   if (fuori) blocco.append(nodo(doc, 'p', 'talos-inspector__hint', tn('annulla.outsideOne', 'annulla.outsideMany', fuori, { n: fuori })));
   if (azione?.troncato) blocco.append(nodo(doc, 'p', 'talos-inspector__hint', t('annulla.diffCut')));
@@ -128,10 +168,15 @@ export function creaAnnullaFile({ api, toast, document: doc = globalThis.documen
   async function rifai() {
     try {
       const r = await api.rifai();
+      if (r?.ok === false) throw new Error(motivoDetto(r.motivo));
       const n = r?.rifatti?.length ?? 0;
-      const corpo = tn('annulla.redone.bodyOne', 'annulla.redone.bodyMany', n, { n });
-      const saltati = r?.saltati?.length ? ` ${t('annulla.redone.skipped', { paths: r.saltati.join(', ') })}` : '';
-      toast(t('annulla.redone.title'), corpo + saltati);
+      const righe = [tn('annulla.redone.bodyOne', 'annulla.redone.bodyMany', n, { n })];
+      const mancano = [...new Set([...(r?.bloccati ?? []), ...(r?.nonTolti ?? []), ...(r?.nonRimessi ?? [])])];
+      const saltati = (r?.saltati ?? []).filter((p) => !mancano.includes(p));
+      if (saltati.length) righe.push(t('annulla.redone.skipped', { paths: saltati.join(', ') }));
+      if (mancano.length) righe.push(t('annulla.redone.missing', { paths: percorsiDetti(mancano) }));
+      /* finché manca un file non è finito: si dice quale, e «Rifai» resta lì da ripremere (fa solo quello che manca) */
+      toast(t(mancano.length ? 'annulla.redone.unfinished' : 'annulla.redone.title'), righe.join('. '), ...(mancano.length ? [azioneAnnulla(() => { void rifai(); }, { etichetta: t('annulla.done.redo') })] : []));
     } catch (e) {
       toast(t('annulla.title'), t('annulla.failed', { reason: e?.message ?? String(e) }), { tono: 'guasto' });
     }
@@ -177,13 +222,13 @@ export function creaAnnullaFile({ api, toast, document: doc = globalThis.documen
       const nome = parti.pop();
       const lettera = nodo(doc, 'span', `talos-github-riga__lettera talos-github-riga__lettera--${voce.stato}`, voce.stato);
       lettera.title = t(`annulla.status.${voce.stato}`);
-      const motivo = saltata ? t(voce.motivo === 'persona' ? 'annulla.reason.person' : 'annulla.reason.command') : parti.join('/');
+      const motivo = saltata ? motivoDelSaltato(voce) : parti.join('/');
       apri.append(lettera, nodo(doc, 'span', 'talos-github-riga__nome', nome), nodo(doc, 'span', 'talos-github-riga__cartella', motivo));
       apri.title = voce.percorso;
       apri.setAttribute('aria-pressed', String(scelto === voce.percorso));
       apri.addEventListener('click', () => { scelto = voce.percorso; ridisegna(); });
       li.append(apri);
-      if (saltata) {
+      if (saltata && includibile(voce)) {
         const casella = nodo(doc, 'button', 'talos-checkbox');
         casella.type = 'button';
         casella.setAttribute('role', 'checkbox');
@@ -236,10 +281,11 @@ export function creaAnnullaFile({ api, toast, document: doc = globalThis.documen
       conferma.disabled = true;
       try {
         const r = await api.annulla(piano.turno, [...inclusi]);
+        if (r?.ok === false) throw new Error(motivoDetto(r.motivo)); // non è successo niente: la finestra resta aperta e lo dice
         chiudiModale();
-        const n = r?.ripristinati?.length ?? 0;
-        toast(t('annulla.done.title'), tn('annulla.done.bodyOne', 'annulla.done.bodyMany', n, { n }),
-          azioneAnnulla(() => { void rifai(); }, { etichetta: t('annulla.done.redo') }));
+        const avviso = avvisoDellAnnullo(r);
+        if (avviso.rifai) toast(avviso.titolo, avviso.corpo, azioneAnnulla(() => { void rifai(); }, { etichetta: t('annulla.done.redo') }));
+        else toast(avviso.titolo, avviso.corpo);
       } catch (e) {
         nota.textContent = t('annulla.failed', { reason: e?.message ?? String(e) });
         conferma.disabled = false;
@@ -257,13 +303,13 @@ export function creaAnnullaFile({ api, toast, document: doc = globalThis.documen
     async apri({ sequenza, testoMessaggio = '' } = {}) {
       const breve = String(testoMessaggio).replace(/\s+/gu, ' ').trim();
       const citato = breve.length > 48 ? `${breve.slice(0, 48)}…` : breve;
-      let punti;
-      try { punti = (await api.punti())?.punti ?? []; } catch (e) {
+      let punti, daParte;
+      try { ({ punti = [], daParte } = (await api.punti()) ?? {}); } catch (e) {
         toast(t('annulla.title'), t('annulla.failed', { reason: e?.message ?? String(e) }), { tono: 'guasto' });
         return null;
       }
       const punto = pianoDalMessaggio(punti, sequenza);
-      if (!punto) { toast(t('annulla.title'), t('annulla.noPoint')); return null; }
+      if (!punto) { toast(t('annulla.title'), t(daParte ? 'annulla.noPointSetAside' : 'annulla.noPoint')); return null; }
       if (!punto.annullabile) { toast(t('annulla.title'), t('annulla.failed', { reason: motivoDetto(punto.motivo) }), { tono: 'avviso' }); return null; }
       const attesa = nodo(doc, 'p', 'td-subtle', t('annulla.loading'));
       const aperta = apriModale(t('annulla.title'), [attesa], { document: doc, ampia: true });

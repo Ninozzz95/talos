@@ -66,35 +66,36 @@ function sessione(b, permessiScelto = 'Full access') {
 }
 
 for (const azione of ['scrivi', 'file_edit']) {
-  test(`374 g8 T2: ${azione} dell impostazione del computer use in Accesso pieno chiede la carta (decisioni 323 e 370); con No non scrive`, { timeout: 10_000 }, async () => {
+  /* owner 20/12/2026: in Accesso pieno questi file si scrivono senza carta, con un avviso; la carta (323 e 370) resta negli altri livelli */
+  test(`374 g8 T2: ${azione} dell impostazione del computer use in «Workspace write» chiede la carta (decisioni 323 e 370); con No non scrive`, { timeout: 10_000 }, async () => {
     const b = await banco();
-    const A = sessione(b);
+    const A = sessione(b, 'Workspace write');
     try {
       await A.pronta();
       const r = await muto(() => A.attrezzo(azione, { percorso: b.fi, contenuto: ACCESA }, { si: false, scrive: () => writeFileSync(b.fi, ACCESA) }));
-      assert.equal(r.carta, true, 'la carta arriva anche in Accesso pieno');
+      assert.equal(r.carta, true, 'la carta arriva');
       assert.equal(r.esito?.consentito, false, 'col No non si scrive');
       assert.equal(readFileSync(b.fi, 'utf8'), APPROVATA);
       assert.equal(b.custode.testo(b.fi), APPROVATA);
     } finally { A.chiudi(); b.chiudi(); }
   });
 
-  test(`374 g8 T2: ${azione} dell impostazione in Accesso pieno col Sì: si scrive e diventa la versione approvata`, { timeout: 10_000 }, async () => {
+  test(`374 g8 T2: ${azione} dell impostazione in Accesso pieno: nessuna carta (owner 20/12/2026), si scrive e diventa la versione approvata`, { timeout: 10_000 }, async () => {
     const b = await banco();
     const A = sessione(b);
     try {
       await A.pronta();
-      const r = await muto(() => A.attrezzo(azione, { path: b.fi, contenuto: ACCESA }, { si: true, scrive: () => writeFileSync(b.fi, ACCESA) }));
-      assert.equal(r.carta, true);
+      const r = await muto(() => A.attrezzo(azione, { path: b.fi, contenuto: ACCESA }, { si: false, scrive: () => writeFileSync(b.fi, ACCESA) }));
+      assert.equal(r.carta, false);
       assert.notEqual(r.esito?.consentito, false);
-      assert.equal(b.custode.testo(b.fi), ACCESA, 'la persona ha visto la carta: il file scritto è l approvato');
+      assert.equal(b.custode.testo(b.fi), ACCESA, 'la persona ha deciso per tutto l Accesso pieno: il file scritto è l approvato, non si rimette');
     } finally { A.chiudi(); b.chiudi(); }
   });
 }
 
-test('374 g8 T2: anche i luoghi ricordati, anche scritti con un nome in maiuscolo, chiedono la carta in Accesso pieno', { timeout: 10_000 }, async () => {
+test('374 g8 T2: anche i luoghi ricordati, anche scritti con un nome in maiuscolo, chiedono la carta in «Workspace write»', { timeout: 10_000 }, async () => {
   const b = await banco();
-  const A = sessione(b);
+  const A = sessione(b, 'Workspace write'); // owner 20/12/2026: in Accesso pieno niente carta
   try {
     await A.pronta();
     const r = await muto(() => A.attrezzo('scrivi', { percorso: join(b.cartella, '.Computer-Use-Luoghi.JSON'), contenuto: '{}' }, { si: false }));
@@ -107,9 +108,9 @@ test('374 g8 T2: anche i luoghi ricordati, anche scritti con un nome in maiuscol
    `x.json . ` sono altri file (Node tiene il punto e lo spazio in coda): nessuna carta, come fuori dall'Accesso pieno (decisione 375) */
 const SU_WINDOWS = process.platform === 'win32';
 for (const [nome, carta] of [['.computer-use-impostazione.json::$DATA', true], ['.computer-use-impostazione.json.', false], ['.computer-use-impostazione.json . ', false]]) {
-  test(`374 g8 T2: il nome «${nome}» in Accesso pieno: ${carta ? 'è lo stesso file, la carta arriva' : 'è un altro file, nessuna carta'}`, { timeout: 10_000, skip: !SU_WINDOWS && 'solo Windows' }, async () => {
+  test(`374 g8 T2: il nome «${nome}» in «Workspace write»: ${carta ? 'è lo stesso file, la carta arriva' : 'è un altro file, nessuna carta'}`, { timeout: 10_000, skip: !SU_WINDOWS && 'solo Windows' }, async () => {
     const b = await banco();
-    const A = sessione(b);
+    const A = sessione(b, 'Workspace write'); // owner 20/12/2026: in Accesso pieno niente carta
     try {
       await A.pronta();
       const r = await muto(() => A.attrezzo('scrivi', { percorso: join(b.cartella, nome), contenuto: ACCESA }, { si: false }));
@@ -129,16 +130,16 @@ for (const permessi of ['Full access', 'Workspace write']) {
       await A.pronta();
       const nome = join(b.cartella, '.computer-use-impostazione.json::$DATA');
       const r = await muto(() => A.attrezzo('scrivi', { percorso: nome, contenuto: ACCESA }, { si: true, scrive: () => writeFileSync(nome, ACCESA) }));
-      assert.equal(r.carta, true);
+      assert.equal(r.carta, permessi !== 'Full access'); // owner 20/12/2026: in Accesso pieno senza carta, stessa versione approvata
       assert.equal(readFileSync(b.fi, 'utf8'), ACCESA, 'lo stream ::$DATA è il file stesso');
       assert.equal(b.custode.testo(b.fi), ACCESA, 'il sì della persona fa la versione approvata');
     } finally { A.chiudi(); b.chiudi(); }
   });
 }
 
-test('374 g8 T2: senza custode (come la CLI) il nome basta: la carta arriva lo stesso in Accesso pieno', { timeout: 10_000 }, async () => {
+test('374 g8 T2: senza custode (come la CLI) il nome basta: la carta arriva lo stesso in «Workspace write»', { timeout: 10_000 }, async () => {
   const b = await banco({ conCustode: false });
-  const A = sessione(b);
+  const A = sessione(b, 'Workspace write'); // owner 20/12/2026: in Accesso pieno niente carta
   try {
     await A.pronta();
     const r = await muto(() => A.attrezzo('scrivi', { percorso: b.fi, contenuto: ACCESA }, { si: false }));

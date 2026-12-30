@@ -27,7 +27,7 @@
  *   ⛔ Il legame segreto↔dominio (contratto §6) è del ciclo: il portachiavi sostituisce `{{segreto:nome}}` solo sul dominio/app a cui
  *      il segreto è legato; qui si controlla solo che il testo sia davvero un segnaposto.
  */
-
+import { chiedeDiFormattareUnDisco } from './formatta-disco.mjs'; // riga 290: formattare un disco cancella tutto (modulo PURO accanto)
 export const DECISIONI = Object.freeze(['procedi', 'procedi-e-segna', 'chiedi', 'ferma', 'scegli-riservato', 'riscrivi']);
 export const PROTEZIONI = Object.freeze(['credenziale', 'consenso', 'anti-robot', 'cancellazione', 'pagamento', 'invio']);
 /** Il vocabolario chiuso del contratto §3 e i sottoinsiemi per piattaforma: un tipo fuori da qui non si valuta, si ferma. */
@@ -521,7 +521,7 @@ function chiedeDiCancellare(testi) {
   const domande = frasi.filter((f) => f.domanda);
   /* P036: «Il file … esiste già. Sostituirlo?», «… already exists. Do you want to replace it?»: sostituire un file che c'è lo cancella */
   if (frasi.some((f) => ESISTE_GIA.test(f.testo)) && domande.some((f) => VERBO_DI_SOSTITUZIONE.test(f.testo))) return true;
-  if (domande.some((f) => fraseCheCancella(f.testo))) return true;
+  if (domande.some((f) => fraseCheCancella(f.testo)) || chiedeDiFormattareUnDisco(frasi)) return true;
   return domande.some((f) => !nominaUnaCosa(f.testo)) && frasi.some((f) => !f.domanda && fraseCheCancella(f.testo));
 }
 
@@ -1238,7 +1238,7 @@ const senzaBersaglio = (b) => b === null || typeof b !== 'object' || Array.isArr
 // un riquadro che ne contiene interamente un altro visibile: il Document della pagina, un gruppo, un pannello (punto 1 del revisore A)
 const numeri = (r) => Boolean(r) && [r.x, r.y, r.w, r.h].every(Number.isFinite);
 const dentroDi = (r, q) => r.x >= q.x && r.y >= q.y && r.x + r.w <= q.x + q.w && r.y + r.h <= q.y + q.h;
-const contenitore = (b, elementi) => numeri(b?.rettangolo) && b.ruolo !== 'pulsante'
+export const contenitore = (b, elementi) => numeri(b?.rettangolo) && b.ruolo !== 'pulsante'
   && elementi.some((e) => e !== b && visibile(e) && numeri(e.rettangolo) && dentroDi(e.rettangolo, b.rettangolo));
 /* Giro di cura dopo i revisori (punto aperto; giudice v1560, decisione dell'owner 11/11 18:50): un pulsante o un collegamento che dice
    solo «Paga» o «Pay» chiede SEMPRE la carta, anche al buio accanto. In un browser vero il clic accanto cade sul Document, e fuori dalla

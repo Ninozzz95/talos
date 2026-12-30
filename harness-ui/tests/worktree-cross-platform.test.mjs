@@ -46,7 +46,7 @@ test('WF08-ABSOLUTE: native Windows metadata fails in Linux Git; the selected ag
     fetchDiRete:async()=>Response.json({choices:[{message:++calls===1?{role:'assistant',content:'',tool_calls:[{id:'git-head',type:'function',function:{name:'shell',arguments:JSON.stringify({comando:'git -c core.fsmonitor=false --no-optional-locks rev-parse HEAD'})}}]}:{role:'assistant',content:'Letto.'},finish_reason:calls===1?'tool_calls':'stop'}]}),
     onGiro:e=>events.push(e),
   });
-  assert.equal(result.comeFinita,'concluso');const output=events.find(e=>e.tipo==='tool-esito');assert.equal(output.isError,false);assert.ok(output.content.includes(f.head));
+  assert.equal(result.comeFinita,'concluso');const output=events.find(e=>e.tipo==='tool-esito');assert.equal(output.isError,false,output.content);assert.ok(output.content.includes(f.head),output.content);
   assert.equal(readFileSync(join(f.work,'.git'),'utf8'),metadata);assert.deepEqual(f.snapshot(),before);
 });
 

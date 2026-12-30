@@ -28,10 +28,10 @@ export const NODI_PRONTI_MASSIMI = 150_000;
  */
 export const CAMPI_DELLA_CHAT = Object.freeze([
   'approvazioniPendenti', 'attesaAperturaSequenza', 'attesaBubble', 'batchAttivo', 'browserIndice', 'browserPagine',
-  'cachePromptPrecedenti', 'cacheSessione', 'cartaRifiuto', 'carteDelleFiglie', 'cartellaAssoluta', 'cartellaBase', 'codaInPausa', 'codaMessaggi',
+  'cachePromptPrecedenti', 'cacheSessione', 'cartaRifiuto', 'carteDelleFiglie', 'cartellaAssoluta', 'cartellaBase', 'codaAspettaLaCarta', 'codaInPausa', 'codaMessaggi', 'codaRevisione',
   'comandiInVolo', 'currentRunModel', 'domandeDelleFiglie', 'domandePendenti', 'durateRagionamento', 'eventiAttrezzi',
   'motiviAttesaFiglie', // pannello v2 (29/10/2026): che cosa chiede ogni figlia che aspetta — vive con le sue carte
-  'eventiUsageContesto', 'fileSelezionati', 'followUpBubbleInAttesa', 'messageElements', 'previewProjectId',
+  'eventiUsageContesto', 'fileSelezionati', 'followUpBubbleInAttesa', 'inviiInAttesa', 'messageElements', 'previewProjectId',
   'previewWorkspaceName', 'prossimoOrdineAttivita', 'ragionamentoBubble', 'redirectInvalidatedIds', 'redirectPendingId',
   'redirectRequestInFlight', 'redirectRequestIntentId', 'renderIncrementale', 'reviewFiles', 'richieste', 'richiesteMcpPendenti', 'runCount',
   'impronteViste', // settimo giro dell'affitto (15/11/2026, revisore 3): l'impronta di ogni numero visto torna coi numeri, o la riga dell'altro TALOS si scarta

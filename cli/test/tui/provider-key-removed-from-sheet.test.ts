@@ -26,7 +26,7 @@ test('/provider, «Remove it» on a key: the sheet comes back with the row as it
     const {createEnvironmentKeyConsent}=await import('../../src/provider/environment-keys.ts');
     writeProviderRuntime(h.paths,{kimi:`${provider.url}/v1`});
     createEnvironmentKeyConsent({dataRoot:h.paths.dataRoot,registry:REGISTRY,env:{}}).chooseProvider('kimi');
-    const context=await composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:MODEL,env:{...process.env},environmentKeys:'consent',keyring:fakeKeyring()} as any) as any;
+    const context=h.closeAtEnd(await composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:MODEL,env:{...process.env},environmentKeys:'consent',keyring:fakeKeyring()} as any) as any);
     context.providerStore.setKey('kimi',key);
     const tui=await mountTui({context,projectRoot:h.project,paths:h.paths,model:MODEL,columns:100});
     try{

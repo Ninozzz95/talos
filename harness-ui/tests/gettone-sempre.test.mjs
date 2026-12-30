@@ -200,9 +200,9 @@ const SETTE_ROTTE = Object.freeze([
   ['question', `/api/v1/sessions/${FIXTURE}/question`, { requestId: 'r1', status: 'skipped' }],
   ['settings', `/api/v1/sessions/${FIXTURE}/settings`, { permessi: 'Full access' }],
   ['shell', `/api/v1/sessions/${FIXTURE}/shell`, { comando: 'echo fatto' }],
-  ['hooks-trust', `/api/v1/sessions/${FIXTURE}/hooks/h1/trust`, {}],
-  ['mcp-trust', `/api/v1/sessions/${FIXTURE}/mcp/m1/trust`, {}],
-  ['plugins-trust', `/api/v1/sessions/${FIXTURE}/plugins/p1/trust`, {}],
+  ['hooks-trust', `/api/v1/sessions/${FIXTURE}/hooks/h1/trust`, { impronta: 'a'.repeat(64) }],
+  ['mcp-trust', `/api/v1/sessions/${FIXTURE}/mcp/m1/trust`, { impronta: 'a'.repeat(64) }],
+  ['plugins-trust', `/api/v1/sessions/${FIXTURE}/plugins/p1/trust`, { impronta: 'a'.repeat(64) }],
 ]);
 
 /* ───────── GS-01…05: il server avviato come il 4174, senza gettone da fuori ───────── */

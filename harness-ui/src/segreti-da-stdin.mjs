@@ -21,6 +21,7 @@
  *   · ogni errore porta un codice `SECRETS_STDIN_*` e al più il NOME di una voce: mai un valore.
  * Ciò che r4 consuma (oggi solo `TALOS_HARNESS_UI_TOKEN`) va al config; il resto, congelato, al portachiavi a modulo.
  */
+import { porteEvoluzione } from './porta-evoluzione.mjs'; // la porta vuota di serie, senza codice di Evolution (mai `src/evoluzione/`)
 
 export const SEGRETI_DA_STDIN = 'stdin';
 export const TETTO_SEGRETI_BYTE = 4096;
@@ -57,13 +58,17 @@ export function leggiRigheDeiSegreti(testo, env = {}) {
   return voci;
 }
 
+const GETTONE_FINESTRA_PC = 'TALOS_FINESTRA_PC';
+
 /**
  * Legge i segreti, se l'ambiente lo chiede.
- * @param {{ env?: object, stdin?: import('node:stream').Readable & { isTTY?: boolean }, tettoByte?: number, tempoMs?: number }} [opzioni]
- * @returns {Promise<{ perR4: Record<string,string>, perIlPortachiavi: Readonly<Record<string,string>> }>} `perR4` va al config
+ * @param {{ env?: object, stdin?: import('node:stream').Readable & { isTTY?: boolean }, tettoByte?: number, tempoMs?: number, evoluzione?: boolean }} [opzioni]
+ *   `evoluzione`: di serie le porte registrate dal guscio del PC (`porta-evoluzione.mjs`, `--import` prima del server); spenta, tutto
+ *   come prima di Evolution, byte per byte (revisione fusione 029, seconda passata: TALOS_FINESTRA_PC resta una voce come le altre).
+ * @returns {Promise<{ perR4: Record<string,string>, perIlPortachiavi: Readonly<Record<string,string>>, finestraPC?: string }>} `perR4` va al config
  *   (in una copia dell'ambiente), `perIlPortachiavi` al modulo; senza la variabile, tutti e due vuoti.
  */
-export async function leggiSegretiDaStdin({ env = process.env, stdin = process.stdin, tettoByte = TETTO_SEGRETI_BYTE, tempoMs = TEMPO_SEGRETI_MS } = {}) {
+export async function leggiSegretiDaStdin({ env = process.env, stdin = process.stdin, tettoByte = TETTO_SEGRETI_BYTE, tempoMs = TEMPO_SEGRETI_MS, evoluzione = porteEvoluzione().acceso === true } = {}) {
   const scelta = env.TALOS_HARNESS_UI_SEGRETI_DA;
   if (scelta === undefined || scelta === '') return { perR4: {}, perIlPortachiavi: Object.freeze({}) };
   if (scelta !== SEGRETI_DA_STDIN) throw erroreSegreti('SECRETS_STDIN_INVALID', `the only accepted value is "${SEGRETI_DA_STDIN}".`);
@@ -106,8 +111,16 @@ export async function leggiSegretiDaStdin({ env = process.env, stdin = process.s
   if (!voci.has(TOKEN_DI_R4)) {
     throw erroreSegreti('SECRETS_STDIN_TOKEN_MISSING', `${TOKEN_DI_R4} must come from stdin in this mode: without it the server would start with no lock.`);
   }
+  /* EV-1, lotto E: il gettone della finestra di questo PC (`desktop/finestra-pc.mjs`) arriva solo da qui e non va mai nel portachiavi
+     né fra i segreti di r4: si toglie e si rende a parte, ben formato o rifiutato. Senza, la forma resta quella di prima. Solo a Evolution
+     accesa: spenta, la riga è una voce come le altre, come prima di Evolution (prova `tests/evoluzione-segreti-spenti.test.mjs`). */
+  const finestraPC = evoluzione === true ? voci.get(GETTONE_FINESTRA_PC) : undefined;
+  if (evoluzione === true) voci.delete(GETTONE_FINESTRA_PC);
+  if (finestraPC !== undefined && !/^[a-f0-9]{64}$/.test(finestraPC)) {
+    throw erroreSegreti('SECRETS_STDIN_MALFORMED', `${GETTONE_FINESTRA_PC} must be 64 lowercase hex characters.`);
+  }
   const perR4 = {};
   const perIlPortachiavi = {};
   for (const [nome, valore] of voci) (SEGRETI_DI_R4.includes(nome) ? perR4 : perIlPortachiavi)[nome] = valore;
-  return { perR4, perIlPortachiavi: Object.freeze(perIlPortachiavi) };
+  return { perR4, perIlPortachiavi: Object.freeze(perIlPortachiavi), ...(finestraPC === undefined ? {} : { finestraPC }) };
 }

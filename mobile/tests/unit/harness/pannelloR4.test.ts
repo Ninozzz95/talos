@@ -47,6 +47,21 @@ describe('il pannello ▤ del Codice su r4 (K3-C3b-1)', () => {
         }
     })
 
+    it('PAN-01b (0.2.10) la finestra di lavoro dice chi l\'ha messa; un server di prima, o un tetto vero, resta com\'era', () => {
+        // la politica di `session-registry.mjs` per deepseek-v4-pro in Automatica: `explicit-cap` per i telefoni di prima, il resto per questo
+        const politica = { triggerTokens: 300_000, windowTokens: 1_000_000, source: 'explicit-cap', windowSource: 'working-window', workingWindowTokens: 400_000 }
+        const frase = (p: any, l: string) => righeFinestraSulLimiteR4({ limite: limiteCheAgisceR4({ politica: p }) }, l)?.perche
+        expect(frase(politica, 'it')).toBe('Per questo modello TALOS usa una finestra di lavoro di 400k (la finestra intera del modello è 1000k) e compatta oltre 300k.')
+        expect(frase(politica, 'en')).toBe('For this model TALOS uses a working window of 400k (the model\'s full window is 1,000k) and compacts above 300k.')
+        expect(frase({ ...politica, workingWindowChosen: true }, 'it')).toBe('Hai scelto una finestra di lavoro di 400k per questo modello (la sua è 1000k): TALOS compatta oltre 300k.')
+        expect(frase({ ...politica, workingWindowChosen: true }, 'en')).toBe('You chose a working window of 400k for this model (its own is 1,000k): TALOS compacts above 300k.')
+        for (const detto of [false, 'true', 1]) expect(frase({ ...politica, workingWindowChosen: detto }, 'it')).toMatch(/^Per questo modello TALOS/u)
+        const tetto = 'Tetto impostato per questa installazione: TALOS compatta oltre 300k.'
+        expect(frase({ triggerTokens: 300_000, windowTokens: 1_000_000, source: 'explicit-cap' }, 'it')).toBe(tetto)
+        expect(frase({ ...politica, windowSource: 'explicit-cap' }, 'it')).toBe(tetto)
+        for (const rotto of [0, -1, 1.5, '400000', undefined]) expect(frase({ ...politica, workingWindowTokens: rotto }, 'it')).toBe(tetto)
+    })
+
     it('PAN-02 la sessione vera che scrive un file: +1 alla nascita, poi +4 −1 sulla riscrittura (col suo «prima»)', () => {
         const p = stato('r4-fc5e25d62-scrittura-vivo.sse')
         // K3 Revisione: la voce porta anche giro, righe e simboli (provati in `revisioneR4.test.ts`); qui i conteggi
@@ -202,11 +217,12 @@ describe('il pannello dice da dove viene la finestra (riga 85, seguito)', () => 
             // ogni frase è quella del PC; le sole eccezioni dichiarate: il dove della memoria non nota (PAN-10) e la finestra di lavoro (PAN-11)
             expect((telefono as any)?.lavoro, c.nome).toBe((pc as any)?.lavoro)
             expect(limiteCheAgisceR4(c as any)?.lavoro, c.nome).toBe((limiteCheAgisce(c as any) as any)?.lavoro)
-            if (pc!.chiave.endsWith('limitWhyWorking')) continue
             for (const lingua of ['it', 'en']) {
                 const pcFrase = (PROCESSI_PC as any)[lingua][pc!.chiave.replace(/^processi\./u, '')]
                     .replace(/\{soglia\}/gu, kiloR4(pc!.soglia, lingua)).replace(/\{finestra\}/gu, pc!.finestra === null ? '—' : kiloR4(pc!.finestra, lingua))
                     .replace(/\{catalogo\}/gu, Number.isSafeInteger((pc as any).catalogo) ? kiloR4((pc as any).catalogo, lingua) : '—')
+                    .replace(/\{lavoro\}/gu, Number.isSafeInteger((pc as any).lavoro) ? kiloR4((pc as any).lavoro, lingua) : '—')
+                    .replace(/ (Puoi cambiarla in|You can change it in) [^.]+\.$/u, '')
                 const frase = righeFinestraSulLimiteR4({ limite: limiteCheAgisceR4(c as any) }, lingua)?.perche
                 if (pc!.chiave.endsWith('limitWhyPrudent')) expect(frase?.split('. ')[0], `${c.nome} ${lingua}`).toBe(pcFrase.split('. ')[0])
                 else expect(frase, `${c.nome} ${lingua}`).toBe(pcFrase)
@@ -244,16 +260,16 @@ describe('il pannello dice da dove viene la finestra (riga 85, seguito)', () => 
     })
 
     /*
-     * Eccezione dichiarata, come il dove di PAN-10. Il PC dice «Hai scelto…» e «Puoi cambiarla in Impostazioni → Memoria e contesto». Sul
-     * telefono quella scelta non ha ancora una schermata, e la finestra può nascere da sola (`FINESTRE_AUTOMATICHE` del nucleo): la frase
-     * dice gli stessi numeri e non promette né la scelta né il posto.
+     * Eccezione dichiarata, come il dove di PAN-10. Il PC aggiunge «Puoi cambiarla in Impostazioni → Memoria e contesto»; sul telefono
+     * quella scelta non ha ancora una schermata, e la frase si ferma prima. Chi ha messo la finestra lo dice il nucleo (0.2.10, PAN-01b):
+     * senza `workingWindowChosen` la frase non afferma una scelta.
      */
     it('PAN-11 la finestra di lavoro: i numeri del PC, senza promettere una scelta o una schermata che il telefono non ha', () => {
         const frase = (nome: string, lingua: string) => righeFinestraSulLimiteR4({ limite: limiteCheAgisceR4(casi.find((c) => c.nome === nome) as any) }, lingua)?.perche
-        expect(frase('lavoro', 'it')).toBe('Finestra di lavoro di 400k per questo modello (la sua è 1000k): TALOS compatta oltre 300k.')
-        expect(frase('lavoro', 'en')).toBe('Working window of 400k for this model (its own is 1,000k): TALOS compacts above 300k.')
-        expect(frase('lavoro e il motore decide', 'it')).toBe('Finestra di lavoro di 400k per questo modello (la sua è 1000k): TALOS compatta oltre 290k.')
-        expect(frase('lavoro senza finestra', 'en')).toBe('Working window of 400k for this model (its own is —): TALOS compacts above 300k.')
+        expect(frase('lavoro', 'it')).toBe('Per questo modello TALOS usa una finestra di lavoro di 400k (la finestra intera del modello è 1000k) e compatta oltre 300k.')
+        expect(frase('lavoro', 'en')).toBe('For this model TALOS uses a working window of 400k (the model\'s full window is 1,000k) and compacts above 300k.')
+        expect(frase('lavoro e il motore decide', 'it')).toBe('Per questo modello TALOS usa una finestra di lavoro di 400k (la finestra intera del modello è 1000k) e compatta oltre 290k.')
+        expect(frase('lavoro senza finestra', 'en')).toBe('For this model TALOS uses a working window of 400k (the model\'s full window is —) and compacts above 300k.')
         for (const lingua of ['it', 'en'] as const) {
             const testi = (PROCESSI_TELEFONO as any)[lingua]
             // il tetto del motore è sparito dal PC e da qui; la frase della finestra è quella del PC alla lettera

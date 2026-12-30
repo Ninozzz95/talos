@@ -8,7 +8,8 @@
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -277,11 +278,57 @@ test('G1A2B-W-11 — at the child\'s end: no commits ⇒ worktree removed; work 
   assert.equal(sB.worktree.commit, 1)
   const consegnaB = consegne.find((c) => c.childId === b.childId)
   assert.equal(consegnaB.risultato.worktree.stato, 'da-unire')
-  assert.match(consegnaB.risultato.riassunto, /talos\/figlia-/u)
+  assert.match(consegnaB.risultato.riassunto, /it stays on branch talos\/figlia-.*merge it into the parent's branch/u)
   assert.equal(daUnire.length, 1)
   assert.equal(daUnire[0].childId, b.childId)
   assert.equal(daUnire[0].parentId, 'padre-1')
   assert.equal(daUnire[0].ramo, sB.worktree.ramo)
+})
+
+test('G1A2B-W-19 — a copy kept with no commits (only ignored or uncommitted files): the note sends to the folder, never to the empty branch', CON_TEMPO, async (t) => {
+  const r = repo(t)
+  writeFileSync(join(r, '.git', 'info', 'exclude'), '.env\n')
+  for (const file of ['.env', 'nuovo.txt']) {
+    const { orch, avvii, consegne, chiudi } = scena(r)
+    const a = await orch.delegaSottoTask({ sessionPadreId: 'padre-1', task: 'a', modalita: 'modifica', isolamento: 'worktree' })
+    writeFileSync(join(avvii[0].cartella, file), 'lavoro\n')
+    await chiudi(0)
+    assert.ok(await finche(() => consegne.length === 1))
+    const { worktree, riassunto } = consegne[0].risultato
+    assert.deepEqual([worktree.stato, worktree.commit], ['da-unire', 0], file)
+    assert.ok(riassunto.includes(orch.snapshotFiglio(a.childId).worktree.percorso), riassunto)
+    assert.match(riassunto, /has no commits.*copy them from that folder before removing it/iu)
+    assert.doesNotMatch(riassunto, /stays on branch|merge it into/u)
+  }
+})
+
+test('G1A2B-W-22 — an MCP server still running in the child\'s worktree is closed before the removal, and the worktree goes', CON_TEMPO, async (t) => {
+  const r = repo(t)
+  const { orch, consegne, chiudi, sessioni } = scena(r)
+  const a = await orch.delegaSottoTask({ sessionPadreId: 'padre-1', task: 'a', modalita: 'modifica', gruppoInModifica: 2 })
+  const { percorso } = orch.snapshotFiglio(a.childId).worktree
+  /* a real process in the worktree: its folder cannot be removed on Windows while it lives */
+  const server = spawn(process.execPath, ['-e', 'console.log(1);setInterval(()=>{},1000)'], { cwd: percorso, stdio: ['ignore', 'pipe', 'ignore'] })
+  const uscito = once(server, 'exit')
+  try {
+    await once(server.stdout, 'data')
+    let copiaAllaChiusura = null
+    sessioni.get(a.childId).cacheMcp = { chiudiEntro: async (ms) => {
+      assert.ok(ms > 0 && ms <= 10_000, 'the wait has a limit')
+      copiaAllaChiusura = existsSync(percorso)
+      server.kill('SIGKILL')
+      await uscito
+    } }
+    await chiudi(0)
+    assert.ok(await finche(() => consegne.length === 1))
+    assert.equal(copiaAllaChiusura, true, 'the server is closed first')
+    assert.equal(orch.snapshotFiglio(a.childId).worktree.stato, 'rimosso')
+    assert.equal(existsSync(percorso), false)
+  } finally {
+    /* here and not in `t.after`: the cleanup of the repository runs first there, and cannot remove a folder still in use */
+    server.kill('SIGKILL')
+    await uscito
+  }
 })
 
 test('G1A2B-W-12 — a child stopped by the person (Stop all) with work in its worktree: the worktree stays, nothing is deleted', CON_TEMPO, async (t) => {
@@ -385,7 +432,7 @@ test('G1A2B-W-19 — continue on a child whose worktree was kept «to merge»: i
   assert.equal(orch.snapshotFiglio(b.childId).worktree.stato, 'attivo')
   sessioni.get(b.childId).conclusa = true
   await riprese[0].onConclusioneFn({ ok: true, esito: { detto: 'fatto ancora', comeFinita: 'concluso' } })
-  assert.ok(await finche(() => consegne.length === consegnePrima + 1, 3_000), 'the continued turn is delivered on its own')
+  assert.ok(await finche(() => consegne.length === consegnePrima + 1), 'the continued turn is delivered on its own')
   assert.equal(consegne.at(-1).childId, b.childId)
   assert.equal(consegne.at(-1).risultato.gruppo, undefined, 'the group was delivered already: no group on a continue')
 })

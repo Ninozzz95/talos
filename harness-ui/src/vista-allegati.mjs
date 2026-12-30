@@ -18,7 +18,7 @@
  */
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { chmod, copyFile, link, lstat, mkdir, readdir, rm, stat } from 'node:fs/promises';
+import { chmod, copyFile, link, lstat, mkdir, readdir, realpath, rm, rmdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { nomeNellaVista } from './nome-nella-vista.mjs';
@@ -56,6 +56,32 @@ export async function impronta(percorso) {
   return hash.digest('hex');
 }
 
+/*
+ * 22/12/2026, cura 0.2.10 — la shell del modello può scrivere nella vista. Un collegamento a una cartella (simbolico o giunzione) messo lì si
+ * STACCA, mai si attraversa: né `chmod` né la cancellazione a cascata devono arrivare alla cartella puntata, che è della persona.
+ */
+/** Se `percorso` è un collegamento lo stacca e lo dice; mai un `chmod`, mai a cascata. Un percorso che non c'è non è un collegamento. */
+async function staccaSeCollegamento(percorso) {
+  const l = await lstat(percorso).catch((e) => { if (e?.code === 'ENOENT') return null; throw e; });
+  if (!l?.isSymbolicLink()) return false;
+  await unlink(percorso).catch(() => rmdir(percorso)); // `rmdir` su una giunzione toglie la giunzione, su una cartella piena fallisce
+  return true;
+}
+
+/** La cartella è davvero lì dove il suo nome dice, dentro la radice vera delle viste? */
+async function alSuoPosto(radiceViste, sessionId) {
+  const vera = await realpath(join(radiceViste, sessionId));
+  const attesa = join(await realpath(radiceViste), sessionId);
+  return process.platform === 'win32' ? vera.toLowerCase() === attesa.toLowerCase() : vera === attesa;
+}
+
+/** Toglie una voce della vista: un collegamento si stacca, il resto si cancella (i collegamenti più in dentro `rm` li stacca da sé). */
+async function togliVoce(dove) {
+  if (await staccaSeCollegamento(dove)) return;
+  await chmod(dove, 0o666).catch(() => {}); // l'attributo di sola lettura blocca la cancellazione su Windows
+  await rm(dove, { force: true, recursive: true });
+}
+
 export const cartellaDelleViste = (cartellaStore) => (typeof cartellaStore === 'string' && cartellaStore !== '' ? join(cartellaStore, 'viste-allegati') : null);
 
 /**
@@ -65,7 +91,9 @@ export const cartellaDelleViste = (cartellaStore) => (typeof cartellaStore === '
 export async function costruisciVista({ radiceViste, sessionId, allegati, registraImpronta = async () => {}, improntaFn = impronta }) {
   if (typeof radiceViste !== 'string' || radiceViste === '' || !ID_SESSIONE.test(String(sessionId ?? ''))) return null;
   const cartella = join(radiceViste, sessionId);
+  await staccaSeCollegamento(cartella);
   await mkdir(cartella, { recursive: true });
+  if (!(await alSuoPosto(radiceViste, sessionId))) throw new Error('the attachments view folder is not where it should be');
   const elenco = (Array.isArray(allegati) ? allegati : []).filter((a) => typeof a?.percorso === 'string' && a.percorso !== '');
   const nomi = nomiDellaVista(elenco);
   const voluti = new Map();
@@ -94,8 +122,7 @@ export async function costruisciVista({ radiceViste, sessionId, allegati, regist
       try { const l = await lstat(dove); stessoFile = l.isFile() && l.ino === voluto.info.ino && l.dev === voluto.info.dev && l.size === voluto.info.size; } catch { /* si rifà */ }
     }
     if (stessoFile) { voluto.pronto = true; continue; }
-    await chmod(dove, 0o666).catch(() => {});
-    await rm(dove, { force: true, recursive: true });
+    await togliVoce(dove);
   }
   for (const { nome, a, info, pronto } of voluti.values()) {
     const dove = join(cartella, nome);
@@ -129,6 +156,10 @@ export function collegamentiNelleViste({ radiceViste, allegatoId, viste }) {
 export async function togliVista({ radiceViste, sessionId }) {
   if (typeof radiceViste !== 'string' || radiceViste === '' || !ID_SESSIONE.test(String(sessionId ?? ''))) return;
   const cartella = join(radiceViste, sessionId);
-  try { for (const nome of await readdir(cartella)) await chmod(join(cartella, nome), 0o666).catch(() => {}); } catch { return; }
+  if (await staccaSeCollegamento(cartella)) return;
+  let nomi;
+  try { nomi = await alSuoPosto(radiceViste, sessionId) ? await readdir(cartella) : null; } catch { return; }
+  if (!nomi) return;
+  for (const nome of nomi) await togliVoce(join(cartella, nome));
   await rm(cartella, { recursive: true, force: true });
 }

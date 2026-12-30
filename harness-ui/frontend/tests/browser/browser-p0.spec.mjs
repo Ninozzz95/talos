@@ -188,10 +188,11 @@ async function treLetture(page) {
     runtime.passaASessione('browser-p0', 'workspace', 'Browser P0', 'qwen/qwen3.8-flash', { conclusa: false, modello: 'qwen/qwen3.8-flash' });
     const generation = runtime.realSessionState.generation;
     let seq = 77000;
+    /* The first line is the one the core writes on every page really read (`talosHarness.mjs`, `HTTP <status> · <url>`): without it the panel takes the reading for a refused one (`letturaRifiutata`) and rightly asks no frame. */
     const leggi = (id, url, testo) => {
       runtime.handleRealEvent({ type: 'ToolCallStart', toolCallId: id, toolCallName: 'naviga', _sequenza: seq += 1 }, generation);
       runtime.handleRealEvent({ type: 'ToolCallArgs', toolCallId: id, delta: JSON.stringify({ url }), _sequenza: seq += 1 }, generation);
-      runtime.handleRealEvent({ type: 'ToolCallResult', toolCallId: id, content: testo, _sequenza: seq += 1 }, generation);
+      runtime.handleRealEvent({ type: 'ToolCallResult', toolCallId: id, content: `HTTP 200 · ${url}\n${testo}`, _sequenza: seq += 1 }, generation);
     };
     leggi('p0a', 'https://sito-a.test/', 'Alfa\n\nTesto della pagina Alfa.');
     leggi('p0b', 'https://sito-b.test/', 'Beta\n\nTesto della pagina Beta.');
@@ -213,7 +214,7 @@ async function letture(page, quante) {
       const id = `p0n${i}`;
       runtime.handleRealEvent({ type: 'ToolCallStart', toolCallId: id, toolCallName: 'naviga', _sequenza: seq += 1 }, generation);
       runtime.handleRealEvent({ type: 'ToolCallArgs', toolCallId: id, delta: JSON.stringify({ url: `https://sito-${i}.test/` }), _sequenza: seq += 1 }, generation);
-      runtime.handleRealEvent({ type: 'ToolCallResult', toolCallId: id, content: `Pagina ${i}\n\nTesto della pagina ${i}.`, _sequenza: seq += 1 }, generation);
+      runtime.handleRealEvent({ type: 'ToolCallResult', toolCallId: id, content: `HTTP 200 · https://sito-${i}.test/\nPagina ${i}\n\nTesto della pagina ${i}.`, _sequenza: seq += 1 }, generation);
     }
     runtime.executeCommand('browser');
     await new Promise((r) => requestAnimationFrame(r));
@@ -257,7 +258,7 @@ test('P0-B-5 — PAGINA/TESTO PER SCHEDA: A pagina, B testo, C pagina, e tornand
     const generation = runtime.realSessionState.generation;
     runtime.handleRealEvent({ type: 'ToolCallStart', toolCallId: 'p0d', toolCallName: 'naviga', _sequenza: 78001 }, generation);
     runtime.handleRealEvent({ type: 'ToolCallArgs', toolCallId: 'p0d', delta: JSON.stringify({ url: 'https://sito-d.test/' }), _sequenza: 78002 }, generation);
-    runtime.handleRealEvent({ type: 'ToolCallResult', toolCallId: 'p0d', content: 'Delta\n\nTesto della pagina Delta.', _sequenza: 78003 }, generation);
+    runtime.handleRealEvent({ type: 'ToolCallResult', toolCallId: 'p0d', content: 'HTTP 200 · https://sito-d.test/\nDelta\n\nTesto della pagina Delta.', _sequenza: 78003 }, generation);
   });
   await scegliScheda(page, b);
   expect(await modoPremuto(page)).toBe('testo');
@@ -860,7 +861,7 @@ test('P0-B-4a — UNA SESSIONE NUOVA non nasce con la prima lettura invisibile',
     const generation = runtime.realSessionState.generation;
     runtime.handleRealEvent({ type: 'ToolCallStart', toolCallId: 'n1', toolCallName: 'naviga', _sequenza: 81001 }, generation);
     runtime.handleRealEvent({ type: 'ToolCallArgs', toolCallId: 'n1', delta: JSON.stringify({ url: 'https://prima-della-nuova.test/' }), _sequenza: 81002 }, generation);
-    runtime.handleRealEvent({ type: 'ToolCallResult', toolCallId: 'n1', content: 'Prima lettura della sessione nuova.', _sequenza: 81003 }, generation);
+    runtime.handleRealEvent({ type: 'ToolCallResult', toolCallId: 'n1', content: 'HTTP 200 · https://prima-della-nuova.test/\nPrima lettura della sessione nuova.', _sequenza: 81003 }, generation);
     runtime.executeCommand('browser');
     await new Promise((r) => requestAnimationFrame(r));
     return {

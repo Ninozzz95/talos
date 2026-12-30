@@ -22,6 +22,7 @@
 import { readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { creaLettorePersistente, MARCATORE_VALIDO, portePerPidDaProc, tabellaDaRighe } from './risorse-processi.mjs';
 import { percorsoPowershell, percorsoWsl } from './taskkill-di-sistema.mjs';
+import { alberiPerRadice, creaLettoreAlberi } from './alberi-processi.mjs';
 
 const ANSI = /[\u001b\u009b][[\]()#;?]*(?:(?:(?:;[-a-zA-Z\d/#&.:=?%@~_]+)*|[a-zA-Z\d]+(?:;[-a-zA-Z\d/#&.:=?%@~_]*)*)?\u0007|(?:\d{1,4}(?:;\d{0,4})*)?[\dA-PR-TZcf-nq-uy=><~])/gu;
 /** Toglie i colori e i movimenti del cursore (la stessa famiglia di `strip-ansi`). */
@@ -197,37 +198,20 @@ done`;
 
 /** I PID dell'albero di `radice` (lei compresa), senza i PID riusati; vuoto se la radice non c'è più. */
 export function pidDellAlbero(tabella, radice) {
-  if (!tabella.get(radice)) return new Set();
-  const figli = new Map();
-  for (const [pid, r] of tabella) {
-    if (pid === r.ppid) continue;
-    if (!figli.has(r.ppid)) figli.set(r.ppid, []);
-    figli.get(r.ppid).push(pid);
-  }
-  const visti = new Set([radice]);
-  const coda = [radice];
-  while (coda.length) {
-    const pid = coda.shift();
-    const r = tabella.get(pid);
-    for (const f of figli.get(pid) ?? []) {
-      if (visti.has(f)) continue;
-      const rf = tabella.get(f);
-      if (r.nato && rf.nato && rf.nato < r.nato) continue; // PID riusato
-      visti.add(f); coda.push(f);
-    }
-  }
-  return visti;
+  return creaLettoreAlberi(tabella)(radice) ?? new Set();
 }
 
 /** Windows: dalle righe del lettore, per ogni radice le porte in ascolto del suo albero (ordinate, senza doppioni); `null` = finita. */
 export function porteWindowsPerRadice(dati, radici) {
   const tabella = tabellaDaRighe(dati?.p);
+  const leggi = creaLettoreAlberi(tabella);
   const ascolti = (Array.isArray(dati?.l) ? dati.l : []).map((r) => [Number(r?.[0]), Number(r?.[1])])
     .filter(([porta, pid]) => portaValida(porta) && Number.isSafeInteger(pid) && pid > 0);
   const esito = new Map();
   for (const radice of radici) {
-    const albero = pidDellAlbero(tabella, radice);
-    esito.set(radice, albero.size ? [...new Set(ascolti.filter(([, pid]) => albero.has(pid)).map(([porta]) => porta))].sort((a, b) => a - b) : null);
+    if (esito.has(radice)) continue;
+    const albero = leggi(radice);
+    esito.set(radice, albero ? [...new Set(ascolti.filter(([, pid]) => albero.has(pid)).map(([porta]) => porta))].sort((a, b) => a - b) : null);
   }
   return esito;
 }
@@ -277,12 +261,12 @@ export function porteLinuxPerRadice({ readdirSync: leggiCartella, readFileSync: 
     righe.push([Number(nome), Number(campi[1]), 0, 0, Number(campi[19])]);
   }
   const tabella = tabellaDaRighe(righe);
-  const alberi = new Map(radici.map((radice) => [radice, pidDellAlbero(tabella, radice)]));
-  const perPid = portePerPidDaProc([...new Set([...alberi.values()].flatMap((a) => [...a]))], { readFileSync: leggiFile, readdirSync: leggiCartella, readlinkSync: leggiLink });
+  const { alberi, pidAlberi } = alberiPerRadice(tabella, radici);
+  const perPid = portePerPidDaProc(pidAlberi, { readFileSync: leggiFile, readdirSync: leggiCartella, readlinkSync: leggiLink });
   if (perPid === null) throw new Error('/proc/net/tcp is not readable');
   const esito = new Map();
   for (const [radice, albero] of alberi) {
-    if (!albero.size) { esito.set(radice, null); continue; }
+    if (!albero) { esito.set(radice, null); continue; }
     const porte = new Set();
     for (const pid of albero) for (const porta of perPid.get(pid) ?? []) if (portaValida(porta)) porte.add(porta);
     esito.set(radice, [...porte].sort((a, b) => a - b));
@@ -406,7 +390,6 @@ export function creaSorveglianteServerLocali({ lettorePorte, sonda = rispondeLaP
     fonti: [s.daUscita ? 'uscita' : null, s.daPorta ? 'porta' : null].filter(Boolean), aggiornatoAlle: s.aggiornatoAlle });
   const annuncia = (sessionId, s) => { s.aggiornatoAlle = ora(); try { onCambio(sessionId, pubblico(s)); } catch { /* chi ascolta non ferma il sorvegliante */ } };
   const prova = async (sessionId, s) => {
-    if (s.provando) return;
     s.provando = true;
     try {
       const origine = await sonda(s.porta);
@@ -429,7 +412,8 @@ export function creaSorveglianteServerLocali({ lettorePorte, sonda = rispondeLaP
       s.framework = framework;
       if (s.stato === 'pronto') annuncia(sessionId, s);
     }
-    return s;
+    // La sonda di avvio serve solo fino al «pronto». Se la lettura delle porte manca, campiona verifica ancora l'arresto.
+    if (s.stato === 'in-avvio' && !s.provando) void prova(sessionId, s);
   };
 
   return {
@@ -437,7 +421,7 @@ export function creaSorveglianteServerLocali({ lettorePorte, sonda = rispondeLaP
     dallUscita(sessionId, processo, { indirizzi = [], framework = null } = {}, comando = null) {
       for (const { porta } of indirizzi) {
         if (!portaValida(porta)) continue;
-        void prova(sessionId, inserisci(sessionId, porta, { processo, comando, framework, daUscita: true }));
+        inserisci(sessionId, porta, { processo, comando, framework, daUscita: true });
       }
     },
     /**
@@ -461,7 +445,7 @@ export function creaSorveglianteServerLocali({ lettorePorte, sonda = rispondeLaP
         const porte = porteDi.get(chiaveProcesso(p));
         for (const porta of porte ?? []) {
           inAscolto.add(porta);
-          void prova(sessionId, inserisci(sessionId, porta, { processo: p, comando: p.comando, daPorta: true }));
+          inserisci(sessionId, porta, { processo: p, comando: p.comando, daPorta: true });
         }
       }
       const t = tabella(sessionId);

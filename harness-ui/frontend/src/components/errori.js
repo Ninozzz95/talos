@@ -600,10 +600,11 @@ const REGOLE = [
     // 25/09 sera: anche il motore locale pieno, che sale col suo codice e i numeri in italiano (runtime-owner-adapter.mjs)
     // F1 della CLI (16/10/2026): anche la frase dell'adattatore dei fornitori, col marcatore `context_length_exceeded`
     riconosce: (t) => /exceed_context_size|exceeds the available context size|context (?:size|length) exceeded|context_length_exceeded|\bLOCAL_CONTEXT_EXCEEDED\b/i.test(t),
-    spiega: (testo) => {
+    spiega: (testo, _codice, contesto) => {
       const numeri = /\((\d+)\s*tokens?\)[^(]*\((\d+)\s*tokens?\)/i.exec(testo) || [];
-      const chiesti = Number(numeri[1]) || null;
-      const finestra = Number(numeri[2]) || Number((/n_ctx"?\s*:\s*(\d+)/i.exec(testo) || [])[1]) || null;
+      const misurati = contesto?.contestoPieno?.numeri;
+      const chiesti = Number(misurati?.richiesti ?? numeri[1]) || null;
+      const finestra = Number(misurati?.massimo ?? numeri[2]) || Number((/n_ctx"?\s*:\s*(\d+)/i.exec(testo) || [])[1]) || null;
       return {
         /* Revisione blocco 4 (A-8): la carta del bozzetto («Choose another model») è dei modelli LOCALI, dove la finestra è già cresciuta
            o il riassunto è già stato provato; un modello in cloud tiene «Compatta ora» come prima. */
@@ -1159,7 +1160,9 @@ export function spiegaErrore(messaggio, codice = '', contesto = {}) {
    */
   const origine = typeof contesto?.origine === 'string' && contesto.origine ? contesto.origine : null;
   for (const regola of REGOLE) {
-    if (!regola.riconosce(testo, codice, origine)) continue;
+    /* Row 61: a full window is decided by the core, which knows every provider's wording, and travels on the event (Hermes `failure_reason`). */
+    const detto = regola.id === 'contesto-pieno' && contesto?.classificazione === regola.id;
+    if (!detto && !regola.riconosce(testo, codice, origine)) continue;
     /*
      * ⛔ 09/9: il codice arriva anche a `spiega`. Serve alla famiglia contesto, che deve poterlo
      * mettere nel GREZZO (dove va) senza mostrarlo a schermo — e per questo una regola può dettare

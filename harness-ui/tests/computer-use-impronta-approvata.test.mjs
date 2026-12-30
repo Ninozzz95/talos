@@ -191,7 +191,7 @@ test('374 g2 (A S6) trenta contenuti nuovi: al massimo 10 copie per file, la pi�
 });
 
 test('374 g2 (A S4) scrivi con un file estraneo che non si mette da parte: rifiuta e lo dice, il file resta', async () => {
-  const b = banco({ deps: { rename: async () => { throw Object.assign(new Error('denied'), { code: 'EPERM' }); } } });
+  const b = banco({ deps: { rename: async () => { throw Object.assign(new Error('denied'), { code: 'EPERM' }); }, attendi: async () => {} } });
   try {
     writeFileSync(b.fl, LUOGHI_ESTRANEI);
     const luoghi = creaRegistroLuoghi({ file: b.fl, custode: b.custode });
@@ -219,7 +219,7 @@ test('374 g2 un file incerto (illeggibile all avvio) scritto da una porta approv
 
 test('374 g2 un file incerto che non si mette da parte (EBUSY): scrivi rifiuta, il file resta', async () => {
   const chiuso = { get: () => { throw Object.assign(new Error('locked'), { code: 'EKEYCHAIN' }); }, set: () => {}, remove: () => {} };
-  const b = banco({ impostazione: ACCESA, portachiavi: chiuso, deps: { rename: async () => { throw Object.assign(new Error('busy'), { code: 'EBUSY' }); } } });
+  const b = banco({ impostazione: ACCESA, portachiavi: chiuso, deps: { rename: async () => { throw Object.assign(new Error('busy'), { code: 'EBUSY' }); }, attendi: async () => {} } });
   try {
     await assert.rejects(conAvvisiMuti(() => b.custode.scrivi(b.fi, APPROVATA)), { code: 'COMPUTER_USE_FILE_NOT_SET_ASIDE' });
     assert.equal(readFileSync(b.fi, 'utf8'), ACCESA, 'mai sovrascritto');
@@ -333,7 +333,7 @@ test('374 g2 (A S3) `prova` passa dallo stesso controllo della shell: prima e do
   } finally { s.chiudi(); b.chiudi(); }
 });
 
-test('374 g2 (A4) Accesso completo: controllo prima (un cambio lasciato da altri torna indietro), adotta ciò che cambia durante; carte solo per scrivere i file (giro 8)', { timeout: 10_000 }, async () => {
+test('374 g2 (A4) Accesso completo: controllo prima (un cambio lasciato da altri torna indietro), adotta ciò che cambia durante; nessuna carta (owner 20/12/2026)', { timeout: 10_000 }, async () => {
   const b = banco();
   const s = sessione(b.custode, { permessiScelto: 'Full access' });
   try {
@@ -357,7 +357,7 @@ test('374 g2 (A4) Accesso completo: controllo prima (un cambio lasciato da altri
     assert.equal(b.custode.testo(b.fi), APPROVATA, 'la shell muta adotta in Accesso completo');
     assert.equal(readFileSync(b.fi, 'utf8'), APPROVATA, 'e il cambio resta');
     assert.equal(s.avvisi().length, avvisiPrima, 'nessun avviso nuovo');
-    assert.equal(s.carte(), 2, 'giro 8 (decisioni 323 e 370, «carta sempre»): le due scritture per percorso dei file del computer use chiedono la carta anche in Accesso pieno; la shell nessuna (decisione 390)');
+    assert.equal(s.carte(), 0, 'owner 20/12/2026: in Accesso pieno nemmeno le due scritture per percorso dei file del computer use chiedono la carta; la shell nessuna già dalla decisione 390');
   } finally { s.chiudi(); b.chiudi(); }
 });
 

@@ -97,7 +97,7 @@ export function buildContextStatus({sessionId,snapshot,sessionUsage,lightened=nu
     autoCompaction:{
       enabled:settings.auto===true,
       triggerRatio,triggerPercent:Math.round(triggerRatio*1000)/10,targetRatio,
-      provenance:'Context Engine session settings; CLI owner trigger: half the input limit, at most context.compactAtTokens (200,000 by default)',
+      provenance:'Context Engine session settings; CLI owner trigger: half the input limit, at most context.compactAtTokens (none unless written)',
     },
     cache:{
       promptTokens,cachedTokens,

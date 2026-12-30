@@ -20,7 +20,7 @@ const P256DH = Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 7)]).toString('
 const AUTH = Buffer.alloc(16, 9).toString('base64url');
 const ISCRIZIONE = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys: { p256dh: P256DH, auth: AUTH } };
 
-function banco(t, { invia = null, sessioni = [] } = {}) {
+function banco(t, { invia = null, sessioni = [], usaMittenteDiSerie = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'talos-remoto-sveglia-'));
   t.after(() => rimuoviCartellaDiProva(dir));
   const inviate = [];
@@ -30,7 +30,7 @@ function banco(t, { invia = null, sessioni = [] } = {}) {
     chiama: async () => ({ dati: null }), sessionRegistry: { esiste: (id) => sessioni.includes(id), elenca: () => [] }, iscriviConRigiocata: () => () => {},
     caricaIroh: async () => ({}), nomePc: 'PC di Nino',
     avviaTrasporto: async ({ gestisci: g }) => { gestisci = g; return { id: 'pc-id', relayDiCasa: () => 'https://relay.example/', indirizziDiretti: () => [], ferma: async () => {} }; },
-    inviaWebPush: async (iscrizione, ...resto) => { inviate.push(iscrizione.endpoint); return invia ? invia(iscrizione, ...resto) : { statusCode: 201 }; },
+    inviaWebPush: usaMittenteDiSerie ? undefined : async (iscrizione, ...resto) => { inviate.push(iscrizione.endpoint); return invia ? invia(iscrizione, ...resto) : { statusCode: 201 }; },
   });
   return { remoto, inviate, gestisci: (c) => gestisci(c) };
 }
@@ -180,4 +180,22 @@ test('WAKE-SEEN-01 (Mobile, 21/10) device.seen: la carta di una sessione VERA è
     const r = await pad.chiedi('device.seen', { sessionId });
     assert.equal(r.code, 'BAD_MESSAGE', String(sessionId)); assert.equal(r.stato, 400);
   }
+});
+
+test('P9 · la prima notifica attraversa il mittente di serie con iscrizione e opzioni intatte', async t => {
+  const b = banco(t, { usaMittenteDiSerie: true });
+  const { default: webpush } = await import('web-push');
+  const consegna = t.mock.method(webpush, 'sendNotification', async () => ({ statusCode: 201 }));
+  await b.remoto.imposta({ relay: { modo: 'n0' }, acceso: true });
+  const pad = await telefono(b, 'tel-pad');
+  await pad.chiedi('device.wake', { sveglia: ISCRIZIONE });
+  assert.equal(consegna.mock.callCount(), 0);
+  assert.deepEqual((await pad.chiedi('device.wake.test', {})).data, { esito: 'inviata' });
+  assert.equal(consegna.mock.callCount(), 1);
+  const [iscrizione, carico, opzioni] = consegna.mock.calls[0].arguments;
+  assert.deepEqual(iscrizione, ISCRIZIONE);
+  assert.equal(JSON.parse(carico).p, 1);
+  assert.equal(opzioni.contentEncoding, 'aes128gcm');
+  assert.equal(opzioni.timeout, 10_000);
+  assert.ok(opzioni.vapidDetails.publicKey);
 });

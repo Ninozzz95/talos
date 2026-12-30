@@ -2,6 +2,7 @@ import {rm} from 'node:fs/promises';import {join} from 'node:path';import type {
 import {createHookFacade} from '../services/hook-facade.ts';
 import {t} from '../i18n/index.ts';
 import {inertTerminalText} from '../errors.ts';
+import {confirmTrust} from './trust-confirm.ts';
 /* F-K-001: a hook whose command carries shell operators is told so, on the screen and as `warnings` in JSON (additive). */
 function shellWarnings(operators:readonly string[]|undefined):string[]{return operators?.length?[t('screen.hooks.shellSyntax',{operators:operators.join(' ')})]:[];}
 /* F-K-001: the dry-run said "Executed hook" and nothing else while the kernel had refused to start it; the outcome is always said. */
@@ -19,14 +20,17 @@ function authority(ctx:CommandContext){return createTrustAuthority({projectRoot:
 async function removeMirror(root:string,value:string){const clean=id(value);await rm(join(root,`${clean}.json`),{force:true});}
 async function mirrorRoot(ctx:CommandContext,kind:TrustExecutableScope['kind']){const roots=await authority(ctx).compatibilityRoots();return kind==='hook'?roots.hooks:kind==='mcp'?roots.mcp:roots.plugins;}
 
+/** Not a command yet (L6 of the MCP plan): said in words, and the address received is never repeated since it may carry a key. */
+const MCP_NOT_YET=new Set(['add']);
 export async function runMcpCommand(ctx:CommandContext,args0:string[],facade:ReturnType<typeof createMcpFacade>=createMcpFacade({projectRoot:ctx.projectRoot,repoRoot:ctx.repoRoot,paths:ctx.paths})){
   const a=[...args0],op=a.shift()??'list';
   if(op==='list'){
     assertNoUnknownOptions(a);writeValue(ctx,await facade.list());return 0;
   }
+  if(MCP_NOT_YET.has(op))throw Object.assign(new Error(t('screen.mcp.addUnavailable')),{code:'CLI_USAGE_ERROR'});
   const sid=id(a.shift());assertNoUnknownOptions(a);
   if(op==='trust'){
-    const result=await facade.trust(sid);
+    const result=await facade.trust(sid,await confirmTrust(ctx.io,'mcp',()=>facade.forConsent(sid)));
     writeValue(ctx,{ok:true,id:sid,changed:result.changed},result.changed?'Trusted MCP '+sid+'\n':'MCP '+sid+' already trusted by the project authority\n');
     return 0;
   }
@@ -39,7 +43,7 @@ export async function runMcpCommand(ctx:CommandContext,args0:string[],facade:Ret
     const result=await facade.probe(sid);
     const ok=result.health.state==='healthy'||result.health.state==='degraded';
     const output={
-      ok,id:sid,health:result.health,server:result.server,protocol:result.protocol,capabilities:result.capabilities,
+      ok,id:sid,...(result.launch?.address?{address:result.launch.address,transport:result.launch.transport}:{}),health:result.health,server:result.server,protocol:result.protocol,capabilities:result.capabilities,
       tools:result.permission.effectiveTools,missingAllowlistedTools:result.permission.missingAllowlistedTools,
       trust:result.trust,permission:result.permission,logs:result.logs,error:ok?null:result.health.message
     };
@@ -58,7 +62,7 @@ export async function runHookCommand(ctx:CommandContext,args0:string[],facade:Re
   const hid=id(a.shift());
   if(op==='trust'){
     assertNoUnknownOptions(a);if(a.length)throw new Error('HOOK_TRUST_TAKES_ONE_ID');
-    const result=await facade.trust(hid);const warnings=shellWarnings(result.shellOperators);
+    const result=await facade.trust(hid,await confirmTrust(ctx.io,'hook',()=>facade.forConsent(hid)));const warnings=shellWarnings(result.shellOperators);
     writeValue(ctx,{ok:true,id:hid,changed:result.changed,...(warnings.length?{warnings}:{})},(result.changed?'Trusted hook '+hid+'\n':'Hook '+hid+' already trusted by the project authority\n')+warnings.map(w=>w+'\n').join(''));
     return 0;
   }
@@ -120,7 +124,7 @@ export async function runPluginCommand(ctx:CommandContext,args0:string[],facade:
   const pid=id(a.shift());
   if(op==='trust'){
     assertNoUnknownOptions(a);if(a.length)throw new Error('PLUGIN_TRUST_TAKES_ONE_ID');
-    const result=await facade.trust(pid);
+    const result=await facade.trust(pid,await confirmTrust(ctx.io,'plugin',()=>facade.forConsent(pid)));
     writeValue(ctx,{ok:true,id:pid,guard:result.guard,changed:result.changed},result.changed?'Trusted plugin '+pid+'\n':'Plugin '+pid+' already trusted by the project authority\n');
     return 0;
   }

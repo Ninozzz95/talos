@@ -144,16 +144,17 @@ test('A12-RV-01 — la storia rigiocata: due note, una bolla, niente JSON', asyn
   expect(conti.nonGet, 'la prova ha tentato una scrittura').toBe(0);
 });
 
-test('A12-RV-02 — il banner della coda con la RISPOSTA della figlia in coda: chi parla e la frase, senza il prefisso col requestId', async ({ page }) => {
+test('A12-RV-02 — la RISPOSTA della figlia nel gruppo dei messaggi in attesa: chi parla e la frase, senza il prefisso col requestId', async ({ page }) => {
   await apriStoria(page, [STORIA]);
   await page.evaluate((evento) => { const r = window.__talosHarnessUiRuntime; r.handleRealEvent(evento, r.realSessionState.generation); }, {
     type: 'CUSTOM', name: 'talos.coda', value: { voci: [{ id: 'c-1', testo: messaggio('parent-to-child', "The child's answer to requestId rq-7: Ho finito.", 'rq-7'), immagini: 0, origine: 'agent-dialogue', childId: FIGLIA }], inPausa: false },
   });
-  const banner = page.locator('[data-c="MessageQueue"]');
-  await expect(banner).toBeVisible();
-  await expect(banner).toContainText('Risposta del sotto-agente');
-  await expect(banner).toContainText('Ho finito.');
-  expect(await banner.innerText()).not.toMatch(/requestId|rq-7|[{}]/u);
+  const gruppo = page.locator('.talos-attesa__riga'); // riga 316: al posto del vecchio banner
+  await expect(gruppo).toHaveCount(1);
+  await expect(gruppo).toBeVisible();
+  await expect(gruppo).toContainText('Risposta del sotto-agente');
+  await expect(gruppo).toContainText('Ho finito.');
+  expect(await gruppo.innerText()).not.toMatch(/requestId|rq-7|[{}]/u);
 });
 
 test('A12-RV-03 — cambio di lingua dal vivo: la storia si rilegge, le note restano e parlano inglese', async ({ page }) => {

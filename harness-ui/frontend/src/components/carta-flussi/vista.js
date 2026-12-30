@@ -100,9 +100,13 @@ function righeAiutanti(m) {
   <span class="cf-kid__st" data-tone="${tonoCarta(r.stato)}">${esc(etichettaAiutante(r, m))}</span></li>`).join('');
 }
 
-/** The glyph before the kind in the head (mockup progGlyph 622-627): ✓ finished, red square closed by force, amber spinner stopping. */
+/** Stopped by the person with nobody closed by force: the mockup (legend 488, glyph 608) keeps red for «closed by force» only. */
+const fermataPulita = (m) => m.stato === 'forzato' && tonoDellaCarta(m) !== 'bad';
+
+/** The glyph before the kind in the head (mockup progGlyph 622-627): ✓ finished, red square closed by force, plain square stopped, amber spinner stopping. */
 function glifoCarta(m) {
   if (m.stato === 'finito') return m.errore ? '<span class="cf-g cf-sq cf-sq--bad" aria-hidden="true"></span>' : `<span class="cf-g cf-ok" aria-hidden="true">${I.check}</span>`;
+  if (fermataPulita(m)) return '<span class="cf-g cf-sq" aria-hidden="true"></span>';
   if (m.stato === 'forzato') return '<span class="cf-g cf-sq cf-sq--bad" aria-hidden="true"></span>';
   if (m.stato === 'chiusura') return '<span class="cf-g cf-spin cf-spin--warn" aria-hidden="true"></span>';
   return '<span class="cf-g cf-spin" aria-hidden="true"></span>';
@@ -141,10 +145,10 @@ function blocchoRitorno(m) {
 /** Finished helpers, whatever the way they ended: the fill of the one bar drawn when the server sent no phases. */
 const FINITI = ['done', 'capped', 'forced', 'stopped', 'failed'];
 
-/** The phase bars (mockup cardB 683-689): done ones full, the first open one is the current (now, halt while stopping, dead when forced), the rest to do. */
+/** The phase bars (mockup cardB 683-689): done ones full, the first open one is the current (now, halt while stopping or stopped, dead when forced), the rest to do. */
 function barraFasi(m) {
   const fasi = m.fasi.length ? m.fasi : [{ nome: k('fase.aiutanti'), totale: m.aiutanti.length, finiti: m.aiutanti.filter((r) => FINITI.includes(r.stato)).length }];
-  const attuale = m.stato === 'chiusura' ? 'halt' : m.stato === 'forzato' || (m.stato === 'finito' && m.errore) ? 'dead' : 'now';
+  const attuale = m.stato === 'chiusura' || fermataPulita(m) ? 'halt' : m.stato === 'forzato' || (m.stato === 'finito' && m.errore) ? 'dead' : 'now';
   let corrente = false;
   return `<ol class="cf-phases" aria-label="${esc(k('dato.fase'))}">${fasi.map((f) => {
     const frazione = f.totale > 0 ? f.finiti / f.totale : 0;

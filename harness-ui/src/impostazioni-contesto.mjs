@@ -11,6 +11,7 @@
 import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { prontoDaRiscrivere } from './file-rotto.mjs';
 import { scriviAtomico } from './research-store.mjs';
 import { separaFonteModello } from './model-destination.mjs';
 import { FONTE_LOCALE_OSPITE } from './accesso-locale-ospite.mjs';
@@ -238,6 +239,8 @@ export function createImpostazioniContesto({ file, avvisa = (m) => console.warn(
      rispondevano 200 tutte e due e la seconda riportava indietro la scelta della prima. Una scrittura fallita non ferma quelle dopo. Come Hermes (`_CONFIG_LOCK` attorno a
      tutto `save_config`, `hermes_cli/config.py:2517`, clone del 24/09). Un processo solo: due server sullo stesso file non si vedono, come prima. */
   let fila = Promise.resolve();
+  /* Riga 123 (22/12/2026): per ognuno dei tre file, com'è andata male l'ultima lettura: 'rotto', o l'errore (`file-rotto.mjs`). */
+  const guasti = new Map();
   /* R8: un file salvato prima della forma. L'id che nessun giro può usare torna di serie e lo si dice, senza trascinare con sé la scelta del motore. */
   const senzaIdIllegibili = (letto) => {
     if (!letto || typeof letto !== 'object' || Array.isArray(letto)) return letto;
@@ -253,7 +256,7 @@ export function createImpostazioniContesto({ file, avvisa = (m) => console.warn(
   /* Giro dopo i revisori (punto 1): una memoria scritta a mano fuori forma si scarta DA SOLA, con l'avviso; le altre restano */
   const finestreLeggibili = (grezze, da) => {
     if (grezze === undefined || grezze === null) return {};
-    if (typeof grezze !== 'object' || Array.isArray(grezze)) { avvisa(`[context-settings] ${da}: ${CHIAVE_FINESTRE_DEI_MODELLI} is not an object: no written memory applies`); return {}; }
+    if (typeof grezze !== 'object' || Array.isArray(grezze)) { guasti.set(da, 'rotto'); avvisa(`[context-settings] ${da}: ${CHIAVE_FINESTRE_DEI_MODELLI} is not an object: no written memory applies`); return {}; }
     const buone = {};
     for (const [id, token] of Object.entries(grezze).slice(0, VOCI_MASSIME_FINESTRE)) {
       const voce = token === null ? { ok: false, motivo: 'null is not a memory' } : controllaVoceFinestra(id, token);
@@ -264,9 +267,14 @@ export function createImpostazioniContesto({ file, avvisa = (m) => console.warn(
   };
   const caricaFinestre = () => {
     let testo = null;
-    try { testo = readFileSync(fileFinestre, 'utf8'); } catch (e) { if (e?.code !== 'ENOENT') avvisa(`[context-settings] ${fileFinestre} cannot be read (${e?.code}): no written memory applies`); }
+    try { testo = readFileSync(fileFinestre, 'utf8'); } catch (e) { if (e?.code !== 'ENOENT') { guasti.set(fileFinestre, e); avvisa(`[context-settings] ${fileFinestre} cannot be read (${e?.code}): no written memory applies`); } }
     if (testo === null) return null;
-    try { return finestreLeggibili(JSON.parse(testo)?.[CHIAVE_FINESTRE_DEI_MODELLI], fileFinestre); } catch (e) {
+    try {
+      const grezze = JSON.parse(testo)?.[CHIAVE_FINESTRE_DEI_MODELLI] ?? null;
+      if (grezze === null) guasti.set(fileFinestre, 'rotto');
+      return finestreLeggibili(grezze, fileFinestre);
+    } catch (e) {
+      guasti.set(fileFinestre, 'rotto');
       avvisa(`[context-settings] ${fileFinestre} is unreadable (${e?.message ?? e}): no written memory applies until it is saved again`);
       return {};
     }
@@ -276,15 +284,17 @@ export function createImpostazioniContesto({ file, avvisa = (m) => console.warn(
   const fileDiLavoro = join(dirname(file), NOME_FILE_FINESTRE_DI_LAVORO);
   const caricaDiLavoro = () => {
     let testo = null;
-    try { testo = readFileSync(fileDiLavoro, 'utf8'); } catch (e) { if (e?.code !== 'ENOENT') avvisa(`[context-settings] ${fileDiLavoro} cannot be read (${e?.code}): the working windows are automatic`); }
+    try { testo = readFileSync(fileDiLavoro, 'utf8'); } catch (e) { if (e?.code !== 'ENOENT') { guasti.set(fileDiLavoro, e); avvisa(`[context-settings] ${fileDiLavoro} cannot be read (${e?.code}): the working windows are automatic`); } }
     if (testo === null) return {};
     let grezze;
+    guasti.set(fileDiLavoro, 'rotto'); // finché non si arriva alle voci
     try { grezze = JSON.parse(testo)?.[CHIAVE_FINESTRE_DI_LAVORO]; } catch (e) {
       avvisa(`[context-settings] ${fileDiLavoro} is unreadable (${e?.message ?? e}): the working windows are automatic until one is saved again`);
       return {};
     }
     if (grezze === undefined || grezze === null) return {};
     if (typeof grezze !== 'object' || Array.isArray(grezze)) { avvisa(`[context-settings] ${fileDiLavoro}: ${CHIAVE_FINESTRE_DI_LAVORO} is not an object: the working windows are automatic`); return {}; }
+    guasti.delete(fileDiLavoro);
     const buone = {};
     for (const [id, token] of Object.entries(grezze).slice(0, VOCI_MASSIME_FINESTRE)) {
       const voce = controllaIdDiLavoro(id);
@@ -315,6 +325,7 @@ export function createImpostazioniContesto({ file, avvisa = (m) => console.warn(
       const base = completa(valida(senzaIdIllegibili(oggetto ? resto : letto), fonteOspite));
       return { ...base, finestreDeiModelli: finestreLeggibili(nelFile, file) };
     } catch (e) {
+      guasti.set(file, 'rotto');
       avvisa(`[context-settings] ${file} is unreadable (${e?.code ?? e?.message ?? e}): the default applies until it is saved again`);
       return { ...DI_SERIE };
     }
@@ -325,11 +336,16 @@ export function createImpostazioniContesto({ file, avvisa = (m) => console.warn(
     const conMemorie = dalFile === null ? impostazioni : { ...impostazioni, finestreDeiModelli: dalFile };
     return { ...conMemorie, finestreDiLavoro: caricaDiLavoro() };
   };
+  const daLetto = (testo, mancata) => {
+    if (mancata && mancata.code !== 'ENOENT') { guasti.set(file, mancata); avvisa(`[context-settings] ${file} cannot be read (${mancata.code}): the default applies`); }
+    return conLeFinestre(testo === null ? { ...DI_SERIE } : daTesto(testo));
+  };
   const caricaSincrono = () => {
     if (corrente) return corrente;
     let testo = null;
-    try { testo = readFileSync(file, 'utf8'); } catch (e) { if (e?.code !== 'ENOENT') avvisa(`[context-settings] ${file} cannot be read (${e?.code}): the default applies`); }
-    corrente = conLeFinestre(testo === null ? { ...DI_SERIE } : daTesto(testo));
+    let mancata = null;
+    try { testo = readFileSync(file, 'utf8'); } catch (e) { mancata = e; }
+    corrente = daLetto(testo, mancata);
     return corrente;
   };
   /** Riga 31: la finestra di lavoro scelta per questo modello, sincrona come la memoria; `null` = Automatica (la finestra vera intera). */
@@ -342,9 +358,10 @@ export function createImpostazioniContesto({ file, avvisa = (m) => console.warn(
     async leggi() {
       if (corrente) return perFuori(corrente);
       let testo = null;
-      try { testo = await readFile(file, 'utf8'); } catch (e) { if (e?.code !== 'ENOENT') avvisa(`[context-settings] ${file} cannot be read (${e?.code}): the default applies`); }
+      let mancata = null;
+      try { testo = await readFile(file, 'utf8'); } catch (e) { mancata = e; }
       /* ??= (R7): mentre il file si leggeva può essere finita una scrittura, e il testo in mano è quello di prima */
-      corrente ??= conLeFinestre(testo === null ? { ...DI_SERIE } : daTesto(testo));
+      corrente ??= daLetto(testo, mancata);
       return perFuori(corrente);
     },
     /** Una o più scelte alla volta: le altre restano com'erano (l'interruttore del motore non azzera il modello del riassunto). */
@@ -352,19 +369,23 @@ export function createImpostazioniContesto({ file, avvisa = (m) => console.warn(
       const modifica = valida(valore, fonteOspite);
       await controllaDentroLaFinestraVera(modifica.finestreDiLavoro);
       const turno = fila.then(async () => {
+        if (guasti.size) { corrente = null; guasti.clear(); } // l'ultima lettura era andata male: chi scrive rilegge, il file può essere tornato
         const prima = caricaSincrono();
         const nuovo = completa({ ...prima, ...modifica, finestreDeiModelli: unisciFinestre(prima.finestreDeiModelli, modifica.finestreDeiModelli),
           finestreDiLavoro: unisciFinestre(prima.finestreDiLavoro, modifica.finestreDiLavoro) });
         /* due file (punto 1): le memorie nel loro, e il file delle impostazioni con le sole chiavi che ogni versione sa leggere */
-        if (Object.hasOwn(modifica, CHIAVE_FINESTRE_DEI_MODELLI)) {
-          await scriviAtomico(fileFinestre, `${JSON.stringify({ schema: SCHEMA_FINESTRE_DEI_MODELLI, finestreDeiModelli: nuovo.finestreDeiModelli }, null, 2)}\n`);
-        }
+        const daScrivere = [];
+        if (Object.hasOwn(modifica, CHIAVE_FINESTRE_DEI_MODELLI)) daScrivere.push([fileFinestre, { schema: SCHEMA_FINESTRE_DEI_MODELLI, finestreDeiModelli: nuovo.finestreDeiModelli }]);
         /* riga 31: e le finestre di lavoro nel loro */
-        if (Object.hasOwn(modifica, CHIAVE_FINESTRE_DI_LAVORO)) {
-          await scriviAtomico(fileDiLavoro, `${JSON.stringify({ schema: SCHEMA_FINESTRE_DI_LAVORO, finestreDiLavoro: nuovo.finestreDiLavoro }, null, 2)}\n`);
-        }
+        if (Object.hasOwn(modifica, CHIAVE_FINESTRE_DI_LAVORO)) daScrivere.push([fileDiLavoro, { schema: SCHEMA_FINESTRE_DI_LAVORO, finestreDiLavoro: nuovo.finestreDiLavoro }]);
         const { finestreDeiModelli: _aParte, finestreDiLavoro: _diLavoroAParte, ...perIlFile } = nuovo;
-        await scriviAtomico(file, `${JSON.stringify({ schema: SCHEMA_IMPOSTAZIONI_CONTESTO, ...perIlFile }, null, 2)}\n`);
+        daScrivere.push([file, { schema: SCHEMA_IMPOSTAZIONI_CONTESTO, ...perIlFile }]);
+        /* riga 123: prima si guardano tutti, poi si scrive: un file che non si legge ferma il salvataggio prima che ne cambi uno solo */
+        for (const [dove] of daScrivere) prontoDaRiscrivere(dove, guasti.get(dove), avvisa);
+        for (const [dove, dato] of daScrivere) {
+          await scriviAtomico(dove, `${JSON.stringify(dato, null, 2)}\n`);
+          guasti.delete(dove);
+        }
         corrente = nuovo;
         const avvisi = modifica.finestreDeiModelli?.[AVVISI] ?? [];
         return { ...perFuori(nuovo), ...(avvisi.length ? { avvisi: [...avvisi] } : {}) };

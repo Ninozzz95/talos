@@ -218,13 +218,12 @@ test('K9 the real kernel: every module the CLI names is built, the entries load 
      (26/10/2026, 0.6.15): the kernel's two new modules sistema-piegato.mjs and registro-tentativi.mjs, imported by talosHarness.
      174 with r4 707b93ccb (blocks 13-18). 190 with r4 e54787620 and the CLI reaching view_image and the guide (03/11, 0.7.0; first
      counted that evening: from 10b0d05d6 the build had stopped on @napi-rs/canvas before this line). 229 with the kernel of desktop
-     0.2.9 (22/12/2026; under 210 with 0.2.8), 58 new modules in harness-ui/src, some folded into shared chunks: kernel/ the Kali tools
-     and their signed scope (13), computer-use/ Chrome, supervision and recovery (20 or so), workflow/ programs and flows (5), the bug
-     report (segnalazione-*), the Claude subscription (abbonamento-claude, processo-claude), provider preconnection and cache warm-up,
-     git send, the usage report, the shared system prompt. Read one by one: each is imported by the registry, the harness or an
-     entry above, none is a test or a tool of the build. What startup costs is measured against the previous release
-     (scripts/startup-gate.ts). */
-  assert.ok(codeFiles<240,`a handful of files, not hundreds: ${codeFiles}`);
+     0.2.9 (22/12/2026, counted on the release line). For 0.2.10 about 234: an ESTIMATE from the static imports (five modules more than
+     0.2.9), not a count of a build; write the counted number here at the first build. What startup costs is measured against the
+     previous release (scripts/startup-gate.ts).
+     247 with the provider SDKs loaded on use (pull request 31, counted by the CI build of 26/12/2026): the same code, split into the
+     chunks each provider needs. */
+  assert.ok(codeFiles<260,`a handful of files, not hundreds: ${codeFiles}`);
 });
 
 test('K10 a kernel without the two document modules still builds: they are entries only when they are there',async()=>{

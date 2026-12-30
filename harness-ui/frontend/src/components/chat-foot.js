@@ -1,5 +1,6 @@
 import { t, tn, linguaCorrenteDiT } from './lingua.js';
 import { CHIAVE_COORDINAZIONE } from './coordinazione.js';
+import { consumoComplessivo } from './consumo-sessione.js';
 
 /*
  * ChatFooter — il piede della chat, come nel mockup: la striscia di stato del
@@ -7,14 +8,14 @@ import { CHIAVE_COORDINAZIONE } from './coordinazione.js';
  *
  * Sesto componente della Fase 2. Il markup resta quello del template (il
  * monolite lo trova per id e data-*: #composerForm, #composerInput,
- * #composerResizeHandle, #capabilityBtn, #redirectRunButton, [data-open-sheet],
+ * #composerResizeHandle, #capabilityBtn, #stopRunButton, [data-open-sheet],
  * [data-runtime-*], .stop-run): questo modulo lo AGGIORNA dai dati.
  *
  * ⛔ Regola dell'owner (05/09): niente sotto l'originale. Il composer originale
  * ha: maniglia di ridimensionamento con misura ricordata
  * (`talos-harness-composer-size-v1`), microfono, «aggiungi contesto», chip del
  * modello, chip del permesso, chip dell'ambiente (qui vive nella colonna dei
- * dettagli), «Reindirizza» mentre un giro corre, invio/stop, barra con token ·
+ * dettagli), «Ferma» mentre un giro corre, invio, barra con token ·
  * giri · cache · velocità. Tutto è nel mockup esteso; qui i testi sono DATI:
  * il giro corrente, l'uso, il permesso con il suo nome umano, il tema.
  *
@@ -460,9 +461,9 @@ export function testoVelocitaLocale(modelloId, velocita) {
  * richiesta, la somma la fa chi chiama) e OpenRouter «Prompt Caching» (il tasso
  * di sessione è somma dei cached su somma dei prompt, pesato sui token).
  */
-export function testiUsage(usage, { tettoGiri = null, usageSessione = null, tokenServizio = 0 } = {}) {
+export function testiUsage(usage, { tettoGiri = null, usageSessione = null, tokenServizio = 0, riga = null } = {}) {
   const sessione = usageSessione && typeof usageSessione === 'object' ? usageSessione : usage;
-  if ((!usage || typeof usage !== 'object') && (!sessione || typeof sessione !== 'object')) return { tokenGiri: '', cache: '', giri: null, velocita: '' };
+  const nonMisurato = (!usage || typeof usage !== 'object') && (!sessione || typeof sessione !== 'object');
   const prompt = Number(sessione?.prompt_tokens ?? 0) || 0;
   const completion = Number(sessione?.completion_tokens ?? 0) || 0;
   const cache = Number(sessione?.cached_tokens ?? 0) || 0;
@@ -473,13 +474,17 @@ export function testiUsage(usage, { tettoGiri = null, usageSessione = null, toke
   /* Spesa dei riassunti (owner 30/10/2026 sera, «Sì, così»): la riga resta com'è, cambia solo il numero — ora comprende i riassunti e le
      altre chiamate di servizio pagate (`spesa-riassunti.js`, `tokenDiServizio`). Solo il totale: la cache resta quella della chat. */
   const servizio = Number.isFinite(tokenServizio) && tokenServizio > 0 ? tokenServizio : 0;
-  const totale = prompt + completion + servizio;
+  /* Riga 89 (owner, 12/2026): il totale comprende i sotto-agenti, dalla riga dell'elenco (`riga`): lo stesso numero della Bacheca. */
+  const complessivo = consumoComplessivo(riga, nonMisurato ? null : prompt + completion + servizio);
+  if (nonMisurato && complessivo.token === null) return { tokenGiri: '', titolo: '', cache: '', giri: null, velocita: '' };
+  const totale = complessivo.token ?? 0;
   const parti = [];
   if (totale > 0) parti.push(`${kilo(totale)} token`);
   if (giriSessione !== null) parti.push(tn('chat.foot.turnsOne', 'chat.foot.turnsMany', giriSessione, { tetto: Number.isFinite(tettoGiri) && tettoGiri > 0 && sessione === usage ? t('chat.foot.turnsOf', { tetto: tettoGiri }) : '' }));
   const throughput = Number(usage?.tokens_per_second ?? usage?.tokensPerSecond ?? sessione?.tokens_per_second ?? sessione?.tokensPerSecond);
   return {
     tokenGiri: parti.join(' · '),
+    titolo: complessivo.titolo,
     cache: cache > 0 && baseCache > 0 ? `cache ${Math.round((cache / baseCache) * 100)}%` : '',
     giri,
     velocita: Number.isFinite(throughput) && throughput > 0 ? `${Math.round(throughput)} token/s` : '',
@@ -614,7 +619,9 @@ export function aggiornaPiedeChat(piede, dati = {}) {
      * un toast che sparisce, e mai uno stato ambiguo «still running».
      */
     const contattoPerso = dati.attivo === true && dati.contatto === 'perso';
-    imposta(striscia, 'hidden', !dati.attivo || (dati.inFondo === true && !contattoPerso));
+    /* 27/12/2026: con una carta di permesso davanti TALOS non sta scrivendo, aspetta la persona: dirlo era falso, e al 200% la striscia
+       toglieva alla carta 100 px su 262. Chi è salito a leggere tiene la freccia qui sopra. */
+    imposta(striscia, 'hidden', !dati.attivo || ((dati.inFondo === true || dati.cartaAspetta === true) && !contattoPerso));
     striscia.classList.toggle('talos-status-strip--senza-contatto', contattoPerso);
     /*
      * 06/9, owner: «se ci clicchi ti deve portare in fondo giù». La striscia compare proprio quando
@@ -686,7 +693,7 @@ export function aggiornaPiedeChat(piede, dati = {}) {
     permesso.classList.toggle('talos-badge--danger', tono === 'danger');
   }
   // giri e costo
-  const u = testiUsage(dati.usage, { tettoGiri: dati.tettoGiri, usageSessione: dati.usageSessione, tokenServizio: dati.tokenServizio ?? 0 });
+  const u = testiUsage(dati.usage, { tettoGiri: dati.tettoGiri, usageSessione: dati.usageSessione, tokenServizio: dati.tokenServizio ?? 0, riga: dati.rigaElenco ?? null });
   /* 11/10/2026 (owner): la pillola dei giri («Invio N») non sta più nel composer. Il dato dell'invio contro il suo tetto, con la
      stessa regola di tono (`statoGiri`, decisione B12), sta nella scheda Contesto: `inspector.js`, `rigaDellInvio`. */
   const costoChip = piede.querySelector('[data-runtime-costo]');
@@ -699,6 +706,7 @@ export function aggiornaPiedeChat(piede, dati = {}) {
   // 06/9: al posto del tema, la velocità — ma solo con un modello locale, e solo se il numero c'è
   scrivi(piede.querySelector('[data-statusbar="tema"]'), testoVelocitaLocale(dati.modelloId, u.velocita));
   scrivi(piede.querySelector('[data-runtime-usage]'), u.tokenGiri);
+  imposta(piede.querySelector('[data-runtime-usage]'), 'title', u.titolo); // riga 89: quanta parte è dei sotto-agenti
   scrivi(piede.querySelector('[data-runtime-cache]'), u.cache);
   scrivi(piede.querySelector('[data-runtime-latenza]'), testoLatenza(dati.latenzaMs) || u.velocita);
 }

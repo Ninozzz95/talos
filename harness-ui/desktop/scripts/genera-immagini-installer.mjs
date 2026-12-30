@@ -4,9 +4,14 @@
  * `uninstallerSidebar`), intestazione 150×57 per le pagine interne (`installerHeader`) — le misure di Modern UI 2, lette
  * nella doc di electron-builder (opzioni NSIS) il 27/09/2026.
  * Le compone CHROMIUM (Playwright del frontend) con il font vero della app, `Instrument Sans` (`frontend/src/assets/fonts`,
- * solo woff2: resvg non lo legge), e il marchio di `public/talos/brand/logo-short.svg` nell'accento Calm; poi il PNG si
- * decodifica (pngjs) e si scrive come BMP. Fondo = `MUI_BGCOLOR` di `assets/installer.nsh` (#1E1F22, il tema Calm scuro),
- * così l'immagine e la pagina sono un pezzo solo.
+ * solo woff2: resvg non lo legge), e il marchio di `public/talos/brand/logo-short.svg` nell'accento Forge; poi il PNG si
+ * decodifica (pngjs) e si scrive come BMP. Fondo = `MUI_BGCOLOR` di `assets/installer.nsh` (#080B11, il seme Forge di
+ * `frontend/src/styles/temi.css:65`), così l'immagine e la pagina sono un pezzo solo. Riga 13 dell'owner, bozzetto Forge
+ * approvato il 19/12/2026: fondo #080b11 e accento #c98b32 (temi.css:65); testo #f3f1ec come il bozzetto (.nsis .dx);
+ * il tenue è la formula Forge di temi.css:118, color-mix(#edf2f7 68%, #080b11) = #a4a8ad.
+ * Quattro posti, due file: `installerHeader.bmp` fa da intestazione all'installazione e alla disinstallazione (Modern UI 2,
+ * MUI_HEADERIMAGE_UNBITMAP ricade su MUI_HEADERIMAGE_BITMAP; electron-builder 26.16.1 non ha un'opzione a parte), e
+ * `installerSidebar.bmp` fa da benvenuto/fine a entrambe (`package.json`, `uninstallerSidebar` punta allo stesso file).
  * Uso (sviluppo, non build): node scripts/genera-immagini-installer.mjs
  */
 import { createRequire } from 'node:module';
@@ -20,10 +25,10 @@ const require = createRequire(join(frontend, 'package.json'));
 const { chromium } = require('@playwright/test');
 const { PNG } = require('pngjs');
 
-const FONDO = '#1e1f22';
+const FONDO = '#080b11';
 const TESTO = '#f3f1ec';
-const SMORZATO = '#a9abb2';
-const ACCENTO = '#c08b3c';
+const SMORZATO = '#a4a8ad';
+const ACCENTO = '#c98b32';
 /* incorporati come data: URL — da `setContent` (origine about:blank) un file:// non si carica, e il testo ricadeva su Arial */
 const font = (peso) => `data:font/woff2;base64,${readFileSync(join(frontend, 'src', 'assets', 'fonts', `instrument-sans-latin-${peso}-normal.woff2`)).toString('base64')}`;
 const marchio = readFileSync(join(root, '..', 'public', 'talos', 'brand', 'logo-short.svg'), 'utf8')
@@ -74,6 +79,19 @@ function bmpDa(png) {
   return b;
 }
 
+/* Seen on 19/12/2026 (Playwright 1.62.1, Windows): the first screenshot sometimes fails with
+ * «Protocol error (Page.captureScreenshot): Unable to capture screenshot»; the same page succeeds right after. Only that
+ * error is retried, twice, with a short pause; any other error stops the run as before. */
+async function scatta(pag, tentativi = 2) {
+  for (let i = 0; ; i++) {
+    try { return await pag.screenshot({ type: 'png' }); } catch (e) {
+      if (i >= tentativi || !/Unable to capture screenshot/u.test(String(e?.message))) throw e;
+      console.warn(`scatto fallito (${i + 1}/${tentativi}), riprovo: ${e.message.split('\n')[0]}`);
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+}
+
 /* niente antialiasing a subpixel: in un bitmap le frange colorate di ClearType restano per sempre */
 const browser = await chromium.launch({ args: ['--disable-lcd-text'] });
 try {
@@ -82,7 +100,7 @@ try {
     await pag.setContent(pagina(img.larghezza, img.altezza, img.corpo));
     const caricati = await pag.evaluate(async () => { await document.fonts.ready; return [...document.fonts].filter((f) => f.status === 'loaded').length; });
     if (img.testo && caricati < 2) throw new Error(`${img.file}: Instrument Sans non caricato (${caricati} font)`);
-    const png = PNG.sync.read(await pag.screenshot({ type: 'png' }));
+    const png = PNG.sync.read(await scatta(pag));
     writeFileSync(join(root, 'assets', img.file), bmpDa(png));
     await pag.close();
     console.log(`${img.file}: ${png.width}×${png.height}`);

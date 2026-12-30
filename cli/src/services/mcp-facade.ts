@@ -5,10 +5,11 @@ import {createRedactor,redactObject,secretValuesFromEnvironment} from '../diagno
 import {findTalosRepoRoot,importTalosModule} from '../runtime/repo.ts';
 import {fingerprintExecutableResourceContent} from '../security/project-trust.ts';
 import {projectConfigFileFor} from '../security/project-config-positions.ts';
-import {mcpSemanticContent} from '../security/project-resource-inventory.ts';
+import {mcpRowSettings,mcpSemanticContent,shownMcpAddress} from '../security/project-resource-inventory.ts';
 import {createTrustAuthority,type TrustAuthority,type TrustAuthoritySnapshot} from '../security/trust-authority.ts';
 
-export type McpHealthState='not-probed'|'healthy'|'degraded'|'failed';
+/** 'discarded': the row is wrong, so the kernel leaves it out and `health.message` says why; it is never started nor trusted. */
+export type McpHealthState='not-probed'|'healthy'|'degraded'|'failed'|'discarded';
 export type McpLogSource='protocol'|'stderr'|'probe';
 export type McpLogEntry={source:McpLogSource;level:string|null;text:string};
 export type McpCapabilities={
@@ -20,9 +21,12 @@ export type McpCapabilities={
   tasks:boolean;
   experimental:string[];
 };
+export type McpRemoteTransport='http'|'sse'|'auto';
 export type McpServerView={
   id:string;
-  launch:{command:string;argumentCount:number};
+  /** A connector that starts a program has a `command`; one with an address has `address` (the names of its parameters, never their
+      values) and `transport` instead: 'auto' tries Streamable HTTP, then SSE. */
+  launch:{command:string|null;argumentCount:number;address?:string;transport?:McpRemoteTransport};
   trust:{
     projectTrusted:boolean;
     state:'trusted'|'changed'|'added'|'removed';
@@ -46,13 +50,12 @@ export type McpServerView={
 
 type McpConfiguredServer={
   id:string;
-  comando:string;
-  argomenti?:string[];
-  allowlist:string[];
+  allowlist:readonly string[];
   hash?:string;
   nome?:string;
   versione?:string;
-};
+}&({comando:string;argomenti?:readonly string[]}|{url:string;trasporto?:'http'|'sse'});
+type McpDiscardedRow={id:string;address:string;discarded:string};
 type RawLog={source:McpLogSource;level?:string|null;text:string};
 type ProbeRaw={
   latencyMs?:number;
@@ -65,7 +68,8 @@ type ProbeRaw={
 };
 export type McpFacadeDependencies={
   authority?:TrustAuthority;
-  loadServers?:()=>Promise<{server:McpConfiguredServer[]}>;
+  /** `scartate`: the rows the kernel left out (mcp-registry.mjs `caricaServerMcp`), each with its reason */
+  loadServers?:()=>Promise<{server:McpConfiguredServer[];scartate?:ReadonlyArray<{id:string;url?:unknown;errore:string}>}>;
   probeServer?:(server:McpConfiguredServer)=>Promise<ProbeRaw>;
   trustCompatibility?:(server:McpConfiguredServer)=>Promise<void>;
   untrustCompatibility?:(id:string)=>Promise<void>;
@@ -99,6 +103,8 @@ function inert(value:string){
   });
 }
 function safeText(value:unknown,redact:(value:string)=>string){return inert(redact(String(value??''))).slice(0,MAX_LOG_TEXT);}
+/* `shown` comes from the kernel's rule, which already hides every value after the path: the redactor looks only at the path. */
+function safeAddress(shown:string,redact:(value:string)=>string){const at=(shown+'?').search(/[?#]/u);return inert(redact(shown.slice(0,at))+shown.slice(at)).slice(0,MAX_LOG_TEXT);}
 function normalizeCapabilities(value:unknown,redact:(value:string)=>string):McpCapabilities|null{
   const row=objectValue(value);if(!row)return null;
   const experimental=objectValue(row.experimental);
@@ -119,19 +125,98 @@ function boundedLogs(rows:readonly RawLog[],redact:(value:string)=>string):McpLo
     text:safeText(row.text,redact)
   }));
 }
-function configuredServer(value:any):McpConfiguredServer{
-  if(!value||typeof value!=='object')fail('MCP_CONFIG_MALFORMED');
-  const id=serverId(String(value.id??''));const args=value.argomenti??[];
-  if(typeof value.comando!=='string'||!value.comando
-    ||!Array.isArray(args)||!args.every((row:unknown)=>typeof row==='string')
-    ||!Array.isArray(value.allowlist)||!value.allowlist.length
-    ||!value.allowlist.every((row:unknown)=>typeof row==='string'&&row.length>0))fail('MCP_CONFIG_MALFORMED');
+/* the row's settings are read by the same rule as the project inventory (mcpRowSettings), a remote row included */
+async function configuredServer(value:any):Promise<McpConfiguredServer|{discarded:string}>{
+  const settings=await mcpRowSettings(value);if('discarded'in settings)return settings;
   return{
-    id,comando:value.comando,argomenti:[...args],allowlist:[...value.allowlist],
+    id:value.id,...settings,
     ...(typeof value.hash==='string'?{hash:value.hash}:{}),
     ...(typeof value.nome==='string'?{nome:value.nome}:{}),
     ...(typeof value.versione==='string'?{versione:value.versione}:{})
   };
+}
+/* The name on the screen of a row that is left out: its own id when the terminal can use it, else the same text made inert. The latter
+   never reads as a usable id, so it cannot be taken for the row of another connector. */
+function leftOutName(id:string,redact:(value:string)=>string){
+  if(ID.test(id)&&!id.includes('..'))return id;
+  const name=safeText(id,redact);return ID.test(name)?`[${name}]`:name;
+}
+/* The rows that can start and the ones left out, each with its reason: a bad row never takes the others down. The first row keeps a
+   repeated id, even when it is the bad one. A row without a free name is called by its place, `server[2]`, which no usable id reads like. */
+async function readRows(loaded:{server:readonly any[];scartate?:readonly any[]},redact:(value:string)=>string){
+  const rows:McpConfiguredServer[]=[];const discarded:McpDiscardedRow[]=[];const taken=new Set<string>();
+  const leaveOut=async(value:any,index:number,reason:string)=>{
+    const place=`server[${index}]`;let id=typeof value?.id==='string'&&value.id?leftOutName(value.id,redact):place;
+    if(taken.has(id))id=place;
+    for(let turn=2;taken.has(id);turn+=1)id=`${place} (${turn})`;
+    taken.add(id);discarded.push({id,address:await shownMcpAddress(value?.url),discarded:reason});
+  };
+  const read=await Promise.all(loaded.server.map(configuredServer));
+  for(const [index,row] of read.entries()){
+    if('discarded'in row)await leaveOut(loaded.server[index],index,row.discarded);
+    else if(taken.has(row.id))await leaveOut(loaded.server[index],index,`repeats the id ${JSON.stringify(row.id)} of an earlier row`);
+    else{taken.add(row.id);rows.push(row);}
+  }
+  for(const [index,row] of (loaded.scartate??[]).entries())await leaveOut(row,index,String(row.errore));
+  return{rows,discarded};
+}
+
+/* a malformed file keeps the reason it was refused for: it names the row */
+function malformed(error:unknown):never{const message=(error as any)?.message;return fail('MCP_CONFIG_MALFORMED',typeof message==='string'&&message&&message!=='RESOURCE_CONFIG_MALFORMED'?message:undefined);}
+
+type TextRedactor={text(value:string):string};
+/* R5: `shown` is the fingerprint the person was looking at; a yes to anything else is refused before any trust file is written. */
+function rowAsShown(snapshot:TrustAuthoritySnapshot,id:string,shown:string|null|undefined){
+  const row=trustRow(snapshot,id);
+  if(!row?.current)fail('MCP_RESOURCE_NOT_FOUND');
+  if(!shown||shown!==row.currentFingerprint)fail('MCP_CHANGED');
+  return row;
+}
+function trustRow(snapshot:TrustAuthoritySnapshot,id:string){
+  return snapshot.resources.find(row=>row.kind==='mcp'&&row.id===id&&row.current);
+}
+/* a row that never starts: its name, its address for the screen and why, nothing to trust and nothing to try */
+function discardedView(row:McpDiscardedRow,snapshot:TrustAuthoritySnapshot,redactor:TextRedactor):McpServerView{
+  return{
+    id:row.id,launch:{command:null,argumentCount:0,...(row.address?{address:safeAddress(row.address,redactor.text)}:{})},
+    trust:{projectTrusted:snapshot.trusted,state:'added',trusted:false,currentFingerprint:null,trustedFingerprint:null,changed:false},
+    permission:{configuredAllowlist:[],effectiveTools:[],missingAllowlistedTools:[],perCallApproval:'not-applied'},
+    health:{state:'discarded',checkedAt:null,latencyMs:null,phase:null,message:safeText(row.discarded,redactor.text)},
+    server:null,protocol:null,capabilities:null,logs:[]
+  };
+}
+async function serverView(server:McpConfiguredServer,snapshot:TrustAuthoritySnapshot,redactor:TextRedactor):Promise<McpServerView>{
+  const row=trustRow(snapshot,server.id);const state=(row?.state??'added') as McpServerView['trust']['state'];
+  const current=row?.currentFingerprint??null;const trusted=row?.trustedFingerprint??null;
+  return{
+    id:server.id,
+    launch:'url'in server
+      ?{command:null,argumentCount:0,address:safeAddress(await shownMcpAddress(server.url),redactor.text),transport:server.trasporto??'auto'}
+      :{command:safeText(server.comando,redactor.text),argumentCount:server.argomenti?.length??0},
+    trust:{
+      projectTrusted:snapshot.trusted,state,trusted:state==='trusted',
+      currentFingerprint:current,trustedFingerprint:trusted,
+      changed:state==='changed'||Boolean(current&&trusted&&current!==trusted)
+    },
+    permission:{
+      configuredAllowlist:server.allowlist.map(value=>safeText(value,redactor.text)),
+      effectiveTools:[],missingAllowlistedTools:[],perCallApproval:'not-applied'
+    },
+    health:{state:'not-probed',checkedAt:null,latencyMs:null,phase:null,message:null},
+    server:null,protocol:null,capabilities:null,logs:[]
+  };
+}
+
+/** what the person reads before the yes: the whole command with its arguments, never cut, or the address */
+async function consentView(server:McpConfiguredServer,snapshot:TrustAuthoritySnapshot,redactor:TextRedactor,repoRoot:string,projectRoot:string){
+  const row=trustRow(snapshot,server.id);
+  if(!row?.currentFingerprint)fail('MCP_RESOURCE_NOT_FOUND');
+  const what='url'in server?safeAddress(await shownMcpAddress(server.url),redactor.text)
+    :inert(redactor.text([server.comando,...(server.argomenti??[])].map(part=>/^[^\s"']+$/u.test(part)?part:JSON.stringify(part)).join(' ')));
+  /* 22/12/2026: what TALOS has not checked (the package `npx` runs), the same sentences as the page */
+  const {avvisiDelConnettore}=await importTalosModule(repoRoot,'lanciatore-connettore.mjs') as any;
+  const notes:string[]=(await avvisiDelConnettore(server,projectRoot)).map((note:{frase:string})=>note.frase);
+  return{id:server.id,what,fingerprint:row.currentFingerprint,notes};
 }
 
 export function createMcpFacade(input:McpFacadeInput,deps:McpFacadeDependencies={}){
@@ -150,9 +235,9 @@ export function createMcpFacade(input:McpFacadeInput,deps:McpFacadeDependencies=
     try{
       const loaded=await (await registry()).caricaServerMcp({cartella:input.projectRoot});
       if(!loaded||!Array.isArray(loaded.server))fail('MCP_CONFIG_MALFORMED');
-      return{server:loaded.server.map(configuredServer)};
+      return loaded;
     }catch(error){
-      if((error as any)?.code==='RESOURCE_CONFIG_MALFORMED')fail('MCP_CONFIG_MALFORMED');
+      if((error as any)?.code==='RESOURCE_CONFIG_MALFORMED')malformed(error);
       throw error;
     }
   }
@@ -162,16 +247,15 @@ export function createMcpFacade(input:McpFacadeInput,deps:McpFacadeDependencies=
   async function defaultUntrustCompatibility(id:string){await rm(join(await compatibilityRoot(),serverId(id)+'.json'),{force:true});}
   async function defaultTrustCompatibility(server:McpConfiguredServer){
     if(!server.hash)fail('MCP_COMPATIBILITY_HASH_MISSING');
-    const root=await compatibilityRoot();
-    await rm(join(root,serverId(server.id)+'.json'),{force:true});
-    await(await registry()).fidaServerMcp({cartellaTrust:root,serverId:server.id,hash:server.hash});
+    const root=await compatibilityRoot();await rm(join(root,serverId(server.id)+'.json'),{force:true});
+    await(await registry()).fidaServerMcp({cartellaTrust:root,serverId:server.id,hash:server.hash,cartella:input.projectRoot});
   }
   const untrustCompatibility=deps.untrustCompatibility??defaultUntrustCompatibility;
   const trustCompatibility=deps.trustCompatibility??defaultTrustCompatibility;
 
   async function defaultFingerprintServer(server:McpConfiguredServer,snapshot:TrustAuthoritySnapshot){
     /* 0.6.9 (F-C-001): the inventory's own content, the project scripts the server runs included (mcpSemanticContent) */
-    const semantic=await mcpSemanticContent(snapshot.workspace,{comando:server.comando,argomenti:server.argomenti??[],allowlist:server.allowlist});
+    const semantic=await mcpSemanticContent(snapshot.workspace,server);
     const resource=await fingerprintExecutableResourceContent({
       workspace:snapshot.workspace,
       kind:'mcp',
@@ -229,7 +313,7 @@ export function createMcpFacade(input:McpFacadeInput,deps:McpFacadeDependencies=
     }
     const mcp=await clientModule();let connection:any=null;let phase='connect';const started=now();
     try{
-      connection=await mcp.connettiServerMcp(server,{ClientCls:CapturingClient,TransportCls:CapturingTransport});
+      connection=await mcp.connettiServerMcp({...server,cwd:input.projectRoot},{ClientCls:CapturingClient,TransportCls:CapturingTransport});
       phase='discovery';
       const tools=await mcp.elencaToolMcp(connection);
       const client=connection.client;
@@ -259,38 +343,18 @@ export function createMcpFacade(input:McpFacadeInput,deps:McpFacadeDependencies=
     try{
       const loaded=await loadServers();
       if(!loaded||!Array.isArray(loaded.server))fail('MCP_CONFIG_MALFORMED');
-      const rows=loaded.server.map(configuredServer);const seen=new Set<string>();
-      for(const server of rows){if(seen.has(server.id))fail('MCP_CONFIG_MALFORMED');seen.add(server.id);}
-      return rows;
+      return await readRows(loaded,redactor.text);
     }catch(error){
-      if((error as any)?.code==='RESOURCE_CONFIG_MALFORMED')fail('MCP_CONFIG_MALFORMED');
+      if((error as any)?.code==='RESOURCE_CONFIG_MALFORMED')malformed(error);
       throw error;
     }
   }
-  function trustRow(snapshot:TrustAuthoritySnapshot,id:string){
-    return snapshot.resources.find(row=>row.kind==='mcp'&&row.id===id&&row.current);
-  }
-  function view(server:McpConfiguredServer,snapshot:TrustAuthoritySnapshot):McpServerView{
-    const row=trustRow(snapshot,server.id);const state=(row?.state??'added') as McpServerView['trust']['state'];
-    const current=row?.currentFingerprint??null;const trusted=row?.trustedFingerprint??null;
-    return{
-      id:server.id,
-      launch:{command:safeText(server.comando,redactor.text),argumentCount:server.argomenti?.length??0},
-      trust:{
-        projectTrusted:snapshot.trusted,state,trusted:state==='trusted',
-        currentFingerprint:current,trustedFingerprint:trusted,
-        changed:state==='changed'||Boolean(current&&trusted&&current!==trusted)
-      },
-      permission:{
-        configuredAllowlist:server.allowlist.map(value=>safeText(value,redactor.text)),
-        effectiveTools:[],missingAllowlistedTools:[],perCallApproval:'not-applied'
-      },
-      health:{state:'not-probed',checkedAt:null,latencyMs:null,phase:null,message:null},
-      server:null,protocol:null,capabilities:null,logs:[]
-    };
-  }
+  const view=(server:McpConfiguredServer,snapshot:TrustAuthoritySnapshot)=>serverView(server,snapshot,redactor);
   async function target(id:string){
-    const wanted=serverId(id);const rows=await servers();const server=rows.find(row=>row.id===wanted);
+    /* the rows left out come first: one without a usable id says its reason too */
+    const{rows,discarded}=await servers();const bad=discarded.find(row=>row.id===id);
+    if(bad)fail('MCP_CONFIG_MALFORMED',`MCP server ${JSON.stringify(bad.id)}: ${safeText(bad.discarded,redactor.text)}`);
+    const wanted=serverId(id);const server=rows.find(row=>row.id===wanted);
     if(!server)fail('MCP_SERVER_NOT_FOUND');return server;
   }
   async function assertTrustedLoaded(server:McpConfiguredServer,snapshot:TrustAuthoritySnapshot){
@@ -303,11 +367,11 @@ export function createMcpFacade(input:McpFacadeInput,deps:McpFacadeDependencies=
 
   return{
     async list():Promise<McpServerView[]>{
-      const [rows,snapshot]=await Promise.all([servers(),authority.inspect()]);
-      return rows.map(server=>view(server,snapshot));
+      const [{rows,discarded},snapshot]=await Promise.all([servers(),authority.inspect()]);
+      return[...await Promise.all(rows.map(server=>view(server,snapshot))),...discarded.map(row=>discardedView(row,snapshot,redactor))];
     },
     async probe(id:string):Promise<McpServerView>{
-      const server=await target(id);const snapshot=await authority.inspect();const base=view(server,snapshot);
+      const server=await target(id);const snapshot=await authority.inspect();const base=await view(server,snapshot);
       await assertTrustedLoaded(server,snapshot);
       try{
         const measured=await probeServer(server);
@@ -354,9 +418,10 @@ export function createMcpFacade(input:McpFacadeInput,deps:McpFacadeDependencies=
         };
       }
     },
-    async trust(id:string){
-      const server=await target(id);const reviewed=await authority.inspect();const row=trustRow(reviewed,server.id);
-      if(!row?.current)fail('MCP_RESOURCE_NOT_FOUND');
+    async forConsent(id:string){return consentView(await target(id),await authority.inspect(),redactor,repoRoot(),input.projectRoot);},
+    async trust(id:string,shown:string|null|undefined){
+      const server=await target(id);const reviewed=await authority.inspect();
+      const row=rowAsShown(reviewed,server.id,shown);
       const loadedFingerprint=await fingerprintServer(server,reviewed);
       if(!loadedFingerprint||loadedFingerprint!==row.currentFingerprint)fail('MCP_TRUST_INVALIDATED');
       const result=await authority.trustScope({kind:'mcp',id:server.id},{expected:reviewed});
@@ -364,9 +429,11 @@ export function createMcpFacade(input:McpFacadeInput,deps:McpFacadeDependencies=
       return{ok:true,id:server.id,changed:result.changed,snapshot:result.snapshot};
     },
     async untrust(id:string){
-      const server=await target(id);const result=await authority.untrustScope({kind:'mcp',id:server.id});
-      await untrustCompatibility(server.id);
-      return{ok:true,id:server.id,changed:result.changed,snapshot:result.snapshot};
+      /* trust given before the row went bad can still be taken back */
+      const wanted=serverId(id);if(!(await servers()).discarded.some(row=>row.id===wanted))await target(wanted);
+      const result=await authority.untrustScope({kind:'mcp',id:wanted});
+      await untrustCompatibility(wanted);
+      return{ok:true,id:wanted,changed:result.changed,snapshot:result.snapshot};
     }
   };
 }

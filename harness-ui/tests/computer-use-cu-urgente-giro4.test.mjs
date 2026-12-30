@@ -158,6 +158,20 @@ test('G4-2 the AMD DVR overlay (amdow, always on top) is not the person\'s windo
   assert.deepEqual(a.azioni.map((x) => x.argomenti.element_token), ['t801']);
 });
 
+test('G4-2 the taskbar bubble of Windows («Host popup» of explorer, live 28/12 in the Sandbox) is not the person\'s window; a folder is', async () => {
+  const davantiA = async (title, bounds) => {
+    const s = scena({ finestre: [DESKTOP, CHAT, w(956, 3000, 'explorer.exe', title, 99, { sempreSopra: true, bounds })], lancia: nuovoNotepad() });
+    const g = await compito(s, { testo: 'apri Blocco note e scrivi ciao', risposte: [{ actions: [{ type: 'type', ref: 'e1', text: 'ciao' }] }, FINE], scelta: fermaSeDavanti });
+    return { carta: g.domande.some((q) => davanti.test(q)), scritto: s.azioni.length, letta: s.letture.includes(956) };
+  };
+  const POSTO = { x: 384, y: 700 };
+  for (const [title, bounds] of [['Host popup', { ...POSTO, width: 162, height: 126 }], ['PopupHost', { ...POSTO, width: 162, height: 126 }], ['Ventana emergente', { ...POSTO, width: 81, height: 63 }]]) {
+    assert.deepEqual(await davantiA(title, bounds), { carta: false, scritto: 1, letta: false }, title);
+  }
+  for (const [title, bounds] of [['Documenti', BORDI], ['Host popup - Esplora file', BORDI], ['Sposta elementi', { ...POSTO, width: 400, height: 100 }]]) {
+    assert.equal((await davantiA(title, bounds)).carta, true, title);
+  }
+});
 test('G4-2 the form rule: «NVIDIA GeForce Overlay» from any process is an overlay; «overlay.txt - Blocco note» and a browser page are not', async () => {
   const nv = w(951, 4500, 'nvcontainer.exe', 'NVIDIA GeForce Overlay', 99, { sempreSopra: true });
   const a = scena({ finestre: [DESKTOP, CHAT, nv], lancia: nuovoNotepad() });

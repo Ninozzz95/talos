@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
+import { rinominaConRitento } from './research-store.mjs';
 
 /**
  * Durable local store for images produced by an agent run.
@@ -65,7 +66,7 @@ function parseMetadata(value, id) {
   return structuredClone(value);
 }
 
-export function createGeneratedImageStore({ rootDir, fsImpl = {}, now = () => new Date() } = {}) {
+export function createGeneratedImageStore({ rootDir, fsImpl = {}, now = () => new Date(), attendi } = {}) {
   if (typeof rootDir !== 'string' || !rootDir.trim() || !resolve(rootDir)) throw new GeneratedImageStoreError('generated image store root is invalid', 'TALOS_IMAGE_PERSIST_CONFIG_INVALID');
   const fs = { mkdir, readFile, rename, rm, stat, writeFile, ...fsImpl };
   const imageDir = resolve(rootDir);
@@ -95,21 +96,25 @@ export function createGeneratedImageStore({ rootDir, fsImpl = {}, now = () => ne
     await fs.mkdir(imageDir, { recursive: true });
     const temporaryBytes = `${destination.bytes}.tmp-${process.pid}-${randomUUID()}`;
     const temporaryMetadata = `${destination.metadata}.tmp-${process.pid}-${randomUUID()}`;
+    let bytesPlaced = false;
     try {
       await fs.writeFile(temporaryBytes, bytes, { flag: 'wx' });
       await fs.writeFile(temporaryMetadata, `${JSON.stringify(metadata)}\n`, { encoding: 'utf8', flag: 'wx' });
-      await fs.rename(temporaryBytes, destination.bytes);
-      await fs.rename(temporaryMetadata, destination.metadata);
+      const retry = { renameFn: fs.rename, attendiFn: attendi };
+      await rinominaConRitento(temporaryBytes, destination.bytes, retry);
+      bytesPlaced = true;
+      await rinominaConRitento(temporaryMetadata, destination.metadata, retry);
     } catch (error) {
       await fs.rm(temporaryBytes, { force: true }).catch(() => {});
       await fs.rm(temporaryMetadata, { force: true }).catch(() => {});
       // A deterministic id means a retry of the same response is safe: if a
       // complete pair is already present, reopen and return it instead of
       // pretending that the second write was a new image.
-      if (error?.code === 'EEXIST') {
-        const existing = await readGeneratedImage(id).catch(() => null);
-        if (existing?.sha256 === sha256 && existing.mimeType === mimeType) return existing;
-      }
+      const existing = await readGeneratedImage(id).catch(() => null);
+      if (existing?.sha256 === sha256 && existing.mimeType === mimeType) return existing;
+      // Bytes without a sidecar are invisible to every reader: they go, but only
+      // when the sidecar is surely absent (an unreadable one may be a good image).
+      if (bytesPlaced && await fs.stat(destination.metadata).then(() => false, (e) => e?.code === 'ENOENT')) await fs.rm(destination.bytes, { force: true }).catch(() => {});
       throw new GeneratedImageStoreError(`image could not be saved safely: ${error?.message ?? String(error)}`);
     }
     return { ...metadata, path: destination.bytes };

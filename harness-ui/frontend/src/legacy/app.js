@@ -9,11 +9,11 @@ import { createWorkspaceChrome } from '../features/navigation/workspace-chrome.t
 import { createWorkspacePreferences, rememberOpenSession, sessionToRestore } from '../services/workspace-preferences.ts';
 import { destinoInvioFallito, dividiBozza, motivoDelCaricamento, rifiutoDefinitivo } from '../components/invio-fallito.js';
 import { createRevision } from '../app/lifecycle.ts';
-import { decideStartup, shouldCommitStartup } from '../app/startup-policy.ts';
+import { shouldCommitStartup } from '../app/startup-policy.ts'; import { riapriConversazione } from '../app/riapertura.js'; import { conLettureAvvio, chiudiLettureAvvio } from '../services/letture-avvio.js'; import { creaInvioInAttesa, unisciBozza } from '../app/invio-in-attesa.js'; import { completaDallaRiga } from '../app/ripiego-apertura.js';
 import { risolviSezioneImpostazioni } from '../features/settings/schema.ts'; // 23/09/2026: gli indirizzi ritirati delle Impostazioni («providers» → Laboratorio modelli → Provider)
 import { VIEW_BY_DESTINATION, DESTINATION_BY_VIEW } from '../domain/navigation.ts';
 import { ultimoSegmento as ultimoSegmentoWorkspace } from '../domain/workspace-path.ts';
-import { AZIONE_ACCODA, AZIONE_BIVIO, AZIONE_COMANDO, ORIGINE_COMPOSER_DURANTE_ASK, ORIGINE_SCELTA_ESPLICITA, SELETTORE_SCELTA_PREDEFINITA, creaCronologiaComposer, decidiInvio, mostraPulsanteReindirizzo, reindirizzoConsentito } from './invio-durante-il-giro.js'; // Corsia 1 (13/09): il bivio accoda/reindirizza, e la freccia su
+import { AZIONE_ACCODA, creaCronologiaComposer, decidiInvio } from './invio-durante-il-giro.js'; // riga 316: a giro vivo Invio accoda; e la freccia su
 import { colonnaConversazione, scorrevoleConversazione } from '../bridge/conversazione-dom.js';
 import { montaProviderRetry } from '../components/provider-retry.js';
 import { fraseDelLavoro } from '../components/frase-lavoro-contesto.js'; // revisione V (R8): la nota di «Compatta ora» parla come la finestra
@@ -21,11 +21,12 @@ import { modelliPerContinuare } from '../components/continua-con.js'; // owner 2
 import {aggiornaProviderList,montaProviderPanel} from '../components/provider-card.js';
 import { POLITICHE, nomeUmanoPolitica, descrizionePolitica, pillolePoliticaHtml, valoriPolitiche } from '../components/politiche.js'; // decisione owner 162: le pillole dei Permessi ovunque
 import { CHIAVE_COORDINAZIONE, TETTO_AVVII_DA_SOLO, coordinazioneAccesaNellaCatena, mappaPerUnaSessioneNuova } from '../components/coordinazione.js'; // C2b (owner 08/10/2026)
-import { testiUtenteWsl, testiDoveGiranoIComandi } from '../components/utente-wsl.js'; // F009 (owner 01/10/2026): con che utente girano i comandi Linux; fase B: la casa Linux
+import { montaCreaUtenteNelVelo, montaCreaUtenteNellaCarta } from '../components/comando-utente-wsl.js'; import { testiUtenteWsl, testiDoveGiranoIComandi } from '../components/utente-wsl.js'; // F009 (owner 01/10/2026): con che utente girano i comandi Linux; fase B: la casa Linux
 import { montaPastigliaPiano, mostraBenvenutoPiano } from '../components/piano-chatgpt.js'; // 11/10/2026: il piano ChatGPT nel composer
 import { creaConsensiUi, creaRemotoUi, dettaglioTelefono, disegnaTelefoni } from '../components/remoto.js'; // 18/10/2026: il controllo remoto (mockup v5); R5.12 le carte del consenso
 import { creaAnnullaFile, creaBloccoCartaAnnulla, testiCartaAnnulla } from '../components/annulla-file.js';
 import { creaCartaBozza, creaSegnalaProblema } from '../components/segnala-problema.js'; // 29/10/2026: «Segnala un problema» (due porte)
+import { leggiAvvisoSenzaCarta, creaAvvisoSenzaCarta } from '../components/senza-carta-pieno.js';
 import { creaBloccoAccendiRemoto, sceltaDelPonte, mostraErroreNelBlocco, testiCartaAccendi, creaBloccoSpegniRemoto, testiCartaSpegni, creaBloccoConfermaInChat, creaCartaAccendiDellaPersona, ponteCambiatoDallaCarta } from '../components/telefoni-chat.js';
 import { creaDomandaSkill } from '../components/fiducia-skill.js'; // riga 117, B3 (16/12/2026): le skill nuove del progetto si chiedono in chat
 import { creaCartaFiducia, testiRigaFiducia, creaVoceFiducia, creaDomandaFiducia, fiduciaDa, nomeDellaCartella } from '../components/fiducia-cartella.js'; // decisioni 173, 189 e 196 (04/11/2026): la fiducia della cartella // R5.14 (owner 23/10/2026): collegare un dispositivo dalla chat, bozzetti approvati
@@ -57,7 +58,7 @@ import { creaFoglioAutomazione } from '../components/automazione-foglio.js';
 import { eCartaAutomazione, cartaModificabile, testiCartaAutomazione, creaBloccoCartaAutomazione, segnaAutomazioneSenzaCarta } from '../components/automazione-carta.js';
 /* Fase 8 «Impostazioni dalla chat» (02/11/2026, bozzetto chiuso FE-055): carta, riga con «Annulla», segno nelle Impostazioni, /settings */
 import { eCartaImpostazioni, testiCartaImpostazioni, creaBloccoCartaImpostazioni, registraCatalogoImpostazioni, catalogoImpostazioniCaricato, ancoraNelleImpostazioni, ricevutaDallEsito, fattoSenzaCarta, mettiImpostazioniSullaRiga, esitoDellAnnullaRifiutato, segnaNonAnnullato, montaSegniImpostazioni, montaSegniNonConfermate, suggerimentiImpostazioni, comandoImpostazioniDaApplicare, ricordaRifiutoImpostazioni, creaNotaImpostazioniDellaPersona, rifiutoCheVaAlModello, creaNotaImpostazioniGiaCosi } from '../components/impostazioni-dalla-chat.js';
-import { eCartaFornitori, testiCartaFornitori, creaBloccoCartaFornitori } from '../components/fornitori-carta.js'; // 0.1.25
+import { eCartaFornitori, testiCartaFornitori, creaBloccoCartaFornitori } from '../components/fornitori-carta.js'; import { fraseCambioImpostazioni } from '../components/frasi-permesso.js'; // 0.1.25; riga 108
 import { creaRipresaDopoAccesso, creaSchedeAccesso, creaSchedaDallAttrezzo, schedaDallAttrezzo, seguiEsitoAccesso } from '../components/accesso-chatgpt-scheda.js'; // decisione 116 C (04/11/2026)
 import { creaRipresaDopoLoStop } from '../components/ripresa-dopo-lo-stop.js'; // decisione owner 166 (04/11/2026): «Riprendi da dove ti eri fermato»
 import { creaForgeRow, aggiornaPaginaOfficina } from '../components/officina.js'; // 05/9 Fase 2: Officina
@@ -73,7 +74,7 @@ import {
 } from '../components/sezioni-adattatori.js';
 import { creaDettaglioAgente } from '../components/dettaglio-agente.js'; // PO-30 fetta 2: il dettaglio di un agente col disegno del laboratorio
 import { modelloGrafoAgenti } from '../components/grafo-agenti.js';
-import { montaCarteFlussi } from '../components/carta-flussi/monta.js'; // funzione 029 (18/12/2026): la carta dei flussi in chat
+import { hostDelPannello, montaCarteFlussi } from '../components/carta-flussi/monta.js'; // funzione 029 (18/12/2026): la carta dei flussi in chat
 import { montaGrafoWorkflow } from '../components/grafo-workflow.js'; // F3-42, 25/09/2026: il diagramma del workflow (D30)
 import { creaClientGrafo } from '../components/workflow-graph-client.js';
 import { creaClientDeleghe, nomeBreve, nomeDellAgente, runDalleDeleghe } from '../components/grafo/run-dalle-deleghe.js';
@@ -114,18 +115,21 @@ import { montaHf } from '../components/hf-catalogo.js';
 import { aggiornaCodaDownload, montaCodaDownload, stimaFraLetture } from '../components/download-coda.js'; // 06/9 B6.10: scheda «Download»
 import { aggiornaInspector, strisciaScorrevole, contaAgentiAttivi, contaProcessiAttivi, NOMI_COMANDO, processiDagliEventi, schedaAgentiDaRileggere, titoloMessaggioUtente, titoloRispostaDaTurno, uscitaDelRisultato } from '../components/inspector.js'; // 06/9 B2: la colonna dei dettagli dice il vero; CB-03: il titolo del giro è la RISPOSTA, non il ragionamento; 16/09 P0-E: il codice di uscita si legge dal risultato dell'attrezzo
 import { contaDiff } from '../components/review.js'; // 06/9 B2: +N −M dei file toccati
-import { nomeUmanoAttrezzo as nomeUmanoAttrezzoCondiviso, nomeDiRipiegoAttrezzo, nomeLeggibileAttrezzo, fraseSpecie, origineAvvisoPlugin } from '../components/nomi-attrezzi.js'; // BC-59 (17/09): la mappa dei nomi umani vive in UN posto solo — qui c'era una copia, e si era fermata al 12/09
+import { nomeUmanoAttrezzo as nomeUmanoAttrezzoCondiviso, nomeDiRipiegoAttrezzo, nomeLeggibileAttrezzo, fraseSpecie, origineAvvisoPlugin, NOMI_UMANI_ATTREZZI } from '../components/nomi-attrezzi.js'; // BC-59 (17/09): la mappa dei nomi umani vive in UN posto solo — qui c'era una copia, e si era fermata al 12/09
 import { collegaRidimensionamentoDialoghi, preparaMisuraDialogo } from '../components/dialoghi.js'; // 06/9 B7: dialoghi ridimensionabili e ricordati
 import { montaKaliNelTerminale } from '../components/kali-nel-terminale.js'; // 16/12/2026: Cyber B5-UI giro 2, la Console Kali nella striscia del Terminale (bozzetto B)
 import { creaSchedeTerminale, ETICHETTA_STATO as ETICHETTA_STATO_TERMINALE, TESTI as TESTI_TERMINALE, prossimaAttivaDopoChiusura, SCHEDE_MASSIME as SCHEDE_MASSIME_TERMINALE } from '../components/terminale.js'; // 06/9 B1: il Terminale a schede (K-G)
 import { collegaDomandaAppiccicata } from '../components/domanda-appiccicata.js'; // 27/10/2026: la domanda ferma in cima, una sola alla volta
+import { creaVistaDellaCarta } from '../components/carta-in-attesa.js'; // 27/12/2026: la carta che aspetta la persona si vede, mai sotto la domanda ferma
 import { creaRipresaFlusso } from '../components/ripresa-flusso.js'; // riga 309 (18/12/2026): la ripresa del flusso degli eventi
+import { creaChatSparita, mostraAvvisoChatSparita, togliAvvisiChatSparita } from '../components/chat-sparita.js'; // riga 41 (19/12/2026): ogni riapertura del flusso chiede prima se la chat c'è ancora; un 404 la lascia leggibile, con l'avviso
 import { creaChatPronte, chatParcheggiabile, campiDellaChat, ultimaSequenzaVista, CAMPI_DEL_BROWSER_DELLA_CHAT } from '../components/chat-pronte.js'; // B1 (owner 10/10/2026): le ultime 3 chat pronte
 import { LINGUE as LINGUE_MENU, risolviLingua, linguaDaIndirizzo, applicaLingua, etichettaLinguaRisolta, t as tr, tn as trn, elenco as elencoNellaLingua, linguaCorrenteDiT, EVENTO_LINGUA } from '../components/lingua.js'; // 06/9 B8 + P-i18n: la lingua dei menu e delle superfici
 import { ritraduciImpostazioni } from '../components/impostazioni.js'; // P-i18n
 import { creaCopiaSulServer } from '../features/settings/copia-sul-server.js'; // Fase 8 (01/11/2026): le preferenze della finestra, copia sul server
 import { testoDelCampo, testoDelServer } from '../components/testo-server.js'; // K4b: i testi del server nella lingua dell'interfaccia
 import { argomentiDellaRiga, leggiArgomentiDellaRiga, argomentiGrezziDellaRiga, bersaglioDalTesto, comandoDalTesto, bloccoDegliArgomenti, notaDegliArgomentiTagliati, segnaDalTesto, bloccoDelTestoProposto } from '../components/carta-dal-testo.js';
+import { mascheraDellAttrezzo, esitoCoperto, righeCoperte, trattieniVivo, codaVivaCoperta } from '../condivisi/risultato-per-lo-schermo.mjs'; // 0.2.10: i risultati degli attrezzi coperti sullo schermo, come il telefono
 import { oscuraPerStruttura } from '../condivisi/forme-di-segreto.mjs'; // giro 7 della gemella 0.2.2: la riga dell'attrezzo mostra gli argomenti con le maschere della carta // R-34 parte 2: la carta «chiamata scritta come testo» (G0, owner 30/10); giro 3 della gemella 0.2.2: anche la carta di un connettore
 import { creaRigaWorktreeDaUnire } from '../components/worktree-da-unire.js'; // G1 A2b: la riga «lavoro da unire» di una figlia nel suo worktree
 import { gruppoDellaCarta, bloccoDelGruppo, testoDelleRisposte } from '../components/carta-gruppo.js'; // compiti lunghi, A e B (owner 13/11/2026 04:35): la carta di più chiamate e il no allo strumento
@@ -151,12 +155,15 @@ import { leggiRisultatiRicerca, creaRisultatiRicerca, creaPillolaFonti, apriModa
 import { creaDiffInChat, aggiungiGiroAllaSpine, collegaNavigazioneSpina, espandiBloccoCompressoDi, creaApprovazione, creaNotaErrore, segnaEsitoApprovazione, creaArtefatto, creaAttesa, creaAttivita, creaAzioniMessaggio, creaBloccoCodice, aggiornaBloccoCodice, evidenziaInAttesa, creaFileScaricabile, creaFileToccati, dimensioneLeggibile, creaMessaggioTalos, creaMessaggioUtente, creaNotaSistema, creaRigaAttrezzo, creaTurno, impostaDiffAttivita, impostaEsitoRiga, impostaTonoUltimoTick, oraMessaggio, TESTI_MESSAGGIO, segnaFornitoreAValle, fornitoriAValleDi } from '../components/conversazione.js'; // 05/9 Fase 2: Conversazione — i blocchi della chat sono quelli del mockup
 import { creaRichiestaMcp, segnaEsitoRichiestaMcp } from '../components/richiesta-mcp.js'; // 02/10/2026: le richieste dei server MCP
 import { infoDelFile } from '../components/codice-esporta.js'; // 23/10/2026: il lettore dà al blocco di codice il nome vero del file
+import { azioniDiReplay, completaAzioni, pesoAzioniRinviate } from '../components/azioni-di-replay.js';
 import { collegaCronologia } from '../components/cronologia.js'; // 06/9: la barra di navigazione della conversazione
 import { fraseCercata } from '../components/frase-cercata.js'; // 07/9 O-60: la query del motore diventa una frase
 import { creaVistaViva } from '../components/browser-vivo.js'; // 07/9: lo schermo del browser pilotato dal server
+import { creaCollegamentoBrowser, inviaGestoVerificato } from '../components/browser-collegamento.js'; // 20/12: schermo, gesti e quando si chiude
 import { montaMiglioraPrompt } from '../components/migliora-prompt.js'; // 11/9 BC-15: «Migliora il prompt», il pannello del composer
 import { gestoPerIlServer } from '../components/browser-gesti.js'; // 07/9: la vista e il server parlano due lingue: qui si traducono
 import { montaScorciatoie, normalizzaTastiScritti, riconosci, suApple, etichettaTasto } from '../components/scorciatoie.js'; // 06/9 audit: le scorciatoie scritte a schermo devono funzionare, col modificatore della piattaforma
+import { creaAvvioXterm } from '../components/avvio-xterm.js';
 import { TIPO_FRAME_CONTROLLO, TIPO_FRAME_DATI, codificaFrameClient, collegaAppunti, creaCodaTasti, creaTerminaleXterm, decodificaFrameServer } from '../components/terminale-xterm.js';
 import { aCapoXterm, creaMemoSchedeAgente, idComandoVivoUnico, idSchedaAgente, schedeAgenteConMemo as schedeAgenteConMemoComponente, testoSchedaAgente } from '../components/terminale-agente.js'; // PO-10 passo 2 (02/10/2026) → BUG-23 (06/10): la scheda agente UNICA del Terminale // P0/A 16/09: il corpo del terminale — xterm, appunti e menu — fuori dal monolite
 import { creaConsumo } from '../components/consumo-pannello.js';
@@ -168,7 +175,8 @@ import { porteLateraliAperte } from '../components/permessi.js'; // 06/9 T03-D2:
 import { fraseDelMotivo, provenienzaDelGiroFinito, spiegaErrore, spiegaRifiutoAttrezzo, testoErroreServer, tonoDelTick, vestizioneErrore } from '../components/errori.js'; // 09/09: badge, titolo e tono li decide la FAMIGLIA della spiegazione, non un ramo scritto qui
 import { argomentoDelRagionamento, etichettaRagionamento, formattaDurataRagionamento, argomentoPuoCambiare } from '../components/ragionamento.js'; // 13/09 sera: il ragionamento si comprime invece di sparire, e mentre ragiona dice su cosa
 import { DATI_VOCE, annuncia as annunciaNellaRegioneViva, argomentiMascherati, chiaveDelPercorso, creaVistaSegmento } from '../components/attivita-segmento.js'; // R4 (24/09): il segmento compatto — segmento → voce → dettaglio, i dati delle voci fuori dal DOM
-import { descriviCoda, normalizzaStatoCoda, descriviRisultatoDelega, descriviEsitoWorkflow, descriviUscitaSfondo, descriviDialogoAgente, FRASE_DIALOGO_AGENTE } from '../components/coda-messaggi.js'; // 14/09: la coda è della sessione — le sue parole in un posto solo
+import { normalizzaStatoCoda, descriviRisultatoDelega, descriviEsitoWorkflow, descriviUscitaSfondo, descriviDialogoAgente, FRASE_DIALOGO_AGENTE } from '../components/coda-messaggi.js'; // 14/09: la coda è della sessione — le sue parole in un posto solo
+import { creaMessaggiInAttesa } from '../components/messaggi-in-attesa.js'; import { segnapostoAGiroVivo } from '../components/messaggi-durante-il-lavoro.js'; import { aspettaUnaDomanda, cartaDecaduta, cartaSuperata, corpoDellaRisposta, eRispostaTardiva, mondoCambiato, motivoDelRifiuto, pianiDaScegliere, restaUnaCartaAperta, scordaCarta, segnaAltroLavoro, segnaCarteAperte } from '../components/carte-aperte-durante-il-lavoro.js'; // riga 316: i messaggi in attesa in fondo alla chat, quando TALOS li legge, e la domanda che resta aperta
 // 06/9 C24: la pagina delle Note — la monta `sezioni-adattatori.js`, che riusa `note.js`
 import { avvisoDelModello, disegnaAvvisoModello, fonteDelValore, usaModelloPrimaDiPartire } from '../components/avviso-modello.js'; // FE-040: gli avvisi sotto il modello
 import { cartellaGenitore, cartellaPiuVicina, motivoCartella } from '../components/cartella-vicina.js'; // FE-040: perché una cartella non si apre, e quella più vicina
@@ -196,7 +204,7 @@ import { vistaCartaRifiuto } from '../components/carta-rifiuto.js'; // FE-051 (o
 import { bollaDaInviare, bollaPerLaRigiocata, bollaSoloAllegati } from '../components/bolla-della-persona.js'; // C09 (10/10/2026): la bolla della persona anche dopo una ricarica
 import { scaricaControllando } from '../components/rifiuti-dei-file.js'; // decisione 215 (04/11/2026): «Scarica» rifiutato = avviso di TALOS
 import { creaAnteprimaImmagine, payloadImmagini } from '../components/immagini-chat.js';
-import { versioniDelPunto, storiaDelRamo, eventiFinoAlGiro, eUnRiprova, puntoDelTaglio, pezziDegliAllegati, consegnaConAllegati } from '../components/rami.js'; // 24/10: rami di Riprova / Modifica (sera: cure REV4)
+import { indiceVersioniPerPunto, storiaDelRamo, eventiFinoAlGiro, eUnRiprova, puntoDelTaglio, pezziDegliAllegati, consegnaConAllegati } from '../components/rami.js';
 import { creaLettore } from '../components/lettore/lettore.js'; // F5 File reader (26/09/2026): il lettore dei file, nel rail e a schermo intero
 import { percorsoDiAnteprima, htmlDiAnteprima, POLITICA_HTML_ANTEPRIMA } from '../components/anteprima-domanda.js'; // owner 29/10/2026: l'anteprima nelle domande
 import { creaSchedaGithub } from '../components/scheda-github.js'; // F6-1 (26/09/2026): la scheda «GitHub», parte locale
@@ -208,7 +216,8 @@ import { apriModale as apriModaleScheda } from '../components/modale-td.js'; // 
 import { caricatoreOffice, fonteDaAllegato, fonteDaCartella } from '../components/lettore/fonti.js';
 import { montaContextCompactor } from '../components/context-compactor.js';
 import { finestraDiContesto } from '../components/contesto.js'; // 09/09: la finestra è UNA SOLA — la colonna destra e la modale leggono lo stesso descrittore
-import { creaContestoTrascrizione, trascriviEventoInterno } from '../components/trascrizione-eventi-interni.js'; // R-04 (17/10/2026): il trascritto esportato non mostra la contabilita
+import { creaContestoTrascrizione, spanDiCodice, trascriviEventoInterno } from '../components/trascrizione-eventi-interni.js';
+import { trascriviEventoDellaCorsa } from '../components/trascrizione-corsa.js'; // cura 029: fermata, reindirizzo, domande, sfondo // R-04 (17/10/2026): il trascritto esportato non mostra la contabilita
 import { EVENTO_APRI_SCELTA_DAL_CONTESTO, EVENTO_MODELLO_INUTILIZZABILE, EVENTO_SCEGLI_MODELLO_COMPATTAZIONE, nomeCortoDelModello } from '../components/motivi-compattazione.js'; import { compattaDaSola, avvisoDaRivalutare, seguiPausaContesto, campiSchedaAutomatica, sceltaModelloDalContesto } from '../components/contesto-automatica.js'; // pannello calmo, decisione 315
 import { aggiornaSeparatoreContesto, aggiornaSeparatoreLegacy, rapidoNonArriva, legaRapidoAlLavoro, alternaRiassuntoLegacy, aggiornaRigaFinestraLocale, aggiornaRigaModelloInutilizzabile, EVENTO_FINESTRA_LOCALE, conToken, originaliRecuperabili, EVENTO_RIPIEGO_LOCALE, aggiornaRigaRipiegoLocale, EVENTO_SCHEDA_LENTA, aggiornaRigaSchedaLenta, EVENTO_ACCESSO_CHATGPT, aggiornaRigaAccessoChatgpt, EVENTO_AGENTE_IN_CLOUD, aggiornaRigaAgenteInCloud } from '../components/context-separator.js'; // F5, 24/09/2026: il separatore esteso al legacy
 import { createContextClient } from '../services/context-client.js';
@@ -249,6 +258,8 @@ import { disegnaToccati, strisciaCollisioni, contoFile, modelloFile, VISTE as VI
 import { testoRiusoCache } from '../components/consumo-sessione.js';
 import { montaTrovaNellaChat, intornoDelSalto } from '../components/trova-nella-chat.js'; // 0.2.7: la ricerca dentro la chat (decisione dell'owner del 12/11 09:49), spenta di serie
 import { nuovaSpesa, registraSpesa, idDellaFine, tokenDiServizio } from '../components/spesa-riassunti.js'; // spesa dei riassunti (owner 30/10 sera)
+import { creaCaricatoreEvoluzione } from './evoluzione-a-richiesta.js'; // EV1-WOW (c), 0.2.10: Evolution is a piece of its own, downloaded only when the server has it on
+import { giriDelTurno } from './giri-del-turno.js'; // l'Indice dei giri di un turno
 import { creaPonteBolla, motoRidottoDa } from '../components/computer-use/ponte-bolla.js'; // FE-070: gli eventi del computer use verso la bolla e il segno; reperto 17: il movimento ridotto del PC al computer use, dal ponte (CU-23)
 import { aggiornaTopbar, impostaConteggioScheda } from '../components/topbar.js'; // 05/9 Fase 2: Topbar — titolo, percorso e conteggi delle schede dai dati; 20/09: lo stesso scrittore di badge serve le schede della colonna destra
 import { aggiornaWorkspaceFooter, fornitoreDelModello, testiPiede as testiPiedeWorkspace } from '../components/workspace-footer.js'; // 05/9 Fase 2: WorkspaceFooter — il piede della sidebar dice cartella, tema e chi serve il modello // 05/9 Fase 2: SessionItem — la riga della sidebar è un componente del mockup // 19/09 FASE 3: `fornitoreDelModello` serve alla banda del laboratorio, che deve dire «Locale» o «Cloud»
@@ -340,7 +351,6 @@ const TIPI_STRUMENTO_DI_FUORI = new Set(['mcp_tool', 'plugin_tool', 'forge_tool'
     view: 'chat',
     mode: 'chat',
     settingsSection: 'appearance',
-    queueMode: false,
     permissions: 'Workspace write',
     modalitaOperativa: 'normale',
     // ⭐ 04/9, R-02 — la persona ha DECISO cosa TALOS può fare da solo (gesto sulla scheda, non valore: vedi intro). Persistito nelle preferenze chat.
@@ -517,10 +527,6 @@ const TIPI_STRUMENTO_DI_FUORI = new Set(['mcp_tool', 'plugin_tool', 'forge_tool'
       redirectPendingId: null,
       /** Una risposta HTTP tardiva non può prevalere su Cancelled/Failed già arrivati via SSE. */
       redirectInvalidatedIds: new Set(),
-      /** Distingue la POST ancora in volo dal redirect già accettato e annunciato via SSE. */
-      redirectRequestInFlight: false,
-      /** UUID creato prima della rete: Stop può annullare anche se arriva al server per primo. */
-      redirectRequestIntentId: null,
       /** ⛔⛔⛔ 27/8, owner: "le risposte non sono formattate" — testo GREZZO
        * accumulato per messageId, così renderizzaMarkdownSemplice() lavora
        * sempre sul markdown intero visto finora, non su un singolo delta:
@@ -643,15 +649,11 @@ const TIPI_STRUMENTO_DI_FUORI = new Set(['mcp_tool', 'plugin_tool', 'forge_tool'
       /**
        * ⭐⭐⭐ FASE D (28/8) — coda messaggi: i testi CONFERMATI dal server
        * (dal 14/09 l'annuncio `talos.coda`, o la risposta di una rotta della coda), FIFO, in attesa di essere
-       * consegnati. Un bubble in chat compare SOLO quando arriva DAVVERO
-       * l'evento QueuedMessageDelivered (mai ottimisticamente al POST: un
-       * messaggio può restare in coda per giri interi mentre il modello
-       * chiama altri attrezzi, mostrarlo subito in chat mentirebbe su
-       * cosa il modello ha già "visto") — vedi renderizzaBannerCoda() e
-       * il case QueuedMessageDelivered.
+       * consegnati. Stanno in fondo alla chat come «in attesa» (riga 316); la bolla normale nasce SOLO con
+       * l'evento QueuedMessageDelivered, quando il modello li ha visti davvero.
        */
       codaMessaggi: [],
-      codaInPausa: false, // ⭐ 14/09: la dice il server (`talos.coda`), mai questa finestra da sola
+      codaInPausa: false, codaRevisione: null, // ⭐ 14/09: la dice il server (`talos.coda`), mai questa finestra da sola
       obiettivo: null, // /goal G6: lo dice il server (`talos.obiettivo`, anche all'apertura del flusso), mai questa finestra
       obiettivoTetti: null,
     },
@@ -703,11 +705,16 @@ const TIPI_STRUMENTO_DI_FUORI = new Set(['mcp_tool', 'plugin_tool', 'forge_tool'
   const sheetBody = $('#sheetBody');
   const composerInput = $('#composerInput');
   const composerForm = $('#composerForm');
-  const redirectRunButton = $('#redirectRunButton');
   const fermaAgentiButton = $('#fermaAgentiButton'); // owner 29/10/2026 sera: Stop anche a chat ferma
   const sendButton = $('.send-btn', composerForm);
-  const queuedMessage = $('#queuedMessage');
-  const bivioInvio = $('.talos-bivio'); // 06/9 B14 — il bivio esplicito dell'Invio durante un giro
+  const stopButton = $('#stopRunButton'); // riga 316: a giro vivo Stop e Invia stanno insieme
+  const messaggiInAttesa = creaMessaggiInAttesa({
+    colonna: () => $('#conversation'), invii: () => (state.realSession.inviiInAttesa ??= []),
+    onInvia: (voce) => inviaOraDallaCoda(voce), onTogli: (voce) => togliDallaCoda(voce),
+    annuncia: annunciaNellaRegioneViva, fuocoDiRiserva: () => composerInput.focus(), alCambioMomento: () => syncRunComposerState(),
+    modifica: { richiedi: (id, rotta, corpo) => apiPost(`/api/v1/sessions/${encodeURIComponent(id)}/queue/${rotta}`, corpo), avvisa: (titolo, nota) => toast(titolo, nota),
+      applicaCoda: (id, coda) => { if (id === state.realSession.id) applicaStatoCoda(coda); }, alCompositore: preparaCommentoNelComposer },
+  });
   const sessionTitle = $('#sessionTitle');
   const toastRegion = $('#regioneToast') || $('#toastRegion');
   let ripresaFlusso = null; // riga 309 (18/12/2026): assegnata accanto a `sorveglianza`, sotto; i chiamanti usano `ripresaFlusso?.`
@@ -1084,20 +1091,16 @@ const TIPI_STRUMENTO_DI_FUORI = new Set(['mcp_tool', 'plugin_tool', 'forge_tool'
    *   nuova il calcolo ridà lo stesso numero.
    */
   /*
-   * ⭐ BUG-24, 06/10/2026 — SOLO LETTURE + aritmetica (niente scritture): è la computazione dello
-   * spazio in coda, estratta com'era perché `inFondo` del custode la richiami nella sua forma
-   * «letture prima, scritture dopo» (dossier D5) senza duplicare la formula. Chi scrive resta
-   * `aggiornaSpazioCodaConversazione` (o il blocco batched del custode, allineato a questa).
+   * ⭐ BUG-24, 06/10/2026 — SOLO LETTURE + aritmetica: la richiama anche `inFondo` del custode («letture prima, scritture
+   * dopo»). Chi scrive resta `aggiornaSpazioCodaConversazione` (o il blocco batched del custode, allineato a questa).
    */
   function calcolaSpazioCodaConversazione(conversation, scroller) {
     const haMessaggi = !!conversation.querySelector('.message, .talos-turn');
     let spazio = 0;
     /* Owner 03/10/2026 («Sì, va stretto»): con una domanda di TALOS agganciata sopra il composer il giro è fermo e aspetta la
        persona — niente scorre, e la riserva della «coda a metà pagina» lasciava ~134 px vuoti fra la conversazione e la
-       domanda. Finché la domanda è lì, la conversazione finisce subito sopra di lei. */
-    const dock = document.getElementById('userQuestionDock');
-    const domandaAgganciata = Boolean(dock && !dock.hidden && dock.childElementCount > 0);
-    if (haMessaggi && !domandaAgganciata) {
+       domanda. Finché la domanda è lì, la conversazione finisce subito sopra di lei; lo stesso con una carta che aspetta. */
+    if (haMessaggi && chiaveStrutturaleSpazioCoda() === 'libera') {
       const visibile = scroller?.clientHeight || conversation.clientHeight;
       const riservaAttuale = parseFloat(getComputedStyle(conversation).paddingBottom) || 0;
       const naturale = (scroller?.scrollHeight ?? conversation.scrollHeight) - riservaAttuale;
@@ -1110,15 +1113,9 @@ const TIPI_STRUMENTO_DI_FUORI = new Set(['mcp_tool', 'plugin_tool', 'forge_tool'
     if (!conversation) return;
     const scroller = scrollerConversazione(conversation);
     /*
-     * ⭐⭐ BUG-24, 06/10/2026 — L'USCITA ANTICIPATA STA PRIMA DELLE LETTURE (dossier BUG-24, zona 4:
-     * «early-return PRIMA delle letture (chiave di cache corretta)»). La forma di ieri pagava
-     * `querySelector` + `clientHeight` + `getComputedStyle` + `scrollHeight` a OGNI chiamata per poi
-     * scoprire che lo spazio non era cambiato: misurato 1.334 ms di self-time su una sessione vera
-     * (commento 11/09 dentro `mantieniFondoDuranteRipristino`). La chiave strutturale
-     * (`chiaveSpazioCodaUltimo`) si calcola senza toccare il layout: se non è cambiata niente né la
-     * colonna né la domanda agganciata, lo spazio non può essere cambiato — si esce qui. Chi arriva
-     * da una crescita DICHIARATA (ResizeObserver, seguito, custode) passa `colonnaCresciuta` e
-     * ripaga le letture: è il prezzo del seguito, non il prezzo di un replay.
+     * ⭐⭐ BUG-24, 06/10/2026 — L'USCITA ANTICIPATA STA PRIMA DELLE LETTURE: rileggere il layout a ogni chiamata costava
+     * 1.334 ms di self-time su una sessione vera. La chiave strutturale si calcola senza toccarlo; chi arriva da una
+     * crescita DICHIARATA (ResizeObserver, seguito, custode) passa `colonnaCresciuta` e ripaga le letture.
      */
     const chiave = `${conversation.childElementCount}|${chiaveStrutturaleSpazioCoda()}`;
     if (!opzioni?.colonnaCresciuta && chiave === chiaveSpazioCodaUltimo && spazioCodaConversazioneUltimo !== -1) return;
@@ -1130,11 +1127,31 @@ const TIPI_STRUMENTO_DI_FUORI = new Set(['mcp_tool', 'plugin_tool', 'forge_tool'
     (scroller || conversation).style.setProperty('--stream-follow-space', `${spazio}px`);
   }
 
-  /* ⭐ BUG-24, 06/10/2026 — lo stato della domanda agganciata, senza una lettura di layout: è la parte
-     della chiave che non viene dalla colonna (`chiaveSpazioCodaUltimo` porta già i figli della colonna). */
+  /* ⭐ BUG-24, 06/10/2026 — lo stato della domanda agganciata (e della carta che aspetta), senza una lettura di layout: è la
+     parte della chiave che non viene dalla colonna (`chiaveSpazioCodaUltimo` porta già i figli della colonna). */
   function chiaveStrutturaleSpazioCoda() {
     const dock = document.getElementById('userQuestionDock');
-    return (dock && !dock.hidden && dock.childElementCount > 0) ? 'domanda' : 'libera';
+    if (dock && !dock.hidden && dock.childElementCount > 0) return 'domanda';
+    return vistaCarta.prima($('#conversation')) ? 'carta' : 'libera';
+  }
+
+  /* 27/12/2026 — una carta che aspetta la persona si vede, sotto la domanda ferma o senza (la regola sta in `carta-in-attesa.js`).
+     Risposta la carta, riserva, domanda e seguito tornano quelli di sempre. Sotto il velo non si legge niente: ci pensa `scopri`. */
+  const vistaCarta = creaVistaDellaCarta({
+    domanda: () => domandaAppiccicata, elenco: () => barraApprovazioni, // 28/12: con la carta che non ci sta, l'elenco è una riga
+    quandoCambia: () => {
+      const conversation = $('#conversation');
+      if (!conversation || conversation.classList.contains('is-restoring')) return;
+      aggiornaSpazioCodaConversazione(conversation, { colonnaCresciuta: true });
+      vistaCarta.sistema(conversation, scrollerConversazione(conversation));
+      if (runRealeAttivo()) scrollStreamingOutput(conversation.lastElementChild);
+    },
+  });
+  /** Vero se una carta aspetta: lo scorrevole è suo (o della persona, se l'ha mosso) e il fondo non si cerca. */
+  function portaAllaCarta(conversation, scroller, opzioni) {
+    const esito = vistaCarta.porta(conversation, scroller, opzioni);
+    if (esito?.scritto) streamingLastTargetTop = esito.top;
+    return Boolean(esito);
   }
 
   /**
@@ -1194,24 +1211,18 @@ const TIPI_STRUMENTO_DI_FUORI = new Set(['mcp_tool', 'plugin_tool', 'forge_tool'
         logStreaming('scroll-skip', { hasTarget: !!target, connesso: target?.isConnected, hasConversation: !!conversation, streamingAutoFollow });
         return;
       }
+      // Durante il consenso la carta posiziona i permessi. Anche un frame già in coda
+      // deve lasciare la lettura (e lo scorrimento manuale) in pace fino alla risposta.
+      if (conversation.querySelector('.evo-carta__bottoni')) return;
       aggiornaSpazioCodaConversazione(conversation, { colonnaCresciuta: true }); // ⭐ BUG-24: il seguito cresce a ogni delta — le letture le ripaga lui, prima di leggere scrollHeight: il clamp a maxScroll deve vedere lo spazio in coda
       const scroller = scrollerConversazione(conversation) || conversation;
+      if (portaAllaCarta(conversation, scroller)) return;
       /*
-       * ⛔⛔⛔ 24/09/2026 — UN SOLO BERSAGLIO: IL FONDO DEL CONTENUTO. Owner: «l'interfaccia della chat scatta in basso e
-       *   in alto» mentre il modello scrive. MISURATO con la sonda `scratchpad/sonda-jitter.mjs` (giro vero sul 4174):
-       *   finché il bersaglio era l'ELEMENTO (il suo fondo a metà viewport), due chiamanti con elementi diversi nello
-       *   stesso giro — la scheda del ragionamento o dell'attrezzo SOPRA (`scorriAllaBollaAppesa`) e la bolla del testo
-       *   SOTTO — davano due `scrollTop` diversi, uno per frame: 87 inversioni e 44 salti fino a −54 px in 30 s appena
-       *   un secondo chiamante (l'osservatore della colonna) si è aggiunto; con un ragionamento APERTO sopra la risposta
-       *   è la stessa alternanza, ed è il caso che l'owner vede. Il fondo del CONTENUTO invece è uno solo, chiunque lo
-       *   chieda: `maxScroll`, e lo spazio in coda (`--stream-follow-space`, metà viewport) tiene l'ultima riga «a
-       *   metà pagina» come l'owner volle il 06/09 — stessa posizione finale, nessuna alternanza. È la forma di
-       *   `use-stick-to-bottom` (Hermes) e di Cline: si scrive il fondo, non un elemento.
-       * ⛔ La prima forma della cura (11:12) scriveva `maxScroll` secco: nessuna alternanza, ma la coda del testo finiva
-       *   58 px sotto la metà del viewport (P0-CHAT-JITTER-FOLLOW-01, ~metà è la regola dell'owner del 06/09) perché fra il
-       *   fondo del testo e il fondo dello scorrevole ci sono i margini del turno. ⇒ Si tiene la formula «fondo del bersaglio
-       *   a metà», ma il bersaglio lo sceglie QUI `bersaglioDelFondo`: l'ultimo contenuto della colonna, chiunque abbia
-       *   chiesto lo scroll. Il chiamante non decide più il numero: resta come guardia (`isConnected`) e firma nei log.
+       * ⛔⛔⛔ 24/09/2026 — UN SOLO BERSAGLIO: IL FONDO DEL CONTENUTO (owner: «la chat scatta in basso e in alto» mentre il
+       *   modello scrive). Finché il bersaglio era l'elemento passato dal chiamante, due chiamanti nello stesso giro davano due
+       *   `scrollTop` diversi, uno per fotogramma: 87 inversioni in 30 s sul 4174. Si tiene la formula «fondo del bersaglio a
+       *   metà» (owner 06/09), ma il bersaglio lo sceglie QUI `bersaglioDelFondo`: `maxScroll` secco lasciava la coda 58 px
+       *   sotto la metà (P0-CHAT-JITTER-FOLLOW-01). Il chiamante resta come guardia (`isConnected`) e firma nei log.
        */
       const containerRect = scroller.getBoundingClientRect();
       const ultimo = bersaglioDelFondo(conversation, target);
@@ -1483,13 +1494,13 @@ const TIPI_STRUMENTO_DI_FUORI = new Set(['mcp_tool', 'plugin_tool', 'forge_tool'
     let revisioneVistaAlloScroll = revisioneLayoutConversazione;
     let altezzaVistaAlloScroll = scroller.scrollHeight;
     scroller.addEventListener('scroll', () => {
-      ultimoTopVistoAlloScroll = scroller.scrollTop; // la base del prossimo gesto (vedi `registraGestoScorrimento`)
       fondoInVistaRicordato = null;
+      if (conversation.classList.contains('is-restoring')) return; // A1-R2: sotto il velo uno scroll non dice niente della persona, e non si legge il layout
+      ultimoTopVistoAlloScroll = scroller.scrollTop; // la base del prossimo gesto (vedi `registraGestoScorrimento`)
       // A1: la decisione «layout o persona» si prende sui fatti dall'ultimo scroll visto, poi il riferimento si aggiorna
       const diLayout = scrollDiLayout(revisioneVistaAlloScroll, altezzaVistaAlloScroll, scroller);
       revisioneVistaAlloScroll = revisioneLayoutConversazione;
       altezzaVistaAlloScroll = scroller.scrollHeight;
-      if (conversation.classList.contains('is-restoring')) return; // A1-R2: sotto il velo uno scroll non dice niente della persona
       if (streamingUserScrollHold) { provaRiarmoDaGesto(true); return; }
       if (streamingLastTargetTop !== null && Math.abs(scroller.scrollTop - streamingLastTargetTop) <= CONVERSATION_FOLLOW_EPSILON_PX) {
         streamingAutoFollow = true; // siamo stati noi (o la persona non si è mossa): si continua
@@ -1512,10 +1523,8 @@ const TIPI_STRUMENTO_DI_FUORI = new Set(['mcp_tool', 'plugin_tool', 'forge_tool'
     pubblicaSegui();
     /*
      * ⭐ 24/09/2026 — RI-ANCORARE AL FONDO QUANDO CRESCE QUALCOSA SOPRA LA RISPOSTA. Il seguito scriveva lo scroll
-     *   solo a ogni delta di TESTO: se a crescere è il ragionamento, un attrezzo, un'immagine che finisce di caricare —
-     *   cioè un nodo SOPRA la bolla che scorre — la vista restava dov'era e il fondo scappava (gru-command PR #40:
-     *   «con overflow-anchor:none, quando ThinkingBlock/tools crescono sopra la risposta viva la vista sembra saltare
-     *   in alto»; use-stick-to-bottom fa lo stesso con un ResizeObserver sul contenuto). Qui si osserva la COLONNA,
+     *   solo a ogni delta di TESTO: se a crescere è il ragionamento, un attrezzo, un'immagine che finisce di caricare, la vista
+     *   restava dov'era e il fondo scappava (gru-command PR #40; use-stick-to-bottom fa lo stesso). Qui si osserva la COLONNA,
      *   non lo scorrevole (quello sopra guarda la finestra): ogni crescita, mentre si segue e il giro è vivo, passa
      *   dallo stesso unico scrittore coalescato su rAF (`scrollStreamingOutput`), mai una seconda scrittura.
      */
@@ -1524,7 +1533,8 @@ const TIPI_STRUMENTO_DI_FUORI = new Set(['mcp_tool', 'plugin_tool', 'forge_tool'
       // ⭐ BUG-24, 06/10/2026: l'osservatore è il DETETTORE della crescita — la dichiara, o la chiave strutturale la nasconderebbe
       revisioneLayoutConversazione += 1; // A1: una causa esterna (immagine, font) è vista anche dagli scroll successivi
       aggiornaSpazioCodaConversazione(conversation, { colonnaCresciuta: true });
-      if (!streamingAutoFollow || !runRealeAttivo()) return;
+      const aspetta = vistaCarta.sistema(conversation, scroller);
+      if (!streamingAutoFollow || !(aspetta || runRealeAttivo())) return; // una carta di fiducia aspetta anche senza un giro vivo
       const ultimo = conversation.lastElementChild;
       if (ultimo) scrollStreamingOutput(ultimo);
     }).observe(conversation);
@@ -1535,19 +1545,18 @@ const TIPI_STRUMENTO_DI_FUORI = new Set(['mcp_tool', 'plugin_tool', 'forge_tool'
       // la chiave strutturale non lo vedrebbe mai: la crescita (qui, della vista) si dichiara.
       aggiornaSpazioCodaConversazione(conversation, { colonnaCresciuta: true });
       fondoInVistaRicordato = null;
-      if (seguiva) {
+      if (seguiva && !conversation.querySelector('.evo-carta__bottoni')) {
         if (!runRealeAttivo()) {
           // Il ritorno esplicito allo storico concluso resta al fondo anche quando la sua riga si chiude.
           if (streamingScrollFrame !== null) window.cancelAnimationFrame?.(streamingScrollFrame);
           streamingScrollFrame = null;
           streamingScrollTarget = null;
-          scroller.scrollTop = scroller.scrollHeight;
-          streamingLastTargetTop = scroller.scrollTop;
+          if (!portaAllaCarta(conversation, scroller)) { scroller.scrollTop = scroller.scrollHeight; streamingLastTargetTop = scroller.scrollTop; }
         } else {
           const ultimo = conversation.lastElementChild;
           if (ultimo) scrollStreamingOutput(ultimo);
         }
-      }
+      } else vistaCarta.sistema(conversation, scroller);
       aggiornaPiedeChatDaStato();
     }).observe(scroller);
   }
@@ -2479,7 +2488,7 @@ const TIPI_STRUMENTO_DI_FUORI = new Set(['mcp_tool', 'plugin_tool', 'forge_tool'
      * la griglia) e `data-schermo`. È ESATTAMENTE `mostra()` del mockup,
      * fatto qui perché `setView` è il solo posto da cui si naviga.
      */
-    views.forEach((pane) => { pane.hidden = pane !== target; });
+    views.forEach((pane) => { if (pane.hidden !== (pane !== target)) pane.hidden = pane !== target; });
     const SCHERMO_PER_VISTA = DESTINATION_BY_VIEW;
     const schermo = SCHERMO_PER_VISTA[view] || view;
     document.documentElement.setAttribute('data-vista', ['chat', 'vuota', 'terminale', 'review', 'browser'].includes(schermo) ? 'sessione' : 'pagina');
@@ -3311,25 +3320,26 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     },
     suRicollegato: () => {
       const s = state.realSession.eventSource;
-      if (state.realSession.id && !state.realSession.eventoTerminaleVisto && (!s || s.readyState === EventSource.CLOSED)) {
-        collegaEventiSessione(state.realSession.id, state.realSession.generation);
-      }
+      if (state.realSession.id && !state.realSession.eventoTerminaleVisto && (!s || s.readyState === EventSource.CLOSED)) riapriSeCe(() => collegaEventiSessione(state.realSession.id, state.realSession.generation, { dopo: ultimaSequenzaVista(state.realSession.sequenzeViste) })); // P2-B (a): the replay would write the start of the answer twice
     },
   });
   window.addEventListener('offline', () => sorveglianza.segnalaBrowser(false));
   window.addEventListener('online', () => sorveglianza.segnalaBrowser(true));
   /* Riga 309, VELOCITÀ V1 (18/12/2026): `online` e il ritorno alla scheda riaprono SUBITO il flusso della chat aperta, da `?after=`
      (l'ultima sequenza vista); cadute di fila riposano 1-10 s invece di riprovare ogni 250 ms (`components/ripresa-flusso.js`). */
+  const chatSparita = creaChatSparita({ chiedi: (id) => apiGet(`/api/v1/sessions/${encodeURIComponent(id)}/children`), quandoSparita: (id) => { if (state.realSession.id !== id) return; try { state.realSession.eventSource?.close(); } catch { /* già chiuso */ }
+    Object.assign(state.realSession, { eventSource: null, chiusaDalServer: true, eventoTerminaleVisto: true }); syncRunComposerState(); aggiornaInspectorDaStato(); // riga 41: niente Ferma, niente più riprese
+    mostraAvvisoChatSparita({ ancora: composerInput.closest('form') ?? composerInput, compositore: composerInput, titolo: tr('remoto.chatGone.title'), corpo: tr('remoto.chatGone.body'), etichettaChiudi: tr('app.common.close'), suChiudi: () => window.location.reload() }); } });
+  const riapriSeCe = (riapri) => { const id = state.realSession.id; void chatSparita.primaDiRiaprire(id, () => { if (state.realSession.id === id) riapri(); }); };
   ripresaFlusso = creaRipresaFlusso({
     daRiaprire: () => {
       const s = state.realSession.eventSource;
-      if (!state.realSession.id) return false;
-      return s ? s.readyState !== EventSource.OPEN : !state.realSession.eventoTerminaleVisto;
+      return Boolean(state.realSession.id) && (s ? s.readyState !== EventSource.OPEN : !state.realSession.eventoTerminaleVisto);
     },
-    riapri: () => {
+    riapri: () => riapriSeCe(() => {
       try { state.realSession.eventSource?.close(); } catch { /* già chiuso */ }
       collegaEventiSessione(state.realSession.id, state.realSession.generation, { dopo: ultimaSequenzaVista(state.realSession.sequenzeViste) });
-    },
+    }),
   });
   barraStatoChat?.querySelector('[data-runtime-riprova]')?.addEventListener('click', () => sorveglianza.riprova());
   /*
@@ -3408,7 +3418,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
   }
   /** fetch delle API centrali: ogni esito informa la sorveglianza (T-15). */
   function apiCentrale() {
-    centralApi ??= createApiClient({ resolvePath: API,
+    centralApi ??= createApiClient({ resolvePath: API, fetchFn: conLettureAvvio(),
       network: (connected) => sorveglianza?.segnalaRete(connected, 'fetch'),
     });
     return centralApi;
@@ -3622,7 +3632,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     const striscia = document.querySelector('.talos-chat-foot > .talos-status-strip');
     if (!striscia) return null;
     barraApprovazioni = creaBarraApprovazioni({ document, nomeAzione: (azione) => descriviAzioneApprovazione(azione),
-      alVedi: (id) => cartaInAttesa(id)?.scrollIntoView({ block: 'center' }), alConsenti: (voci) => { void consentiDallaBarra(voci); } });
+      alVedi: (id) => vistaCarta.mostra(cartaInAttesa(id), scrollerConversazione()), alConsenti: (voci) => { void consentiDallaBarra(voci); } });
     striscia.before(barraApprovazioni.nodo);
     return barraApprovazioni;
   }
@@ -4281,10 +4291,10 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       montaRemoto.firmaDisegnata = firma;
       disegnaTelefoni(contenitore, stato, {
         lingua: linguaCorrenteDiT(),
-        onRevoca: async (id) => { await apiCentrale().post(`/api/v1/remote/phones/${encodeURIComponent(id)}/revoke`, {}).catch(() => null); void aggiornaRemoto(); },
+        onRevoca: async (id) => { await apiCentrale().post(`/api/v1/remote/phones/${encodeURIComponent(id)}/revoke`, {}).catch((e) => toast(tr('remoto.list.title'), erroreRemoto(e).messaggio)); void aggiornaRemoto(); },
         onCollega: () => montaRemoto.ui?.avvia(),
         onCambiaRelay: async () => { if (await montaRemoto.ui?.primaVolta()) void aggiornaRemoto(); },
-        cartelleDi,
+        cartelleDi, onCambiati: async (tieni, visto) => { await apiCentrale().post('/api/v1/remote/changed', { tieni, visto }).catch((e) => toast(tr('remoto.list.title'), erroreRemoto(e).messaggio)); void aggiornaRemoto(); },
         onRevocaCartella: revocaCartellaDelDispositivo,
         onSbloccaCartella: sbloccaCartellaDelDispositivo,
         onAggiungiCartella: (v) => { void apriSceltaCartellaPerDispositivo(v, (percorso) => consentiCartellaAlDispositivo(v, percorso)); },
@@ -4634,6 +4644,19 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     window.setTimeout(() => { document.addEventListener('pointerdown', fuori, true); document.addEventListener('keydown', esc, true); }, 0);
     f.smetti = () => { document.removeEventListener('pointerdown', fuori, true); document.removeEventListener('keydown', esc, true); };
   }
+  /** Accesso pieno (owner 20/12/2026): ciò che è partito senza carta, sotto la riga, col gesto contrario (`senza-carta-pieno.js`). */
+  function montaAvvisoSenzaCarta(info, avviso) {
+    const sessione = encodeURIComponent(state.realSession.id);
+    const ricerca = (id, gesto = '') => `/api/v1/sessions/${sessione}/research/${encodeURIComponent(id)}${gesto}`;
+    const cartelle = (id) => `/api/v1/remote/phones/${encodeURIComponent(id)}/folders`;
+    const manda = (via, corpo = {}) => apiCentrale().post(via, corpo).catch((e) => { throw erroreRemoto(e); }).finally(() => { void aggiornaRemoto(); });
+    segnaRevocaSenzaCarta({ riga: info.article, corpo: null });
+    (info.article.closest('.talos-activity') ?? info.article).after(creaAvvisoSenzaCarta(document, avviso, {
+      ...apiRemoto(), cartelle: async (id) => (await apiGet(cartelle(id))).cartelle,
+      togliCartella: (id, cartella) => manda(`${cartelle(id)}/${encodeURIComponent(cartella)}/revoke`),
+      ricerca: async (id) => (await apiGet(ricerca(id))).ricerca, fermaRicerca: (id) => manda(ricerca(id, '/pausa')),
+    }).blocco);
+  }
   function montaTelefoniInChat(info, evento, { fallito = false } = {}) {
     const vivo = Number(evento._sequenza) > state.realSession.sequenzaFineStoria;
     const testo = String(evento.content ?? '');
@@ -4646,6 +4669,8 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       if (info.dettaglio) info.dettaglio.textContent = tr('remoto.chat.offDetail');
       return;
     }
+    const senzaCarta = fallito ? null : leggiAvvisoSenzaCarta(info.nome, testo); // owner 20/12/2026: l'avviso resta anche rileggendo la chat
+    if (senzaCarta) montaAvvisoSenzaCarta(info, senzaCarta);
     if (fallito || !vivo) return;
     if (info.nome === 'remote_phones') {
       void apiRemoto().stato().catch(() => ({ disponibile: false, telefoni: [] })).then((stato) => {
@@ -5290,7 +5315,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
      *   «in corso» rifarebbe il difetto curato il 04/09 — una riga che dice «in corso» mentre a
      *   schermo c'è una carta che aspetta te. Qui si aggiornano solo i giri.
      */
-    if (state.realSession.approvazioniPendenti?.size > 0) { aggiornaSessionItem(riga, { giri }); return; }
+    if (aspettaUnaDomanda(state.realSession.approvazioniPendenti)) { aggiornaSessionItem(riga, { giri }); return; } // riga 316: un permesso superato non ferma
     /* ⛔ 24/09/2026, visto nella foto del giro vero del Piano: con una DOMANDA aperta o un PIANO che aspetta la scelta la riga
        diceva «in corso», perché qui si tratteneva solo l'approvazione. Anche quelle aspettano la persona: «aspetta te». */
     if (aspettaLaPersona()) { aggiornaSessionItem(riga, { stato: statoSessione({ inAttesaDomanda: true }), giri }); return; }
@@ -5300,13 +5325,13 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
 
   /* 24/09/2026 — il giro aspetta una scelta della persona: una domanda aperta o un piano da approvare (decisioni owner 29, 39). */
   function aspettaLaPersona() {
-    return state.realSession.domandePendenti?.size > 0
+    return aspettaUnaDomanda(state.realSession.domandePendenti) // riga 316: una domanda superata da un messaggio resta aperta, ma TALOS va avanti
       || state.realSession.richiesteMcpPendenti?.size > 0 // 02/10/2026: un server MCP aspetta la persona
       /* C2-R7 (owner 08/10/2026 sera, «la madre dice "aspetta te"»): una figlia o nipote aspetta la persona, con la sua carta in
          questa chat (permesso C2, domanda C2-Q). Le mappe si svuotano quando lo snapshot chiude la carta. Solo per la RIGA: l'Invio
          del compositore resta di questa sessione (la domanda di una figlia si risponde dalla sua carta). */
       || state.realSession.carteDelleFiglie?.size > 0 || state.realSession.domandeDelleFiglie?.size > 0
-      || Boolean(document.querySelector('#conversation [data-c="PlanArtifact"][data-approvabile]'));
+      || aspettaUnaDomanda(pianiDaScegliere(document)); // riga 316: anche un piano superato resta aperto, ma TALOS va avanti
   }
 
   /** Chiede un aggiornamento della riga viva, non più spesso del ritmo dichiarato. */
@@ -6904,10 +6929,11 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         if (bandaAzioni) schedaDati.insertBefore(spazio, bandaAzioni);
         else schedaDati.append(spazio);
       }
-      void disegnaPannelloAllegati($('[data-allegati-spazio-corpo]', spazio), { apiGet, apiPost, tr, trn, grandezza: grandezzaInParole, locale: localeUI(),
+      // La chat cerca subito l'ancora della scheda. Solo Privacy ha bisogno dell'inventario.
+      if (state.settingsSection === 'privacy') void disegnaPannelloAllegati($('[data-allegati-spazio-corpo]', spazio), { apiGet, apiPost, tr, trn, grandezza: grandezzaInParole, locale: localeUI(),
         conferma: (testo) => new Promise((risolvi) => { let detto = false; confermaModale({ titolo: tr('app.settings.attachments.title'), domanda: testo, etichettaConferma: tr('app.settings.attachments.deleteChat'), onConferma: () => { detto = true; risolvi(true); } }); setTimeout(() => { if (!detto) risolvi(false); }, 120000); }) });
     }
-    const privacy = $('#settingsPrivacyList');
+    const privacy = state.settingsSection === 'privacy' ? $('#settingsPrivacyList') : null;
     if (privacy) {
       const voci = [];
       try {
@@ -6923,11 +6949,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
            interna in carattere da codice (`components/dati-locali.js`). */
         : righeDatiLocali(voci).map(({ nome, byte, quante }) => { const li = document.createElement('li'); li.dataset.datoLocale = ''; li.append(textElement('span', '', nome), textElement('span', 'muted-copy', ` · ${grandezzaInParole(byte)}${quante > 1 ? ` · ${trn('app.settings.localData.itemsOne', 'app.settings.localData.itemsMany', quante)}` : ''}`)); return li; })));
     }
-    /* ⛔ 23/09/2026 — qui si riempiva `#settingsProvidersList`, il riepilogo di «Provider e accessi»:
-       una `GET /api/v1/providers` a OGNI cambio di sezione, per una lista che ripeteva lo stato delle
-       card del laboratorio. La sezione è tolta del tutto (decisione owner) e con lei il riepilogo:
-       chiave sì/no, indirizzo e prova si leggono nella scheda «Provider» di Laboratorio modelli,
-       dalla stessa rotta (`caricaProviderModelLab`). */
+    // Il riepilogo dei provider resta nel Laboratorio, senza richieste a ogni cambio di sezione.
   }
   function Buffer_len(testo) { return new TextEncoder().encode(testo).length; }
 
@@ -6953,9 +6975,9 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
        barra — anche «Laboratorio modelli» — porta alla sua sezione: la pagina si chiude (come una sottopagina in Hermes,
        dove la voce del gruppo torna al gruppo). */
     if ($('#paginaModello:not([hidden])')) chiudiPaginaModello({ ripristina: false });
-    const selected = SETTINGS_SECTIONS.includes(section) ? section : 'appearance';
+    const estensione = section === 'creazioni' && $('#schermoImpostazioni')?.dataset.creazioniDisponibili === 'true';
+    const selected = estensione || SETTINGS_SECTIONS.includes(section) ? section : 'appearance';
     state.settingsSection = selected;
-    if (selected === 'telefoni') queueMicrotask(() => { void aggiornaRemoto(); }); // R5.12: le cartelle consentite si leggono quando la sezione si apre
     $$('[data-settings-tab]').forEach((tab) => {
       const active = tab.dataset.settingsTab === selected;
       tab.classList.toggle('active', active);
@@ -7918,9 +7940,9 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     const testo = document.createElement('span');
     testo.append(
       textElement('strong', null, hook.id),
-      textElement('small', null, hook.eventi.join(', ')),
+      textElement('small', null, [hook.eventi.join(', '), hook.comando].filter(Boolean).join(' · ')), // the command that gets trusted
     );
-    // 17/10/2026: una fiducia CADUTA dice perché (gli script ora contati, o un contenuto cambiato) — la frase del server, mai il motivo
+    // 17/10/2026: una fiducia CADUTA dice perché (gli script ora contati, un contenuto cambiato, un altro progetto) — la frase del server, mai il motivo
     if (!hook.fidato && typeof hook.frase === 'string' && hook.frase.trim()) testo.append(textElement('small', null, String(testoDelCampo(hook, 'frase'))));
     let statoEl;
     if (hook.fidato) {
@@ -7934,7 +7956,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         bottone.disabled = true;
         bottone.textContent = tr('app.board.trusting');
         try {
-          await apiPost(`/api/v1/sessions/${encodeURIComponent(state.realSession.id)}/hooks/${encodeURIComponent(hook.id)}/trust`, {});
+          await apiPost(`/api/v1/sessions/${encodeURIComponent(state.realSession.id)}/hooks/${encodeURIComponent(hook.id)}/trust`, { impronta: hook.impronta });
           toast(tr('app.board.hooks.trusted'), hook.id);
           caricaPannelloHooks();
         } catch (error) {
@@ -8209,7 +8231,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     scritturaEstensione = {tipo, id:voce.id, sessionId}; p.erroreAzione = null;
     for (const t of inventariEstensioni.keys()) mostraInventarioEstensioni(t);
     try {
-      await apiPost('/api/v1/sessions/' + encodeURIComponent(sessionId) + '/' + tipo + '/' + encodeURIComponent(voce.id) + '/trust', tipo === 'skills' ? {impronta: voce.impronta} : {}); // riga 117 giro 3 (R2): la skill porta l'impronta mostrata
+      await apiPost('/api/v1/sessions/' + encodeURIComponent(sessionId) + '/' + tipo + '/' + encodeURIComponent(voce.id) + '/trust', {impronta: voce.impronta}); // riga 117 giro 3 (R2) e R5: ogni sì porta l'impronta mostrata
       if (state.realSession.id === sessionId) await caricaEstensioniCapability(tipo);
     } catch (e) {
       const attuale = inventariEstensioni.get(tipo);
@@ -8705,7 +8727,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       textElement('small', null, tr('app.board.mcp.serverLine', { comando: server.comando, attrezzi: server.allowlist.join(', ') })),
     );
     // 17/10/2026: come per gli hook — la frase del perché, quando la fiducia è caduta
-    if (!server.fidato && typeof server.frase === 'string' && server.frase.trim()) testo.append(textElement('small', null, String(testoDelCampo(server, 'frase'))));
+    for (const s of server.fidato ? [] : [server, ...(server.noteFiducia ?? [])]) if (typeof s.frase === 'string' && s.frase.trim()) testo.append(textElement('small', null, String(testoDelCampo(s, 'frase'))));
     let statoEl;
     if (server.fidato) {
       statoEl = textElement('span', 'status-chip success', tr('app.board.chipActive'));
@@ -8718,7 +8740,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         bottone.disabled = true;
         bottone.textContent = tr('app.board.trusting');
         try {
-          await apiPost(`/api/v1/sessions/${encodeURIComponent(state.realSession.id)}/mcp/${encodeURIComponent(server.id)}/trust`, {});
+          await apiPost(`/api/v1/sessions/${encodeURIComponent(state.realSession.id)}/mcp/${encodeURIComponent(server.id)}/trust`, { impronta: server.impronta });
           toast(tr('app.board.mcp.trusted'), server.id);
           caricaPannelloMcp();
         } catch (error) {
@@ -8805,7 +8827,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         bottone.disabled = true;
         bottone.textContent = tr('app.board.trusting');
         try {
-          await apiPost(`/api/v1/sessions/${encodeURIComponent(state.realSession.id)}/plugins/${encodeURIComponent(plugin.id)}/trust`, {});
+          await apiPost(`/api/v1/sessions/${encodeURIComponent(state.realSession.id)}/plugins/${encodeURIComponent(plugin.id)}/trust`, { impronta: plugin.impronta });
           toast(tr('app.board.plugins.trusted'), plugin.id);
           caricaPannelloPlugin();
         } catch (error) {
@@ -10488,6 +10510,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
    * @param {{voci:Array, etichetta:string, classe?:string, posizionamento?:object}} opzioni
    */
   function apriMenuAzioni({ voci, etichetta, classe = '', posizionamento = {} }) {
+    const menuCreazioni = classe === 'evo-menu';
     document.querySelector('.ft-actions-menu.talos-menu-azioni')?.remove();
     const menu = document.createElement('div');
     menu.className = `ft-actions-menu talos-menu-azioni${classe ? ` ${classe}` : ''}`;
@@ -10501,7 +10524,11 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       button.setAttribute('role', 'menuitem');
       button.tabIndex = -1; // roving: una sola fermata di Tab, le frecce fanno il resto
       button.append(iconaSvgAlbero(voce.icona), textElement('span', '', voce.etichetta));
-      button.addEventListener('click', () => { chiudiMenu({ restituisciFuoco: false }); voce.azione(); });
+      if (menuCreazioni && voce.indisponibile) {
+        button.setAttribute('aria-disabled', 'true');
+        button.setAttribute('aria-description', voce.indisponibile);
+        button.title = voce.indisponibile;
+      } else button.addEventListener('click', () => { chiudiMenu({ restituisciFuoco: false }); voce.azione(); });
       menu.appendChild(button);
     }
     document.body.appendChild(menu);
@@ -10554,10 +10581,13 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       event.preventDefault();
       tutte[j].focus();
     }
+    // In Creazioni Escape può arrivare prima del timer che lascia passare il click di apertura.
+    if (menuCreazioni) document.addEventListener('keydown', onKeydown, true);
     if (pos.fuoco) items()[0]?.focus();
     window.setTimeout(() => {
+      if (menuCreazioni && !menu.isConnected) return;
       document.addEventListener('click', onDocumentClick);
-      document.addEventListener('keydown', onKeydown, true);
+      if (!menuCreazioni) document.addEventListener('keydown', onKeydown, true);
     }, 0);
     return { chiudi: chiudiMenu };
   }
@@ -12241,12 +12271,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     $('#veloPermessiWslDischi', radice).textContent = testi.dischi;
     const nota = $('#veloPermessiWslNota', radice);
     nota.textContent = testi.nota;
-    if (testi.comando) {
-      const comando = document.createElement('span');
-      comando.className = 'talos-mono';
-      comando.textContent = testi.comando;
-      nota.append(' ', comando);
-    }
+    montaCreaUtenteNelVelo(blocco, testi.crea, { apiPost, alRicontrollo: (nuovi) => disegnaUtenteWslIn(radice, nuovi) }); // riga 9: fuori dall'interruttore
     $('#veloPermessiWslNormale', radice).checked = testi.acceso;
   }
   async function caricaUtenteWslIn(radice) {
@@ -13004,6 +13029,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     return null;
   }
   function cosaStaFacendo() {
+    if (restaUnaCartaAperta(state.realSession.domandePendenti, state.realSession.approvazioniPendenti, pianiDaScegliere(document)) && !aspettaUnaDomanda(state.realSession.approvazioniPendenti) && !aspettaLaPersona()) return { cosa: tr('attesa.card.goesOn'), dettaglio: '' }; // riga 316: ha letto il messaggio, la carta è ancora lì
     const batch = state.realSession.batchAttivo;
     const riga = batch?.contenitore?.querySelector('[data-tool-state="running"]');
     if (riga) {
@@ -13117,11 +13143,11 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       giro: Number.isFinite(Number(usage?.giri)) ? Number(usage.giri) : null,
       secondi: attivo && giroAvviatoA !== null ? (performance.now() - giroAvviatoA) / 1000 : null,
       usage,
-      usageSessione,
+      usageSessione, rigaElenco: ultimoElencoSessioniReali.find((r) => r.sessionId === state.realSession.id) ?? null, // riga 89: i sotto-agenti nel totale, come la Bacheca
       tokenServizio: state.realSession.id ? tokenDiServizio(state.realSession.spesaServizio) : 0, // spesa dei riassunti (30/10 sera)
       tettoGiri: state.realSession.tettoGiriDichiarato,
       storiaInCaricamento: storiaDellaSessioneInCaricamento(), // A1-bis 5: il chip «Giri» tace durante la storia
-      inFondo: fondoConversazioneInVista(),
+      cartaAspetta: Boolean(vistaCarta.prima($('#conversation'))), inFondo: (streamingAutoFollow && Boolean(vistaCarta.prima($('#conversation')))) || fondoConversazioneInVista(), // 27/12: chi segue è alla carta
       contatto: contattoPerso() ? 'perso' : 'collegato', // 06/9 CB-20-bis
 
       latenzaMs: latenzaPrimoTokenMs(),
@@ -13179,54 +13205,6 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       // ⛔ 10/9, D-10A: e un messaggio della persona non è mai «in corso» — non è un giro.
       if (contattoPerso()) giri[giri.length - 1].senzaContatto = true;
       else giri[giri.length - 1].inCorso = true;
-    }
-    return giri;
-  }
-  /** Le righe dell'Indice dei giri di UN turno (`.talos-turn`, montato o staccato): una per numero della sua spine. */
-  function giriDelTurno(t) {
-    const giri = [];
-    {
-      const numeri = [...t.querySelectorAll('.talos-turn-spine__n')].map((n) => Number(n.textContent)).filter(Number.isFinite);
-      /*
-       * ⛔⛔⛔ D-10A, 10/09 — qui il selettore era `.talos-turn[data-turno="talos"]`, e l'indice
-       * saltava i numeri: 2 · 3 · 5 · 6 · 8 · 9 · 11 · 12 · 14. MISURATO in sola lettura sul 4174
-       * (`scratchpad/prove/d10a-indice-giri/sonda.mjs`, otto sessioni vere): i numeri mancanti
-       * stavano tutti su un turno della PERSONA — `utente numeri=[1]`, `[4]`, `[7]`, `[10]`, `[13]`
-       * fra `talos numeri=[2,3]`, `[5,6]`, `[8,9]`… Ogni messaggio dell'utente prende un numero
-       * della spine e lo mostra in chat; l'indice non lo guardava. Niente era perso: MANCAVANO LE
-       * RIGHE. E rinumerare sarebbe stato peggio, perché il numero dell'indice deve restare quello
-       * che la persona vede accanto al messaggio.
-       */
-      if (t.dataset.turno === 'utente') {
-        const titolo = titoloMessaggioUtente(t);
-        for (const numero of numeri) giri.push({ numero, titolo: titolo.length > 32 ? `${titolo.slice(0, 31)}…` : (titolo || tr('app.activity.messageTitle')), tu: true, inCorso: false });
-        return giri;
-      }
-      const gruppi = [...t.querySelectorAll('[data-c="ActivityBundle"]:not(.real-reasoning-note):not(.talos-activity--segment)')];
-      /*
-       * ⛔⛔⛔ 06/9, CB-03 — qui c'era `.assistant-copy p, .assistant-copy`, e il titolo dei
-       * giri diventava il RAGIONAMENTO del modello, in inglese, anche col ragionamento SPENTO:
-       * misurato su una sessione vera con `z-ai/glm-5.3-flash` (sonda `.gravi/sonde/03-indice-giri.mjs`)
-       * — l'indice diceva «3 · The user asks in Italian:», «6 · Simple: 31 × 12 =», «8 · 44 × 9 = 396.»
-       * mentre le risposte vere erano «17 × 23 = 391», «31 × 12 = 372», «44 × 9 = 396».
-       * CAUSA: `assistant-copy` è una classe-gancio che portano ANCHE il corpo del ragionamento
-       * (`appendToolNote`, che la aggiunge a ogni `detail`), le note di sistema e il «perché» di una
-       * carta di approvazione; il ragionamento è il PRIMO blocco del turno, quindi vinceva sempre.
-       * La riga qui sopra escludeva già `.real-reasoning-note` dai gruppi: questa no.
-       * ⇒ Si nomina la risposta per quello che è: il corpo del messaggio di TALOS
-       * (`.talos-message__copy`, creato da `ensureAssistantMessageElement`).
-       * Ricerca 06/09/2026: AG-UI, «Reasoning» (docs.ag-ui.com/concepts/reasoning) — il ragionamento
-       * è un messaggio con `role: "reasoning"`, tenuto distinto dalla risposta finale «to avoid
-       * polluting conversation history»; MDN, «aria-hidden» — un elemento marcato così è tolto
-       * dall'albero di accessibilità, e il ragionamento spento porta proprio `aria-hidden="true"`:
-       * ripescarne il testo per farne un'etichetta visibile lo rimette a schermo da un'altra porta.
-       */
-      const risposta = titoloRispostaDaTurno(t);
-      numeri.forEach((numero, i) => {
-        const g = gruppi[i];
-        const riassunto = g?.querySelector('.tool-note-summary-text')?.textContent?.trim() || (i === numeri.length - 1 && risposta) || tr('app.activity.responseTitle');
-        giri.push({ numero, titolo: riassunto.length > 32 ? `${riassunto.slice(0, 31)}…` : riassunto, attrezzi: g ? g.querySelectorAll(':scope > .talos-activity__body > [data-c="ToolRow"]').length : 0, inCorso: false });
-      });
     }
     return giri;
   }
@@ -13337,6 +13315,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     if (evento?.origine === 'workflow') return mostraEsitoWorkflow(evento);
     if (evento?.origine === 'sfondo') return mostraUscitaSfondo(evento); // C06
     if (evento?.origine === 'obiettivo') return mostraNotaObiettivo(evento); // /goal G4: il ciclo che riparte, mai la persona
+    if (eRispostaTardiva(evento)) return true; // riga 316: la risposta in ritardo è scritta per il modello; la scelta si legge nella carta chiusa
     if (evento?.origine !== 'delega') return false;
     if (Array.isArray(evento.risultatiDelega)) {
       for (const item of evento.risultatiDelega) {
@@ -13370,6 +13349,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     for (const item of voci) {
       if (!item || typeof item.testo !== 'string' || (typeof item.codaId === 'string' && risultatiDelegaMostrati.has(item.codaId))) continue;
       const esito = descriviEsitoWorkflow(item.testo, typeof item.runId === 'string' ? item.runId : '');
+      carteFlussiDellaSessione().riceviEsito(item.testo); // funzione 029: l'esito rigiocato chiude la carta del programma anche dopo una ricarica
       if (esito) appendRisultatoDelega(esito, tr('app.workflowOutcome.notice', { stato: esito.stato }));
       else appendStatusNote(tr('app.workflowOutcome.delivered'), false, { meta: tr('app.workflowOutcome.meta') });
       if (typeof item.codaId === 'string') risultatiDelegaMostrati.add(item.codaId);
@@ -13504,7 +13484,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       : esitoMadre.type === 'RunStarted' ? nota.interrotta === true && !runRealeAttivo()
         : esitoMadre.type === 'RunError' && esitoMadre.code === 'fermato';
     return {
-      corrente: { ...nota, ultimoEsito: esitoMadre ? (esitoMadre.type === 'RunError' ? 'errore' : esitoMadre.type === 'RunFinished' ? 'concluso' : null) : nota.ultimoEsito, interrotta: interrottaMadre, motivoChiusura: esitoMadre ? (esitoMadre.code === 'fermato' ? 'fermata' : esitoMadre.code === 'in-pausa' ? 'in-pausa' : null) : nota.motivoChiusura, attivita: { chiamate, attrezzoCorrente: operazione, passi: passiMadre }, sessionId: state.realSession.id, nome: state.session || tr('app.sessions.currentFallback'), cartella: state.realSession.cartellaAssoluta || nota.cartella, conclusa: !runRealeAttivo(), inAttesaApprovazione: state.realSession.approvazioniPendenti.size > 0 /* revisione a blocco 3 (24/10, S3 vecchio): un NUMERO copriva il `true` del server e la madre diceva «In corso» invece di «Aspetta te» */, usageSessione: state.realSession.usageSessione || nota.usageSessione },
+      corrente: { ...nota, ultimoEsito: esitoMadre ? (esitoMadre.type === 'RunError' ? 'errore' : esitoMadre.type === 'RunFinished' ? 'concluso' : null) : nota.ultimoEsito, interrotta: interrottaMadre, motivoChiusura: esitoMadre ? (esitoMadre.code === 'fermato' ? 'fermata' : esitoMadre.code === 'in-pausa' ? 'in-pausa' : null) : nota.motivoChiusura, attivita: { chiamate, attrezzoCorrente: operazione, passi: passiMadre }, sessionId: state.realSession.id, nome: state.session || tr('app.sessions.currentFallback'), cartella: state.realSession.cartellaAssoluta || nota.cartella, conclusa: !runRealeAttivo(), inAttesaApprovazione: aspettaUnaDomanda(state.realSession.approvazioniPendenti) /* revisione a blocco 3 (24/10, S3 vecchio): un NUMERO copriva il `true` del server e la madre diceva «In corso» invece di «Aspetta te» */, usageSessione: state.realSession.usageSessione || nota.usageSessione },
       sessioni: [...state.sessionSelection.available.values(), ...agentiInDiretta.values()].filter(a => a?.passoWorkflow == null), figli: state.realSession.figli || [],
       errore: figliErrore, aggiornato: figliAggiornati,
       // una richiesta senza ora (la storia non l'ha ancora detta) non divide niente: si aspetta
@@ -13591,31 +13571,25 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
   /*
    * Funzione 029 (18/12/2026, bozzetto-carta-flussi-2026-12-18-grafo.html): la carta dei flussi. Una per run del programma, in chat
    * dove arrivano i `talos.agenti` della radice; «Apri il grafo» apre il pannello di destra sulla scheda Agenti (schede Aiutanti e
-   * Grafo, grafo dall alto in basso); sul telefono il foglio intero della carta. Si azzera al cambio di sessione.
+   * Grafo, grafo dall alto in basso); sul telefono il foglio intero della carta. F0210-V (21/12): la carta è del suo
+   * programma, quindi della chat, non del giro: un messaggio nuovo la lascia stare, con la chat pronta si parcheggia e torna, con una chat lasciata va via.
    */
   let carteFlussi = null;
-  let generazioneCarteFlussi = null;
+  let sessioneCarteFlussi = null;
   function carteFlussiDellaSessione() {
-    if (carteFlussi && generazioneCarteFlussi === state.realSession.generation) return carteFlussi;
-    carteFlussi?.azzera();
-    generazioneCarteFlussi = state.realSession.generation;
     const sessionId = state.realSession.id;
+    if (carteFlussi && sessioneCarteFlussi === sessionId) return carteFlussi;
+    carteFlussi?.azzera(); sessioneCarteFlussi = sessionId;
     carteFlussi = montaCarteFlussi({
       client: creaClientGrafo({ fetchFn: (...a) => fetch(...a), API, sessionId }),
       telefono: globalThis.matchMedia?.('(max-width: 640px)')?.matches === true,
       creaHost: (runId) => { const h = document.createElement('div'); h.className = 'cf-host'; h.dataset.runId = runId; return h; },
       nellaChat: (h) => { nellaChat(h); markMotionEnter(h); },
-      hostPannello: () => {
-        const sezione = $('#inspector-agents');
-        if (!sezione) return null;
-        let host = sezione.querySelector(':scope > .cf-panel-host');
-        if (!host) { host = document.createElement('div'); host.className = 'cf-panel-host'; sezione.prepend(host); }
-        return host;
-      },
+      hostPannello: () => hostDelPannello($('#railAgenti')), // la scheda VISIBILE, non la copia nascosta del ponte (grafo 0×0)
       apriPannello: () => {
         if (pannelloFlottante('inspector')) openPanel('inspector');
         else if (appShell.classList.contains('inspector-collapsed')) toggleDesktopInspector();
-        const scheda = $('.inspector-tabs button[data-inspector-tab="agents"]');
+        const scheda = $('#inspector-tab-agents');
         if (scheda) setInspectorTab(scheda);
       },
       pianifica: (f) => requestAnimationFrame(f),
@@ -14640,7 +14614,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       figliErrore = null; figliAggiornati = new Date().toISOString();
       riprendiCarteDelleFiglie(); // C2-08: una figlia che aspetta ancora ritrova la sua carta qui
       // funzione 029, giro 4: dopo un ricarica la carta del programma si rifà dai figli che il server elenca (stessa forma di talos.agenti)
-      for (const a of dati.figli) if (a?.sessionId && a.programma?.runId) carteFlussiDellaSessione().riceviAgenti({ version: 1, childId: a.sessionId, parentId: id, agent: { ...a, padreId: id } });
+      for (const a of dati.figli) if (a?.sessionId && a.programma?.runId) carteFlussiDellaSessione().riceviAgenti({ version: 1, childId: a.sessionId, parentId: id, agent: { ...a, padreId: id } }, { daElenco: true });
     } catch (error) {
       if (state.realSession.id !== id || lettura !== figliLettura) return;
       // T7 (terza passata): il motivo arriva dal server e va a schermo (pannello Agenti, diagramma): breve e senza caratteri che ingannano
@@ -14719,18 +14693,15 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     aggiornaPiedeChatDaStato(); // 05/9 Fase 2: ChatFooter
     const attivo = runRealeAttivo();
     const haTesto = composerInput.value.trim().length > 0;
-    const redirectOccupato = state.realSession.redirectRequestInFlight || Boolean(state.realSession.redirectPendingId);
-    const use = $('use', sendButton);
-    sendButton.classList.toggle('is-stop', attivo);
     /*
-     * ⛔ 06/9, CB-20-bis — col server irraggiungibile «Interrompi» manda una POST che non
+     * ⛔ 06/9, CB-20-bis — col server irraggiungibile «Ferma» manda una POST che non
      *    arriva: il pulsante lo dice invece di fingere. Non si disabilita (resta
      *    raggiungibile da tastiera e il suo titolo si legge): cambia quello che promette.
      */
     const senzaContatto = attivo && contattoPerso();
     /* Cura 029, riga 308, D8: con l'Agente sul PC un'immagine nel compositore si dice qui, subito, e Invia resta spento finché c'è */
     const avvisoImmagini = avvisoImmaginiEsterno(state.model, state.immaginiNelComposer === true);
-    sendButton.disabled = !attivo && (uploadAllegatiInCorso() || Boolean(avvisoImmagini));
+    sendButton.disabled = uploadAllegatiInCorso() || Boolean(avvisoImmagini);
     const rigaAllegati = elencoAllegati();
     let notaImmagini = rigaAllegati?.querySelector('[data-avviso-immagini]') ?? null;
     if (rigaAllegati && !notaImmagini && avvisoImmagini) {
@@ -14741,10 +14712,16 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       rigaAllegati.append(notaImmagini);
     }
     if (notaImmagini) { notaImmagini.textContent = avvisoImmagini; notaImmagini.hidden = !avvisoImmagini; }
-    sendButton.setAttribute('aria-label', senzaContatto ? tr(navigator.onLine === false ? 'app.connection.offline' : 'app.composer.serverDown') : attivo ? tr('app.composer.stopResponse') : tr('app.composer.send'));
-    sendButton.title = senzaContatto ? tr('app.composer.serverDownStop') : attivo ? tr('app.composer.stopNow') : tr('app.composer.send');
-    if (use) use.setAttribute('href', attivo ? '#i-stop' : '#i-arrow-up');
-    redirectRunButton.hidden = !mostraPulsanteReindirizzo({ giroAttivo: attivo, haTesto });
+    sendButton.setAttribute('aria-label', tr('app.composer.send'));
+    sendButton.title = tr('app.composer.send');
+    stopButton.setAttribute('aria-label', senzaContatto ? tr(navigator.onLine === false ? 'app.connection.offline' : 'app.composer.serverDown') : tr('attesa.composer.stop'));
+    stopButton.title = tr(senzaContatto ? 'app.composer.serverDownStop' : 'attesa.composer.stop');
+    /* Riga 316: a giro vivo «Ferma» c'è sempre, e «Invia» gli sta accanto appena c'è qualcosa da mandare. Chi sparisce non si porta via il fuoco. */
+    const conFuoco = document.activeElement;
+    sendButton.hidden = attivo && !haTesto && allegatiComposer.length === 0;
+    stopButton.hidden = !attivo;
+    if (conFuoco === stopButton && !attivo) sendButton.focus();
+    else if (conFuoco === sendButton && sendButton.hidden) composerInput.focus();
     /* Owner 29/10/2026 sera, «Stop anche a chat ferma» (bozzetto approvato): la chat ha risposto ma i suoi agenti lavorano ancora — il caso
        più comune, visto dal vivo, in cui lo Stop spariva e «Ferma tutto» non si raggiungeva. A giro attivo decide lo Stop di sempre. */
     if (fermaAgentiButton) {
@@ -14756,33 +14733,14 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         fermaAgentiButton.title = etichetta;
       }
     }
-    redirectRunButton.disabled = redirectOccupato || uploadAllegatiInCorso();
     aggiornaTastoRiprendi(attivo); // decisione 198: il ▶ segue il giro, il contatto e la riga
-    redirectRunButton.setAttribute('aria-label', tr('app.composer.redirectWithText'));
-    aggiornaParoleCodaAVista(); // ⭐ 14/09: l'azione sulla coda segue il giro — «Indirizza ora» vivo, «Invia ora» fermo
     // ⭐ 3/9 — item 10: un suggerimento vale solo a riposo, campo vuoto, niente in coda.
     if (suggerimentoComposerAttivo && (attivo || haTesto)) svuotaSuggerimentoComposer();
     if (attivo || haTesto) togliPulsantiSeguiti(document); // riga 238: i pulsanti dei prossimi messaggi se ne vanno al primo tasto e al giro nuovo
-    /* ⛔ 24/09/2026 sera — qui c'era `aspettaLaPersona()` (commit del Piano, `647214af2`): con un piano in attesa il
-       segnaposto prometteva «Invio indirizza», ma `reindirizzoConsentito` concede l'Invio che indirizza SOLO con una
-       domanda Ask in attesa, e col piano l'Invio apre il bivio. Le parole smentivano il gesto; l'ha preso la guardia di
-       `corsia1-bivio-coda-cronologia.test.mjs`. Il segnaposto torna a dire solo ciò che l'Invio fa. */
+    /* Il segnaposto dice solo ciò che l'Invio fa: a giro vivo il messaggio si accoda e TALOS lo legge quando ha scelto la persona. */
     composerInput.placeholder = attivo
-      ? (state.realSession.domandePendenti.size > 0
-        ? tr('app.composer.followUpRedirect')
-        : tr('app.composer.followUpChoose'))
+      ? segnapostoAGiroVivo()
       : (suggerimentoComposerAttivo || (state.pendingCustomSession && !state.realSession.id ? tr('app.composer.firstMessage') : tr('app.composer.placeholder'))); // 05/9 Fase 2: le parole del mockup
-    /*
-     * ⛔⛔ 13/09, review della corsia 1 — QUI c'era «Scrivi… Invio indirizza il giro in corso».
-     *   È il ramo a giro SPENTO: non c'è nessun giro in corso da indirizzare, e `decidiInvio` non
-     *   restituisce un reindirizzamento in nessuno dei suoi 24 ingressi. Le parole sullo schermo
-     *   smentivano la regola appena estratta, una riga sotto la cura — ed erano esattamente il
-     *   modello mentale sbagliato dietro il difetto che l'owner ha segnalato due volte («vuole
-     *   accodare, parte un reindirizzamento»). A riposo l'Invio manda e basta; Maiusc+Invio va a
-     *   capo, perché il gestore intercetta l'Invio solo con `!event.shiftKey`.
-     * ⛔ Il segnaposto STATICO di `index.template.html` porta ancora la vecchia frase: quel file è
-     *   di un'altra corsia. A schermo vince questo, perché `syncRunComposerState()` gira all'avvio.
-     */
   }
 
   /* Decisione 198 (owner 04/11/2026; 213 D2 a, D4 a): il ▶ si accende solo con un giro da riprendere (Stop, errore, giri finiti,
@@ -14807,30 +14765,6 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     suggerimentoComposerAttivo = testo;
     composerInput.classList.add('composer-has-suggestion');
     syncRunComposerState(); aggiornaInspectorDaStato();
-  }
-
-  function setQueueMode(enabled, announce = false) {
-    /*
-     * ⛔ 27/8 — stessa guardia di submitPrompt, estesa. ⭐⭐⭐ 28/8, FASE D:
-     * il primo ramo è cambiato — un follow-up su una sessione IN CORSO
-     * ORA arriva davvero (accodaMessaggioReale, POST .../queue), ma
-     * AUTOMATICAMENTE per ogni messaggio scritto nel composer: questo
-     * interruttore non ha un ruolo in più da aggiungere, il vecchio
-     * "non ancora implementato" sarebbe oggi un bluff. Il secondo ramo
-     * resta vero invariato: senza nessuna sessione non c'è nulla da
-     * accodare, mai un toggle che si accende senza che nulla lo segua.
-     */
-    if (enabled && state.realSession.id) {
-      toast(tr('app.queue.followUpQueued'), tr('app.queue.followUpQueuedBody'));
-      return;
-    }
-    if (enabled && !state.realSession.id) {
-      toast(tr('app.common.noActiveSession'), tr('app.queue.noActiveSessionBody'));
-      return;
-    }
-    state.queueMode = Boolean(enabled);
-    runStateToggle?.setAttribute('aria-pressed', String(state.queueMode));
-    if (announce) toast(state.queueMode ? tr('app.queue.steeringOn') : tr('app.queue.steeringOff'));
   }
 
   function setRunState(running) {
@@ -15027,6 +14961,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     if (!contesto || typeof contesto !== 'object') return;
     const cambi = [];
     const modello = typeof contesto.modello === 'string' ? contesto.modello.trim() : '';
+    state.realSession.dalGiro = { ...(modello && { modello }), ...(PERMESSI_SESSIONE_VALIDI.includes(contesto.permessi) && { permessi: contesto.permessi }) }; // for `completaDallaRiga`
     if (modello && state.model && modello !== state.model) {
       cambi.push(tr('app.status.changedModel', { da: state.model, a: modello }));
       state.model = modello; aggiornaPiedeSidebar(); // 05/9 Fase 2: WorkspaceFooter
@@ -15100,6 +15035,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
   function nellaChat(elemento, tipo = 'talos') {
     const conversation = $('#conversation');
     if (!conversation) return elemento;
+    vistaCarta.annota(elemento);
     if (tipo === 'utente') {
       chiudiSegmentoAttivo();
       const precedente = [...conversation.querySelectorAll('.talos-turn-spine__n')].pop();
@@ -15615,120 +15551,18 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     confermaModale({ titolo: tr('chat.goal.remove.title'), domanda: tr('chat.goal.remove.question'), conseguenza: tr('chat.goal.remove.consequence'),
       etichettaConferma: tr('chat.goal.remove.confirm'), onConferma: esegui });
   }
-  function applicaStatoCoda(valore) {
-    const { voci, inPausa } = normalizzaStatoCoda(valore);
-    state.realSession.codaMessaggi = voci;
-    state.realSession.codaInPausa = inPausa;
-    renderizzaBannerCoda();
+  function applicaStatoCoda(valore, dalFlusso = false) {
+    const { voci, inPausa, revisione = null, aspettaLaCarta = null } = normalizzaStatoCoda(valore), mostrata = state.realSession.codaRevisione ?? null;
+    if (revisione !== null && mostrata !== null && revisione < mostrata) return; // riga 316: uno stato più vecchio di quello a schermo, arrivato tardi; il cambio di chat riparte da null
+    Object.assign(state.realSession, { codaMessaggi: voci, codaInPausa: inPausa, codaRevisione: revisione, codaAspettaLaCarta: aspettaLaCarta });
+    if (dalFlusso) messaggiInAttesa.ancoraInCoda(voci); renderizzaBannerCoda();
   }
 
-  /*
-   * ⭐ 14/09 — la PAUSA la dice il server, l'AZIONE la dice il giro: «Indirizza ora» a giro vivo, «Invia ora» a giro fermo (vedi
-   *   `descriviCoda`). Il giro cambia senza che la coda cambi, quindi le parole si riscrivono anche da `syncRunComposerState`.
-   */
-  function descrizioneCoda() {
-    return descriviCoda({ voci: state.realSession.codaMessaggi, inPausa: state.realSession.codaInPausa }, { giroVivo: runRealeAttivo(), sessioneId: state.realSession.id });
-  }
-  function scriviParoleCoda(descrizione) {
-    const testoEl = $('#queuedMessageText', queuedMessage) || $('[data-coda-testo]', queuedMessage);
-    const conteggioEl = $('[data-coda-conteggio]', queuedMessage);
-    const inviaEl = $('[data-coda-invia]', queuedMessage);
-    if (conteggioEl) {
-      conteggioEl.textContent = descrizione.conteggio;
-      conteggioEl.classList.toggle('talos-badge--warning', descrizione.tono === 'attenzione');
-      conteggioEl.title = descrizione.spiegazione;
-    }
-    if (testoEl) {
-      testoEl.textContent = descrizione.testo;
-      testoEl.title = descrizione.titoloTesto; // ⛔ 14/09: il messaggio INTERO e quando parte — la riga li taglia
-    }
-    if (inviaEl) {
-      inviaEl.textContent = descrizione.azione;
-      inviaEl.title = descrizione.titoloAzione;
-    }
-  }
-  /** Solo le parole di un banner GIÀ a vista: non lo mostra e non lo nasconde, così non tocca le sue animazioni. */
-  function aggiornaParoleCodaAVista() {
-    if (!queuedMessage || queuedMessage.hidden) return;
-    const descrizione = descrizioneCoda();
-    if (descrizione) scriviParoleCoda(descrizione);
-  }
-
-  /**
-   * ⭐⭐⭐ FASE D (28/8) — il banner "Follow-up in coda" mostra la coda
-   * VERA (state.realSession.codaMessaggi) invece del testo statico del
-   * mockup. ⭐ 14/09: la lista la scrive solo `applicaStatoCoda`, cioè
-   * l'annuncio `talos.coda` del server o la risposta di una rotta della
-   * coda. Il primo elemento è quello che il kernel consegnerà per PRIMO
-   * (FIFO); quanti ne aspettano sta nel badge, mai perso silenziosamente.
-   * Un solo punto che decide se il banner è visibile, mai due stati da
-   * tenere sincronizzati a mano.
-   */
+  /** Riga 316: la coda VERA (`codaMessaggi`, scritta solo da `applicaStatoCoda`) in fondo alla chat; il disegno è di `components/messaggi-in-attesa.js`. */
   function renderizzaBannerCoda() {
-    /*
-     * ⛔ 06/9, misurato dal vivo (prova T04, sessione 84866d85): il messaggio
-     * andava DAVVERO in coda sul server e a schermo non compariva niente — solo
-     * un toast che sparisce. Causa: il ponte del mockup mette `hidden` su
-     * `.talos-queue` (legacy-dom.js) e il foglio nuovo ha `[hidden]{display:none
-     * !important}`, mentre qui si accendeva la sola classe `.show` del monolite.
-     * Decisione B15: la coda è A VISTA, col conteggio e col modo di togliere un
-     * messaggio — quindi `hidden` è l'unico interruttore, e lo tiene questa
-     * funzione sola (nessuno stato doppio da sincronizzare a mano).
-     */
-    /* ⭐ 14/09 — le parole le decide `descriviCoda`: «N in pausa» dopo uno stop, e mai più «parte alla fine di questo giro» su un giro fermo. */
-    const descrizione = descrizioneCoda();
-    if (!descrizione) {
-      if (!queuedMessage.hidden) {
-        animateExit(queuedMessage, { durationToken: '--talos-motion-duration-composer-collapse' }, () => {
-          queuedMessage.classList.remove('show');
-          queuedMessage.hidden = true;
-        });
-      }
-      return;
-    }
-    scriviParoleCoda(descrizione);
-    const demoBadge = $('.demo-surface-badge', queuedMessage);
-    if (demoBadge) demoBadge.hidden = true;
-    if (queuedMessage.hidden) {
-      queuedMessage.hidden = false;
-      queuedMessage.classList.add('show');
-      markMotionEnter(queuedMessage);
-    }
+    messaggiInAttesa.disegna({ voci: state.realSession.codaMessaggi, inPausa: state.realSession.codaInPausa, revisione: state.realSession.codaRevisione, aspettaLaCarta: state.realSession.codaAspettaLaCarta }, { sessioneId: state.realSession.id });
   }
 
-  /*
-   * ⭐⭐⭐ 06/9 — decisione B14, presa dall'owner CONTRO il mio consiglio (io dicevo
-   * «indirizza sempre»): l'Invio durante un giro non decide da solo. Compare un bivio
-   * con due pulsanti sotto il composer — «Indirizza ora» cambia il giro in corso al
-   * prossimo punto sicuro, «Accoda» lo consegna alla fine. Misurato prima della cura
-   * (prova T04): l'Invio accodava in silenzio, e chi voleva correggere il giro non aveva
-   * modo di saperlo. `Ctrl+Invio` salta il bivio e accoda diretto (B15): chi sa già cosa
-   * vuole non paga una domanda in più.
-   * ⛔ Il testo NON esce dal composer finché non si sceglie: annullare non deve mai
-   * costare la frase appena scritta.
-   */
-  function apriBivioInvio(testo) {
-    if (!bivioInvio) { accodaDalComposer(testo); return; }
-    bivioInvio.dataset.testoInSospeso = testo;
-    const etichetta = $('[data-bivio-testo]', bivioInvio);
-    if (etichetta) etichetta.textContent = tr('app.composer.redirectOrQueue', { testo: tronca(testo, 46) });
-    if (bivioInvio.hidden) { bivioInvio.hidden = false; markMotionEnter(bivioInvio); }
-    /*
-     * ⛔⛔ 13/09, corsia 1 — QUI partiva il reindirizzamento che nessuno aveva scelto. Il fuoco
-     *   andava su «Indirizza ora», e un <button> che ha il fuoco si attiva con Invio e con Spazio:
-     *   chi premeva Invio per mandare il messaggio, e lo premeva una seconda volta — il gesto piu
-     *   naturale dopo il primo — reindirizzava il giro senza averlo mai scelto.
-     * ⇒ Il fuoco E il default, e il default dev'essere il gesto che non toglie niente a nessuno:
-     *   «Accoda». Chi vuole indirizzare lo sceglie, ed e una scelta in piu, non una in meno.
-     */
-    $(SELETTORE_SCELTA_PREDEFINITA, bivioInvio)?.focus();
-  }
-  function chiudiBivioInvio({ tornaAlComposer = false } = {}) {
-    if (!bivioInvio || bivioInvio.hidden) return;
-    bivioInvio.hidden = true;
-    delete bivioInvio.dataset.testoInSospeso;
-    if (tornaAlComposer) composerInput.focus();
-  }
   function svuotaComposerDopoScelta() {
     composerInput.value = '';
     aggiornaModalitaShell(''); // ⛔ il campo si svuota da codice: `input` non scatta, e il segnale resterebbe acceso sul vuoto
@@ -15746,17 +15580,18 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
        testo, senza la bolla. Il server lega un allegato alla chat SOLO dal campo strutturato della bolla (`idAllegatiDellaBolla`), quindi
        l'allegato restava di nessuno, e il chip, rifatto dal testo, lo cercava nella cartella. Ora parte la bolla, come da `submitPrompt`. */
     const bolla = bollaDaInviare(testo, completo, [...allegatiComposer]);
+    const ripristino = { testo, allegati: [...allegatiComposer] }; // se non parte, tornano nel campo il testo scritto e i file (R8)
     svuotaComposerDopoScelta();
     svuotaAllegati();
     salvaBozze(); // R1b: inviata, non torna
-    accodaMessaggioReale(completo, immagini, bolla);
+    accodaMessaggioReale(completo, immagini, bolla, ripristino);
   }
 
   /*
    * ⭐⭐⭐ 06/9 — decisione B16, anche questa contro il mio consiglio (io dicevo senza
    * conferma): Esc ferma il giro, ma chiede prima. Escape smonta sempre lo strato più
    * alto per primo (WAI-ARIA APG, pattern dialog, letto 06/09/2026): qui arriva solo
-   * quando non c'è nessun velo aperto, nessun pannello e nessun bivio da chiudere.
+   * quando non c'è nessun velo aperto e nessun pannello da chiudere.
    */
   function chiediSeFermareIlGiro() {
     const velo = $('#veloFermaGiro');
@@ -16036,27 +15871,16 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     return true;
   }
 
-  /*
-   * ⭐⭐⭐ 17/09, secondo giro — L'ALTRA METÀ DI BC-60: IL MESSAGGIO DELLA PERSONA.
-   *
-   * Misurato dal revisore: il messaggio della persona non aveva NESSUNA azione e nessun tasto
-   * destro. La regola dell'owner del 13/09 — «una lista di azioni si giudica da ciò che manca» —
-   * era nata proprio su questa asimmetria, sul mobile.
-   *
-   * ⛔ Stesso menu condiviso, stessa forma: in riga le due azioni che non distruggono niente
-   *   (Copia · Riusa nel composer), nel «⋯» e nel tasto destro quella che distrugge. Intersezione
-   *   vuota, unione completa, come sulla risposta.
-   * ⛔ «Riusa nel composer» RIEMPIE il composer, non invia: è lo stesso gesto dei suggerimenti
-   *   dello stato vuoto, e il progetto non ha un secondo modo di rimettersi in bocca una domanda.
-   * ⛔ La conferma DICE che se ne va anche la risposta: toglierla di nascosto sarebbe la stessa
-   *   bugia di ieri, al contrario. Il server toglie il giro intero (`giro:<sequenza>`), perché una
-   *   risposta a una domanda che non esiste più confonde il modello più del buco.
-   */
+  // BC-60. Le azioni della persona e della risposta restano disponibili anche dopo il rimontaggio.
   function collegaAzioniMessaggioUtente(turno, { riferimento = null, testo = '' } = {}) {
     if (!turno) return;
     const messaggio = turno.querySelector?.('.talos-message--user');
     if (!messaggio || messaggio.querySelector(':scope > .talos-message__actions')) return;
     if (riferimento) messaggio.dataset.riferimentoMessaggio = riferimento;
+    messaggio.append(azioniDiReplay(messaggio, 'utente', () => azioniDellaPersona(messaggio, testo)));
+  }
+
+  function azioniDellaPersona(messaggio, testo) {
     /* REV4-R6 (24/10 sera): un messaggio della storia EREDITATA è del padre. «Annulla le modifiche ai file» ed «Elimina» restano
        spente — e lo dicono, invece di restare grigie e mute. Come LibreChat, che sui fili in sola lettura non offre le azioni che
        scrivono (`HoverButtons.tsx:270`, `!isSubagentThreadReadOnly && …`). Si chiede all'apertura del menu, come per la risposta. */
@@ -16117,7 +15941,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     riusa.innerHTML = icon('i-edit').replace('<svg ', () => '<svg class="i i--sm" ');
     riusa.addEventListener('click', () => apriModificaInLinea(messaggio, testo || messaggio.querySelector('.message-bubble')?.textContent || ''));
     azioni.querySelector('[data-message-action="piu"]')?.before(riusa);
-    messaggio.append(azioni);
+    return azioni;
   }
 
   /* ------------------------------------------------------------------------------------------------------------------------
@@ -16128,12 +15952,17 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
    *   Come ChatGPT e Claude (rami con frecce sul messaggio), più la vista d'insieme. Hermes invece taglia e archivia: noi no.
    * ------------------------------------------------------------------------------------------------------------------------ */
 
-  /** L'ultimo messaggio della persona senza giro riceve il giro appena partito (e la sessione in cui è nato). */
-  function segnaGiroDellaDomanda(runId) {
-    const ultima = [...($('#conversation')?.querySelectorAll('.talos-message--user') || [])].at(-1);
-    if (!ultima || ultima.dataset.giro) return;
+  /** Il messaggio che ha chiesto il giro (`bolla`), o l'ultimo della persona fra quelli partiti, riceve il giro e la sessione in cui è nato: un giro, un messaggio. */
+  function segnaGiroDellaDomanda(runId, input, bolla = null) {
+    const bolle = [...($('#conversation')?.querySelectorAll('.talos-message--user') || [])].filter((b) => !b.dataset.nonPartita), ultima = bolla ?? bolle.at(-1);
+    if (!ultima || ultima.dataset.giro || bolle.some((b) => b.dataset.giro === runId)) return;
     ultima.dataset.giro = runId;
     ultima.dataset.giroDi = sessioneDegliEventi ?? state.realSession.id ?? '';
+    // Solo la vista di Evolution legge `data-allegato` (evoluzione-conversazione.js): a Evolution spenta il DOM resta quello di prima.
+    const allegati = input?.bolla?.allegati ?? input?.allegati;
+    if (evoluzioneUiViva && Array.isArray(allegati) && allegati.length === 1 && typeof allegati[0]?.nome === 'string') {
+      ultima.dataset.allegato = allegati[0].nome;
+    }
   }
 
   /** Il messaggio della persona a cui una risposta risponde: l'ultimo che la precede nella conversazione. */
@@ -16233,19 +16062,18 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     else passaASessione(sessionId);
   }
 
-  /**
-   * Le frecce ‹ n / N › su ogni punto con più versioni. Il punto di un messaggio è (sessione in cui il giro è nato, giro); il PRIMO
-   * messaggio proprio di un ramo «da un punto» sta invece al punto del suo taglio (`forkDa`, `forkPrimaDelGiro`). Vanno sulla
-   * risposta se tutte le versioni hanno la stessa domanda (sono «Riprova»), altrimenti sul messaggio della persona.
-   */
+  /* Le frecce vanno sulla risposta per «Riprova», sulla domanda per «Modifica». La prima domanda propria di un ramo
+     sta al punto di taglio. Anche se sparisce l'ultimo ramo, il nuovo disegno rimuove le frecce precedenti. */
   let generazioneFrecce = 0;
   async function disegnaFrecceDeiRami() {
     const mia = ++generazioneFrecce;
     const conversazione = $('#conversation');
     if (!conversazione) return;
     const corrente = state.realSession.id;
-    const rigaCorrente = ultimoElencoSessioniReali.find((r) => r.sessionId === corrente);
-    const domande = [...conversazione.querySelectorAll('.talos-message--user[data-giro]')];
+    const elenco = ultimoElencoSessioniReali;
+    const cerca = elenco.some((r) => typeof r?.forkPrimaDelGiro === 'string') ? indiceVersioniPerPunto(elenco) : null;
+    const rigaCorrente = cerca && elenco.find((r) => r.sessionId === corrente);
+    const domande = cerca ? [...conversazione.querySelectorAll('.talos-message--user[data-giro]')] : [];
     const primaPropria = domande.find((d) => d.dataset.giroDi === corrente);
     const lavori = [];
     for (const domanda of domande) {
@@ -16253,11 +16081,10 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       if (domanda === primaPropria && typeof rigaCorrente?.forkDa === 'string' && typeof rigaCorrente?.forkPrimaDelGiro === 'string') {
         sorgente = rigaCorrente.forkDa; giro = rigaCorrente.forkPrimaDelGiro; qui = corrente;
       }
-      const versioni = versioniDelPunto(ultimoElencoSessioniReali, sorgente, giro);
-      lavori.push({ domanda, sorgente, giro, qui, versioni });
+      const versioni = cerca(sorgente, giro);
+      if (versioni.length >= 2) lavori.push({ domanda, sorgente, giro, qui, versioni });
     }
     const conTesti = await Promise.all(lavori.map(async (l) => {
-      if (l.versioni.length < 2) return { ...l, tuttiRiprova: false };
       /* la versione a schermo ha la sua domanda già qui: niente esportazione della sessione aperta (può essere lunga) */
       const aSchermo = l.domanda.querySelector('.message-bubble')?.textContent ?? '';
       const testi = await Promise.all(l.versioni.map((v) => (v === l.qui ? aSchermo : testoDellaVersione(v, l.sorgente, l.giro))));
@@ -16266,7 +16093,6 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     if (mia !== generazioneFrecce || corrente !== state.realSession.id) return;
     conversazione.querySelectorAll('.talos-rami-versioni').forEach((x) => x.remove());
     for (const l of conTesti) {
-      if (l.versioni.length < 2) continue;
       const dove = l.tuttiRiprova ? rispostaDellaDomanda(l.domanda) : l.domanda;
       const testata = dove?.querySelector(':scope > .talos-message__head');
       if (!testata) continue;
@@ -16348,7 +16174,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     testiDelleVersioni.set(`${dati.sessionId}|primo`, bollaServer?.testo ?? daMandare);
     /* la riga del ramo entra subito nell'elenco: la storia ereditata si disegna anche prima del prossimo giro dell'elenco */
     ultimoElencoSessioniReali = [...ultimoElencoSessioniReali.filter((r) => r.sessionId !== dati.sessionId),
-      { ...(ultimoElencoSessioniReali.find((r) => r.sessionId === sorgente) ?? {}), sessionId: dati.sessionId, forkDa: sorgente, forkPrimaDelGiro: giro, avviataAlle: new Date().toISOString(), conclusa: true }];
+      { ...(ultimoElencoSessioniReali.find((r) => r.sessionId === sorgente) ?? {}), sessionId: dati.sessionId, forkDa: sorgente, forkPrimaDelGiro: giro, discendenti: undefined, avviataAlle: new Date().toISOString(), conclusa: true }];
     const nomeOrigine = String(state.session || '').replace(/\s*\((?:ramo|branch)\)\s*$/u, '').trim();
     const generation = nuovaGenerazioneSessione();
     state.session = nomeOrigine ? tr('app.branches.nameSuffix', { nome: nomeOrigine }) : tr('app.branches.sessionBranch');
@@ -16599,6 +16425,17 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
        accesa e mandava al RAMO l'id del messaggio del padre). Si chiede all'apertura del menu: il giro della sua domanda è nato in
        un'altra sessione (`eDellaStoriaEreditata`). ⛔ Non al momento in cui la risposta nasce: il suo elemento si crea al primo
        pezzo di testo disegnato, che può arrivare dopo la fine della storia (misurato: con la lettura a quel momento restava accesa). */
+    const forma = sintesiVoceDisponibile ? 'risposta-voce' : 'risposta';
+    const azioni = azioniDiReplay(messaggio, forma, () => azioniDellaRisposta(messaggio, messageId, article, copy));
+    messaggio.querySelector(':scope > .talos-message__actions')?.remove();
+    nellaChat(azioni);
+    markMotionEnter(article);
+    state.realSession.messageElements.set(messageId, article);
+    idDelMessaggioReale.set(article, messageId); // cura 288 round 3 (D4): `messaggioDelNodo` reads it walking up
+    return article;
+  }
+
+  function azioniDellaRisposta(messaggio, messageId, article, copy) {
     const ereditata = () => eDellaStoriaEreditata(domandaDellaRisposta(messaggio));
     /*
      * ⭐⭐⭐ BC-60 (17/09) — in riga restano Copia e Ascolta; «Chiedi di nuovo» ed «Elimina»
@@ -16661,13 +16498,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     azioni.querySelector('[data-message-action="copy"]').addEventListener('click', () => copyText(copy.textContent || '', tr('app.messages.responseCopied')));
     const ascolta = azioni.querySelector('[data-message-action="listen"]');
     if (ascolta) ascolta.addEventListener('click', () => leggiVoceAlta(copy.textContent || '', ascolta));
-    const vecchieAzioni = messaggio.querySelector(':scope > .talos-message__actions');
-    if (vecchieAzioni) vecchieAzioni.remove();
-    nellaChat(azioni);
-    markMotionEnter(article);
-    state.realSession.messageElements.set(messageId, article);
-    idDelMessaggioReale.set(article, messageId); // cura 288 round 3 (D4): `messaggioDelNodo` reads it walking up
-    return article;
+    return azioni;
   }
 
   /*
@@ -16808,6 +16639,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
    *   cambia); l'Indice dei giri legge il riassunto dei GRUPPI (`giriDelTurno`), non dei segmenti.
    */
   function aggiornaSegmentiRinviati(radice) {
+    completaAzioni(radice);
     for (const segmento of [...segmentiRinviati]) {
       const scheda = segmento.wrapper?.card;
       if (!scheda || !(radice ? radice.contains(scheda) : scheda.isConnected)) continue;
@@ -18182,7 +18014,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       if (avviata) return tr(avviata[1] === 'read-only' ? 'app.toolOutcome.subAgentStartedReadOnly' : 'app.toolOutcome.subAgentStarted');
       if (/^delegation failed: /.test(testoEsito || '')) return tr('app.toolOutcome.delegationFailed');
       if (String(testoEsito ?? '').trim() === '(no summary returned)') return tr('app.toolOutcome.subAgentNoSummary');
-      return tr('app.toolOutcome.subAgent', { esito: tronca(testoEsito, 100) });
+      return tr('app.toolOutcome.subAgent', { esito: tronca(esitoCoperto(testoEsito, mascheraDellAttrezzo({ nome }, NOMI_UMANI_ATTREZZI), 100), 100) }); // 0.2.10: coperto prima del taglio
     }
     if (nome !== 'prova') return riassuntoBase;
     // H-04: nessuna suite, nessun test eseguito — detto, non lasciato al riassunto generico
@@ -18355,7 +18187,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     }
   }
 
-  function appendStatusNote(text, isError = false, { meta: etichettaMeta = null, spiegazione = null } = {}) {
+  function appendStatusNote(text, isError = false, { meta: etichettaMeta = null, spiegazione = null, accanto = null } = {}) { // `accanto`: the turn of the message the note is about (row 143)
     // 05/9 Fase 2: Conversazione — la nota di sistema del mockup (badge Nota/Errore, titolo = l'etichetta di prima)
     // 06/9: un errore SPIEGATO ha una nota sua (cosa · perche' · cosa fare, col testo del server richiuso).
     /*
@@ -18438,7 +18270,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
      *   portava `real-session-error`. Un guasto vero resta rosso in tutti e due i posti.
      */
     if (isError && vestizione.tono === 'danger') article.classList.add('real-session-error');
-    nellaChat(article);
+    if (accanto) { accanto.append(article); isError = false; } else nellaChat(article); // beside its message: the tick below belongs to the live answer
     if (spiegazione?.famiglia === 'rifiuto') apriCartaRifiuto(article, spiegazione);
     if (spiegazione?.schedaAccesso) schedeAccesso.apri(article, { tipo: spiegazione.schedaAccesso, sessionId: state.realSession.id }); // 116 C
     if (spiegazione?.famiglia === 'fermato') ripresaDopoLoStop.apri(article, { sessionId: state.realSession.id }); // decisione owner 166
@@ -18564,7 +18396,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     /* Decisione 373, giro 2: il comando nomina i file di Uso del computer. La carta lo dice, e dice che vale una volta sola: il server
        manda `sempreNonBasta` e «Per questa sessione» non c'è (un «sempre» sulla shell non toglierebbe questa carta). */
     /* Lavoro 06g (riga 46 dal terminale): il comando cambia i ganci o la configurazione di git, che fanno partire programmi più tardi. */
-    if (azione?.tipo === 'shell' && azione.ganciDiGit) return tr('app.approval.wantsRunCommandGitHooks');
+    if (azione?.tipo === 'shell' && azione.daFiducia) return tr('app.approval.wantsRunCommandTrust'); if (azione?.tipo === 'shell' && azione.ganciDiGit) return tr('app.approval.wantsRunCommandGitHooks');
     if (azione?.tipo === 'shell' && azione.fileDiControllo) return tr('app.approval.wantsRunCommandControlFile');
     if (azione?.tipo === 'shell') return tr('app.approval.wantsRunCommand');
     if (azione?.tipo === 'mcp_tool') return tr('app.approval.wantsUseConnectorTool'); // P018 (11/11/2026): lo strumento sta nel bersaglio, server e strumento nel perché
@@ -18572,7 +18404,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     if (azione?.tipo === 'forge_tool') return tr('app.approval.wantsUseForgeTool');
     if (azione?.tipo === 'document_create') return tr('app.approval.wantsCreateDocument', { formato: azione.formato || '?' });
     // ⭐⭐⭐ FASE B (28/8) — `prova` è il quarto attrezzo gated da verificaPermessoScrittura (trovato leggendo talosHarness.mjs): senza questo ramo, un permesso per-attrezzo `prova:'chiedi'` mostrava la card col fallback generico invece del comando VERO.
-    if (azione?.tipo === 'prova') return tr('app.approval.wantsRunTests');
+    if (azione?.tipo === 'prova') return tr('app.approval.wantsRunTests'); const perLeImpostazioni = fraseCambioImpostazioni(azione); if (perLeImpostazioni) return perLeImpostazioni; // riga 108
     /*
      * ⛔⛔⛔ 30/8, QA visiva (Task 11) — caso mancante trovato dal vivo,
      * con la prova nell'evento grezzo persistito
@@ -18611,7 +18443,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     if (azione?.tipo === 'giri-in-tondo') {
       return trn('app.approval.wantsGoOnRepeatingOne', 'app.approval.wantsGoOnRepeatingMany', Number(azione.volte) || 5, { strumento: nomeUmanoAttrezzo(azione.strumento || '') }); // LINGUA-7: il plurale col suo numero
     }
-    return tr('app.approval.wantsChangeSomething');
+    return String(azione?.fraseChiave ?? '').startsWith('server.perm.') ? [testoDelCampo(azione, 'frase'), azione.datoDellaCarta].filter(Boolean).join(': ') : tr('app.approval.wantsChangeSomething'); // riga 95: `frasi-della-carta.mjs`
   }
 
   /** Il testo esatto da mettere nel blocco codice della carta: comando o percorso, mai una frase. */
@@ -19000,6 +18832,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     /* Automazioni a due porte (08/10/2026): la carta della bozza, con Approva · Modifica · Annulla. Le figlie non hanno gli
        attrezzi delle automazioni (il kernel non li offre a chi è delegato), quindi qui arriva solo la sessione stessa. */
     /* /goal G6 (owner 15/10/2026): il modello crea l'obiettivo — la STESSA carta dei controlli della persona (C1, «così com'è») */
+    if (['creazione.attiva', 'creazione.spegni', 'creazione.elimina'].includes(azione?.tipo)) return evoluzioneUi()?.carta(requestId, azione, state.realSession.id, Boolean(figlia || state.realSession.inRigiocata)) ?? pezzoEvoluzione.rimanda({ sessione: () => state.realSession, requestId, figlia, disegna: () => appendApprovalCard(requestId, azione, figlia), aggiorna: aggiornaBarraApprovazioni }); // EV1-WOW (c): la carta «B» del bozzetto; before the piece arrives, drawn when it does
     if (azione?.tipo === 'goal_create' && !figlia) return appendCartaObiettivoDelModello(requestId, azione);
     if (eCartaAutomazione(azione) && !figlia) return appendCartaAutomazione(requestId, azione);
     /* 0.1.25 (owner 09/10/2026): escludere o riammettere un fornitore a valle — la stessa carta, Approva · Annulla */
@@ -19054,7 +18887,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       : !figlia ? motivoRichiestaApprovazione(azione, { permessi: permessiDelGiro, perAttrezzo: state.permessiPerAttrezzo || {} }, { senzaPolitica: !permessiDelGiro })
       : motivoRichiestaApprovazione(azione, { permessi: politicaNota ? figlia.politica.permessi : null, perAttrezzo: figlia.politica?.perAttrezzo || {} }, { senzaPolitica: !politicaNota });
     const scheda = creaApprovazione({ badge, bersaglio, perche: cartaRicerca ? tr('app.approval.wantsDeepResearch') : descriviAzioneApprovazione(azione), codice: codiceAzioneApprovazione(azione), motivo,
-      nota: cartaRicerca ? tr('appSettings.card.alsoInFullAccess') : tr('app.approval.appliesOnce') });
+      nota: tr('app.approval.appliesOnce') });
     const article = scheda.scheda;
     /* P018 nella 0.2.2 (revisore C): la trifecta in testa, nel suo riquadro rosso, sopra il perché (dove prima era una frase grigia) */
     const riquadroTrifecta = dalTesto ? null : avvisoDellaTrifecta(azione);
@@ -19180,6 +19013,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       approvaBtn.textContent = tr('app.approval.allowThisTime');
       sessioneBtn.textContent = tr('app.approval.allowThisChat');
       $('.talos-approval__foot-note', article)?.remove();
+      if (azione.wslRoot.nessunUtenteNormale === true) void montaCreaUtenteNellaCarta(approvaBtn.parentElement, azione.wslRoot.distro, { apiGet, apiPost }); // riga 9 (19/12/2026)
     }
     /*
      * ⛔⛔ F4-03 (owner 01/10/2026 sera) — FUORI DALLA CARTELLA DELLA SESSIONE con «Scrive nel progetto». «Per questa sessione»
@@ -19302,10 +19136,10 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         } catch { /* il permesso resta «chiedi»: la risposta alla richiesta parte comunque */ }
       }
       try {
-        const destinazione = figlia ? figlia.sessionId : state.realSession.id;
-        await apiPost(`/api/v1/sessions/${encodeURIComponent(destinazione)}/approve`, {
+        const destinazione = figlia ? figlia.sessionId : state.realSession.id; ambito = corpoDellaRisposta(article, { ambito }).ambito ?? null; // riga 316: `inviiSenzaProva` ricorda l'ambito partito davvero
+        await apiPost(`/api/v1/sessions/${encodeURIComponent(destinazione)}/approve`, corpoDellaRisposta(article, {
           requestId, approvato, ...(ambito ? { ambito } : {}), ...(figlia ? { rispostoDa: state.realSession.id } : {}), ...(domandaModificata ? { domandaModificata } : {}),
-        });
+        }));
         // ⛔ NIENT'ALTRO qui apposta — vedi il commento sopra: il case ApprovalResolved finalizza la card, sempre e solo lui.
         return true; // FE-011: la barra si ferma al primo invio che non parte
       } catch (error) {
@@ -19315,8 +19149,8 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         approvaBtn.disabled = false;
         sessioneBtn.disabled = false;
         if (piuBtn) piuBtn.disabled = false;
-        if (campoDomanda) campoDomanda.readOnly = false;
-        toast(tr('app.approval.responseFailed'), error.message);
+        if (campoDomanda) campoDomanda.readOnly = cartaSuperata(article);
+        if (!mondoCambiato(article, error, annunciaNellaRegioneViva)) toast(tr('app.approval.responseFailed'), error.message);
         return false;
       }
     };
@@ -19335,7 +19169,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
           piuBtn.setAttribute('aria-expanded', 'false');
           if (apriMenuCarta.smetti) { apriMenuCarta.smetti(); apriMenuCarta.smetti = null; }
         };
-        const voci = [[tr('chat.approval.noToTool'), () => { void rispondi(false, false, 'strumento'); }, true]];
+        piuBtn._chiudiMenu = chiudi; const voci = [[tr('chat.approval.noToTool'), () => { void rispondi(false, false, 'strumento'); }, true]];
         const r = ancora?.getBoundingClientRect?.();
         apriMenuContestuale(menu, { voci, x: r ? r.right - 240 : x, y: r ? r.bottom + 6 : y, chiudi, finestra: window });
         if (r) {
@@ -19366,7 +19200,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       return rispondi(true, false, null, domanda === String(azione.question ?? '').trim() ? null : domanda); // chi non cambia niente approva la domanda così com'è
     });
     /* FE-011: ciò che serve alla barra. Solo la carta normale di una volta: una carta che dice altro («per la sessione») o chiede dal testo non si consente in blocco */
-    article._azione = azione;
+    article._azione = azione; article._scelte = { larghe: [sessioneBtn, piuBtn], si: approvaBtn, nega: negaBtn, campo: campoDomanda, domanda: String(azione?.question ?? ''), nota: campoDomanda ? null : tr('app.approval.appliesOnce'), azione, gruppo: gruppoDiChiamate, siLargo: Boolean(gruppoDiChiamate) || approvaBtn.textContent === tr('app.approval.allowSession') }; // riga 316: che cosa resta se TALOS va avanti
     article._chiChiede = figlia?.chi ?? null;
     if (azione?.tipo !== 'abbonamento' && !dalTesto && approvaBtn.textContent === tr('chat.approval.allowOnce')) article._consentiUnaVolta = () => rispondi(true);
     sessioneBtn.addEventListener('click', () => {
@@ -19482,7 +19316,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     modificaBtn.textContent = tr('sezioni.automations.v2.card.edit');
     annullaBtn.textContent = adattatore.pulsanti?.nega?.() ?? tr('sezioni.automations.v2.card.cancel');
     approvaBtn.dataset.approvaUnaVolta = ''; annullaBtn.dataset.nega = ''; modificaBtn.dataset.modificaAutomazione = '';
-    if (!modificabile) modificaBtn.remove();
+    if (!modificabile) modificaBtn.remove(); article._scelte = { larghe: [modificaBtn], si: approvaBtn, nega: annullaBtn, nota: modificabile ? '' : null }; // riga 316
     adattatore.piede?.(scheda.piede, azione); // fase 8: «Apri nelle Impostazioni», in fondo a destra
     let rispostaDataDaQuestaScheda = false;
     const inviiSenzaProva = [];
@@ -19491,13 +19325,13 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       blocca(true);
       rispostaDataDaQuestaScheda = true;
       try {
-        await apiPost(`/api/v1/sessions/${encodeURIComponent(state.realSession.id)}/approve`, { requestId, ...corpo });
+        await apiPost(`/api/v1/sessions/${encodeURIComponent(state.realSession.id)}/approve`, corpoDellaRisposta(article, { requestId, ...corpo }));
         return true;
       } catch (error) {
         rispostaDataDaQuestaScheda = false;
         if (!(Number.isInteger(error?.status) && error.status >= 400)) inviiSenzaProva.push({ approvato: Boolean(corpo.approvato), ambito: null });
         blocca(false);
-        toast(tr('app.approval.responseFailed'), error.message);
+        if (!mondoCambiato(article, error, annunciaNellaRegioneViva)) toast(tr('app.approval.responseFailed'), error.message);
         return false;
       }
     };
@@ -19593,7 +19427,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
    * della sessione nuova (LEDGER-TERMINALE-REALE.md).
    */
   function resettaSuperficiRealiDedicate() {
-    scollegaTerminaleReale();
+    carteFlussi?.azzera(); carteFlussi = null; scollegaTerminaleReale(); // F0210-V: le carte dei programmi vanno via con la loro chat, non a ogni messaggio
     if (state.view === 'terminal') apriVistaTerminaleReale();
     renderizzaBrowser(); // 06/9 K-I — la schermata del mockup, riempita: con browserPagine vuoto rende lo stato vuoto onesto
     if (false) {
@@ -19851,15 +19685,13 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
 
   function impostaStatoScheda(record, stato) { record.stato = stato; renderizzaSchedeTerminale(); }
 
-  /**
-   * Monta la xterm.js di una scheda dentro il corpo — SOLO quando la scheda è visibile (xterm.js #3029).
-   *
-   * ⛔⛔ 16/09/2026, P0/A punto 3 — il cablaggio vero è in `components/terminale-xterm.js`. Qui
-   *   resta solo la CHIAMATA, con quello che il monolite sa e il componente no: dov'è il corpo,
-   *   che tema ha la app in questo momento, dove vanno i dati (la WebSocket della scheda) e come si
-   *   avvisa la persona. Non è un'estrazione per ordine: era l'unico modo di provare la decisione
-   *   sui tasti — «Ctrl+C senza selezione resta della shell» ora è un test, non una speranza.
-   */
+  const xterm = creaAvvioXterm(document, () => {
+    toast(tr('app.terminal.unavailable'), tr('app.terminal.unavailableBody'));
+    statoTerminale().enforcementColore = tr('app.terminal.noXterm');
+    renderizzaSchedeTerminale();
+  });
+
+  // Only mount a visible terminal (xterm.js #3029). Keyboard handling stays in terminale-xterm.js.
   function montaSchedaTerminale(record) {
     if (record.term) return true;
     const corpo = $('#realTerminalMount');
@@ -20029,7 +19861,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
   function terminaleAschermo() {
     if (state.view === 'terminal') return true;
     const pannello = document.getElementById('pannelloTerminale');
-    return Boolean(pannello && !pannello.hidden);
+    return Boolean(pannello && !pannello.closest('[hidden]'));
   }
 
   function attivaSchedaTerminale(id) {
@@ -20060,6 +19892,10 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       if (altra.mount) altra.mount.hidden = true; // A7: il suo WebGL resta acceso (vedi `rinfrescaWebglFratelli`, sopra)
     }
     if (record.mount) record.mount.hidden = false;
+    if (terminaleAschermo() && !xterm.disponibile(
+      () => terminaleAschermo() && t.attiva === id && t.schede.get(id) === record,
+      () => attivaSchedaTerminale(id),
+    )) return;
     const conWebglGia = Boolean(record.webgl);
     /* ⭐ PO-10 passo 2 — una scheda agente non ha PTY né WebSocket: si monta una xterm in sola lettura e ci si scrive il
        testo dei comandi del giro. Il fuoco ci va solo se la persona l'ha SCELTA (stessa regola delle shell, qui sotto). */
@@ -20072,17 +19908,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       renderizzaSchedeTerminale();
       return;
     }
-    /*
-     * ⛔⛔⛔ CONTA DOVE SI VEDE, NON DOVE STA. Qui c'era `state.view === 'terminal'`: il terminale
-     *   si montava solo se la VISTA corrente era il Terminale. Col pannello in basso (PO-09) la
-     *   vista è la Chat, quindi le schede nascevano — misurato: tre, coi loro nomi «tu · shell» —
-     *   ma **nessuna xterm veniva mai montata**: un terminale senza terminale dentro.
-     * ⇒ La domanda giusta non è «quale vista è aperta» ma «il terminale è a schermo»: lo è se la
-     *   vista è il Terminale, oppure se il pannello in basso è aperto.
-     * ⛔ Il resto della disciplina resta: xterm.js non sa misurarsi dentro un elemento nascosto
-     *   (#3029) e i contesti WebGL per pagina sono limitati (#4379) — per questo si monta solo
-     *   quando si vede davvero, e si smonta quando non si vede più.
-     */
+    // The bottom panel also hosts a terminal while the active view is Chat (PO-09).
     if (terminaleAschermo() && montaSchedaTerminale(record)) {
       accendiWebglTerminale(record);
       collegaWsScheda(record);
@@ -20091,24 +19917,9 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     renderizzaSchedeTerminale();
   }
 
-  /*
-   * ⛔⛔ BC-62 (owner, 17/09/2026, dal vivo): «quando apro scheda terminale si apre una nuova tab terminale senza motivo».
-   *
-   * MISURATO su un banco con una sessione aperta: al PRIMO ingresso nella vista partivano due
-   * `GET …/terminals` nello stesso millisecondo e, 7 ms dopo, due `POST …/terminals`. Questa funzione
-   * è un «controlla poi agisci»: se il registro è vuoto fa una POST per farsi dare la prima scheda —
-   * e quella POST è idempotente SOLO a registro vuoto. Due chiamate insieme (l'ingresso nella vista e
-   * il riallineamento della sessione) vedono entrambe il vuoto: la prima POST restituisce la prima
-   * scheda, la seconda — a registro non più vuoto — ne CREA una vera. Risultato a schermo:
-   * «tu · Git Bash» e «tu · Git Bash 2» senza che nessuno abbia premuto «Nuovo».
-   *
-   * Cura: volo unico per sessione. Chi arriva mentre il caricamento è in corso riceve LA STESSA
-   * promessa, non ne fa partire un secondo (è il «single-flight» di Go, che in JS è condividere la
-   * promessa: nanw1103/dedup-async; «How to Prevent Cache Stampede in Node.js APIs with the
-   * Single-Flight Pattern», dev.to/1xapi — letti il 17/09/2026). ⛔ La chiave è la SESSIONE: un
-   * cambio di sessione a metà volo deve poter partire subito, e il vecchio volo si scarta da sé
-   * (`if (t.sessioneId !== sessioneId) return`, qui sotto).
-   */
+  /* BC-62. Ingresso e cambio di sessione condividono la stessa lettura. Se entrambi vedono
+     il registro vuoto, la seconda POST crea una shell in più. Una sessione diversa parte
+     subito e la lettura precedente ignora la risposta tramite t.sessioneId. */
   let caricamentoSchedeInVolo = null;
   function caricaSchedeTerminale() {
     const sessioneId = state.realSession.id || null;
@@ -20151,11 +19962,16 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     const t = statoTerminale();
     const sessioneId = state.realSession.id;
     if (!sessioneId) { toast(tr('app.terminal.sessionNeeded'), tr(TESTI_TERMINALE.nuovaSchedaSenzaSessione)); return; }
+    // Ctrl+Shift+backquote opens the view AND asks for a new tab in the same event.
+    if (xterm.attesa && !(await xterm.attesa)) return;
+    if (caricamentoSchedeInVolo?.sessioneId === sessioneId) await caricamentoSchedeInVolo.promessa;
+    if (state.realSession.id !== sessioneId || !terminaleAschermo()) return;
     if (contaShellTerminale(t) >= SCHEDE_MASSIME_TERMINALE) { toast(tr('app.common.tooManyTabs'), tr(TESTI_TERMINALE.troppeSchede, { n: SCHEDE_MASSIME_TERMINALE })); return; }
     try {
       let voce = await apiPost(`/api/v1/sessions/${encodeURIComponent(sessioneId)}/terminals`, {});
       // col registro vuoto la prima POST restituisce la prima scheda (terminalId === sessionId), che qui esiste già
       if (voce?.terminalId && t.schede.has(voce.terminalId)) voce = await apiPost(`/api/v1/sessions/${encodeURIComponent(sessioneId)}/terminals`, {});
+      if (state.realSession.id !== sessioneId) return;
       if (!voce?.terminalId) throw new Error(tr('app.terminal.noTabReturned'));
       registraSchedaTerminale(voce);
       attivaSchedaTerminale(voce.terminalId);
@@ -20249,7 +20065,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     const voce = uscite.get(evento.toolCallId) || { vivo: '', testo: null };
     if (evento.type === 'ToolCallOutput') {
       if (typeof evento.delta !== 'string' || !evento.delta || voce.testo !== null) return;
-      voce.vivo = (voce.vivo + evento.delta).slice(-USCITA_AGENTE_MAX_CARATTERI);
+      voce.vivo = trattieniVivo(voce.vivo + evento.delta, Infinity, { caratteri: USCITA_AGENTE_MAX_CARATTERI }); // 0.2.10: tetto senza la prima parola spezzata
     } else {
       voce.testo = testoConTetto(evento.content == null ? '' : String(evento.content));
       voce.vivo = '';
@@ -20463,6 +20279,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
 
   function apriVistaTerminaleReale() {
     const t = statoTerminale();
+    if (!xterm.disponibile(() => state.view === 'terminal', apriVistaTerminaleReale)) return;
     if (!$('#realTerminalMount') || !window.Terminal || !window.FitAddon) { t.enforcementColore = tr('app.terminal.noXterm'); renderizzaSchedeTerminale(); return; }
     const sessioneId = state.realSession.id || null;
     const avvia = () => {
@@ -20525,6 +20342,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
    */
   function ridisegnaNellaLinguaNuova() {
     const passi = [
+      () => evoluzioneUiViva?.ritraduci(),
       () => caricaContenutoVista(state.view),
       () => { if (state.view === 'dashboard' && state.board.initialized) void refreshSessionsBoard(); },
       () => {
@@ -21152,7 +20970,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
    *   3. VIVO      tutto il resto — un Chromium di sistema pilotato dal SERVER, di cui riceviamo
    *                lo schermo. Nessun `X-Frame-Options` lo ferma: il sito non è incorniciato.
    * ⛔ Il browser non parte all'apertura della vista: nasce quando serve, cioè quando la cornice
-   *   avrebbe lasciato un rettangolo grigio, e muore da sé dopo dieci minuti che nessuno lo tocca.
+   *   avrebbe lasciato un rettangolo grigio, e muore da sé se nessuno lo tocca (`src/browser-scadenza.mjs`).
    */
   let vistaViva = null;   // il componente montato
   /* ⛔ 08/09/2026, owner: «quando cambio scheda rimane incollata la scheda browser reale di prima».
@@ -21161,7 +20979,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
      scheda sola, e fuori di lì si nasconde (senza chiudere il Chromium: tornando indietro la
      pagina dev'essere ancora lì, viva). */
   let vistaVivaDi = null; // l'id della scheda a cui appartiene la vista viva montata
-  let flussoVivo = null;  // l'EventSource dei fotogrammi
+  let collegamentoVivo = null; // i fotogrammi, e la chiusura quando la finestra se ne va
   /*
    * ⛔ 07/9 — l'identificativo serve al SERVER solo per tenere separate le schede (una per
    *   sessione, ognuna col suo contesto di cookie). Legarlo alla sessione del MODELLO era
@@ -21205,7 +21023,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       if (suo) suo.vivaARiposo = true;
     }
     vistaVivaDi = null;
-    if (flussoVivo) { try { flussoVivo.close(); } catch { /* già chiuso */ } flussoVivo = null; }
+    collegamentoVivo?.chiudi(); collegamentoVivo = null;
     if (vistaViva) { try { vistaViva.distruggi(); } catch { /* già andata */ } vistaViva = null; }
     const contenitore = $('#browserVistaViva');
     if (contenitore) { contenitore.hidden = true; contenitore.replaceChildren(); }
@@ -21234,28 +21052,6 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     }
   }
 
-  /*
-   * ⛔ 07/9, dalla prova DEL CURIOSO: ricaricando la pagina di TALOS col browser aperto, la scheda
-   *   restava viva sul server e il Chromium acceso per nessuno — fino alla scadenza per inattività,
-   *   dieci minuti dopo. Chi ricarica non si aspetta di lasciare un browser acceso.
-   * Ricerca 07/09/2026 (MDN «Navigator.sendBeacon», CSS-Tricks «Send an HTTP Request on Page Exit»,
-   * Speed Kit «Unload beacon reliability»): un `fetch` dentro `beforeunload` viene ABBANDONATO senza
-   * dirlo, e `unload`/`beforeunload` impediscono anche la cache avanti-indietro del browser. Le due
-   * cose che reggono davvero sono `visibilitychange` con `visibilityState === 'hidden'` e `pagehide`
-   * — insieme arrivano al 91% dei casi — e la richiesta va mandata con `sendBeacon`, che il browser
-   * accoda e porta a termine anche quando la pagina non c'è più.
-   */
-  const chiudiIlBrowserVivoAllUscita = () => {
-    if (!vistaViva) return; // niente da chiudere: nessun Chromium acceso per questa pagina
-    const dove = `/api/v1/browser/vivo/chiudi?sessione=${encodeURIComponent(identitaBrowser())}`;
-    try {
-      if (navigator.sendBeacon) navigator.sendBeacon(dove, new Blob([], { type: 'application/json' }));
-      else void fetch(dove, { method: 'POST', keepalive: true });
-    } catch { /* la pagina sta morendo: qui non si può fare altro, e la scadenza per inattività resta la rete */ }
-  };
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') chiudiIlBrowserVivoAllUscita(); });
-  window.addEventListener('pagehide', chiudiIlBrowserVivoAllUscita);
-
   async function apriNelBrowserVivo(voce) {
     const contenitore = $('#browserVistaViva');
     const sessione = identitaBrowser();
@@ -21264,6 +21060,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     contenitore.hidden = false;
     vistaVivaDi = voce.id; // da qui la tela appartiene a QUESTA scheda, e a nessun altra
     voce.vivaARiposo = false; // ⭐ 16/09: questa è la viva; le altre lo sanno da `smontaVistaViva`
+    voce.vivaScaduta = false;
 
     vistaViva = creaVistaViva(contenitore, {
       onGesto: (gesto) => {
@@ -21285,11 +21082,23 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
          */
         const perIlServer = gestoPerIlServer(gesto);
         if (!perIlServer) return;
-        void apiPost(`/api/v1/browser/vivo/gesto?sessione=${encodeURIComponent(sessione)}`, perIlServer).catch(() => {});
+        void inviaGestoVerificato(perIlServer, { invia: (g) => apiPost(`/api/v1/browser/vivo/gesto?sessione=${encodeURIComponent(sessione)}`, g), avvisa: (testo) => vistaViva?.avviso(testo) });
       },
       onErrore: (messaggio) => { voce.motivo = messaggio; renderizzaBrowser(); },
     });
     vistaViva.stato('apro');
+    // nasce con la vista e non coi fotogrammi: chi chiude la finestra DURANTE l'apertura non deve lasciare un Chromium acceso
+    collegamentoVivo = creaCollegamentoBrowser({
+      sessione,
+      suMessaggio: (messaggio) => {
+        if (messaggio?.errore) { vistaViva?.stato('errore'); voce.motivo = messaggio.errore; renderizzaBrowser(); return; }
+        /* la pagina può navigare da sola (un clic, un redirect, un router): la barra la segue */
+        if (messaggio?.url && messaggio.url !== voce.url) { voce.url = messaggio.url; renderizzaBrowser(); }
+        if (messaggio?.dati) vistaViva?.frame({ dati: messaggio.dati, metadati: messaggio.metadati });
+      },
+      suFermo: () => { vistaViva?.stato('fermo'); },
+      suAssente: () => { void smontaVistaViva(); voce.vivaScaduta = true; renderizzaBrowser(); },
+    });
 
     try {
       /* ⛔ 08/9, owner: «non si estende a tutto schermo». La pagina pilotata nasceva 1280x800 fissi,
@@ -21385,22 +21194,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     }
 
     vistaViva.stato('carico');
-    /*
-     * I fotogrammi arrivano come eventi SSE. ⛔ `EventSource` e non un WebSocket: la trasmissione
-     * va in una direzione sola (i gesti tornano indietro con delle POST), e un EventSource si
-     * riaggancia da solo quando la rete singhiozza — con il WebSocket la riconnessione la
-     * scriveremmo noi, per niente.
-     */
-    flussoVivo = new EventSource(`/api/v1/browser/vivo/schermo?sessione=${encodeURIComponent(sessione)}`);
-    flussoVivo.onmessage = (evento) => {
-      let messaggio = null;
-      try { messaggio = JSON.parse(evento.data); } catch { return; }
-      if (messaggio?.errore) { vistaViva?.stato('errore'); voce.motivo = messaggio.errore; renderizzaBrowser(); return; }
-      /* la pagina può navigare da sola (un clic, un redirect, un router): la barra la segue */
-      if (messaggio?.url && messaggio.url !== voce.url) { voce.url = messaggio.url; renderizzaBrowser(); }
-      if (messaggio?.dati) vistaViva?.frame({ dati: messaggio.dati, metadati: messaggio.metadati });
-    };
-    flussoVivo.onerror = () => { vistaViva?.stato('fermo'); };
+    collegamentoVivo?.avvia();
     renderizzaBrowser();
     return true;
   }
@@ -21728,6 +21522,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     const descriviTask = (input) => {
       if (!input) return tr('app.transcript.noDetail');
       if (input.comandoDiretto) return tr('app.transcript.directCommand', { comando: input.comandoDiretto });
+      if (eRispostaTardiva(input)) return ''; // riga 316: testo per il modello
       if (input.consegna) return `${input.seguito ? `**${tr('chat.child.followUp')}:** ` : ''}${input.consegna}`;
       return blocco(JSON.stringify(input, null, 2), 'json');
     };
@@ -21750,6 +21545,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     let interniOmessi = 0; // R-04: la contabilità lasciata fuori si conta, e il conto si dice in fondo
     const contestoTrascrizione = creaContestoTrascrizione(); // 18/10: i server MCP già detti, come in chat (solo i cambi)
     for (const evento of esportato.eventi) {
+      const dellaCorsa = trascriviEventoDellaCorsa(evento, contestoTrascrizione); if (dellaCorsa) { interniOmessi += dellaCorsa.omesso ? 1 : 0; righe.push(...(dellaCorsa.righe ?? [])); continue; }
       switch (evento.type) {
         case 'RunStarted': {
           numeroGiro += 1;
@@ -21837,11 +21633,11 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
           break;
         }
         case 'QueuedMessageDelivered': {
-          righe.push(tr('app.transcript.queuedFollowUp'), '', evento.testo ?? '', '');
+          if (!eRispostaTardiva(evento)) righe.push(tr('app.transcript.queuedFollowUp'), '', evento.testo ?? '', '');
           break;
         }
         case 'ApprovalRequested': {
-          righe.push(tr('app.transcript.approvalRequested', { azione: descriviAzioneApprovazione(evento.azione) }), '');
+          righe.push(tr('app.transcript.approvalRequested', { azione: descriviAzioneApprovazione(evento.azione?.datoDellaCarta ? { ...evento.azione, datoDellaCarta: spanDiCodice(evento.azione.datoDellaCarta) } : evento.azione) }), '');
           break;
         }
         case 'ApprovalResolved': {
@@ -21856,15 +21652,13 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
           righe.push(tr('app.transcript.error', { codice: evento.code ? ` [${evento.code}]` : '', messaggio: testoDelCampo(evento, 'message') }), '');
           break;
         }
-        /* Decisione 14 (08/10/2026 sera): il fornitore a valle è un FATTO del turno, e nel trascritto si legge come tale invece che
-           come «evento non riconosciuto» col JSON. Gli altri CUSTOM proseguono nel `default`, com'erano (nessuno scartato). */
+        /* Decisione 14 (08/10/2026 sera): il fornitore a valle è un FATTO del turno, si legge come tale; gli altri CUSTOM proseguono. */
         case 'CUSTOM': {
           if (evento.name === 'talos.fornitore-a-valle' && typeof evento.value?.fornitore === 'string' && evento.value.fornitore.trim()) {
             righe.push(tr('app.transcript.servedVia', { fornitore: evento.value.fornitore.trim() }), '');
             break;
           }
-          /* R-04 (17/10/2026): un evento interno che la chat disegna diventa la sua frase, la contabilità resta fuori (si conta),
-             uno che non si riconosce prosegue nel `default` col suo JSON. Vedi `trascrizione-eventi-interni.js`. */
+          /* R-04 (17/10/2026): un evento interno diventa la sua frase o resta fuori (contato); vedi `trascrizione-eventi-interni.js`. */
           const interno = trascriviEventoInterno(evento, contestoTrascrizione);
           if (interno?.testo) { righe.push(`_${interno.testo}_`, ''); break; }
           if (Array.isArray(interno?.righe)) { righe.push(...interno.righe); break; } // l'Assistente (11/11/2026): domanda e risposta a righe
@@ -22345,6 +22139,9 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     row?.classList.toggle('is-selezionato', acceso);
     aggiornaPiedeSelezioneFile();
   }
+  // Durante la rinomina il filtro aggiorna l'etichetta che tornerà al posto del campo.
+  const nomiInRinomina = new WeakMap();
+  const nomeRigaAlbero = (row) => $('.ft-name', row) ?? nomiInRinomina.get($('.ft-rename', row));
   /*
    * ⭐⭐ PO-30, fetta 1 (18/09/2026) — LA RINOMINA IN RIGA, come nel laboratorio della PR #33
    *   (`explorer-view.js:81`: `renaming === f.id ? <input id="renameInput"> : <span class="fname">`,
@@ -22393,6 +22190,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       else if (evento.key === 'Escape') { evento.preventDefault(); risolto = true; ripristina(); }
     });
     campo.addEventListener('blur', () => { void conferma(); }); // come VS Code: uscire dal campo conferma
+    nomiInRinomina.set(campo, etichetta);
     etichetta.replaceWith(campo);
     campo.focus();
     const punto = nome.lastIndexOf('.');
@@ -23583,8 +23381,10 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     return [...ul.querySelectorAll('.ft-row')].filter((r) => r.offsetParent !== null);
   }
   function impostaFocusRigaAlbero(ul, row) {
-    righeVisibiliAlbero(ul).forEach((r) => { r.tabIndex = -1; });
-    row.tabIndex = 0;
+    for (const attiva of ul.querySelectorAll('.ft-row[tabindex="0"]')) {
+      if (attiva !== row) attiva.tabIndex = -1;
+    }
+    if (row.tabIndex !== 0) row.tabIndex = 0;
     row.focus();
   }
 
@@ -25192,35 +24992,35 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     const hint = $('#fileTreeFilterHint');
     if (!ul || !hint) return;
     const q = query.trim().toLowerCase();
-    const nodi = [...ul.querySelectorAll('.ft-node')];
     if (!q) {
-      nodi.forEach((li) => {
-        const row = $(':scope > .ft-row', li);
+      for (const row of ul.querySelectorAll('.ft-row.ft-dimmed, .ft-row.ft-match')) {
         row.classList.remove('ft-dimmed', 'ft-match');
-        const name = $('.ft-name', row);
-        if (name.dataset.raw) name.textContent = name.dataset.raw;
-      });
+        const name = nomeRigaAlbero(row);
+        if (name.firstElementChild) name.replaceChildren(name.textContent);
+      }
       hint.textContent = '';
       return;
     }
     let trovati = 0;
-    nodi.forEach((li) => {
-      const row = $(':scope > .ft-row', li);
-      const name = $('.ft-name', row);
-      if (!name.dataset.raw) name.dataset.raw = name.textContent;
-      const raw = name.dataset.raw;
+    ul.querySelectorAll('.ft-row').forEach((row) => {
+      const name = nomeRigaAlbero(row);
+      // Il testo comprende già il contenuto del mark. I nomi senza evidenziazione restano intatti.
+      const raw = name.textContent;
       const idx = raw.toLowerCase().indexOf(q);
       const combacia = idx !== -1;
       row.classList.toggle('ft-match', combacia);
       row.classList.toggle('ft-dimmed', !combacia);
-      if (!combacia) { name.textContent = raw; return; }
+      if (!combacia) {
+        if (name.firstElementChild) name.textContent = raw;
+        return;
+      }
       trovati += 1;
       name.replaceChildren(
         document.createTextNode(raw.slice(0, idx)),
         textElement('mark', '', raw.slice(idx, idx + q.length)),
         document.createTextNode(raw.slice(idx + q.length)),
       );
-      let antenato = li.parentElement.closest('.ft-node');
+      let antenato = row.closest('.ft-node').parentElement.closest('.ft-node');
       while (antenato) {
         if (!antenato.classList.contains('ft-open')) $(':scope > .ft-row', antenato).click();
         $(':scope > .ft-row', antenato).classList.remove('ft-dimmed');
@@ -25506,6 +25306,14 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
   /* reperto 2 (13/11): ciò che la persona fa nella bolla arriva alle rotte di sempre, sulla sessione che usa il computer (Stop, coda, risposta alla carta) */
   const rottaDellaBolla = (sessionId, coda, corpo) => apiPost(`/api/v1/sessions/${encodeURIComponent(sessionId)}/${coda}`, corpo)
     .catch((errore) => toast(tr(coda === 'queue' ? 'app.queue.notQueued' : 'app.common.operationFailed'), errore?.message ?? ''));
+  let evoluzioneUiViva = null; // EV1-WOW (c): una sola, creata al primo uso (`evoluzione-nel-monolite.js`)
+  const pezzoEvoluzione = creaCaricatoreEvoluzione(); // 0.2.10: `/evoluzione-pezzo.js` only when the session list says Evolution is on
+  function depsEvoluzione() {
+    return { apiGet, apiPost, nellaChat, chiudiCassettoBarra, apriCassettoBarra, API, state, views, setView, createNewSession, setSettingsSection, $,
+      composerInput, toast, mostraToast, apriMenuAzioni, apriSessioneDaRiga, SETTINGS_SECTION_STORAGE_KEY, allegati: () => allegatiComposer,
+      elenco: () => ultimoElencoSessioniReali, evoluzioneUi, viva: () => evoluzioneUiViva, spegni: () => { evoluzioneUiViva = null; } };
+  }
+  function evoluzioneUi() { return (evoluzioneUiViva ??= pezzoEvoluzione.pronto()?.creaEvoluzioneUiDelMonolite(depsEvoluzione()) ?? null); }
   const ponteBolla = creaPonteBolla({ ascolta: apriFlussoComputerUse, azioni: {
     ferma: (sessionId) => rottaDellaBolla(sessionId, 'stop', {}),
     messaggio: (sessionId, testo) => rottaDellaBolla(sessionId, 'queue', { messaggio: testo }),
@@ -25518,6 +25326,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     /* F-027 (owner 02/10/2026) — il confine dei dati e l'avviso in inglese sono parole per il MODELLO: da qui in giù (riga, dettaglio,
        pannello Processi, schede dell'agente) la persona vede il contenuto, e il sospetto come segno (`evento.suspicious`). */
     evento = eventoPerLoSchermo(evento);
+    evoluzioneUiViva?.evento(evento, state.realSession.inRigiocata === true);
     ponteBolla.evento(evento, { inRigiocata: state.realSession.inRigiocata === true, sessione: state.realSession.id }); // FE-070: solo il computer use, mai in rigiocata; FE-071: di quale chat
     modificaDellaChat.evento(evento, { inRigiocata: state.realSession.inRigiocata === true, sessione: sessioneDegliEventi ?? state.realSession.id }); // row 247: its run only
     /* L'Assistente, giro di cura A+B+C (revisore B, GIALLO-3): la domanda in corso e la sua carta sono stato effimero, lo scambio salvato è storia.
@@ -25624,7 +25433,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     const avvisoFileComputerUse = leggiAvvisoFileComputerUse(evento);
     if (avvisoFileComputerUse) {
       const colonna = colonnaConversazione(ROOT());
-      if (colonna && state.realSession.id) aggiornaRigaAvvisoFileComputerUse(colonna, avvisoFileComputerUse, { sessionId: state.realSession.id, document, inserisci: inserisciRigaCompattazione });
+      if (colonna && state.realSession.id) aggiornaRigaAvvisoFileComputerUse(colonna, avvisoFileComputerUse, { sessionId: state.realSession.id, document, inserisci: inserisciRigaCompattazione, annulla: apiAnnullaFile });
       return;
     }
     /* owner 17/10/2026 («Avviso in chat + stato in Estensioni»): un server MCP che non parte, detto una volta finché l'esito non cambia */
@@ -25739,14 +25548,15 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       /* P5 (11/11/2026): i consensi, le domande e le richieste MCP della storia non rileggono l'elenco uno per uno; se ce n'erano, qui
          parte UNA lettura, così la riga della barra dice lo stato vero (in attesa o no) a storia finita. */
       if (elencoDaRileggereDopoLaStoria) { elencoDaRileggereDopoLaStoria = false; void aggiornaElencoSessioniReali(); }
+      fermaFondoRipristino?.storiaFinita?.(); // per ULTIMO: la storia è tutta disegnata, il velo cade adesso
       return;
     }
     /* ⭐⭐ 14/09 — lo stato della coda, di solo trasporto: arriva a ogni finestra quando cambia, e a chi apre dopo la storia. */
     if (evento.type === 'CUSTOM' && evento.name === 'talos.agenti') { applicaEventoAgenti(evento.value); return; }
     if (evento.type === 'CUSTOM' && evento.name === 'talos.fornitore-a-valle') { applicaFornitoreAValle(evento.value); return; } // decisione 14
-    if (evento.type === 'CUSTOM' && evento.name === 'talos.seguiti') { applicaSeguiti(evento.value); return; } // riga 238 (0.2.7): effimero
+    if (evento.type === 'CUSTOM' && evento.name === 'talos.permesso-aperto') { segnaAltroLavoro(evento.value, state.realSession.approvazioniPendenti, state.realSession.inRigiocata ? undefined : annunciaNellaRegioneViva); return; } if (evento.type === 'CUSTOM' && evento.name === 'talos.seguiti') { applicaSeguiti(evento.value); return; } // riga 238 (0.2.7): effimero
     if (evento.type === 'CUSTOM' && evento.name === 'talos.coda') {
-      applicaStatoCoda(evento.value);
+      applicaStatoCoda(evento.value, true);
       return;
     }
     if (evento.type === 'CUSTOM' && evento.name === 'talos.obiettivo') { applicaStatoObiettivo(evento.value); return; } // /goal G6: stato, non storia
@@ -26159,7 +25969,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
          *   rigiocata, che è la stessa fonte da cui la chat ridisegna le bolle.
          */
         const domandaDelGiro = typeof evento.input?.consegna === 'string' ? evento.input.consegna : evento.input?.consegnaCorta;
-        const giroDellaPersona = evento.input?.origine !== 'delega' && evento.input?.origine !== 'workflow' && evento.input?.origine !== 'sfondo' && evento.input?.origine !== 'obiettivo' && !eDialogoAgente(evento.input) && typeof domandaDelGiro === 'string' && domandaDelGiro.trim() !== '';
+        const giroDellaPersona = evento.input?.origine !== 'delega' && evento.input?.origine !== 'workflow' && evento.input?.origine !== 'sfondo' && evento.input?.origine !== 'obiettivo' && !eRispostaTardiva(evento.input) && !eDialogoAgente(evento.input) && typeof domandaDelGiro === 'string' && domandaDelGiro.trim() !== '';
         /* cura BG3 round 8 (A1): the turn's question remembers whether a block wrote it (`input.bolla.blocco`, kept by the server) */
         if (giroDellaPersona) { state.realSession.ultimaDomanda = domandaDelGiro; state.realSession.ultimaDomandaBlocco = evento.input?.bolla?.blocco ?? null; }
         /* revisione del blocco 19 (REV-ALLEGA-01): «Invia come allegato» vale solo per un giro partito da un messaggio della PERSONA */
@@ -26223,7 +26033,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
          *   all'inizio del turno (`note_turn_started`, codex-rs/app-server/src/thread_status.rs:147, clone 728cb12 del 03/09/2026).
          */
         if (!state.realSession.inRigiocata) {
-          state.realSession.chiusaDalServer = false;
+          state.realSession.chiusaDalServer = false; state.realSession.giriVivi = (state.realSession.giriVivi ?? 0) + 1; // a list asked for before this moment cannot close it
           programmaAggiornamentoElencoSessioniReali();
         }
         state.realSession.redirectPendingId = null;
@@ -26293,7 +26103,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
          *   «Interactive mode», letto il 10/09/2026).
          */
         if (mostraRisultatoDelega(evento.input) || mostraDialogoAgente(evento.input)) {
-          state.realSession.followUpBubbleInAttesa = false;
+          state.realSession.followUpBubbleInAttesa = Boolean(state.realSession.inviiInAttesa?.some((x) => !x.viaCoda));
         } else if (!state.realSession.taskBubbleMostrata && evento.input && !state.realSession.followUpBubbleInAttesa) {
           appendRealTaskStart(evento.input, evento.contesto, evento._sequenza, { rigiocata: state.realSession.inRigiocata });
         } else if ((state.realSession.taskBubbleMostrata && evento.input?.seguito) || state.realSession.followUpBubbleInAttesa) {
@@ -26304,26 +26114,20 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
             const turnoInAttesa = state.realSession.attesaBubble?.closest('[data-turno="talos"]');
             const metaInAttesa = turnoInAttesa?.querySelector(':scope > .talos-message > .talos-message__head > .talos-message__meta');
             if (metaInAttesa) metaInAttesa.textContent = [nomeModelloBreve(state.realSession.currentRunModel), turnoInAttesa.dataset.oraMessaggio].filter(Boolean).join(' · ');
-            /*
-             * ⛔ 14/09, giro vero (parte 5): la domanda mandata da QUESTA finestra nasce senza permesso — il client non sa ancora
-             *   quale userà il server — e restava «10:22 · Follow-up», mentre l'altra finestra, che la legge da qui, diceva
-             *   «10:22 · Follow-up · Accesso pieno». Si completa dalla stessa fonte, come la testata di TALOS due righe sopra.
-             */
-            const domandaInAttesa = [...($('#conversation')?.querySelectorAll('.talos-message--user') || [])].at(-1);
+            /* ⛔ 14/09, giro vero (parte 5): la domanda mandata da QUESTA finestra nasce senza permesso (il client non sa quale userà il server): si completa da qui, come la testata di TALOS. */
+            /* Row 143: the run belongs to the send with its text, then to the oldest one still waiting; with none waiting, to the last bubble as before. */
+            const invii = state.realSession.inviiInAttesa ?? [], suoi = invii.filter((x) => !x.viaCoda); // riga 316: le voci della coda le legge il giro in corso
+            const invio = suoi.find((x) => x.consegna === evento.input?.consegna) ?? suoi[0]; if (invio) invii.splice(invii.indexOf(invio), 1);
+            const domandaInAttesa = invio?.nodo?.querySelector?.('.talos-message--user') ?? invio?.nodo ?? [...($('#conversation')?.querySelectorAll('.talos-message--user') || [])].at(-1);
             const metaDomanda = domandaInAttesa?.querySelector('.talos-message__meta');
             /* il primo messaggio si chiama come lo chiama la rigiocata (appendRealTaskStart): «Compito libero · <progetto>» */
             const basePrimo = domandaInAttesa?.dataset.primoMessaggio === '1' && evento.input?.progetto ? tr('app.composer.freeTaskIn', { progetto: evento.input.progetto }) : null;
             if (metaDomanda && (evento.contesto || basePrimo)) metaDomanda.textContent = [domandaInAttesa.dataset.oraMessaggio, `${basePrimo ?? domandaInAttesa.dataset.etichettaBase ?? tr('chat.child.followUp')}${etichettaPermessiGiro(evento.contesto)}`].filter(Boolean).join(' · ');
             if (domandaInAttesa?.dataset.primoMessaggio === '1') state.realSession.taskBubbleMostrata = true; // la prima bolla ora c'è
-            /*
-             * ⛔ 17/09: la bolla ottimista è nata PRIMA che il server dicesse quale giro è. Il suo
-             *   riferimento arriva adesso, con `RunStarted`: senza questa riga «Elimina» resterebbe
-             *   spenta per sempre proprio sul messaggio appena scritto.
-             */
-            if (domandaInAttesa && Number.isSafeInteger(evento._sequenza)) {
-              domandaInAttesa.dataset.riferimentoMessaggio = `giro:${evento._sequenza}`;
-            }
-            state.realSession.followUpBubbleInAttesa = false; // già mostrato dal vivo, non duplicare
+            /* ⛔ 17/09: la bolla ottimista è nata PRIMA che il server dicesse quale giro è: senza questa riga «Elimina» resterebbe spenta sul messaggio appena scritto. */
+            if (domandaInAttesa && Number.isSafeInteger(evento._sequenza)) domandaInAttesa.dataset.riferimentoMessaggio = `giro:${evento._sequenza}`;
+            if (domandaInAttesa && typeof evento.runId === 'string') segnaGiroDellaDomanda(evento.runId, evento.input, domandaInAttesa);
+            state.realSession.followUpBubbleInAttesa = suoi.length > 1; // già mostrato dal vivo, non duplicare: resta acceso solo se altri invii aspettano
             /* riga 43 (11u, rifatta nella 0.2.6): il giro di un'ALTRA sessione (la storia ereditata del padre, che si disegna sotto il
                ramo) non dice niente sulle impostazioni della sessione aperta; la bolla si consuma lo stesso, come sulla base (RAMI-B1/B2) */
             if ((sessioneDegliEventi ?? state.realSession.id) === state.realSession.id) allineaPilloleAlGiroVivo(evento.contesto);
@@ -26333,7 +26137,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         }
         /* 24/10/2026 — il messaggio della persona sa di quale giro è, e in quale sessione quel giro è nato (una storia ereditata viene
            dal padre): è il punto da cui «Riprova» e «Modifica e rimanda» tagliano il ramo, e il punto delle frecce ‹ n / N ›. */
-        if (typeof evento.runId === 'string' && !(mostraRisultatoDelega(evento.input) || mostraDialogoAgente(evento.input))) segnaGiroDellaDomanda(evento.runId);
+        if (typeof evento.runId === 'string' && !(mostraRisultatoDelega(evento.input) || mostraDialogoAgente(evento.input))) segnaGiroDellaDomanda(evento.runId, evento.input);
         /*
          * 05/9 Fase 2: Conversazione - un numero in piu' nella spine del turno.
          * ⛔⛔ 13/09 notte — SPOSTATO QUI, dopo la bolla del seguito. Stava in cima al caso, e rigiocando un seguito
@@ -26658,10 +26462,8 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
           info.detail.appendChild(pre);
           info.uscitaVivaTesto = '';
         }
-        info.uscitaVivaTesto += evento.delta;
-        const righe = info.uscitaVivaTesto.split(/\r?\n/);
-        if (righe.length > RIGHE_USCITA_VIVA) info.uscitaVivaTesto = righe.slice(-RIGHE_USCITA_VIVA).join('\n');
-        info.uscitaViva.textContent = info.uscitaVivaTesto;
+        info.uscitaVivaTesto = trattieniVivo(info.uscitaVivaTesto + evento.delta, RIGHE_USCITA_VIVA); // 0.2.10: il grezzo con un margine, coperto intero
+        info.uscitaViva.textContent = codaVivaCoperta(info.uscitaVivaTesto, RIGHE_USCITA_VIVA, mascheraDellAttrezzo(info, NOMI_UMANI_ATTREZZI));
         info.uscitaViva.parentElement.scrollTop = info.uscitaViva.parentElement.scrollHeight;
         break;
       }
@@ -26681,7 +26483,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         if (info?.uscitaViva) { info.uscitaViva.parentElement?.remove(); info.uscitaViva = null; info.uscitaVivaTesto = ''; }
         // 06/9: la delega e' finita — l'esito del figlio cambia, la scheda «Agenti» lo deve dire subito
         if (info?.nome === 'delega_sottotask') void caricaFigliSessione();
-        if (info?.nome === 'workflow_run' && typeof evento.content === 'string') carteFlussiDellaSessione().riceviEsito(evento.content); // funzione 029: l'esito del programma chiude la sua carta
+        if (info?.nome === 'workflow_run' && typeof evento.content === 'string') carteFlussiDellaSessione().riceviEsito(evento.content) || carteFlussiDellaSessione().riceviAvvio(evento.content); // funzione 029: l'esito del programma chiude la sua carta, l'avvio le dà il posto in chat
         /* R5.11: un annullamento fatto dalla chat (con la carta, o in Accesso pieno senza) — il toast col «Rifai», come dalla finestra.
            Solo dal vivo (sequenza oltre la fine della storia): rigiocando la storia un «Rifai» di ieri non si offre. */
         if (info?.nome === 'file_changes_undo' && Number(evento._sequenza) > state.realSession.sequenzaFineStoria && /^Put back as they were before that message: (?!no file)/u.test(String(evento.content))) {
@@ -26703,9 +26505,9 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         if (info?.nome === 'naviga') {
           let url = '(url)';
           try { url = JSON.parse(info.argomenti).url || url; } catch { /* args incompleti o non ancora arrivati: meglio un'etichetta onesta che un crash */ }
-          appendBrowserEntry(url, String(evento.content));
+          appendBrowserEntry(url, mascheraDellAttrezzo(info, NOMI_UMANI_ATTREZZI)(String(evento.content))); // 0.2.10: coperto
         }
-        const testoEsito = String(evento.content).slice(0, 4000);
+        const testoEsito = esitoCoperto(evento.content, mascheraDellAttrezzo(info, NOMI_UMANI_ATTREZZI), 4000); // 0.2.10: coperto PRIMA del taglio
         /* ⭐ 27/09, decisione owner 47: una domanda del modello respinta per la FORMA non è un guasto — il modello la riformula (il
            kernel glielo dice). Riga discreta col motivo in parole, pallino neutro; il testo del kernel resta nel dettaglio. */
         const domandaDaCorreggere = info ? motivoDomandaDaCorreggere(info.nome, testoEsito) : null;
@@ -26768,10 +26570,12 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
            riga e la nota in testa al dettaglio, con le parole del kernel. */
         if (evento.suspicious && info?.article) segnaContenutoSospetto({ riga: info.article, corpo: info.detail, sospetto: evento.suspicious });
         // Full access (owner 17/10/2026): un'automazione fatta senza carta lo dice nella sua riga, con «Apri l'automazione»
-        if (evento.unasked && info?.article) segnaAutomazioneSenzaCarta({ riga: info.article, corpo: info.detail, senzaCarta: evento.unasked,
+        const ricercaSenzaCarta = info?.article ? leggiAvvisoSenzaCarta(info.nome, '', evento.unasked) : null; // owner 20/12/2026
+        if (ricercaSenzaCarta) montaAvvisoSenzaCarta(info, ricercaSenzaCarta);
+        else if (evento.unasked && info?.article) segnaAutomazioneSenzaCarta({ riga: info.article, corpo: info.detail, senzaCarta: evento.unasked,
           apri: (id) => { setView('automations'); if (apriAutomazioneNelPannello($('#schermoAutomazioni'), id)) mostraAutomazioni(); } });
         // R5.12: i telefoni collegati dalla chat — elenco, QR, remoto spento, revoca senza carta (dopo il dettaglio della riga, che lo sovrascriverebbe)
-        if (info?.article && /^remote_(?:phone|device)/u.test(String(info.nome ?? ''))) montaTelefoniInChat(info, evento, { fallito: nonFatto }); // R5.13: + remote_device_send_file; D1: un no non apre il QR
+        if (info?.article && /^remote_(?:phone|device|control)/u.test(String(info.nome ?? ''))) montaTelefoniInChat(info, evento, { fallito: nonFatto }); // R5.13: + remote_device_send_file; D1: un no non apre il QR
         if (info?.article && info.nome === 'local_page' && !nonFatto) montaPaginaLocaleInChat(info, evento); // owner 29/10/2026
         if (info?.article && info.nome === 'app_settings' && !nonFatto) montaImpostazioniInChat(info, evento); // fase 8 (02/11/2026): «Annulla» sulla riga
         /* C2 R6 (08/10/2026): una regola di un ANTENATO ha coperto questa chiamata senza domanda — la ricevuta lo dice, la riga pure. */
@@ -26992,14 +26796,13 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
                *   strada lo SCAVALCA: il kernel limita a 4.000 CARATTERI, e 4.000 caratteri di a-capo
                *   sono quattromila righe — la chat allagata che il tetto del 10/09 esiste per impedire.
                */
-              const righe = testo.split('\n');
-              const tagliato = righe.length > RIGHE_ESITO_IN_CHAT;
-              corpo.appendChild(textElement('code', '', tagliato ? righe.slice(0, RIGHE_ESITO_IN_CHAT).join('\n') : testo));
+              const vista = righeCoperte(testo, RIGHE_ESITO_IN_CHAT, mascheraDellAttrezzo(info, NOMI_UMANI_ATTREZZI)); // 0.2.10: coperto prima del taglio
+              corpo.appendChild(textElement('code', '', vista.testo));
               sezione.appendChild(corpo);
-              if (tagliato) {
-                const quante = righe.length - RIGHE_ESITO_IN_CHAT;
+              if (vista.nascoste) {
+                const quante = vista.nascoste;
                 sezione.appendChild(textElement('p', 'tool-result-tagliato', // LINGUA-7: il plurale dal numero
-                  trn('app.activity.moreLinesOne', 'app.activity.moreLinesMany', quante, { nascoste: quante, totale: righe.length })));
+                  trn('app.activity.moreLinesOne', 'app.activity.moreLinesMany', quante, { nascoste: quante, totale: vista.totale })));
               }
               corpoEsito.appendChild(sezione);
             }
@@ -27188,24 +26991,22 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         break;
       }
       case 'QueuedMessageDelivered': {
+        state.realSession.codaMessaggi = messaggiInAttesa.consegna(state.realSession.codaMessaggi, evento); renderizzaBannerCoda(); // riga 316: esce per id, prima che nasca la sua bolla
+        if (evento.carteAperte && segnaCarteAperte(evento.carteAperte, state.realSession.domandePendenti, state.realSession.approvazioniPendenti, pianiDaScegliere(document))) { // riga 316: TALOS va avanti, la carta resta e si può ancora rispondere
+          syncRunComposerState(); aggiornaInspectorDaStato();
+          if (!state.realSession.inRigiocata) aggiornaElencoSessioniReali(); else elencoDaRileggereDopoLaStoria = true;
+        }
         if (mostraRisultatoDelega(evento) || mostraDialogoAgente(evento)) break;
-
         /*
-         * ⭐⭐⭐ FASE D (28/8) — il kernel ha DAVVERO consumato un messaggio
-         * dalla coda (session-registry.mjs, codaMessaggiFn) — il SOLO
-         * momento onesto per mostrarlo come un turno utente vero (mai
-         * ottimisticamente al POST, vedi accodaMessaggioReale).
-         */
-        /*
-         * ⛔⛔ 13/09 sera — stessa cura del reindirizzamento applicato, e qui pesa di piu': accodare
-         *   mentre il modello lavora e' il gesto dell'owner. Misurato: consegnato DOPO il primo testo
-         *   l'attesa era gia' andata via e tutto era giusto; consegnato mentre il modello RAGIONA,
-         *   l'attesa restava nel turno vecchio sopra la domanda accodata. Uno stato su due, e il test
-         *   provava solo l'altro.
+         * ⭐⭐⭐ FASE D (28/8) — il kernel ha DAVVERO consumato un messaggio dalla coda: il SOLO momento onesto per mostrarlo come un
+         *   turno utente vero (mai ottimisticamente al POST, vedi accodaMessaggioReale).
+         * ⛔⛔ 13/09 sera — stessa cura del reindirizzamento applicato, e qui pesa di piu': accodare mentre il modello lavora e' il gesto
+         *   dell'owner. Misurato: consegnato DOPO il primo testo l'attesa era gia' andata via e tutto era giusto; consegnato mentre il modello
+         *   RAGIONA, l'attesa restava nel turno vecchio sopra la domanda accodata. Uno stato su due, e il test provava solo l'altro.
          */
         nascondiAttesaRisposta();
-        appendUserFollowUp(evento.testo, null, evento.immagini, null, { rigiocata: state.realSession.inRigiocata, bolla: bollaRigiocata(evento.bolla, evento.testo, evento.immagini) }); // C09
-        /* ⭐ 14/09 — niente `shift()` locale: subito dopo questa consegna il server annuncia la coda accorciata (`talos.coda`). */
+        const turnoLetto = appendUserFollowUp(evento.testo, null, evento.immagini, null, { rigiocata: state.realSession.inRigiocata, bolla: bollaRigiocata(evento.bolla, evento.testo, evento.immagini) }); // C09
+        messaggiInAttesa.segnaLetto(turnoLetto, { evento, dalVivo: !state.realSession.inRigiocata }); // «Letto da TALOS alle…»
         mostraAttesaRisposta();
         break;
       }
@@ -27235,6 +27036,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         const risultatoDelega = mostraRisultatoDelega(evento) || mostraDialogoAgente(evento);
         if (!risultatoDelega) appendUserFollowUp(evento.testo, null, evento.immagini, null, { rigiocata: state.realSession.inRigiocata, bolla: bollaRigiocata(evento.bolla, evento.testo, evento.immagini) }); // C09
         state.realSession.followUpBubbleInAttesa = !risultatoDelega;
+        if (!risultatoDelega) (state.realSession.inviiInAttesa ??= []).push({ nodo: [...($('#conversation')?.querySelectorAll('.talos-message--user') || [])].at(-1), consegna: evento.testo }); // row 143: its own run comes next
         mostraAttesaRisposta();
         syncRunComposerState(); aggiornaInspectorDaStato();
         break;
@@ -27347,7 +27149,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       case 'UserQuestionResolved': {
         const card = state.realSession.domandePendenti.get(evento.requestId);
         if (card) {
-          // ⛔ 24/09/2026, decisione owner 10: l'esito completo (risposte, chi, quando, perché) va alla ricevuta.
+          scordaCarta(card); // ⛔ 24/09/2026, decisione owner 10: l'esito completo (risposte, chi, quando, perché) va alla ricevuta.
           finalizzaUserQuestionCard(card, evento.status, rispostaDaUnAltraFinestra(card, evento) && evento.da !== 'sistema',
             { answers: evento.answers, at: evento.at, da: evento.da, motivo: evento.motivo });
           state.realSession.domandePendenti.delete(evento.requestId);
@@ -27373,6 +27175,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
          */
         nascondiAttesaRisposta();
         const card = appendApprovalCard(evento.requestId, evento.azione);
+        if (['creazione.attiva', 'creazione.spegni', 'creazione.elimina'].includes(evento.azione?.tipo) && !card?.dataset.requestId) break;
         if (card) card._approvabileFuori = evento.approvabileFuori === true; // FE-011: lo sa solo il server
         state.realSession.approvazioniPendenti.set(evento.requestId, card);
         aggiornaBarraApprovazioni();
@@ -27403,14 +27206,15 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         if (card) {
           // 06/9: l'esito non si concatena più alla frase (si leggeva come parte del comando): riga sua, col tono.
           if (card.dataset.c === 'GoalConfirmCard') { if (!card.dataset.chiusa) card.chiudi(evento.approvato ? 'avviato' : (card.dataset.esitoLocale || 'scartato')); } // /goal G6
-          else segnaEsitoApprovazione(card, { approvato: Boolean(evento.approvato), altrove: rispostaDaUnAltraFinestra(card, evento), ambito: evento.ambito, motivo: evento.motivo }); // F4-03: ambito e motivo, se il server li manda; 03/10: l'evento decide un invio senza prova
+          else segnaEsitoApprovazione(card, { approvato: Boolean(evento.approvato), altrove: !cartaDecaduta(card, evento) && rispostaDaUnAltraFinestra(card, evento), scaduta: cartaDecaduta(card, evento), ambito: evento.ambito, motivo: evento.motivo }); // F4-03: ambito e motivo, se il server li manda; 03/10: l'evento decide un invio senza prova
+          card._fermaAttivazione?.(); scordaCarta(card);
           state.realSession.approvazioniPendenti.delete(evento.requestId);
           $('.talos-approval__domanda textarea', card)?.setAttribute('readonly', ''); // D4: deciso, la domanda non si tocca più (anche nell'altra finestra)
           aggiornaBarraApprovazioni();
         }
         const chiamataDelConsenso = [...state.realSession.toolCallNomi].find(([, info]) => info?.richiestaConsenso === evento.requestId)?.[0] ?? null;
         liberaConsensoDellaRichiesta(evento.requestId); // 29/10/2026: deciso il consenso, la chiamata torna «in esecuzione» (o finisce)
-        if (evento.approvato && chiamataDelConsenso) rigaDelComandoDopoLaCarta(chiamataDelConsenso); // D20: il segno vivo sotto la carta
+        if (evento.approvato && !evento.tardiva && chiamataDelConsenso) rigaDelComandoDopoLaCarta(chiamataDelConsenso); // D20: il segno vivo sotto la carta; un sì tardivo parte con una chiamata nuova
         if (!state.realSession.inRigiocata) aggiornaElencoSessioniReali(); else elencoDaRileggereDopoLaStoria = true; // P5 (11/11) // ⛔ 04/9 — l'altro verso: risolta l'approvazione, la riga deve smettere di dire «in attesa»
         aggiornaInspectorDaStato(); // 02/10/2026: dato il consenso il comando parte, e la sua riga torna «In corso» con lo Stop
         break;
@@ -27509,7 +27313,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
            niente casella riempita con la sua domanda VECCHIA (che partiva pagata, col segno, al clic). */
         const delGiroDellaPersona = state.realSession.giroDellaPersona !== false;
         const spiegazione = spiegaErrore(testoDelCampo(evento, 'message'), evento.code, {
-          ...provenienzaDelGiroFinito({ reindirizzamentoInVolo: Boolean(state.realSession.redirectPendingId) }), dettaglioDelFornitore: evento.dettaglioDelFornitore,
+          ...provenienzaDelGiroFinito({ reindirizzamentoInVolo: Boolean(state.realSession.redirectPendingId) }), dettaglioDelFornitore: evento.dettaglioDelFornitore, classificazione: evento.classificazione, contestoPieno: evento.contestoPieno,
           allegabile: evento.allegabile === true && delGiroDellaPersona, // §4.2, regola N: dato del server, mai dedotto qui
         });
         if (evento.code?.startsWith('ESTERNO_')) {
@@ -27619,7 +27423,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
   const cediIlFiloPoi = (fai) => (globalThis.scheduler?.postTask
     ? globalThis.scheduler.postTask(fai).catch((errore) => console.error('[storia a fette]', errore))
     : setTimeout(fai, 0));
-  function collegaEventiSessione(sessionId, generation, { dopo = 0 } = {}) {
+  function collegaEventiSessione(sessionId, generation, { dopo = 0, finito = false } = {}) {
     state.realSession.id = sessionId;
     rememberOpenSession(workspacePreferences, sessionId); // decisione 42: qui passano TUTTE le chat, anche quella nata col primo invio, un ramo, una ripresa
     const browserSuo = browserDelleChat.get(sessionId); // righe 223-224: tornando a una chat tornano le SUE pagine, e solo quelle
@@ -27634,7 +27438,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     programmaSchedaGithub(); // F6-1: la scheda GitHub è della sessione a schermo
     nascondiAvvisoPiano(); // D4: l'avviso del piano è della sessione a schermo
     void ottieniMonitorContesto().follow(sessionId);
-    state.realSession.eventoTerminaleVisto = false;
+    state.realSession.eventoTerminaleVisto = finito; // `finito`: the run just sent already ended on the old stream
     syncRunComposerState(); aggiornaInspectorDaStato();
     const demoBadgeChat = $$('.demo-surface-badge', $('.chat-view'))
       .find((badge) => badge.closest('[data-demo-surface]')?.dataset.demoSurface === 'chat');
@@ -27743,17 +27547,15 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       sorveglianza?.segnalaSse(source.readyState); // T-15: 0 = riprova da solo, 2 = ha rinunciato
       // riga 309: la prima caduta la riprende EventSource (retry 250 ms, Last-Event-ID); dalla seconda di fila si chiude e si riposa
       if (source.readyState !== EventSource.CLOSED) { ripresaFlusso?.caduto(() => source.close()); return; }
-      if (source.readyState === EventSource.CLOSED) {
-        appendStatusNote(tr('app.common.eventsInterrupted'), true);
-      }
+      if (source.readyState === EventSource.CLOSED) riapriSeCe(() => appendStatusNote(tr('app.common.eventsInterrupted'), true)); // riga 41: un 404 qui è la chat sparita
     };
     return promessaStoria; // 24/10: chi vuole, aspetta la storia ereditata (`avviaRamo`)
   }
 
   /** Chiude l'EventSource corrente (se c'è) e apre una nuova generazione. */
   const browserDelleChat = new Map(); // righe 223-224: sessionId → le pagine che la persona ha aperto in quella chat
-  function nuovaGenerazioneSessione({ continua = false, parcheggia = true, primoInvio = false } = {}) {
-    if (!continua) parcheggiaBozzaAllegati(); // D27: prima che la chat cambi, altrimenti la bozza finisce nella chat dopo
+  function nuovaGenerazioneSessione({ continua = false, parcheggia = true, primoInvio = false, giroArrivato = false } = {}) {
+    if (!continua) parcheggiaBozzaAllegati(); togliAvvisiChatSparita(); // D27: prima che la chat cambi, altrimenti la bozza finisce nella chat dopo; riga 41: l'avviso è della chat sparita
     if (!continua && parcheggia) parcheggiaChatAperta(); // B1 (owner 10/10): la chat che si lascia resta pronta, se è ferma — PRIMA di ogni reset
     /* Cura BG3 round 4 (E1): the generative blocks' hook is reset HERE, right after the parking (which took the page's state), for every
        chat change: a switch, a new chat (`startRealSession`, `avviaSessionePendente`, `startCustomSession`), a fork (`forkSession`), «Retry»
@@ -27782,8 +27584,8 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     if (!continua) ripresaDopoLoStop.dimentica(); // decisione owner 166: nemmeno «Riprendi da dove ti eri fermato»
     if (!continua) { risultatiDelegaMostrati.clear(); dialoghiAgenteMostrati.clear(); ultimoEventoGrafoMadre = null; if (frameGrafoMadre !== null) cancelAnimationFrame(frameGrafoMadre); frameGrafoMadre = null; agentiInDiretta.clear(); if (frameAgentiInDiretta !== null) cancelAnimationFrame(frameAgentiInDiretta); frameAgentiInDiretta = null; chiudiGrafoAgenti({ ricorda: true }); chiudiLettoreFile({ fuoco: false }); figliLettura++; figliErrore = null; figliAggiornati = null; state.realSession.figli = []; state.realSession.richieste = []; chiudiConversazioneFiglia(); }
     if (!continua) { contextCompactor?.close(); contextCompactor?.setSession(null); contextMonitor?.stop(); contextChatSnapshot = null; aggiornaAvanzamentoContesto($('#conversation'), null); azzeraSchedaContesto(); }
-    nascondiAttesaRisposta();
-    cancellaRenderMessaggiStreaming();
+    if (!giroArrivato) nascondiAttesaRisposta();
+    if (!continua) cancellaRenderMessaggiStreaming(); // 28/12: a resumed stream sends only what the page has not seen (`?after=`): text received and not yet revealed would never come again
     cancellaRenderAlberoDifferito();
     // Ogni nuova generazione è live. Solo `passaASessione()` può
     // riabilitare il differimento usando il dato canonico `conclusa`.
@@ -27845,11 +27647,9 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       state.realSession.comandiNellaConversazione = false; state.realSession.doveGiranoIComandi = null; // P8: li rilegge l'apertura della sessione
       state.realSession.ragionamentoBubble = new Map();
       state.realSession.durateRagionamento = null; // le durate di una chat non finiscono su un'altra
-      state.realSession.followUpBubbleInAttesa = false;
+      state.realSession.followUpBubbleInAttesa = false; state.realSession.inviiInAttesa = []; // row 143: a new list, so a late refusal knows it belongs to the chat that was left
       state.realSession.redirectPendingId = null;
       state.realSession.redirectInvalidatedIds = new Set();
-      state.realSession.redirectRequestInFlight = false;
-      state.realSession.redirectRequestIntentId = null;
       /* Decision 398 (owner 08/11): the composer suggestion is taken from the last tool of a finished turn; that tool belongs to the chat
          that ran it. Without this line a turn with no tool in the next chat offered «Tell me more about <file of the other chat>»
          (SUGG-CHAT-398-02, red on the starting code). Hermes re-rolls its placeholder only when the session changes
@@ -27874,6 +27674,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       state.realSession.usciteAgente = new Map(); // PO-10: le uscite dei comandi sono della sessione a schermo
       programmaSchedeAgente(); // PO-10: le schede agente della sessione di prima se ne vanno, quelle di questa si ricostruiscono
       state.realSession.tettoGiriDichiarato = null; // O-02 — il tetto lo dichiara il kernel di QUESTA sessione (il planner ne ha uno diverso), mai ereditato
+      for (const carta of state.realSession.approvazioniPendenti.values()) carta?._fermaAttivazione?.();
       state.realSession.approvazioniPendenti = new Map(); // le card sono già sparite con replaceChildren() qui sopra, la mappa le segue
       aggiornaBarraApprovazioni();
       state.realSession.carteDelleFiglie = new Map(); // C2 R4: stessa sorte per le carte delle figlie; tornano da `leggiFigliSessione`
@@ -27891,7 +27692,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       state.realSession.cartellaAssoluta = null; // Fase 3 — una sessione nuova non conosce ancora la propria radice finché RunStarted non arriva
       state.realSession.cartellaBase = null; // revisione A-F1: la base di una sessione non passa alla successiva
       state.realSession.codaMessaggi = []; // FASE D — una sessione nuova non eredita la coda di quella precedente
-      state.realSession.codaInPausa = false; // ⭐ 14/09 — né la sua pausa: la vera arriva col flusso degli eventi
+      state.realSession.codaInPausa = false; state.realSession.codaRevisione = null; state.realSession.codaAspettaLaCarta = null; // ⭐ 14/09 — né la sua pausa: la vera arriva col flusso degli eventi
       state.realSession.obiettivo = null; // /goal G6 — né il suo obiettivo: arriva col flusso, subito dopo la storia
       state.realSession.obiettivoTetti = null;
       renderizzaFasciaObiettivo();
@@ -28007,11 +27808,11 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     const menu = creaMenuContestuale(document.body, { id: 'menuStop' });
     const chiudi = () => {
       menu.hidden = true; menu.replaceChildren();
-      sendButton.setAttribute('aria-expanded', 'false');
+      stopButton.setAttribute('aria-expanded', 'false');
       if (f.smetti) { f.smetti(); f.smetti = null; }
     };
     apriMenuStop(menu, {
-      ancora: sendButton, agentiVivi, finestra: window, chiudi,
+      ancora: stopButton, agentiVivi, finestra: window, chiudi,
       onScelta: ({ figlie, ricorda }) => {
         chiudi();
         if (ricorda) aggiornaAspettoDesktop({ stopWithAgents: figlie === 'tutte' ? 'tutte' : 'solo-chat' });
@@ -28020,13 +27821,13 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     });
     /* sopra il compositore, non sopra lo Stop: a giro in corso nel compositore può esserci testo, e il menu non lo copre; il bordo
        destro sta su quello dello Stop, dentro la finestra */
-    const compositore = composerForm.getBoundingClientRect(), stop = sendButton.getBoundingClientRect();
+    const compositore = composerForm.getBoundingClientRect(), stop = stopButton.getBoundingClientRect();
     menu.style.top = `${Math.max(8, compositore.top - menu.offsetHeight - 8)}px`;
     menu.style.left = `${Math.max(8, Math.min(stop.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 8))}px`;
-    sendButton.setAttribute('aria-expanded', 'true');
-    const fuori = (ev) => { if (!menu.contains(ev.target) && ev.target !== sendButton && !sendButton.contains(ev.target)) chiudi(); };
+    stopButton.setAttribute('aria-expanded', 'true');
+    const fuori = (ev) => { if (!menu.contains(ev.target) && ev.target !== stopButton && !stopButton.contains(ev.target)) chiudi(); };
     /* in cattura sul documento: Esc chiude il menu e non arriva alla scorciatoia globale, che chiederebbe di fermare il giro */
-    const esc = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); ev.preventDefault(); chiudi(); sendButton.focus(); } };
+    const esc = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); ev.preventDefault(); chiudi(); stopButton.focus(); } };
     window.setTimeout(() => { document.addEventListener('pointerdown', fuori, true); document.addEventListener('keydown', esc, true); }, 0);
     f.smetti = () => { document.removeEventListener('pointerdown', fuori, true); document.removeEventListener('keydown', esc, true); };
   }
@@ -28036,10 +27837,10 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     if (!state.realSession.id) { toast(tr('app.composer.noRealSession')); return; }
     if (modificaDellaChat.annullaPrimaDellInvio()) return;
     rigaVivaMotore.fermata(); // FE-050: solo lo Stop lascia finire di aprire un modello che si allarga o si risveglia
-    const redirectId = state.realSession.redirectRequestIntentId || state.realSession.redirectPendingId;
+    const redirectId = state.realSession.redirectPendingId;
     if (redirectId) state.realSession.redirectInvalidatedIds.add(redirectId);
-    sendButton.disabled = true;
-    sendButton.setAttribute('aria-busy', 'true');
+    stopButton.disabled = true;
+    stopButton.setAttribute('aria-busy', 'true');
     try {
       const vivi = figlie === 'nessuna' ? agentiViviDellaChat() : 0;
       await apiPost(`/api/v1/sessions/${encodeURIComponent(state.realSession.id)}/stop`, { ...(redirectId ? { redirectId } : {}), ...(figlie ? { figlie } : {}) });
@@ -28049,27 +27850,10 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     } catch (error) {
       toast(tr('app.run.stopFailed'), error.message);
     } finally {
-      sendButton.disabled = false;
-      sendButton.removeAttribute('aria-busy');
+      stopButton.disabled = false;
+      stopButton.removeAttribute('aria-busy');
       syncRunComposerState(); aggiornaInspectorDaStato();
     }
-  }
-
-  /*
-   * ⛔⛔⛔ 13/09, corsia 1 — IL CANCELLO DEL REINDIRIZZAMENTO.
-   *
-   * L'owner l'ha segnalato due volte (11/09 «funziona malissimo», 13/09 «adesso quasi
-   * inutilizzabile»): vuole accodare, e parte un reindirizzamento. Le due cause stavano nei gesti
-   * — il fuoco del bivio e il pulsante che si scopre da solo — ma la forma generale del difetto e
-   * che una POST /redirect poteva partire senza che nessuno sapesse dire DA DOVE veniva.
-   * ⇒ Da qui in poi la provenienza si dichiara, e chi non sa dirla non parte. Cosi non e la
-   *   singola istanza a essere curata: e la classe di difetto a diventare impossibile.
-   */
-  function chiediReindirizzamento(testo, origine) {
-    const askPendente = runRealeAttivo() && state.realSession.domandePendenti.size > 0;
-    if (!reindirizzoConsentito(origine, { askPendente })) return false;
-    ricordaTestoInviato(testo);
-    return reindirizzaSessioneReale(testo);
   }
 
   /*
@@ -28103,55 +27887,6 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       if ('linguaDelleRisposte' in cambi) linguaRisposteDettaAlServer.set(sessionId, risposte);
       if ('motoRidotto' in cambi) motoDettoAlServer.set(sessionId, moto);
     } catch { /* la descrizione dei comandi e la lingua delle risposte restano quelle di prima: non vale un giro fermo */ }
-  }
-
-  async function reindirizzaSessioneReale(testo) {
-    if (attendiUploadAllegati()) return false;
-    if (immaginiFermate(allegatiComposer)) return false;
-    const immagini = allegatiComposer.filter(a => a.tipo === 'immagine');
-    const sessionId = state.realSession.id;
-    const pulito = String(testo || (immagini.length ? perIlModello('promptDescribeImage') : '')).trim();
-    if (!sessionId || state.realSession.eventoTerminaleVisto || !pulito || state.realSession.redirectRequestInFlight || state.realSession.redirectPendingId) return false;
-    const redirectId = crypto.randomUUID();
-    state.realSession.redirectRequestInFlight = true;
-    state.realSession.redirectRequestIntentId = redirectId;
-    redirectRunButton.disabled = true;
-    redirectRunButton.setAttribute('aria-busy', 'true');
-    try {
-      await allineaLinguaDellaSessione(sessionId); // K3b
-      const dati = await apiPost(`/api/v1/sessions/${encodeURIComponent(sessionId)}/redirect`, { messaggio: pulito, redirectId, ...(immagini.length ? { immagini: payloadImmagini(immagini) } : {}) });
-      if (sessionId !== state.realSession.id) return true;
-      for (const image of immagini) {
-        const index = allegatiComposer.indexOf(image);
-        if (index >= 0) allegatiComposer.splice(index, 1);
-      }
-      disegnaAllegati();
-      const idAccettato = dati?.redirectId || redirectId;
-      if (state.realSession.redirectInvalidatedIds.has(redirectId) || state.realSession.redirectInvalidatedIds.has(idAccettato)) {
-        state.realSession.redirectInvalidatedIds.delete(redirectId);
-        state.realSession.redirectInvalidatedIds.delete(idAccettato);
-        return false;
-      }
-      if (composerInput.value.trim() === pulito) composerInput.value = '';
-      aggiornaModalitaShell(''); // ⛔ il campo si svuota da codice: `input` non scatta, e il segnale resterebbe acceso sul vuoto
-      autoGrowTextarea();
-      syncRunComposerState(); aggiornaInspectorDaStato();
-      toast(tr('app.redirect.requested'), tr('app.redirect.requestedBody'));
-      return true;
-    } catch (error) {
-      if (state.realSession.redirectInvalidatedIds.has(redirectId)) {
-        state.realSession.redirectInvalidatedIds.delete(redirectId);
-        return false;
-      }
-      toast(tr('app.redirect.failed'), error.message);
-      return false;
-    } finally {
-      state.realSession.redirectRequestInFlight = false;
-      if (state.realSession.redirectRequestIntentId === redirectId) state.realSession.redirectRequestIntentId = null;
-      redirectRunButton.disabled = false;
-      redirectRunButton.removeAttribute('aria-busy');
-      syncRunComposerState(); aggiornaInspectorDaStato();
-    }
   }
 
   /*
@@ -28267,7 +28002,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     if (!state.realSession.id) { toast(tr('app.run.noSessionToResume')); return; }
     const sessionId = state.realSession.id;
     const taskId = state.realSession.taskId;
-    const generationAtSend = state.realSession.generation;
+    const generationAtSend = state.realSession.generation, giriAllInvio = state.realSession.giriVivi ?? 0;
     /* ⛔ 14/09 — un invio è diretta per definizione: la domanda e la testata di TALOS che nascono QUI portano la loro ora anche su una sessione aperta conclusa. */
     state.realSession.deferHistoricalRendering = false;
     /* Owner 01/11/2026, «Mai»: via l'avviso «Ripresa della sessione: avviata N fa · riprendere costa…» (W1-12 del 04/09). Usciva a ogni
@@ -28275,14 +28010,16 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     iniziaMisuraLatenza(messaggioFollowUp ? 'follow-up' : 'resume-senza-messaggio');
     const turnoDellInvio = messaggioFollowUp ? appendUserFollowUp(messaggioFollowUp, null, immagini) : null;
     if (messaggioFollowUp) state.realSession.followUpBubbleInAttesa = true;
-    /* ▶ della barra (owner 04/11/2026 19:55, «si blocca o gira a vuoto»): premuto a giro in corso, il server rifiuta (409, «still running»),
-       ma qui l'attesa del giro vivo cambiava etichetta («Eseguo il comando…» → attesa generica) e al rifiuto spariva: il giro andava avanti
-       con niente che si muoveva. Senza messaggio e con un giro vivo, la sua riga non si tocca; il rifiuto lo dice il toast come prima.
-       Hermes risponde ai rifiuti prima di toccare qualcosa (`gateway/slash_commands_session.py:463-467`). */
+    /* Row 143: every send waits with ITS bubble until its run starts or the server refuses it (Hermes: `optimisticId`, `submit.ts:688`). */
+    const elenco = (state.realSession.inviiInAttesa ??= []), attesaPrima = state.realSession.attesaBubble, invio = messaggioFollowUp ? { nodo: turnoDellInvio, consegna: messaggioFollowUp } : null;
+    if (invio) elenco.push(invio); const togliInvio = () => { if (elenco.includes(invio)) elenco.splice(elenco.indexOf(invio), 1); if (invio && state.realSession.inviiInAttesa === elenco) state.realSession.followUpBubbleInAttesa = elenco.some((x) => !x.viaCoda); };
+    /* ▶ della barra (owner 04/11/2026 19:55, «si blocca o gira a vuoto»): premuto a giro in corso, il server rifiuta (409, «still running»), ma qui l'attesa del
+       giro vivo cambiava etichetta e al rifiuto spariva: il giro andava avanti con niente che si muoveva. Senza messaggio e con un giro vivo, la sua riga non si
+       tocca; il rifiuto lo dice il toast come prima. Hermes risponde ai rifiuti prima di toccare qualcosa (`gateway/slash_commands_session.py:463-467`). */
     const giroGiaVivo = !messaggioFollowUp && !viaCodaId && runRealeAttivo();
     if (!giroGiaVivo) mostraAttesaRisposta(); // sia il follow-up sia un resume senza messaggio riavviano un giro vero
     /* 11o (0.2.6): the TALOS turn this wait opened right under this send's bubble, so a block's answer that did not leave takes it back too */
-    const turnoDellAttesa = turnoDellInvio && state.realSession.attesaBubble?.closest?.('.talos-turn');
+    const turnoDellAttesa = (turnoDellInvio || viaCodaId) && state.realSession.attesaBubble?.closest?.('.talos-turn'); // riga 316: la risposta a una carta riparte dalla coda senza una sua bolla
     try {
       segnaTappaLatenza('postInviata');
       if (viaCodaId) {
@@ -28295,7 +28032,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
           nascondiAttesaRisposta();
           if (turnoDellAttesa?.previousElementSibling === turnoDellInvio) turnoDellAttesa?.remove();
           turnoDellInvio?.remove();
-          state.realSession.followUpBubbleInAttesa = false;
+          togliInvio();
         };
         await allineaLinguaDellaSessione(sessionId); // K3b
         if (invioModifica) {
@@ -28317,27 +28054,18 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
          messaggio scritto intanto era rifiutato. `submitPrompt` e «Invia ora» lo azzeravano da sé; ▶, «Continua adesso con…» e la ripresa
          della 116 no. Qui vale per tutti. Hermes accende il «sta lavorando» all'invio, non dal flusso
          (`use-prompt-actions/index.ts:1206-1209`), e un «non gira» vecchio non spegne un giro vivo (`resume-verdicts.ts:40-56`). */
-      state.realSession.chiusaDalServer = false; // ▶
+      const giroArrivato = (state.realSession.giriVivi ?? 0) > giriAllInvio, finito = giroArrivato && state.realSession.eventoTerminaleVisto === true; // read BEFORE the line below; `giriVivi`, not `runCount`: the runs of a story still being drawn do not count
+      state.realSession.giriVivi = (state.realSession.giriVivi ?? 0) + 1; state.realSession.chiusaDalServer = false; // ▶
       state.realSession.statoDaRiprendere = null; // decisione 198: il giro ripreso è partito, non resta niente del giro di prima
-      // continua:true — STESSA vista: la conversazione resta a schermo, il
-      // follow-up già mostrato (sopra) e la risposta che arriva bastano.
-      const generation = nuovaGenerazioneSessione({ continua: true });
       /*
-       * ⛔⛔⛔ 02/9 — riprodotto dal vivo con strumentazione (screenshot +
-       * campionamento ogni 30ms): `nuovaGenerazioneSessione` chiama SEMPRE
-       * `nascondiAttesaRisposta()` in testa (riga corrispondente più sopra
-       * nel file) — anche con `continua:true`, dove serve solo per
-       * cancellare i render pendenti del giro precedente. Il risultato:
-       * la bolla creata da `mostraAttesaRisposta()` due righe sopra questo
-       * blocco veniva distrutta un istante dopo, PRIMA che il nuovo
-       * EventSource riproducesse la cronologia e arrivasse al giro vero —
-       * un vuoto reale (misurato: 0 bolle su 50 campioni in 1,5s) fino al
-       * primo `TextMessageContent`/segnale utile, che con provider lenti
-       * (gemini-3.7-flash, gap fino a ~10s misurato) è
-       * lunghissimo. `RunStarted` non richiama `mostraAttesaRisposta()`:
-       * niente altro la rimette. Si ri-arma qui, subito dopo il wipe.
+       * continua:true, the SAME view: the conversation stays on screen. `nuovaGenerazioneSessione` hides the wait line, so it is armed
+       * again right after (02/09: without this, 0 lines on 50 samples until the first text, up to ~10 s with slow providers).
+       * 28/12/2026 (live tour of 0.2.10, 5 short answers out of 10 stuck half way): while the POST was in flight the OLD stream may have
+       * delivered the start of this run, or all of it, and the new stream does not send it again. Then the wait line is left as the run
+       * put it (armed again, nothing would take it away), and a run that already ended stays ended.
        */
-      mostraAttesaRisposta();
+      const generation = nuovaGenerazioneSessione({ continua: true, giroArrivato });
+      if (!giroArrivato) mostraAttesaRisposta();
       /*
        * ⛔⛔⛔ 02/9 — QUI c'era `deferHistoricalRendering = true` per il
        * replay del resume. TOLTO, ed è la correzione più importante di
@@ -28377,30 +28105,33 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       /* P2-B (a), 22/11/2026: the old stream may already have shown the first pieces of the answer; the replay merges the following
          pieces with them under the LAST number (`sse-replay-coalescente.mjs`), which the number check does not know, and the start was
          written twice. The new stream asks only for what this page has not seen, as a ready chat does (`?after=`). */
-      collegaEventiSessione(sessionId, generation, { dopo: ultimaSequenzaVista(state.realSession.sequenzeViste) });
+      collegaEventiSessione(sessionId, generation, { dopo: ultimaSequenzaVista(state.realSession.sequenzeViste), finito });
       aggiornaElencoSessioniReali();
-      if (!messaggioFollowUp && !ripresaDopo) toast(tr('app.run.resumed'), tr('app.run.resumedBody')); // 116 C: la riga quieta lo dice già (un avviso solo)
+      if (!messaggioFollowUp && !viaCodaId && !ripresaDopo) toast(tr('app.run.resumed'), tr('app.run.resumedBody')); // 116 C: la riga quieta lo dice già (un avviso solo)
       return true; // «Continua adesso con…» lo legge (la ripresa è partita), e chi manda e deve sapere se è arrivato («Invia come allegato», revisione del blocco 19)
     } catch (error) {
-      if (sessionId !== state.realSession.id || generationAtSend !== state.realSession.generation) {
+      togliInvio(); const stessaGenerazione = generationAtSend === state.realSession.generation; // row 143: it leaves the list before every way out; the answer to another send opens a new generation of the SAME chat (same list), and the refusal is still said there
+      if (sessionId !== state.realSession.id || (!stessaGenerazione && (!invio || ripristino?.blocco || state.realSession.inviiInAttesa !== elenco))) {
         if (ripristino && !viaCodaId) rimettiInvioFallito(sessionId, ripristino, immagini); // R8: chi è già altrove ritrova il file nella sua chat
         return;
       }
-      if (!giroGiaVivo) nascondiAttesaRisposta(); // ▶ a giro in corso: l'attesa è del giro vivo, non di questa ripresa
-      /* G6 (revisione del bugfixer, 15/10): il primo giro di una chat ferma passa da qui — la chiave mancante si dice per nome */
-      /* P2-C 11p (decision 411): the browser's own words («Failed to fetch») never reach the chat: the dictionary's sentence does */
-      const motivoInvio = fraseDelMotivo(error) || messaggioUmano(error) || error.message;
-      /* 11o (decision 411, redone in 0.2.6): a block's answer that did not leave is said by the block alone («not sent, choose it again»):
-         its bubble and the error note read as a message sent. The TALOS turn its wait opened goes with them while it holds only its
-         head (D2 of the Tester, 22/11: left alone it stayed empty with its ring turning). A message the person typed keeps both. */
-      if (ripristino?.blocco && !viaCodaId) {
-        const turnoVuoto = turnoDellAttesa?.previousElementSibling === turnoDellInvio
-          && !turnoDellAttesa.querySelector(':scope > .talos-message > :not(.talos-message__head)');
+      const attesaAltrui = giroGiaVivo || !stessaGenerazione || elenco.some((x) => !x.viaCoda) || Boolean(invio && attesaPrima && runRealeAttivo()); // l'attesa è di un altro invio o del giro vivo (▶ a giro in corso)
+      if (!attesaAltrui) nascondiAttesaRisposta();
+      /* G6 (revisione del bugfixer, 15/10): il primo giro di una chat ferma passa da qui — la chiave mancante si dice per nome. P2-C 11p (decision 411): the browser's own words («Failed to fetch») never reach the chat: the dictionary's sentence does */
+      const motivoInvio = (viaCodaId && motivoDelRifiuto(error)) || fraseDelMotivo(error) || (viaCodaId && error.problem && messaggioUmano(error) === error.message ? '' : messaggioUmano(error) || error.message); // riga 316: «Invia ora» dice il motivo dal codice, mai il testo del nucleo
+      /* 11o (decision 411, redone in 0.2.6): a block's answer that did not leave is said by the block alone («not sent, choose it again»): its bubble and the error note read as a
+         message sent. The TALOS turn its wait opened goes with them while it holds only its head (D2 of the Tester, 22/11). A message the person typed keeps both. */
+      const turnoSuo = turnoDellInvio ? turnoDellAttesa?.previousElementSibling === turnoDellInvio : Boolean(viaCodaId), turnoVuoto = () => turnoSuo && !turnoDellAttesa?.querySelector(':scope > .talos-message > :not(.talos-message__head)');
+      if (viaCodaId || ripristino?.blocco) { // riga 316: una voce della coda che non parte torna in attesa, mai la sua bolla e la sua riga insieme
+        if (turnoVuoto()) turnoDellAttesa?.remove(); // first: it is recognised by the turn it follows
         turnoDellInvio?.remove();
-        if (turnoVuoto) turnoDellAttesa.remove();
-        state.realSession.followUpBubbleInAttesa = false;
-      } else if (messaggioFollowUp) appendStatusNote(tr('app.run.sendFailedWith', { motivo: motivoInvio }), true); // il bubble utente resta — l'ha scritto davvero, solo non e' arrivato
-      toast(messaggioFollowUp ? tr('app.run.sendFailed') : tr('app.run.resumeFailed'), motivoInvio, { chiave: messaggioFollowUp ? 'invioNonRiuscito' : 'ripresaNonRiuscita' }); // 11p: the same warning replaces the live one
+      } else if (messaggioFollowUp) { // il bubble utente resta — l'ha scritto davvero, solo non e' arrivato
+        const accanto = !attesaAltrui && turnoSuo && !turnoDellAttesa?.nextElementSibling ? null : turnoDellInvio; // never inside the answer of another message
+        const bolla143 = turnoDellInvio?.querySelector?.('.talos-message--user'); if (bolla143) bolla143.dataset.nonPartita = '1'; // no later run is its own
+        if (accanto && turnoVuoto()) turnoDellAttesa?.remove();
+        appendStatusNote(tr('app.run.sendFailedWith', { motivo: motivoInvio }), true, { accanto });
+      }
+      toast(messaggioFollowUp || viaCodaId ? tr('app.run.sendFailed') : tr('app.run.resumeFailed'), motivoInvio, { chiave: messaggioFollowUp || viaCodaId ? 'invioNonRiuscito' : 'ripresaNonRiuscita' }); // 11p: the same warning replaces the live one
       if (ripristino && !viaCodaId) rimettiInvioFallito(sessionId, ripristino, immagini); // R8: come la chat nuova, tornano anche i file
       else if (sessionId === state.realSession.id && !viaCodaId) ripristinaImmagini(immagini, messaggioFollowUp); // ⭐ 14/09: un messaggio della coda resta in coda sul server, non torna nel composer
       return false;
@@ -28456,12 +28187,8 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
   }
 
   /**
-   * ⭐⭐⭐ FASE D (28/8) — un messaggio scritto mentre la sessione reale
-   * sta ANCORA girando. Niente bubble ottimistico qui: il messaggio è
-   * solo IN CODA, non ancora visto dal modello — il bubble vero compare
-   * al case QueuedMessageDelivered, quando il kernel lo consuma
-   * davvero (vedi renderizzaBannerCoda). Fallita la POST, il testo
-   * torna nel composer: non si perde mai in silenzio.
+   * Un messaggio scritto mentre la sessione reale sta ANCORA girando: si accoda, e resta «in attesa» in fondo alla chat finché
+   * il kernel non lo consegna (case QueuedMessageDelivered). Fallita la POST, il testo torna nel composer: non si perde mai in silenzio.
    */
   async function accodaMessaggioReale(testo, immagini = [], bolla = null, ripristino = null) {
     const sessionId = state.realSession.id;
@@ -28472,12 +28199,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       /* ⭐ 14/09 — la coda la dice il server; un server vecchio senza `coda` nella risposta resta servito come prima. */
       if (dati?.coda) applicaStatoCoda(dati.coda);
       else { state.realSession.codaMessaggi = [...state.realSession.codaMessaggi, { id: null, testo, immagini: 0 }]; renderizzaBannerCoda(); }
-      /*
-       * ⛔ 14/09, giro vero (foto 11 e 14): questo toast diceva «Parte quando TALOS finisce di rispondere» e restava a schermo
-       *   dopo uno stop, cioè prometteva una partenza che non sarebbe avvenuta. Il QUANDO lo dice il banner, che segue la pausa
-       *   in ogni finestra. Il toast resta perché è `role="status"` (toast.js): è così che un lettore di schermo sa dell'accodamento.
-       */
-      toast(tr('app.queue.queued'), tr('app.queue.position', { posizione: dati.posizione }));
+      annunciaNellaRegioneViva(tr('attesa.announce.queued')); messaggiInAttesa.mostra(); // chi vede ha la riga in fondo alla chat, chi ascolta l'annuncio
     } catch (error) {
       /*
        * ⛔⛔⛔ 07/9 — LA RETE DI SICUREZZA. Il server rifiuta la coda quando la sessione non e
@@ -29859,7 +29581,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     };
     // oltre il tetto di memoria la chat non si tiene: torna nella colonna e il reset la butta, come prima
     const tenuta = registro.parcheggia(rs.id, voce);
-    if (!tenuta) colonna.append(frammento);
+    if (!tenuta) colonna.append(frammento); else { voce.moduli.carteFlussi = carteFlussi?.parcheggia() ?? null; carteFlussi = null; } // F0210-V: vive, con questa pagina
     registro.ultimoEsito = { sessionId: rs.id, esito: tenuta ? 'pronta' : 'oltre-il-tetto', nodi };
   }
   function rimettiChatPronta(voce) {
@@ -29877,6 +29599,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     ultimoEventoGrafoMadre = voce.moduli.ultimoEventoGrafoMadre;
     reviewDaDisegnareDopoLaStoria = voce.moduli.reviewDaDisegnare;
     contextChatSnapshot = voce.moduli.contextChatSnapshot;
+    carteFlussi = voce.moduli.carteFlussi ?? null; sessioneCarteFlussi = voce.sessionId; carteFlussi?.ripristina(); // F0210-V: rileggono lo stato vero
     passiNelPiede()?.ripristina(voce.moduli.passi); // FE-008: niente rigiocata, la lista torna con la chat
     if (turniFuoriFinestra.length > 0) assicuraBottonePrecedenti(colonna);
     // ciò che la rigiocata ridisegnava FUORI dalla colonna (il resto lo rifà il confine `talos.fine-rigiocata`, che arriva subito)
@@ -29887,8 +29610,8 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     renderizzaFasciaObiettivo(); // /goal G6
     programmaSchedeAgente();
     aggiornaAvanzamentoContesto(colonna, contextChatSnapshot);
-    aggiornaSpazioCodaConversazione(colonna, { colonnaCresciuta: true });
-    const scorrevole = scrollerConversazione(colonna); if (scorrevole) scorrevole.scrollTop = scorrevole.scrollHeight;
+    vistaCarta.riscopri(colonna); aggiornaSpazioCodaConversazione(colonna, { colonnaCresciuta: true });
+    const scorrevole = scrollerConversazione(colonna); if (scorrevole && !portaAllaCarta(colonna, scorrevole, { daCapo: true })) scorrevole.scrollTop = scorrevole.scrollHeight;
   }
 
   /** BUG24 Codex07/10: ownership esplicita; una sessione vuota non emetterà un evento che pulisca il registro. */
@@ -29910,7 +29633,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
 
   /** Il peso di montaggio di un turno (D2): quanti nodi monta davvero. Misurato UNA volta sola a confine di turno. */
   function pesoTurnoReplay(turno) {
-    return turno ? turno.querySelectorAll('*').length + 1 : 0;
+    return turno ? turno.querySelectorAll('*').length + 1 + pesoAzioniRinviate(turno) : 0;
   }
 
   /*
@@ -29928,11 +29651,10 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     if (!state.realSession.inRigiocata) return; // ⭐ la finestra è del REPLAY (Mosse 1): la coda viva cresce senza tetto, come sempre
     if (registroTurniDopoSalto().length > 0) richiudiSaltoDellaRicerca(); // 0.2.7: una rigiocata che riparte ritrova la chat contigua
     const ultimo = colonna.lastElementChild;
-    if (ultimo !== ultimoTurnoVistoFinestra) {
-      /* confine di turno: il turno CHIUSO pesa ora il suo peso finale — una misura sola, a vita */
-      if (ultimoTurnoVistoFinestra?.isConnected) pesoFinestraReplay += pesoTurnoReplay(ultimoTurnoVistoFinestra);
-      ultimoTurnoVistoFinestra = ultimo;
-    }
+    if (ultimo === ultimoTurnoVistoFinestra) return; // stesso turno: pesano solo i turni CHIUSI, qui non è cambiato niente
+    /* confine di turno: il turno CHIUSO pesa ora il suo peso finale — una misura sola, a vita */
+    if (ultimoTurnoVistoFinestra?.isConnected) pesoFinestraReplay += pesoTurnoReplay(ultimoTurnoVistoFinestra);
+    ultimoTurnoVistoFinestra = ultimo;
     if (!streamingAutoFollow) return; // ⭐ la persona si è allontanata dal fondo: comanda lei (D3), niente si smonta sotto il naso
     /* ⛔ B1 (07/10/2026, profilo CPU sul 4174): i turni sono figli DIRETTI della colonna (misurato dal vivo: 8 su 8, 23 figli
        in tutto). `querySelectorAll` cercava in tutto il sottoalbero — oltre 20.000 nodi — a OGNI evento del replay: 2,9 s su
@@ -30275,7 +29997,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         spazioCodaConversazioneUltimo = spazio;
         (sc || conversation).style.setProperty('--stream-follow-space', `${spazio}px`); // SCRITTURA 1 (padding)
       }
-      sc.scrollTop = fondo + (spazioPrima < 0 ? spazio : spazio - spazioPrima); // SCRITTURA 2 (fondo, compensato del Δ)
+      if (!portaAllaCarta(conversation, sc)) sc.scrollTop = fondo + (spazioPrima < 0 ? spazio : spazio - spazioPrima); // SCRITTURA 2 (fondo, compensato del Δ)
       // Il browser limita l'assegnazione: condividere il readback reale col
       // listener del follow, mai il bersaglio richiesto oltre il massimo.
       ultimoTopNostro = sc.scrollTop;
@@ -30284,8 +30006,8 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       revisioneVistaCustode = revisioneLayoutConversazione;
       altezzaVistaCustode = fondo;
     };
-    // Scopre la conversazione SOLO quando è già in fondo: prima porta il fondo, poi toglie is-restoring, poi ribatte il fondo (togliere la classe non cambia il layout, ma costa zero essere sicuri).
-    const scopri = () => { if (smesso || generation !== state.realSession.generation) return; inFondo(); conversation.classList.remove('is-restoring'); inFondo(); };
+    // Sotto il velo la colonna non si impagina (`content-visibility:hidden`): si toglie il velo e si va in fondo nello STESSO compito, prima che si dipinga.
+    const scopri = () => { if (smesso || generation !== state.realSession.generation) return; completaAzioni(conversation); conversation.classList.remove('is-restoring'); inFondo(); };
     /*
      * ⛔⛔⛔ 11/09 — LAYOUT THRASHING, misurato col profilo CPU del renderer (banco su porta
      * libera, copia dello store, Chrome vero con i tre flag anti-throttling, campionamento 200 µs):
@@ -30309,7 +30031,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
      */
     let fondoChiesto = false;
     const chiediFondo = () => {
-      if (fondoChiesto || smesso) return;
+      if (fondoChiesto || smesso || conversation.classList.contains('is-restoring')) return; // coperta non ha un fondo: ci pensa `scopri`
       fondoChiesto = true;
       frameFondo = window.requestAnimationFrame(() => { frameFondo = null; fondoChiesto = false; inFondo(); });
     };
@@ -30348,7 +30070,11 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       frameFondo = frameFinale = timerFinale = timerSicurezza = null;
       fondoChiesto = false;
       // La release vecchia non deve scoprire la nuova chat sul nodo DOM condiviso.
-      if (generation === state.realSession.generation) conversation.classList.remove('is-restoring');
+      if (generation === state.realSession.generation && conversation.classList.contains('is-restoring')) {
+        completaAzioni(conversation);
+        conversation.classList.remove('is-restoring');
+        if (scroller && !portaAllaCarta(conversation, scroller, { daCapo: true })) { scroller.scrollTop = scroller.scrollHeight; streamingLastTargetTop = scroller.scrollTop; } // coperta stava a zero
+      }
       scroller?.removeEventListener('scroll', suScroll);
       if (fermaFondoRipristino === smetti) fermaFondoRipristino = null;
     };
@@ -30365,7 +30091,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     function suScroll() {
       if (smesso || !scroller) return;
       if (generation !== state.realSession.generation) { smetti(); return; }
-      if (conversation.classList.contains('is-restoring')) { chiediFondo(); return; } // A1-R2: sotto il velo si tiene il fondo, e basta
+      if (conversation.classList.contains('is-restoring')) return; // A1-R2: sotto il velo uno scroll non dice niente
       if (streamingUserScrollHold) { smetti(); return; }
       // A1 / B24-64: la decisione si prende sui fatti dalla nostra ultima scrittura (o dall'ultimo scroll visto)
       const diLayout = scrollDiLayout(revisioneVistaCustode, altezzaVistaCustode, scroller);
@@ -30377,8 +30103,9 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       if (distanza > 40) smetti(); // si è allontanata dal fondo di sua volontà: da qui comanda lei
     }
     scroller?.addEventListener('scroll', suScroll, { passive: true });
-    fermaSeFinito = window.setInterval(() => {
-      if (smesso) return;
+    /* Il velo cade al confine della storia (lo chiama `talos.fine-rigiocata`); l'intervallo da 200 ms resta solo come rete. */
+    const storiaFinita = () => {
+      if (smesso || fermaSeFinito === null) return; // già scoperta: un secondo confine (riconnessione) non rifà niente
       if (generation !== state.realSession.generation) { smetti(); return; }
       /* ⛔ 30/09/2026 — la fine del ripristino è `talos.fine-rigiocata` (`inRigiocata` falso), non l'evento terminale: per una
          sessione conclusa `eventoTerminaleVisto` è vero dal CLIC (O-48, `passaASessione`), e il custode scopriva la chat al
@@ -30396,14 +30123,10 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
           seguiCrescita();
         }
       }
-    }, 200);
+    };
+    fermaSeFinito = window.setInterval(storiaFinita, 200);
+    smetti.storiaFinita = storiaFinita;
     fermaFondoRipristino = smetti;
-    // Rete di sicurezza per la VISIBILITÀ: una sessione conclusa senza evento terminale nel replay (interrotta) non resta nascosta per sempre — 8s bastano a qualunque cronologia vista finora (1.235 righe in ~1s).
-    /* ⛔ 11/09 — gli 8 s erano tarati su «1.235 righe in ~1s» (il commento sopra lo dichiara):
-       su 34.026 righe scoprire a 8 s vuol dire scoprire una cronologia a METÀ. Il tetto non è più
-       un numero fisso — e nemmeno una formula calcolata qui, perché a questo istante
-       `sequenzeViste` è ancora vuota e un `8_000 + size * 2` varrebbe SEMPRE 8.000. Si guarda se
-       il replay porta ancora eventi nuovi, e si aspetta al massimo fino a 20 s. */
     /*
      * ⛔⛔⛔ A1-R2 (07/10/2026) — NIENTE SCOPERTA A TEMPO. La rete scopriva a 8 s se da 1 s non arrivavano eventi, e comunque a 20 s.
      *   Ma il server di una storia lunga resta muto ~6 s prima del PRIMO evento (lo legge tutto, misurato: 152 MB per DESKTOP OLD),
@@ -30446,7 +30169,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     // il replay puo durare oltre30s e il contenuto puo crescere molto dopo la sua fine.
   }
 
-  function passaASessione(sessionId, taskId, nome, modello, impostazioniSessione = null, { forza = false } = {}) {
+  function passaASessione(sessionId, taskId, nome, modello, impostazioniSessione = null, { forza = false, appenaLetto = false } = {}) {
     /* ⛔ 0.1.23 (bugfixer, 08/10/2026): un id che non è una stringa è un errore di CHI CHIAMA, e qui sotto diventerebbe
        l'id della sessione aperta (il menu della delega passava `{id, modello}`: chat ferma, «Contatto col server perso»).
        Si ferma PRIMA di toccare lo stato, e a voce alta: un errore di contratto non si degrada in silenzio. */
@@ -30476,7 +30199,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     const contrattoSessione = impostazioniSessione || dallElencoSubito || { modello };
     /* `forza` (03/10/2026, cambio di lingua): la stessa sessione si rilegge davvero dal server invece di tornare solo in fondo. */
     if (sessionId === state.realSession.id && !forza) {
-      applicaImpostazioniSessione(contrattoSessione, sessionId);
+      if (impostazioniSessione || dallElencoSubito) applicaImpostazioniSessione(contrattoSessione, sessionId); // its row is not here yet: what is on screen stays
       setView('chat');
       closePanels();
       /* ⛔⛔⛔ 02/9 — owner dal vivo, dopo il fix di mantieniFondoDuranteRipristino:
@@ -30489,10 +30212,9 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
        * serve un MutationObserver. */
       const conversation = $('#conversation');
       aggiornaSpazioCodaConversazione(conversation);
-      /* ⭐ BUG-24, 06/10/2026: qui il contenuto può essere cresciuto in silenzio (schede impaginate, immagini) senza
-         che la chiave strutturale lo veda — prima del salto al fondo la crescita si DICHIARA, così il clamp vede lo
-         spazio vero (zona 2 del dossier: il salto a fondo lavora su contenuti freschi). */
-      if (conversation) { aggiornaSpazioCodaConversazione(conversation, { colonnaCresciuta: true }); const sc = scrollerConversazione(conversation); if (sc) sc.scrollTop = sc.scrollHeight; }
+      /* ⭐ BUG-24, 06/10/2026: qui il contenuto può essere cresciuto in silenzio (schede impaginate, immagini) senza che la
+         chiave strutturale lo veda — prima del salto al fondo la crescita si DICHIARA, così il clamp vede lo spazio vero. */
+      if (conversation) { aggiornaSpazioCodaConversazione(conversation, { colonnaCresciuta: true }); const sc = scrollerConversazione(conversation); if (sc && !portaAllaCarta(conversation, sc, { daCapo: true })) sc.scrollTop = sc.scrollHeight; }
       return;
     }
     /* ⭐ B1 (owner 10/10/2026, «le ultime 3 chat pronte»): se questa chat è fra le pronte, la sua vista torna com'era e non si rigioca
@@ -30574,7 +30296,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
      */
     const dallElenco = dallElencoSubito;
     const identita = identitaSessione({ nome, impostazioni: impostazioniSessione, dallElenco, taskId });
-    state.session = identita.nome; // ⭐ un nome scelto dall'owner vince su tutto
+    state.session = identita.nome; state.realSession.dalGiro = null; // ⭐ un nome scelto dall'owner vince su tutto
     applicaImpostazioniSessione(contrattoSessione, sessionId);
     sessionTitle.textContent = state.session; aggiornaTestataSessione(); // 05/9 Fase 2: Topbar
     /* ⛔ 27/8, trovato dalla pipeline QA visiva: solo sessionTitle veniva aggiornato — la card "Session topology" nel Context Rail e la voce "Main" nel foglio Albero sessione restavano al titolo demo ("Refactor auth flow") per sempre. Ogni elemento con lo stesso attributo resta sincronizzato. */
@@ -30604,26 +30326,24 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
      *   nessuno ne leggeva la risposta per la sessione che si stava aprendo. Senza questa coda il nome
      *   di ripiego e il permesso di default restavano a schermo per sempre — misurato: 6 s dopo,
      *   ancora «Sessione senza nome».
-     * ⛔ Due guardie prima di scrivere: la generazione (un'altra sessione aperta nel frattempo) e
-     *   l'id (mai il nome di una sessione che non è più quella a schermo). Stessa disciplina delle
-     *   altre code asincrone di questo file.
+     * ⛔ Prima di scrivere, `completaDallaRiga` guarda l'id (mai il nome di una sessione che non è più quella a schermo) e se a
+     *   schermo c'è ancora il ripiego (mai sopra una scelta della persona o un valore confermato dal server dopo l'apertura).
      */
     const identitaDaConfermare = identita.fonte === 'ripiego' || identita.contratto === null;
-    const giroElenco = aggiornaElencoSessioniReali();
+    const giroElenco = appenaLetto && letturaElencoInVolo ? letturaElencoInVolo.promessa : aggiornaElencoSessioniReali(); // at the start the list in flight is the fresh one: the next read is the one of `onopen`
     if (identitaDaConfermare) {
-      void Promise.resolve(giroElenco).then(() => {
-        if (generation !== state.realSession.generation || sessionId !== state.realSession.id) return;
-        const riga = state.sessionSelection.available?.get?.(sessionId) ?? null;
-        if (!riga) return; // il server non la conosce: si resta al ripiego, senza inventare
-        const confermata = identitaSessione({ nome, impostazioni: impostazioniSessione, dallElenco: riga, taskId });
-        if (confermata.nome !== state.session) {
-          state.session = confermata.nome;
+      const vive = statoImpostazioniDalVivo(); const versione = () => vive.versioni.get(sessionId) ?? 0;
+      invioInAttesa.segna(identita.contratto === null ? sessionId : null, completaDallaRiga({ sessionId, arrivo: giroElenco, prima: { nome: identita.nome, versione: versione() }, contrattoIgnoto: identita.contratto === null,
+        leggi: () => ({ sessionId: state.realSession.id, riga: state.sessionSelection.available?.get?.(sessionId) ?? null, nome: state.session, versione: versione(),
+          inViaggio: vive.inVolo.get(sessionId) > 0 ? catenaAggiornamentiSessione : null, dalGiro: state.realSession.dalGiro }),
+        nomeDi: (riga) => identitaSessione({ nome, impostazioni: impostazioniSessione, dallElenco: riga, taskId }).nome,
+        applicaNome: (confermato) => {
+          state.session = confermato;
           sessionTitle.textContent = state.session;
           $$('[data-current-session-title]').forEach((label) => { label.textContent = state.session; });
-        }
-        if (identita.contratto === null) applicaImpostazioniSessione(riga); // il permesso VERO, non il default · F3-12: la riga dell’elenco porta già il suo sessionId
-        aggiornaSottotitoloSessione();
-      }).catch(() => { /* l'elenco fallito ha già la sua strada: qui non si aggiunge un secondo errore */ });
+        },
+        applicaImpostazioni: (riga) => applicaImpostazioniSessione(riga), // il permesso VERO, non il default · F3-12: la riga dell’elenco porta già il suo sessionId
+      }).then(() => { if (sessionId === state.realSession.id) aggiornaSottotitoloSessione(); }).catch(() => { /* l'elenco fallito ha già la sua strada: qui non si aggiunge un secondo errore */ }));
     }
     void aggiornaSchedaCapability(); // O-01 — attrezzi/MCP/ricerca/browser sono per-sessione: la scheda segue, non resta al valore di prima
   }
@@ -30954,9 +30674,11 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
   }
   async function leggiElencoSessioniReali({ soloSeCambia = false } = {}) {
     const contenitore = contenitoreSessioniReali();
-    let elenco;
+    let elenco; const giriAllaDomanda = state.realSession.giriVivi;
     try {
-      const righeDelServer = (await apiGet('/api/v1/sessions')).items;
+      const risposta = await apiGet('/api/v1/sessions');
+      const righeDelServer = risposta.items;
+      await pezzoEvoluzione.sincronizza(risposta, depsEvoluzione());
       elenco = senzaPassiWorkflow(righeDelServer);
       rileggiRigaDelTastoRiprendi(righeDelServer); // decisione 198 (D4): la riga è l'autorità
       riceviFissateDalServer(elenco); // decisione 69: la stella dal server
@@ -30995,7 +30717,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         permessi: prima.permessi, modalitaOperativa: prima.modalitaOperativa, permessiPerAttrezzo: prima.permessiPerAttrezzo, versioneImpostazioni: prima.versioneImpostazioni };
     });
     workspaceUI?.acceptSessions(elenco);
-    ultimoElencoSessioniReali = elenco; cieloAperto?.aggiorna?.(datiDelCielo()); galaxyApp?.aggiorna(); // 24/10: i rami (forkDa + forkPrimaDelGiro) per la storia ereditata e le frecce ‹ n / N ›
+    ultimoElencoSessioniReali = elenco; aggiornaPiedeChatDaStato(); cieloAperto?.aggiorna?.(datiDelCielo()); galaxyApp?.aggiorna(); // 24/10: i rami (forkDa + forkPrimaDelGiro) per la storia ereditata e le frecce ‹ n / N ›
     void disegnaFrecceDeiRami();
     /*
      * ⛔⛔⛔ 07/9, owner con lo screenshot: «Su 4174 ancora quel problema della sessione. Non
@@ -31012,7 +30734,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
      *   passa di qui ogni pochi secondi. Se la sessione aperta risulta conclusa o interrotta, il
      *   giro e finito: si dichiara, e il composer si ridisegna da solo.
      */
-    if (state.realSession.id && !state.realSession.chiusaDalServer) {
+    if (state.realSession.id && !state.realSession.chiusaDalServer && state.realSession.giriVivi === giriAllaDomanda) { // a live turn begun after the question: the next list says it
       const corrente = elenco.find((sessione) => sessione.sessionId === state.realSession.id);
       if (corrente && (corrente.conclusa === true || corrente.interrotta === true)) {
         state.realSession.chiusaDalServer = true;
@@ -31079,7 +30801,10 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
      */
     // Tutto ciò da cui dipende il disegno qui sotto: l'elenco, la sessione corrente, la selezione, le righe pendenti.
     const fissate = sessioniFissate();
-    const impronta = JSON.stringify([[...fissate], elenco, state.realSession.id, state.sessionSelection.active ? [...state.sessionSelection.selected] : null, pendente.length, sessioneASchermo()]);
+    const oggiCreazioni = evoluzioneUiViva ? new Date() : null;
+    const datiBarra = [[...fissate], elenco, state.realSession.id, state.sessionSelection.active ? [...state.sessionSelection.selected] : null, pendente.length, sessioneASchermo()];
+    if (oggiCreazioni) datiBarra.push([oggiCreazioni.toDateString(), linguaCorrenteDiT()]);
+    const impronta = JSON.stringify(datiBarra);
     if (soloSeCambia && impronta === improntaBarraSessioni) return;
     improntaBarraSessioni = impronta;
     const conteggio = $('#sessionList .talos-sidebar__block-head .talos-nav-item__count');
@@ -31108,6 +30833,10 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         onMenu: (event) => apriMenuAzioniSessione({ ...sessione, nome: etichetta }, { x: event.clientX, y: event.clientY, focusElement: button }),
       });
       button.classList.add('real-session-item'); // il vocabolario del monolite (selezione multipla, is-selected)
+      if (oggiCreazioni) {
+        const sintesi = pezzoEvoluzione.pronto().sintesiSessione(sessione, oggiCreazioni);
+        if (sintesi) button.querySelector('.talos-session-item__title').parentNode.append(textElement('small', 'evo-sessione', sintesi));
+      }
       if (profondita > 0) {
         button.classList.add('talos-session-item--figlia');
         // ⭐ l'ultima del gruppo ferma il tronco verticale al suo gomito, o la linea proseguirebbe
@@ -33405,7 +33134,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
   /* Tester D27, 02/11/2026: un allegato non inviato appartiene alla sua chat: passava alla chat dopo e partiva col suo messaggio.
      La chiave è la sessione, o la cartella della chat in attesa; dalla Home, dove la chat non c'è ancora, l'allegato resta nel campo.
      Come Hermes, `apps/desktop/src/store/composer-draft-stash.ts`. */
-  const bozzeAllegati = new Map();
+  const bozzeAllegati = new Map(); const invioInAttesa = creaInvioInAttesa();
   function chiaveBozzaAllegati() {
     if (state.realSession.id) return `sessione:${state.realSession.id}`;
     const attesa = state.pendingCustomSession;
@@ -33442,7 +33171,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     const { entrano, restano } = dividiBozza(bozza.allegati.filter((a) => !a?.daBrowser), allegatiComposer, TETTI_ALLEGATI.quanti);
     allegatiComposer.push(...entrano);
     if (restano.length) { bozzeAllegati.set(chiave, { allegati: restano, testo: '' }); toast(tr('app.attachments.tooMany'), tr('app.attachments.tooManyBody', { massimo: TETTI_ALLEGATI.quanti })); }
-    if (bozza.testo && !composerInput.value.trim()) { composerInput.value = bozza.testo; autoGrowTextarea(); }
+    if (bozza.testo) { composerInput.value = unisciBozza(bozza.testo, composerInput.value); autoGrowTextarea(); } // words typed during the start never replace the draft
     disegnaAllegati();
     syncRunComposerState(); aggiornaInspectorDaStato();
     salvaBozze(); // R1b: la bozza ora sta nel campo della chat aperta, e la fotografia la tiene lì
@@ -35234,6 +34963,7 @@ ${testo}`;
 
     /** Il pannello si è aperto: si prende il terminale che esiste e gli si dà l'altezza ricordata. */
     function prendiIlTerminale() {
+      if (!xterm.disponibile(() => !pannello.closest('[hidden]'), prendiIlTerminale)) return;
       const pane = casaDelTerminale() || ospite.querySelector('.talos-terminal');
       if (!pane) {
         toast(tr('app.terminal.unavailable'), tr('app.terminal.unavailableBody'));
@@ -35262,7 +34992,7 @@ ${testo}`;
        *   un toast — quel messaggio non si duplica qui.
        */
       const stato = statoTerminale();
-      if (!pane.querySelector('.talos-terminal__mount')) void nuovaSchedaTerminale();
+      if (!pane.querySelector('.talos-terminal__mount') && !contaShellTerminale(stato)) void nuovaSchedaTerminale();
       /* ⛔ E se le schede ci sono già, si riattiva quella corrente: il montaggio dell'xterm avviene
          in `attivaSchedaTerminale`, e senza questa riga il pannello mostrerebbe le schede con
          dentro il vuoto — che è esattamente il difetto appena corretto, in un altro punto. */
@@ -35283,20 +35013,12 @@ ${testo}`;
       if (pane && casa) casa.append(pane);
     }
 
-    /*
-     * ⛔⛔⛔ IL PADRONE DI `hidden` È UNO SOLO, e non sono io.
-     *
-     * Misurato con un setter intercettato e lo stack: in `app.js` esiste un gestore GENERICO che
-     * tratta qualunque elemento con `aria-expanded` + `aria-controls` come una «disclosure» — al
-     * click inverte l'attributo e fa `controllato.hidden = aperto`. La mia pill ha entrambi gli
-     * attributi, quindi due gestori si contendevano lo stesso stato: il generico apriva, il mio
-     * leggeva «già aperto» e richiudeva subito. A schermo: niente, e nessun errore.
-     *
-     * ⇒ Non si combatte un meccanismo che funziona: lo si asseconda. La pill resta una disclosure
-     *   ordinaria — apertura, chiusura, `aria-expanded` e tastiera li fa il gestore generico, come
-     *   per ogni altro pannello dell'app — e qui si REAGISCE al cambiamento, spostando il
-     *   terminale e sistemando l'altezza. Un solo padrone dello stato, nessuna gara.
-     */
+    // Il gestore comune resta l’unico a cambiare hidden. Se i file sono arrivati mentre
+    // la chat era nascosta, riprendere il pannello al ritorno senza rimontare la scheda.
+    const chat = pannello.closest('#schermoChat');
+    if (chat) new MutationObserver(() => {
+      if (!casa && !pannello.closest('[hidden]')) prendiIlTerminale();
+    }).observe(chat, { attributes: true, attributeFilter: ['hidden'] });
     new MutationObserver(() => {
       if (pannello.hidden) riportaACasa(); else prendiIlTerminale();
     }).observe(pannello, { attributes: true, attributeFilter: ['hidden'] });
@@ -35574,11 +35296,8 @@ ${testo}`;
   $('.stop-run')?.addEventListener('click', () => {
     if (!state.running) return;
     setRunState(false);
-    setQueueMode(false);
     toast(tr('app.composer.executionStopped'), tr('app.run.interruptedBody'));
   });
-
-  runStateToggle?.addEventListener('click', () => setQueueMode(!state.queueMode, true));
 
   function applicaFiltroSessioniSidebar() {
     const q = ($('#sessionSearch')?.value || '').toLowerCase().trim();
@@ -35731,43 +35450,22 @@ ${testo}`;
        * ⛔⛔⛔ D-10D — UN COMANDO NON E' NE' UN INDIRIZZO NE' UNA CODA.
        *
        *   Il rifiuto del server era solo il primo dei tre cancelli fra chi scrive  e il
-       *   comando che parte. QUESTO era il terzo, ed e' quello che si vedeva: a giro acceso
-       *   l'Invio apre il bivio «indirizza il giro / accoda», e il ramo  non veniva MAI
-       *   raggiunto. Misurato dal vivo il 10/09 guardando la rete: con il modello al lavoro,
-       *   dopo , **nessuna richiesta a  partiva** — nessun errore, nessun
-       *   rifiuto, semplicemente niente.
-       *
-       *   ⛔ E il bivio non ha senso per un comando: «indirizza» cambia rotta al modello,
-       *   «accoda» gli parla dopo. Un comando non parla al modello affatto — gira sulla
-       *   macchina, subito. Chiedere quale delle due sarebbe una domanda senza risposta giusta.
+       *   comando che parte. QUESTO è il terzo: a giro acceso un messaggio si accoda, un comando
+       *   no — non parla al modello affatto, gira sulla macchina, subito.
        *   ⭐  (silenzioso) passa di qui come : e' lo stesso gesto.
        */
-      /*
-       * ⛔ 13/09, corsia 1 — le quattro uscite dell'Invio le decide `decidiInvio`, e fra quelle
-       *   NON c'e il reindirizzamento: nessun ingresso di questo campo puo farne partire uno.
-       *   B15 (Ctrl+Invio accoda diretto) e B14 (a giro acceso l'Invio non sceglie per te) sono
-       *   dentro quella regola, provata su tutte e 24 le combinazioni possibili.
-       */
-      /* R5.14 (24/10/2026, prova R514-07): `/connect` è un comando della persona come `!` — non parla al modello, quindi niente bivio
-         «indirizza / accoda» a giro acceso (lì finiva al modello come testo). Con allegati resta un messaggio (submitPrompt). */
-      if (/^\/connect\s*$/u.test(testo) && !allegatiComposer.length) { chiudiBivioInvio(); composerForm.requestSubmit(); return; }
-      /* FE-010: `/btw` è la domanda a lato, fatta apposta MENTRE TALOS lavora: a giro acceso finiva nel bivio («Accoda» o «Indirizza»)
-         e non arrivava mai alla scheda «A lato». Passa diritto come `/connect`; con allegati resta un messaggio (submitPrompt). */
-      if (/^\/btw\b/u.test(testo) && !allegatiComposer.length) { chiudiBivioInvio(); composerForm.requestSubmit(); return; }
-      /* Treno 02/11/2026 (terza corsa, IMPC-UI-09): `/settings voce=valore` è un comando della persona come `/connect`. A giro acceso finiva nel bivio, e
-         «Accoda» o «Indirizza» lo mandavano al modello invece di applicarlo (decisione 8: niente al modello). Passa di qui anche Ctrl+Invio. Con un valore
-         sbagliato e l'elenco chiuso (Esc) `submitPrompt` non lo fa partire e riapre l'elenco col perché. Con allegati resta un messaggio.
-         Come Hermes: un comando a giro acceso si esegue, non si accoda come testo (`gateway/run_busy.py`, clone del 01/11). */
-      if (!allegatiComposer.length && (comandoImpostazioniDaApplicare(testo) || suggerimentiImpostazioni(testo)?.errore)) { chiudiBivioInvio(); composerForm.requestSubmit(); return; }
-      const azione = decidiInvio({ testo, giroAttivo: runRealeAttivo(), conCtrl: event.ctrlKey || event.metaKey });
-      if (azione === AZIONE_COMANDO) { chiudiBivioInvio(); composerForm.requestSubmit(); return; }
-      if (azione === AZIONE_ACCODA) { chiudiBivioInvio(); accodaDalComposer(testo); return; }
-      if (azione === AZIONE_BIVIO && state.realSession.domandePendenti.size > 0) {
-        chiudiBivioInvio();
-        chiediReindirizzamento(testo, ORIGINE_COMPOSER_DURANTE_ASK);
-        return;
-      }
-      if (azione === AZIONE_BIVIO) { apriBivioInvio(testo); return; }
+      /* R5.14 (24/10/2026, prova R514-07): `/connect` è un comando della persona come `!` — non parla al modello, quindi non si
+         accoda (a giro acceso finiva al modello come testo). Con allegati resta un messaggio (submitPrompt). */
+      if (/^\/connect\s*$/u.test(testo) && !allegatiComposer.length) { composerForm.requestSubmit(); return; }
+      /* FE-010: `/btw` è la domanda a lato, fatta apposta MENTRE TALOS lavora: accodata non arriverebbe mai alla scheda «A lato».
+         Passa diritto come `/connect`; con allegati resta un messaggio (submitPrompt). */
+      if (/^\/btw\b/u.test(testo) && !allegatiComposer.length) { composerForm.requestSubmit(); return; }
+      /* Treno 02/11/2026 (terza corsa, IMPC-UI-09): `/settings voce=valore` è un comando della persona come `/connect`: si applica, niente al modello
+         (decisione 8). Passa di qui anche Ctrl+Invio. Con un valore sbagliato e l'elenco chiuso (Esc) `submitPrompt` non lo fa partire e riapre
+         l'elenco col perché. Con allegati resta un messaggio. Come Hermes: un comando a giro acceso si esegue (`gateway/run_busy.py`, clone del 01/11). */
+      if (!allegatiComposer.length && (comandoImpostazioniDaApplicare(testo) || suggerimentiImpostazioni(testo)?.errore)) { composerForm.requestSubmit(); return; }
+      const azione = decidiInvio({ testo, giroAttivo: runRealeAttivo() }); // riga 316: a giro vivo si accoda, anche con una domanda, un piano o un permesso aperto
+      if (azione === AZIONE_ACCODA) { accodaDalComposer(testo); return; }
       composerForm.requestSubmit();
     }
     /*
@@ -35811,16 +35509,8 @@ ${testo}`;
     finally { fermaAgentiButton.disabled = false; syncRunComposerState(); aggiornaInspectorDaStato(); }
   });
 
-  sendButton.addEventListener('click', () => {
-    if (runRealeAttivo()) {
-      fermaDalPulsante(); // owner 29/10/2026: con sotto-agenti al lavoro chiede «tutto o solo la chat»
-      return;
-    }
-    composerForm.requestSubmit();
-  });
-  redirectRunButton.addEventListener('click', () => {
-    chiediReindirizzamento(composerInput.value, ORIGINE_SCELTA_ESPLICITA);
-  });
+  stopButton.addEventListener('click', fermaDalPulsante); // owner 29/10/2026: con sotto-agenti al lavoro chiede «tutto o solo la chat»
+  sendButton.addEventListener('click', () => composerForm.requestSubmit()); // a giro vivo `submitPrompt` accoda, come l'Invio
   /*
    * ⭐⭐⭐ 29/8 — FASE J: push-to-talk vero, non più un annuncio "non
    * collegato". `mousedown`/`touchstart` avvia, `mouseup`/`mouseleave`/
@@ -35844,7 +35534,7 @@ ${testo}`;
   }
 
   composerForm.addEventListener('submit', (event) => {
-    event.preventDefault();
+    event.preventDefault(); if (invioInAttesa.trattieni(() => ({ sessionId: state.realSession.id, testo: composerInput.value }), () => composerForm.requestSubmit())) return; // model and permission not known yet
     preriscaldoAlTasto.segnaGiro(state.realSession.id); // il giro scalda la cache da se: niente preriscaldo per 4 minuti
     // 06/9 B9: gli allegati viaggiano col messaggio, come percorsi, e la riga si svuota solo se parte
     const scritto = composerInput.value.trim();
@@ -35865,24 +35555,6 @@ ${testo}`;
     syncRunComposerState(); aggiornaInspectorDaStato();
   });
 
-  /*
-   * ⭐⭐⭐ FASE D (28/8) — "Annulla" chiama DAVVERO POST .../queue/annulla
-   * (svuotaCoda toglie l'ULTIMO messaggio accodato, mai il primo — vedi
-   * la sua doc in session-registry.mjs) invece di limitarsi a nascondere
-   * il banner: prima di questo fix il testo restava comunque in coda sul
-   * server, e sarebbe arrivato al modello lo stesso nonostante "Annulla".
-   */
-  bivioInvio?.addEventListener('click', (event) => {
-    const bottone = event.target.closest('[data-bivio]');
-    if (!bottone) return;
-    const testo = bivioInvio.dataset.testoInSospeso || composerInput.value.trim();
-    const scelta = bottone.dataset.bivio;
-    if (scelta === 'annulla') { chiudiBivioInvio({ tornaAlComposer: true }); return; }
-    if (!testo) { chiudiBivioInvio({ tornaAlComposer: true }); return; }
-    chiudiBivioInvio();
-    if (scelta === 'indirizza') { chiediReindirizzamento(testo, ORIGINE_SCELTA_ESPLICITA); return; }
-    accodaDalComposer(testo);
-  });
   $('#fermaGiroConferma')?.addEventListener('click', async () => {
     chiudiVeloMockup('veloFermaGiro');
     await stopRealSession($('#veloFermaGiro')?.dataset.figlie || null); // la scelta ricordata, se c'è (chiediSeFermareIlGiro)
@@ -35890,47 +35562,38 @@ ${testo}`;
   $('#fermaGiroTutto')?.addEventListener('click', async () => { chiudiVeloMockup('veloFermaGiro'); await stopRealSession('tutte'); });
   $('#fermaGiroSoloChat')?.addEventListener('click', async () => { chiudiVeloMockup('veloFermaGiro'); await stopRealSession('nessuna'); });
 
-  /* ⭐⭐ 14/09 — «Togli» toglie il messaggio che la persona VEDE (il primo), per id: prima toglieva l'ultimo accodato, che
-     poteva non essere quello scritto nel banner. La coda che resta la dice il server. */
-  $('#cancelQueued').addEventListener('click', async () => {
+  /* Riga 316: le due azioni di ogni voce in attesa, per id. La coda che resta la dice il server. */
+  async function togliDallaCoda(voce) {
     const sessionId = state.realSession.id;
-    const primo = state.realSession.codaMessaggi[0];
-    if (!sessionId || !primo) return;
+    if (!sessionId) return;
     try {
-      const dati = await apiPost(`/api/v1/sessions/${encodeURIComponent(sessionId)}/queue/annulla`, primo.id ? { id: primo.id } : {});
+      const dati = await apiPost(`/api/v1/sessions/${encodeURIComponent(sessionId)}/queue/annulla`, voce.id ? { id: voce.id } : {});
       if (sessionId !== state.realSession.id) return;
       if (dati?.coda) applicaStatoCoda(dati.coda);
-      if (dati?.rimosso) toast(tr('app.queue.removed'), tr('app.queue.removedBody', { testo: tronca(primo.testo, 60) }));
+      if (dati?.rimosso) annunciaNellaRegioneViva(tr('attesa.announce.removed'));
     } catch (error) {
       toast(tr('app.queue.notRemoved'), error.message);
     }
-  });
-  /* ⭐⭐ 14/09 — la seconda azione della coda. A giro vivo «Indirizza ora»: il messaggio entra come correzione, lo stesso gesto
-     del bivio. A giro fermo «Invia ora»: la conversazione riparte da quel messaggio. Codex: `thread/queue/start`; Hermes:
-     Steer e Send dal pannello della coda. */
-  $('#inviaQueued')?.addEventListener('click', async () => {
+  }
+  /* «Invia ora». A giro vivo il messaggio entra subito nel giro; a giro fermo la conversazione riparte da lì. Codex: `thread/queue/start`. */
+  async function inviaOraDallaCoda(voce) {
     const sessionId = state.realSession.id;
-    const primo = state.realSession.codaMessaggi[0];
-    if (!sessionId || !primo?.id) return;
+    if (!sessionId || !voce.id) return;
     if (!runRealeAttivo()) {
-      /*
-       * ⛔ 14/09, giro vero (banco 5475): «Invia ora» è un invio vero come quello del compositore, e azzera `chiusaDalServer`
-       *   come fa `submitPrompt` (O-48). Senza, il giro ripreso ha ragionato 2 min 18 s col pulsante fermo su «Invia»:
-       *   nessun modo di interromperlo.
-       */
+      /* ⛔ 14/09, giro vero: è un invio come quello del compositore e azzera `chiusaDalServer` (O-48), altrimenti il giro ripreso non si può fermare. */
       state.realSession.chiusaDalServer = false;
-      resumeSession(primo.testo, [], { viaCodaId: primo.id });
+      messaggiInAttesa.parte(voce.id); renderizzaBannerCoda(); // la bolla è già in chat: la riga non la ripete
+      if (await resumeSession(voce.testo, [], { viaCodaId: voce.id }) === true) return;
+      messaggiInAttesa.parte(voce.id, false); renderizzaBannerCoda();
       return;
     }
     try {
-      const dati = await apiPost(`/api/v1/sessions/${encodeURIComponent(sessionId)}/queue/invia`, { id: primo.id });
-      if (sessionId !== state.realSession.id) return;
-      if (dati?.coda) applicaStatoCoda(dati.coda);
-      toast(tr('app.redirect.requested'), tr('app.redirect.requestedBody'));
+      const dati = await apiPost(`/api/v1/sessions/${encodeURIComponent(sessionId)}/queue/invia`, { id: voce.id });
+      if (dati?.coda && sessionId === state.realSession.id) applicaStatoCoda(dati.coda); // la riga esce quando arriva la lettura: niente avviso
     } catch (error) {
-      toast(tr('app.redirect.failed'), error.message);
+      toast(tr('app.redirect.failed'), motivoDelRifiuto(error));
     }
-  });
+  }
 
   $$('[data-approve], [data-allow-session], [data-deny]').forEach((button) => {
     button.addEventListener('click', () => {
@@ -36058,7 +35721,6 @@ ${testo}`;
        perché l'ordine conta (WAI-ARIA APG: si smonta lo strato più interno per primo) — dopo i
        dialoghi nativi, prima dei pannelli laterali, che sotto gli 860 px non esistono comunque. */
     else if (event.key === 'Escape' && cassettoAperto()) { event.preventDefault(); chiudiCassettoBarra(); }
-    else if (event.key === 'Escape' && bivioInvio && !bivioInvio.hidden) chiudiBivioInvio({ tornaAlComposer: true });
     else if (event.key === 'Escape' && (sessionsPanel.classList.contains('open') || inspectorPanel.classList.contains('open'))) closePanels();
     /*
      * B16 — l'ultimo anello della catena: quando non c'è più niente da chiudere e un
@@ -36185,7 +35847,6 @@ ${testo}`;
     // (stesso schema di sopra: internals reali, non un secondo contratto).
     startRealSession,
     stopRealSession,
-    reindirizzaSessioneReale,
     /* P1 (11/11/2026): dall'esterno «sincronizza» resta il contratto di prima, composer E colonna di destra (le prove lo usano per
        chiedere un ridisegno); dentro la pagina le due cose sono separate e la lettera nel composer non disegna la colonna. */
     syncRunComposerState: () => { syncRunComposerState(); aggiornaInspectorDaStato(); },
@@ -36494,15 +36155,20 @@ ${testo}`;
   // BOOT-03. The host owns embedded navigation. Standalone starts on the real
   // home, then resolves only an explicit intent or the user's saved workspace.
   window.setTimeout(() => {
-    if (HOST().classList.contains('talos-embedded') || workspaceDisposed) return;
-    void avviaWorkspaceDesktop();
+    if (HOST().classList.contains('talos-embedded') || workspaceDisposed) { chiudiLettureAvvio(); window.__talosAvvioPronta?.('schermata'); return; }
+    void avviaWorkspaceDesktop().finally(() => { window.__talosAvvioPronta?.('schermata'); (window.requestIdleCallback ?? window.setTimeout)(() => { if (!workspaceDisposed) renderAutomationsReali(); }, window.requestIdleCallback ? { timeout: 1000 } : 0); }); // the splash leaves on this voice and on the one of `main.js`; the Automations page (hidden, 43 ms of layout) is drawn after
     /* ⛔ 17/09, PO-27 — l'invito nello schermo vuoto (al posto della modale «Primo avvio») si aggiorna SEMPRE: non copre niente
        e non va chiuso; se il flusso d'avvio della PR #27 porta una cartella, la riga se ne accorge e sparisce. */
     aggiornaInvitoPrimoAvvio();
     void aggiornaElencoSessioniReali();
-    renderAutomationsReali();
+    chiudiLettureAvvio(); // the start has asked for what it needed: from here on every read is a fresh one
   }, 0);
 
+  function completaSessioneRiaperta(row, aperta) { // the list arrived after the conversation was opened by its id: what only the row knows
+    if (state.realSession.id !== row.sessionId || state.realSession.generation !== aperta) return; // a message already sent started a new turn: this row is older
+    state.realSession.taskId = row.taskId; state.realSession.chiusaDalServer = row.conclusa === true || row.interrotta === true;
+    if (state.realSession.chiusaDalServer) { state.realSession.eventoTerminaleVisto = true; syncRunComposerState(); aggiornaInspectorDaStato(); }
+  }
   async function avviaWorkspaceDesktop() {
     const issued = startupNavigation.current();
     const current = () => shouldCommitStartup(issued, startupNavigation.current(), workspaceDisposed);
@@ -36518,16 +36184,10 @@ ${testo}`;
     const saved = preferences.restoreWorkspace ? sessionToRestore(workspacePreferences) : null;
     if (saved) {
       try {
-        const result = await apiGet('/api/v1/sessions');
-        if (!current()) return;
-        const row = Array.isArray(result.items) ? result.items.find((item) => item.sessionId === saved) : null;
-        const decision = decideStartup({ mode: 'standalone', restoreWorkspace: true,
-          lastWorkspace: row ? { status: 'available', target: { kind: 'workspace', id: row.sessionId } } : { status: 'missing' } });
-        if (decision.action === 'navigate' && decision.target.kind === 'workspace' && row) {
+        let aperta = null; const esito = await riapriConversazione({ id: saved, attuale: current, leggiElenco: () => apiGet('/api/v1/sessions'), esiste: (id) => apiGet(`/api/v1/sessions/${encodeURIComponent(id)}/children`),
           // Restore existing conversation only; passaASessione never starts a new run.
-          passaASessione(row.sessionId, row.taskId, row.nome, row.modello, row);
-          return;
-        }
+          apri: (row) => { passaASessione(saved, row?.taskId, row?.nome, row?.modello, row, { appenaLetto: true }); aperta = state.realSession.generation; }, completa: (row) => completaSessioneRiaperta(row, aperta) });
+        if (esito !== 'sparita') return;
         workspaceUI?.showNotice(tr('app.workspace.notices.previousUnavailable'));
       } catch {
         if (!current()) return;
@@ -36549,7 +36209,6 @@ ${testo}`;
   setupComposerResize(); // ⭐ 3/9 — item 10: stessa famiglia dei due sopra, per il composer
   syncHostLayout();
   ensureDownloadQueueBadge();
-  setQueueMode(false);
   setRunState(true);
   syncRunComposerState(); aggiornaInspectorDaStato();
   if (!HOST().classList.contains('talos-embedded') && $('#schermoHome')) {

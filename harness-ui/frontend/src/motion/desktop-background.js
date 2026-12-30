@@ -7,11 +7,16 @@
  * ⛔ 11/09 sera: la scena si muove ANCHE con i messaggi (decisione dell'owner, vedi `stageShouldAnimate`).
  */
 import { t as traduci } from '../components/lingua.js';
-import { TALOS_DESKTOP_SCENES } from './desktop-scenes.js';
 
-const SCENES = new Map(TALOS_DESKTOP_SCENES.map((scene) => [scene.id, scene]));
+/* 0.2.10 (weight of `app.js`): the scenes are the piece `/desktop-scenes.js` (`scene-a-richiesta.js`), handed over by `main.js`
+   before `initTalosDesktopBackground`; with no scenes the background is not mounted at all. */
+let SCENES = new Map();
+export function registraScene(scene) { SCENES = new Map((scene || []).map((scena) => [scena.id, scena])); return SCENES.size; }
 const DEFAULT_SCENE = 'calm';
 const TARGET_FPS = 30;
+const IDLE_FPS = 10;
+const IDLE_AFTER_MS = 1500;
+const MAX_STEP_MS = 50;
 const MAX_PIXELS = 2_600_000;
 const MAX_DPR = 1.5;
 const SLOW_FRAME_MS = 18;
@@ -20,7 +25,8 @@ const SEED = 730913;
 
 const stages = new Set();
 let raf = 0;
-let lastFrame = 0;
+let lastInteraction = null;
+let wasIdle = false;
 let mutationObserver = null;
 let rootObserver = null;
 let mediaQuery = null;
@@ -176,8 +182,14 @@ function stageShouldAnimate(stage, config, conFuoco) {
 function recordCost(cost) {
   metrics.costs.push(cost);
   if (metrics.costs.length > 120) metrics.costs.shift();
+  metrics.p95 = null;
+}
+
+function costoP95() {
+  if (metrics.p95 !== null) return metrics.p95;
   const sorted = [...metrics.costs].sort((a, b) => a - b);
-  metrics.p95 = sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * .95))] : 0;
+  metrics.p95 = sorted[Math.floor(sorted.length * .95)];
+  return metrics.p95;
 }
 
 function draw(stage, dt, config) {
@@ -188,7 +200,10 @@ function draw(stage, dt, config) {
   }
   const start = performance.now();
   try {
-    if (dt > 0) stage.definition.update({ state: stage.state, input: stage.input, stepMs: dt });
+    // Le scene limitano ogni passo a 50 ms. In lettura avanziamo di più passi ma disegniamo una sola volta.
+    for (let remaining = dt; remaining > 0; remaining -= MAX_STEP_MS) {
+      stage.definition.update({ state: stage.state, input: stage.input, stepMs: Math.min(MAX_STEP_MS, remaining) });
+    }
     stage.context.setTransform(stage.dpr, 0, 0, stage.dpr, 0, 0);
     stage.definition.draw({ context: stage.context, state: stage.state, geometry: stage.geometry });
     velaLaScena(stage);
@@ -234,6 +249,17 @@ function draw(stage, dt, config) {
  */
 const VELO_DELLE_SCENE = Object.freeze({ forge: Object.freeze({ opacita: 0.7, corridoio: 0.85, morbido: 80 }) });
 
+function preparaCorridoio(stage, morbido) {
+  const [x0, x1] = stage.colonna;
+  const c0 = x0 - morbido, c1 = x1 + morbido, largo = c1 - c0;
+  const sfumatura = stage.context.createLinearGradient(c0, 0, c1, 0);
+  sfumatura.addColorStop(0, 'rgba(0,0,0,0)');
+  sfumatura.addColorStop(morbido / largo, 'rgba(0,0,0,1)');
+  sfumatura.addColorStop(1 - morbido / largo, 'rgba(0,0,0,1)');
+  sfumatura.addColorStop(1, 'rgba(0,0,0,0)');
+  return { c0, largo, sfumatura };
+}
+
 function velaLaScena(stage) {
   const velo = VELO_DELLE_SCENE[stage.scene];
   if (!velo) return;
@@ -244,13 +270,7 @@ function velaLaScena(stage) {
   c.globalAlpha = 1 - velo.opacita;
   c.fillRect(0, 0, stage.width, stage.height);
   if (stage.colonna) {
-    const [x0, x1] = stage.colonna;
-    const c0 = x0 - velo.morbido, c1 = x1 + velo.morbido, largo = c1 - c0;
-    const sfumatura = c.createLinearGradient(c0, 0, c1, 0);
-    sfumatura.addColorStop(0, 'rgba(0,0,0,0)');
-    sfumatura.addColorStop(velo.morbido / largo, 'rgba(0,0,0,1)');
-    sfumatura.addColorStop(1 - velo.morbido / largo, 'rgba(0,0,0,1)');
-    sfumatura.addColorStop(1, 'rgba(0,0,0,0)');
+    const { c0, largo, sfumatura } = stage.corridoio ??= preparaCorridoio(stage, velo.morbido);
     c.globalAlpha = velo.corridoio;
     c.fillStyle = sfumatura;
     c.fillRect(c0, 0, largo, stage.height);
@@ -272,6 +292,7 @@ function prepare(stage, reset = false) {
   stage.width = Math.max(1, rect.width);
   stage.height = Math.max(1, rect.height);
   stage.colonna = misuraColonna(stage, rect);
+  stage.corridoio = null;
   let dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR, Math.sqrt(MAX_PIXELS / Math.max(1, stage.width * stage.height)));
   dpr = Math.max(.5, dpr);
   const pixelWidth = Math.max(1, Math.round(stage.width * dpr));
@@ -295,27 +316,45 @@ function prepare(stage, reset = false) {
   draw(stage, 0, config);
 }
 
+// Il prossimo fotogramma usa l'orologio di requestAnimationFrame anche per i gesti. Nessun timer aggiuntivo.
+function markInteraction() { lastInteraction = null; }
+
 function frame(now) {
   raf = 0;
   if (destroyed) return;
+  if (document.hidden || !document.hasFocus()) { schedule(); return; }
+  lastInteraction ??= now;
   const config = configCorrente();
-  const active = [...stages].filter((stage) => stageShouldAnimate(stage, config));
-  if (!active.length) { schedule(); return; }
-  const elapsed = lastFrame ? now - lastFrame : 1000 / TARGET_FPS;
-  if (elapsed >= 1000 / TARGET_FPS - 1) {
-    lastFrame = now;
-    for (const stage of active) draw(stage, Math.min(50, elapsed), config);
+  const idle = config.mode === 'adaptive' && now - lastInteraction >= IDLE_AFTER_MS;
+  let active = false;
+  for (const stage of stages) {
+    const interval = 1000 / (idle && !stage.preview ? IDLE_FPS : TARGET_FPS);
+    const elapsed = stage.lastFrame === null ? 1000 / TARGET_FPS : now - stage.lastFrame;
+    if (stage.lastFrame !== null && elapsed < interval - 1) { active = true; continue; }
+    if (!stageShouldAnimate(stage, config, true)) continue;
+    active = true;
+    stage.lastFrame = now;
+    // Anche al primo gesto va contato il tempo passato a leggere. Il limite evita salti dopo uno stallo.
+    const limit = (idle || wasIdle) && !stage.preview ? 1000 / IDLE_FPS + MAX_STEP_MS : MAX_STEP_MS;
+    draw(stage, Math.min(limit, elapsed), config);
   }
-  raf = requestAnimationFrame(frame);
+  wasIdle = idle;
+  if (active) raf = requestAnimationFrame(frame);
+  else schedule();
 }
 
 /* Revisore 22/11/2026 (R1): col fuoco rimasto in un iframe della pagina, al ritorno `focus` arriva solo all'iframe. Ferma SOLO per il
    fuoco, la scena lo rilegge una volta al secondo; un solo timer, mai a scena accesa né ferma per altri motivi. */
 let ricontrolloFuoco = 0;
-function schedule() {
+function stopFrames() {
   if (raf) cancelAnimationFrame(raf);
   clearTimeout(ricontrolloFuoco);
-  raf = ricontrolloFuoco = lastFrame = 0;
+  raf = ricontrolloFuoco = 0;
+  wasIdle = false;
+  for (const stage of stages) stage.lastFrame = null;
+}
+function schedule() {
+  stopFrames();
   if (destroyed) return;
   const config = configCorrente();
   if ([...stages].some((stage) => stageShouldAnimate(stage, config))) raf = requestAnimationFrame(frame);
@@ -358,7 +397,7 @@ function mountStage(parent, { preview = false } = {}) {
   parent.prepend(canvas);
   const context = canvas.getContext('2d', { alpha: true, desynchronized: true });
   if (!context) { canvas.remove(); return null; }
-  const stage = { parent, canvas, context, preview, state: null, definition: null, scene: '', width: 1, height: 1, dpr: 1, draws: 0, lastCost: 0, slowCount: 0, forcedLow: false, budgetStatic: false, manualPaused: false };
+  const stage = { parent, canvas, context, preview, state: null, definition: null, scene: '', width: 1, height: 1, dpr: 1, draws: 0, lastFrame: null, lastCost: 0, slowCount: 0, forcedLow: false, budgetStatic: false, manualPaused: false };
   stages.add(stage);
   const resize = new ResizeObserver(() => requestAnimationFrame(() => {
     if (!stages.has(stage)) return;
@@ -422,6 +461,7 @@ function reviewFrame(id, width = 640, height = 360, atSeconds = 0, overrides = {
 
 export function initTalosDesktopBackground() {
   if (window.__talosDesktopMotion?.initialized) return window.__talosDesktopMotion;
+  if (!SCENES.size) return null;
   const chat = document.getElementById('schermoChat');
   if (!chat) return null;
   chat.dataset.talosCanvasMotion = 'true';
@@ -447,12 +487,18 @@ export function initTalosDesktopBackground() {
   }
   mediaQuery = matchMedia('(prefers-reduced-motion: reduce)');
   const mediaHandler = () => chiediRefresh({ reset: false });
-  mediaQuery.addEventListener?.('change', mediaHandler);
-  document.addEventListener('visibilitychange', () => { dimenticaConfig(); schedule(); });
-  window.addEventListener('pageshow', () => { dimenticaConfig(); schedule(); });
-  window.addEventListener('pagehide', () => { if (raf) cancelAnimationFrame(raf); raf = 0; });
-  window.addEventListener('blur', schedule);
-  window.addEventListener('focus', schedule);
+  const listeners = new AbortController();
+  const { signal } = listeners;
+  const resume = () => { markInteraction(); dimenticaConfig(); schedule(); };
+  for (const type of ['pointermove', 'pointerdown', 'keydown', 'input', 'wheel']) {
+    document.addEventListener(type, markInteraction, { capture: true, passive: true, signal });
+  }
+  mediaQuery.addEventListener?.('change', mediaHandler, { signal });
+  document.addEventListener('visibilitychange', resume, { signal });
+  window.addEventListener('pageshow', resume, { signal });
+  window.addEventListener('pagehide', stopFrames, { signal });
+  window.addEventListener('blur', schedule, { signal });
+  window.addEventListener('focus', resume, { signal });
 
   const api = Object.freeze({
     initialized: true,
@@ -466,12 +512,13 @@ export function initTalosDesktopBackground() {
       chatHasMessages: chatHasMessages(),
       stages: [...stages].map((stage) => ({ preview: stage.preview, scene: stage.scene, status: stage.canvas.dataset.sceneStatus, draws: stage.draws, cost: Math.round(stage.lastCost * 100) / 100, tier: tierFor(currentConfig(), stage) })),
       frames: metrics.frames,
-      p95: Math.round(metrics.p95 * 100) / 100,
+      p95: Math.round(costoP95() * 100) / 100,
       errors: [...metrics.errors],
     }),
     destroy: () => {
       destroyed = true;
-      if (raf) cancelAnimationFrame(raf);
+      listeners.abort();
+      stopFrames();
       if (refreshInAttesa) cancelAnimationFrame(refreshInAttesa);
       refreshInAttesa = 0;
       rootObserver?.disconnect(); mutationObserver?.disconnect();

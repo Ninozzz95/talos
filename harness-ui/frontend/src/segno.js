@@ -2,8 +2,9 @@
  * FE-070: l'ingresso della pagina del segno, una per schermo. La finestra trasparente è del guscio (`segno-finestra.mjs`), che passa lo schermo nella query in pixel fisici.
  * Gli eventi arrivano sul canale della bolla; il ripiego (la posizione vera del mouse) lo manda il guscio con `postMessage` dentro questa pagina.
  */
-import { CANALE_BOLLA, INDIRIZZO_BATTITO, INDIRIZZO_RIPIEGO, MS_BATTITO, motoRidottoDa } from './components/computer-use/bolla-messaggi.js'; // FE-072: il segno resta leggero
+import { CANALE_BOLLA, INDIRIZZO_BATTITO, INDIRIZZO_RIPIEGO, INDIRIZZO_X_FUORI, INDIRIZZO_X_SOPRA, MS_BATTITO, leggiMessaggio, motoRidottoDa } from './components/computer-use/bolla-messaggi.js'; // FE-072: il segno resta leggero
 import { creaBattito, creaSegno, leggiSchermo, linguaDelSegno, segnoHud } from './components/computer-use/segno.js';
+import { creaTela } from './components/computer-use/tela.js';
 
 /* reperto 17 (13/11): «Riduci movimento» di TALOS, dallo stesso archivio della pagina principale (la chiave di `bolla.js`, CHIAVE_IMPOSTAZIONI; qui scritta di nuovo
    per non portare la bolla dentro il segno, FE-072) */
@@ -21,9 +22,10 @@ const linguaOra = () => {
 };
 linguaOra();
 
+const canale = new BroadcastChannel(CANALE_BOLLA); // riga 311: uno solo, per il segno e per la tela
 const segno = creaSegno({
   document,
-  canale: new BroadcastChannel(CANALE_BOLLA),
+  canale,
   schermo: leggiSchermo(location.search),
   adesso: () => Date.now(),
   timer: { setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (id) => clearTimeout(id) },
@@ -33,6 +35,14 @@ const segno = creaSegno({
   chiedi: () => window.open(INDIRIZZO_RIPIEGO), // FE-074: il guscio nega la finestra e risponde con la posizione vera del mouse
 });
 document.body.append(segno.nodo);
+/* riga 311 (0.2.10): la tela sullo schermo, sulla stessa finestra e sullo stesso canale (`components/computer-use/tela.js`): il segno riceve per primo, poi la tela */
+const tela = creaTela({ document, canale, schermo: leggiSchermo(location.search), leggi: leggiMessaggio,
+  timer: { setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (id) => clearTimeout(id) }, lingua: linguaOra, ridotto: ridottoOra(),
+  /* giro 4 (owner 20/12): la X della pillola. Entrata e uscita con la porta senza ponte del battito; il clic col preload minimo (`talosTela.togli`, solo quello) */
+  x: typeof globalThis.talosTela?.togli !== 'function' ? null : { sopra: () => window.open(INDIRIZZO_X_SOPRA), fuori: () => window.open(INDIRIZZO_X_FUORI), togli: () => globalThis.talosTela.togli() } });
+document.body.append(tela.nodo);
+const motoDelSegno = segno.moto; // gli stessi ascoltatori del segno (qui sotto): il segno si ferma come prima, poi la tela con lui
+segno.moto = (r) => { motoDelSegno(r); tela.moto(r); };
 const modo = impostazioniSalvate()?.appearance?.colorMode;
 if (modo === 'light' || (modo !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches)) {
   document.documentElement.setAttribute('data-talos-mode','light');

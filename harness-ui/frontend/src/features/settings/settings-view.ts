@@ -1,3 +1,5 @@
+import { creaPostoCreazioni, type EstensioneCreazioni } from './settings-creazioni.ts'; // EV-1: la scheda «Creazioni»
+import { raccogliAnimazioniAvanzate } from './settings-animazioni-avanzate.ts';
 import { montaAnteprimaTema } from '../../components/anteprima-tema.js';
 import { localizeSettingsCopy } from './static-copy.ts';
 import { SETTINGS_SECTIONS, CHAT_FIELDS, FIELD_HELP, buildSettingsIndex, searchSettings, localText, localTextKey } from './schema.ts';
@@ -192,6 +194,21 @@ const TESTATE_CARTA: ReadonlyArray<readonly [string, { it: string; en: string }]
   ['workspace-session', words.currentSession],
   ['account-controls', words.cartaDiagnostica],
 ];
+
+// Evita mutazioni degli attributi osservati quando una sezione conserva la stessa visibilità.
+function impostaNascosto(elemento: HTMLElement, nascosto: boolean) {
+  if (elemento.hidden !== nascosto) elemento.hidden = nascosto;
+}
+
+function aggiornaScheda(button: HTMLButtonElement, selezionata: boolean, ricerca: boolean) {
+  const attiva = selezionata && !ricerca;
+  button.classList.toggle('active', attiva);
+  if (button.getAttribute('aria-selected') !== String(attiva)) button.setAttribute('aria-selected', String(attiva));
+  const tab = selezionata ? '0' : '-1';
+  if (button.getAttribute('tabindex') !== tab) button.setAttribute('tabindex', tab);
+  if (!attiva) button.removeAttribute('aria-current');
+  else if (button.getAttribute('aria-current') !== 'page') button.setAttribute('aria-current', 'page');
+}
 
 /** Composes existing controls; never copies their values into a second settings store. */
 export function createSettingsView(screen: HTMLElement, options: SettingsViewOptions) {
@@ -960,30 +977,27 @@ export function createSettingsView(screen: HTMLElement, options: SettingsViewOpt
    *   `#settingsPrivacyList li`, e cambiarne il tag sarebbe una
    *   funzione persa per un vestito guadagnato.
    * ⛔ Le righe che NON hanno la forma non si vestono: il messaggio di lista vuota («Nessuna
-   *   preferenza TALOS salvata…») è una frase, non una coppia, e resta com'è.
+   *   preferenza TALOS salvata…») è una frase, non una coppia, e resta com'è. Dal 04/11 le righe dei dati locali sono due `span`: le dice `data-dato-locale` (FORME-02), e il « · » davanti alla grandezza, che separava i due testi in fila, si toglie.
    */
   function vesteFatti(lista: Element | null) {
     if (!lista) return;
     for (const riga of [...lista.children]) {
       if (!(riga instanceof HTMLElement) || riga.children.length !== 2) continue;
       const [chiave, valore] = [...riga.children] as HTMLElement[];
-      if (!chiave || !valore || (chiave.tagName !== 'STRONG' && chiave.tagName !== 'CODE')) continue;
-      riga.classList.add('talos-kv'); chiave.classList.add('talos-kv__k'); valore.classList.add('talos-kv__v');
+      if (!chiave || !valore || (!riga.hasAttribute('data-dato-locale') && chiave.tagName !== 'STRONG' && chiave.tagName !== 'CODE')) continue;
+      riga.classList.add('talos-kv'); chiave.classList.add('talos-kv__k'); valore.classList.add('talos-kv__v'); if (/^\s*·/u.test(valore.textContent ?? '')) valore.textContent = (valore.textContent ?? '').replace(/^\s*·\s*/u, '');
     }
   }
   const listeFatti = [q<HTMLElement>('#settingsPrivacyList')];
   listeFatti.forEach(vesteFatti);
   const osservaFatti = new MutationObserver(() => listeFatti.forEach(vesteFatti));
   for (const lista of listeFatti) if (lista) osservaFatti.observe(lista, { childList: true });
-  const animation = q<HTMLElement>('[data-settings-group="animazioni"]');
-  if (animation && !animation.querySelector('[data-settings-advanced]')) {
-    const details = node('details', 'settings-advanced'); details.dataset.settingsAdvanced = '';
-    const summary = node('summary'); summary.append(node('span'), node('small')); details.append(summary);
-    for (const child of [...animation.children]) if ((child.hasAttribute('data-setting-row') && child.getAttribute('data-setting-row') !== 'motionProfileSelect') || child.id === 'resetMotionButton') details.append(child);
-    animation.append(details);
-  }
-  function choose(id: SettingsSection) { search!.value = ''; options.chooseSection(id); }
+  raccogliAnimazioniAvanzate(q<HTMLElement>('[data-settings-group="animazioni"]'), node);
+  const posto = creaPostoCreazioni({ list, mobile, screen, choose: id => choose(id), select: id => select(id),
+    entra: () => { search!.value = ''; restituisciOspiti(); sincronizzaAnteprima(null); } }), estensioneCreazioni = (nuova?: EstensioneCreazioni) => { posto.monta(nuova); creazioni = posto.attuale(); }; let creazioni = posto.attuale();
+  function choose(id: string) { search!.value = ''; options.chooseSection(id); }
   function select(id: string, preserveSearch = false) {
+    if (posto.seleziona(id)) return;
     selected = Object.hasOwn(SETTINGS_SECTIONS, id) ? id as SettingsSection : 'appearance'; screen.dataset.settingsSection = selected;
     if (!preserveSearch) search!.value = '';
     render();
@@ -995,6 +1009,7 @@ export function createSettingsView(screen: HTMLElement, options: SettingsViewOpt
    *   sullo stesso controllo se è di nuovo nei risultati, altrimenti sul campo (la ricerca è il posto da cui si era partiti).
    */
   function render() {
+    if (posto.attuale() && screen.dataset.settingsSection === 'creazioni') return;
     const fuoco = doc.activeElement instanceof HTMLElement && resultList.contains(doc.activeElement) ? doc.activeElement : null;
     disegna();
     if (!fuoco || doc.activeElement === fuoco) return;
@@ -1004,25 +1019,23 @@ export function createSettingsView(screen: HTMLElement, options: SettingsViewOpt
   function disegna() {
     localizeSettingsCopy(screen, options.language());
     const searching = Boolean(search!.value.trim());
-    for (const [id, button] of buttons) {
-      const active = id === selected && !searching;
-      button.classList.toggle('active', active); button.setAttribute('aria-selected', String(active)); button.tabIndex = id === selected ? 0 : -1;
-      if (active) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
-    }
-    mobile.value = selected; clear.hidden = !searching;
-    for (const panel of panels()) panel.hidden = searching || panel.dataset.settingsPanel !== selected;
+    posto.attuale()?.cerca(search!.value);
+    for (const [id, button] of buttons) aggiornaScheda(button, id === selected, searching);
+    if (mobile.value !== selected) mobile.value = selected;
+    impostaNascosto(clear, !searching);
+    for (const panel of panels()) impostaNascosto(panel, searching || panel.dataset.settingsPanel !== selected);
     // La colonna dell'anteprima esiste solo dove il mockup la mette, e sparisce altrove —
     // anche durante una ricerca, che sostituisce la vista.
     sincronizzaAnteprima(searching ? null : selected);
-    heading.hidden = searching; results.hidden = !searching; breadcrumb.hidden = searching;
+    impostaNascosto(heading, searching); impostaNascosto(results, !searching); impostaNascosto(breadcrumb, searching);
     /* ⭐ 18/09/2026 — CHI SI VEDE, PER SEZIONE. La banda e la pastiglia sono dell'Aspetto,
        «Aggiungi modello» è del Laboratorio: ognuna sparisce dove non è la sua sezione, invece
        di restare appesa in tutte e nove le altre. */
-    banda.hidden = searching || selected !== 'appearance';
-    pastiglia.hidden = selected !== 'appearance';
-    resetAppearance.hidden = selected !== 'appearance' || !options.resetAppearance;
+    impostaNascosto(banda, searching || selected !== 'appearance');
+    impostaNascosto(pastiglia, selected !== 'appearance');
+    impostaNascosto(resetAppearance, selected !== 'appearance' || !options.resetAppearance);
     resetAppearance.textContent = tx('resetAppearance');
-    aggiungi.hidden = selected !== 'models';
+    impostaNascosto(aggiungi, selected !== 'models');
     const metadata = SETTINGS_SECTIONS[selected];
     h2.textContent = localText(metadata.title, options.language()); description.textContent = localText(metadata.description, options.language()); scope.textContent = localText(metadata.scope, options.language());
     /*
@@ -1034,13 +1047,13 @@ export function createSettingsView(screen: HTMLElement, options: SettingsViewOpt
      *   mockup non ha niente da mostrare e non c'è nessuna pastiglia con cui litigare. Nella
      *   stessa testata le due pastiglie erano l'una accanto all'altra, e il mockup ne ha una.
      */
-    scope.hidden = selected === 'appearance';
+    impostaNascosto(scope, selected === 'appearance');
     crumbNow.textContent = localText(metadata.title, options.language());
     /* L'eyebrow c'e' solo dove il mockup ce l'ha (Aspetto, Laboratorio): per le altre otto
        sezioni resta nascosto, invece di mostrare una parola inventata per simmetria. */
-    if (metadata.eyebrow) { eyebrow.textContent = localText(metadata.eyebrow, options.language()); eyebrow.hidden = false; }
-    else { eyebrow.textContent = ''; eyebrow.hidden = true; }
-    cercaTasto.hidden = searching; allineaSegmenti();
+    eyebrow.textContent = metadata.eyebrow ? localText(metadata.eyebrow, options.language()) : '';
+    impostaNascosto(eyebrow, !metadata.eyebrow);
+    impostaNascosto(cercaTasto, searching); allineaSegmenti();
     // ⛔ I controlli ospiti tornano a casa PRIMA di svuotare l'elenco: un nodo spostato dentro un `li` tolto sparirebbe con lui.
     restituisciOspiti();
     search!.setAttribute('aria-expanded', String(searching));
@@ -1147,7 +1160,7 @@ export function createSettingsView(screen: HTMLElement, options: SettingsViewOpt
   clear.addEventListener('click', () => { search.value = ''; render(); search.focus(); }, { signal });
   list.addEventListener('keydown', event => {
     const target = (event.target as Element).closest<HTMLButtonElement>('[data-settings-tab]'); if (!target) return;
-    const order = [...buttons.values()], i = order.indexOf(target);
+    const order = [...buttons.values(), ...(creazioni ? [creazioni.tab] : [])], i = order.indexOf(target);
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? order.length - 1 : event.key === 'ArrowDown' ? (i + 1) % order.length : event.key === 'ArrowUp' ? (i - 1 + order.length) % order.length : -1;
     if (next < 0) return; event.preventDefault(); order[next]!.focus(); choose(order[next]!.dataset.settingsTab as SettingsSection);
   }, { signal });
@@ -1157,8 +1170,9 @@ export function createSettingsView(screen: HTMLElement, options: SettingsViewOpt
   }, { signal });
   search.value = previousQuery; refresh();
   return {
-    select, refresh,
+    select, refresh, estensioneCreazioni,
     dispose: () => {
+      estensioneCreazioni();
       osservaTema.disconnect(); osservaFatti.disconnect(); controller.abort();
       /* ⛔ B3 (09/10/2026, review di «talos desktop») — la classe della modale la toglie il `close` delle due finestre, ma quegli
          ascoltatori muoiono con `controller.abort()`: smontata la vista con una finestra aperta, la radice restava

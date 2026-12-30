@@ -95,8 +95,9 @@ test('155 ROSSA→VERDE — in Accesso pieno nessuna carta per file di controllo
   const tutti = [...DI_CONTROLLO, ...DI_GIT, ...SEGRETI_DEL_PROGETTO];
   const esito = await giro(cartella, tutti, 'Full access');
   assert.equal(esito.livello, 'accesso-pieno');
-  assert.deepEqual(esito.carte.map((c) => c.azione?.percorso), ['.git/hooks/pre-commit', '.git/config'], 'carte solo per ganci e configurazione di git (7c)');
-  for (const p of tutti.filter((x) => !['.git/hooks/pre-commit', '.git/config'].includes(x))) assert.equal(esito.scritti.get(p), true, `${p} scritto`);
+  /* owner 20/12/2026: anche i ganci e la configurazione di git (7c) passano senza carta in Accesso pieno; al loro posto l'avviso con «Annulla» */
+  assert.deepEqual(esito.carte.map((c) => c.azione?.percorso), [], 'nessuna carta, nemmeno per ganci e configurazione di git');
+  for (const p of tutti) assert.equal(esito.scritti.get(p), true, `${p} scritto`);
 });
 
 for (const [permessiScelto, scrive] of [['On request', true], ['Workspace write', true], ['Read only', false], ['Research', false]]) {

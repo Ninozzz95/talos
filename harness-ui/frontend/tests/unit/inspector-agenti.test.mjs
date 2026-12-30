@@ -367,8 +367,24 @@ test('REV3-MADRE — revisione a blocco 3 (24/10/2026, S3 vecchio): la madre con
   assert.equal(statoDelPasso({ conclusa: false, inAttesaApprovazione: true }), 'waiting_human');
   /* AL CONTRARIO: zero carte aperte non è un'attesa */
   assert.notEqual(statoDelPasso({ conclusa: false, inAttesaApprovazione: 0 }), 'waiting_human');
-  /* e la finestra manda un sì/no, non il conto (app.js, la riga della madre) */
+  /* e la finestra manda un sì/no, non il conto (app.js, la riga della madre): si esegue ciò che c'è scritto lì, sulle carte a schermo */
   const { readFileSync } = await import('node:fs');
+  const { aspettaUnaDomanda } = await import('../../src/components/carte-aperte-durante-il-lavoro.js');
   const app = readFileSync(new URL('../../src/legacy/app.js', import.meta.url), 'utf8');
-  assert.match(app, /inAttesaApprovazione: state\.realSession\.approvazioniPendenti\.size > 0/u);
+  const righe = [...app.matchAll(/conclusa: !runRealeAttivo\(\), inAttesaApprovazione: ([^,]+?)(?= \/\*|,)/gu)];
+  assert.equal(righe.length, 1, 'la riga della madre è una');
+  const manda = new Function('state', 'aspettaUnaDomanda', `return ${righe[0][1]};`);
+  const aperta = { dataset: {} };
+  const superata = { dataset: { restaAperta: 'permesso' } }; // riga 316: TALOS ha letto un messaggio ed è andato avanti, la carta resta
+  for (const [nome, carte, attesa] of [
+    ['una carta aperta', [aperta], true],
+    ['due carte aperte: un sì, non il conto', [aperta, aperta], true],
+    ['una superata e una aperta', [superata, aperta], true],
+    ['nessuna carta', [], false],
+    ['solo una carta superata: TALOS lavora', [superata], false],
+  ]) {
+    const inAttesaApprovazione = manda({ realSession: { approvazioniPendenti: new Map(carte.map((c, i) => [`p${i}`, c])) } }, aspettaUnaDomanda);
+    assert.equal(inAttesaApprovazione, attesa, nome);
+    assert.equal(statoDelPasso({ conclusa: false, inAttesaApprovazione }) === 'waiting_human', attesa, nome);
+  }
 });

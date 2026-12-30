@@ -74,13 +74,13 @@ test('WF-AGENT-POLICY-ISOLATION: a step is read-only in the chosen folder, canno
   const { giri, registro, progetto } = banco(t, { conProgetto: true });
   const radice = registro.avviaLibero({ cartellaId: '0', consegna: 'radice', permessi: 'Full access' });
   assert.ok(radice.sessionId, JSON.stringify(radice));
-  // 6e197c699: Full access no longer moves the session to the disk root, it works in the chosen folder. The step below is still held to its own limits.
-  assert.equal(giri.giro(0).input.cartella, progetto, 'premise: the Full access root works in the chosen folder');
-  assert.notEqual(giri.giro(0).input.cartella, parse(progetto).root, 'never the disk root');
+  // 6e197c699 (19/12): Full access on an allowlisted project no longer widens the session to the disk root
+  assert.notEqual(progetto, parse(progetto).root);
+  assert.equal(giri.giro(0).input.cartella, progetto, 'premise: the Full access root works in its project, never the disk root');
   const passo = registro.avviaSessioneDiPasso({ legame: LEGAME, rootSessionId: radice.sessionId, consegna: 'Leggi note.md e riassumi.', titolo: 'Leggi le note' });
   assert.ok(passo.sessionId, JSON.stringify(passo));
   const ingresso = giri.giro(1).input;
-  assert.equal(ingresso.cartella, progetto, 'the step works in the CHOSEN folder, never the widened disk root');
+  assert.equal(ingresso.cartella, progetto, 'the step works in the CHOSEN folder, never the disk root');
   assert.equal(ingresso.permessi, 'Read only');
   assert.equal(ingresso.livelloAccesso, 'lettura');
   for (const nome of NEGATI) assert.ok(!ingresso.strumentiEstesi.includes(nome), `${nome} must not reach a step`);

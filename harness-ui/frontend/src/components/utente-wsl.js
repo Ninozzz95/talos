@@ -3,7 +3,7 @@
  *
  * Decisioni: «come gli altri, insieme» (dichiararlo sempre; usare l'utente normale della distro se c'è; un comando da root
  * che nessuno approva = una conferma per sessione, «ogni volta che nessuno è interpellato»), «esito e foglio della shell», interruttore «nel foglio, sotto la riga», «accesa» di
- * partenza. TALOS non crea utenti: se la distro non ne ha uno, il blocco dice il comando per crearlo.
+ * partenza. TALOS non crea utenti da solo: se la distro non ne ha uno, il blocco dà il comando e «Crea utente» (riga 9, 19/12/2026).
  *
  * Pura: riceve ciò che risponde `GET /api/v1/wsl` (`{ preferenze, wsl }`, vedi `preferenze-wsl-store.mjs` e `statoWsl` nel
  * kernel) e restituisce le frasi; chi disegna le mette con `textContent`. Un dato che manca non si inventa: senza WSL il
@@ -11,15 +11,16 @@
  */
 
 import { t, tn } from './lingua.js';
+import { comandoCreaUtente, nomeLinuxProposto } from './comando-utente-wsl.js';
 
-/** Il comando che crea un utente normale nella distro, da un terminale di Windows (Microsoft Learn, «Basic commands for WSL»). */
-export function comandoPerCreareUtente(distro) {
-  return `wsl -d ${distro} -u root adduser ${t('varie.wsl.user.placeholder')}`; // il segnaposto da sostituire si legge nella lingua della persona
+/** Il comando che crea un utente normale nella distro, da un terminale di Windows; riga 9 (owner 19/12/2026): col nome proposto, mai «<nome>». */
+export function comandoPerCreareUtente(distro, nomeWindows = null) {
+  return comandoCreaUtente(distro, nomeLinuxProposto(nomeWindows));
 }
 
 /**
  * @param {{preferenze?: {usaUtenteNormale?: boolean}, wsl?: object}|null} dati
- * @returns {{visibile: false} | {visibile: true, chi: string, dischi: string, nota: string, comando: string|null, acceso: boolean}}
+ * @returns {{visibile: false} | {visibile: true, chi: string, dischi: string, nota: string, comando: string|null, crea: {distro: string, nomeWindows: string|null}|null, acceso: boolean}}
  */
 export function testiUtenteWsl(dati) {
   const wsl = dati?.wsl;
@@ -47,16 +48,17 @@ export function testiUtenteWsl(dati) {
   if (wsl.root !== false) dischi += ` ${t('varie.wsl.disks.rootAsks')}`;
 
   let nota = t('varie.wsl.note.allSessions');
-  let comando = null;
+  let comando = null, crea = null;
   if (wsl.predefinitoRoot === false) {
     nota += ` ${t('varie.wsl.note.defaultNotRoot', { distro })}`;
   } else if (typeof wsl.utenteNormale === 'string' && wsl.utenteNormale) {
     nota += ` ${acceso ? t('varie.wsl.note.useUser', { user: wsl.utenteNormale }) : t('varie.wsl.note.offRoot', { user: wsl.utenteNormale })}`;
   } else if (wsl.predefinitoRoot === true) {
     nota += ` ${t('varie.wsl.note.noUser', { distro })}`;
-    comando = comandoPerCreareUtente(distro);
+    crea = { distro, nomeWindows: typeof dati?.utenteWindows === 'string' ? dati.utenteWindows : null };
+    comando = comandoPerCreareUtente(distro, crea.nomeWindows);
   }
-  return { visibile: true, chi, dischi, nota, comando, acceso };
+  return { visibile: true, chi, dischi, nota, comando, crea, acceso };
 }
 
 /*

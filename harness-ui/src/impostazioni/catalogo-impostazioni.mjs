@@ -11,8 +11,8 @@
  *   · `fonte` e `campo`: chi la legge e la scrive (gli adattatori stanno in `fonti-impostazioni.mjs`; il catalogo non li chiama);
  *   · `valori`: i valori che il MODELLO vede (parole inglesi stabili), con `interni` quando la fonte ne usa altri; oppure `tipo:'modello'`
  *     (un id di modello: qui solo la forma, il resto lo convalida la fonte, cioè la rotta che esiste già) o `tipo:'sino'`;
- *   · `gruppo`: 'sicurezza' | 'costo' | 'aggiornamenti' | null — decide la carta (D3, D4, D5, D7; la regola sta nel nucleo,
- *     `GRUPPI_CARTA_SEMPRE` in `kernel/impostazioni-app.mjs`);
+ *   · `gruppo`: 'sicurezza' | 'costo' | 'aggiornamenti' | null — decide la carta fuori dall'Accesso pieno (D3, D4, D5, D7; in Accesso
+ *     pieno nessuna, owner 20/12/2026; la regola sta nel nucleo, `kernel/impostazioni-app.mjs`);
  *   · `testo`: la CHIAVE del dizionario dell'interfaccia del campo che la persona vede (nelle Impostazioni o, per le voci della
  *     conversazione, nel foglio della sessione). Cura 1 del 01/11 sera (forma `FORMA-FASE-8-TRE-CURE-2026-11-01.md` §1): prima il
  *     catalogo aveva parole sue, e «Fonte della ricerca web» non era «Origine della ricerca web» delle Impostazioni. Il nome si risolve
@@ -78,6 +78,9 @@ export const CATALOGO_IMPOSTAZIONI = Object.freeze([
   /* Riga 238 (0.2.7): «Proponi i prossimi messaggi», sul server (`impostazione-seguiti.mjs`), spenta di serie. Gruppo COSTO (D4) come il modello
      dei riassunti: accesa costa UNA chiamata in più a giro, col modello della chat, quindi il modello non la accende mai senza la carta. */
   server('chat.followUps', 'chat', 'seguiti', 'acceso', { ...sino, gruppo: 'costo', testo: 'seguiti.settings.title' }),
+  /* Riga 316 (24/12/2026): «Messaggi mentre TALOS lavora», sul server (`impostazione-messaggi-durante-il-lavoro.mjs`). Nessun gruppo, come i
+     blocchi vivi: il telefono la cambia da solo, il modello solo con la carta (fuori dall'Accesso pieno). Vale anche per la coda già in attesa. */
+  server('chat.messageDuringRun', 'chat', 'messaggi', 'messageDuringRun', { tipo: 'scelta', valori: ['stepEnd', 'workEnd'], interni: { stepEnd: 'subito', workEnd: 'fine' }, testo: 'impostazioni.messageDuringRun.title' }),
   /* Aggiornamenti dell'app (D7: ammessi, carta SEMPRE). Vivono nel guscio: la finestra li applica col suo canale (`desktop/canale-aggiornamenti.mjs`) */
   finestra('updates.automatic', 'updates', 'aggiornamentiAutomatici', { ...sino, diSerie: true, gruppo: 'aggiornamenti', testo: 'varie.updates.card.autoLabel' }),
 
@@ -91,7 +94,7 @@ export const CATALOGO_IMPOSTAZIONI = Object.freeze([
     interni: { readOnly: 'Read only', research: 'Research', onRequest: 'On request', workspaceWrite: 'Workspace write', fullAccess: 'Full access' }, gruppo: 'sicurezza', testo: 'app.sheets.permissions.title' }),
   sessione('conversation.coordination', 'coordinazione', { ...sino, gruppo: 'sicurezza', testo: 'app.sheets.permissions.coordination' }),
   /* Decisioni 173, 189 e 196 (owner 04/11/2026; forma permessi 2 §5): la fiducia della cartella di questa conversazione, la seconda porta
-     della domanda e della voce della pillola. Gruppo sicurezza ⇒ carta sempre. Scrive la stessa fonte (`fiducia-cartelle.mjs`); «mai
+     della domanda e della voce della pillola. Gruppo sicurezza ⇒ carta, tranne in Accesso pieno (owner 20/12/2026). Scrive la stessa fonte (`fiducia-cartelle.mjs`); «mai
      chiesta» si legge null. Solo dove l'ospite passa la fonte (il server del PC): sul telefono la voce non c'è. È la fiducia della
      CARTELLA: quella dei singoli ganci, server e plugin resta fuori (CAT-02). */
   voce({ chiave: 'conversation.folderTrust', sezione: 'conversation', ambito: 'conversazione', dove: 'server', fonte: 'fiducia', campo: 'fidata',
@@ -111,13 +114,12 @@ export const CATALOGO_IMPOSTAZIONI = Object.freeze([
   server('context.summaryFallback', 'context', 'contesto', 'riservaDelRiassunto', { tipo: 'modello', nullo: true, ancheConversazione: true, gruppo: 'costo', testo: ['varie.compaction.card.modelLabel', 'varie.compaction.card.backupLabel'] /* forma §5: composto, la pagina non cambia */ }),
   server('models.localWindowFull', 'models', 'finestraLocale', 'scelta', { tipo: 'scelta', valori: ['enlarge', 'summarize', 'ask'], interni: { enlarge: 'allarga', summarize: 'riassumi', ask: 'chiedi' }, testo: 'varie.localWindow.card.title' }),
   /* 0.2.2 (SignPath, brief «rete spegnibile»): «Catalogo pubblico dei modelli» (`catalogo-pubblico.mjs`), in Impostazioni → Sicurezza e
-     privacy. Gruppo sicurezza ⇒ la carta c'è SEMPRE, anche in Accesso pieno: il modello non riapre da solo una richiesta che la persona ha
-     spento. Il valore di serie non sta qui (`CATALOGO_PUBBLICO_DI_SERIE`). */
+     privacy. Gruppo sicurezza ⇒ carta, tranne in Accesso pieno (owner 20/12/2026): lì il cambio si vede in chat con «Annulla». Il valore di serie non sta qui (`CATALOGO_PUBBLICO_DI_SERIE`). */
   server('models.publicCatalog', 'models', 'catalogoPubblico', 'acceso', { ...sino, gruppo: 'sicurezza', testo: 'modelli.publicCatalog.title' }),
   server('tools.defaultCommandShell', 'tools', 'comandi', 'doveDiSerie', { tipo: 'scelta', valori: ['auto', 'windows', 'wsl2'], interni: { auto: null }, testo: 'varie.commandsDefault.title' }),
   server('tools.wslNormalUser', 'tools', 'wsl', 'usaUtenteNormale', { ...sino, gruppo: 'sicurezza', testo: 'modello.permissions.useANormalUser' }),
-  /* Decisione 310 (06/11/2026), la seconda porta del computer use («Anteprima», spento di serie). Gruppo sicurezza ⇒ la carta c'è SEMPRE,
-     anche in accesso pieno: il modello non lo accende da solo. Vale dal giro dopo, senza riavviare (`src/computer-use/impostazione.mjs`). */
+  /* Decisione 310 (06/11/2026), la seconda porta del computer use («Anteprima», spento di serie). Gruppo sicurezza ⇒ carta,
+     tranne in Accesso pieno (owner 20/12/2026), dove il cambio si vede in chat con «Annulla». Vale dal giro dopo, senza riavviare (`src/computer-use/impostazione.mjs`). */
   server('tools.computerUse', 'tools', 'computerUse', 'acceso', { ...sino, gruppo: 'sicurezza', testo: 'computer.settings.title' }),
   /* CodeMode (decisione 265): «Unisci i passi in un piccolo programma», spenta di serie, vale dal giro dopo (`impostazione-codemode.mjs`). Nessun
      gruppo: dietro la carta dei permessi fuori dall'Accesso pieno; ogni chiamata dello script passa comunque dai suoi permessi. */

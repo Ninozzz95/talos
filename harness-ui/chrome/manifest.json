@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "TALOS",
+  "version": "0.1.0",
+  "minimum_chrome_version": "116",
+  "incognito": "not_allowed",
+  "permissions": ["nativeMessaging", "sidePanel", "tabs", "debugger", "storage"],
+  "action": { "default_title": "TALOS" },
+  "side_panel": { "default_path": "pannello.html" },
+  "background": { "service_worker": "worker.mjs", "type": "module" },
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
+  }
+}

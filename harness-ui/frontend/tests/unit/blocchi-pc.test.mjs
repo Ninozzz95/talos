@@ -48,7 +48,7 @@ test('BLOCCHI-PC-01 tabella: colonne, righe, celle numeriche a destra nella ling
   assert.equal(nodo.querySelector('input.talos-field__input'), null, 'filtrabile assente ⇒ nessun filtro');
   const righe = nodo.querySelectorAll('tbody tr');
   assert.equal(righe.length, 3);
-  assert.deepEqual(righe[0].children.map(testoDi), ['Gennaio', '1200,00\u00A0€'], 'italiano: il separatore delle migliaia da cinque cifre (CLDR)');
+  assert.deepEqual(righe[0].children.map(testoDi), ['Gennaio', '1.200,00'], 'italiano: un importo porta sempre il separatore delle migliaia, anche con quattro cifre');
   assert.deepEqual(righe[2].children.map(testoDi), ['Marzo', '—'], 'una cella che manca è un trattino');
   assert.ok(righe[1].children[1].classList.contains('num'));
 });
@@ -450,7 +450,7 @@ test('BLOCCHI-PC-19 le parole: ogni chiave blocchi.* usata nei sorgenti esiste i
   }
   impostaLingua('en');
   const { nodo } = monta(corpo('01-tabella'));
-  assert.deepEqual(nodo.querySelectorAll('tbody tr')[0].children.map(testoDi), ['Gennaio', '1,200.00\u00A0€'], 'i numeri seguono la lingua');
+  assert.deepEqual(nodo.querySelectorAll('tbody tr')[0].children.map(testoDi), ['Gennaio', '1,200.00'], 'i numeri seguono la lingua');
   assert.equal(voceDelMenu(nodo, 'copia').textContent, 'Copy');
   impostaLingua('it');
 });

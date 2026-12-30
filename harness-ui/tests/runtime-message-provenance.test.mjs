@@ -172,6 +172,8 @@ for (const name of ['prova', 'shell']) {
       const command = `"${process.execPath}" exit.mjs ${code}`;
       const { events } = await run(canonical, cartella, [[call('command', name, { comando: command })]], {
         firma, comandoProva: command, strumentiEstesi: ['shell'],
+        // 3032f7f4b (16/12): `node -e "process.exit(N)"` asks a card in every permission; the person says yes, and a «nega» still wins
+        chiediApprovazioneFn: async () => true,
         permessiPerAttrezzo: denied ? { [name]: 'nega' } : {},
       });
       const receipt = events.find(e => e.tipo === 'ricevuta').ricevuta;

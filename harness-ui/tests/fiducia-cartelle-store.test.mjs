@@ -45,6 +45,35 @@ test('Windows: maiuscole e barre finali non fanno una cartella diversa', async (
   assert.equal(s.stato('C:\\Users\\Nino\\Progetto2'), null, 'un nome che comincia uguale non è una sottocartella')
 })
 
+test('Windows: the admin share of this PC is the disk itself; another server or a plain share is not (22/12/2026)', async () => {
+  const nuova = () => creaFiduciaCartelle({ file: join(cartellaProva(), 'f.json'), piattaforma: 'win32', avvisa: silenzio, percorsoVeroFn: (c) => c })
+  const s = nuova()
+  await s.imposta('C:\\lavoro\\x', false)
+  for (const stessa of ['\\\\localhost\\C$\\lavoro\\x', '\\\\127.0.0.1\\c$\\lavoro\\x\\dentro', '\\\\?\\UNC\\localhost\\C$\\lavoro\\x', '//LOCALHOST/C$/lavoro/x']) assert.equal(s.stato(stessa), false, stessa)
+  for (const altra of ['\\\\server\\C$\\lavoro\\x', '\\\\localhost\\condivisa\\lavoro\\x', '\\\\localhost\\D$\\lavoro\\x', '\\\\localhost.esempio\\C$\\lavoro\\x']) assert.equal(s.stato(altra), null, altra)
+  const t = nuova()
+  await t.imposta('\\\\localhost\\C$\\lavoro\\x', true)
+  assert.equal(t.stato('C:\\lavoro\\x'), true, 'the other way round')
+  await assert.rejects(t.imposta('\\\\localhost\\C$', true), { code: 'FOLDER_TRUST_TOO_WIDE' })
+})
+
+test('two forms of one folder in the file with «no» and «yes»: the «no» wins in every order (22/12/2026)', async () => {
+  const forme = ['C:\\lavoro\\x', '\\\\localhost\\C$\\lavoro\\x', 'c:\\LAVORO\\x\\']
+  const apri = (file) => creaFiduciaCartelle({ file, piattaforma: 'win32', avvisa: silenzio, percorsoVeroFn: (c) => c })
+  for (const risposte of [[false, true], [true, false], [true, false, true], [false, true, true], [true, true, false]]) {
+    const file = join(cartellaProva(), 'f.json')
+    writeFileSync(file, JSON.stringify({ schema: 'talos.folder-trust.v1', cartelle: Object.fromEntries(risposte.map((r, i) => [forme[i], r])) }))
+    const s = apri(file)
+    for (const forma of forme) assert.equal(s.stato(forma), false, `${risposte} ${forma}`)
+    assert.equal(s.elenco().length, 1)
+    /* an answer on another folder writes the file again: the «no» stays; a new answer on this one still counts */
+    await s.imposta('C:\\lavoro\\altra', true)
+    assert.equal(apri(file).stato(forme[0]), false, `${risposte} written again`)
+    await s.imposta(forme[0], true)
+    for (const forma of forme) assert.equal(apri(file).stato(forma), true, forma)
+  }
+})
+
 test('valori fuori dai tre stati rifiutati; un file illeggibile vale «non fidata» (come l\'errore della fonte nel registro) e si riscrive', async () => {
   const dati = cartellaProva()
   const file = join(dati, 'f.json')

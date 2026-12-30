@@ -2,7 +2,8 @@
 
 This page covers the three TALOS products: the desktop app for Windows, the command-line app (CLI) and the Android app.
 Each section names the version it describes. What it says comes from the source code of that version; the desktop public model
-list was also measured on the network, while the update checks are described from the code.
+list was also measured on the network, while the update checks are described from the code and not yet measured on the
+installed app.
 
 None of the three products has a TALOS account, analytics, crash reporting or a server of its own that receives your data.
 
@@ -10,7 +11,28 @@ In all three products, any request over the internet shows your device's IP addr
 own privacy policy applies. What a model provider or another service does with what it receives, including how long it keeps it
 and whether it uses it for training, is governed by that provider's terms; TALOS cannot control it.
 
-## TALOS Desktop 0.2.9
+## TALOS Desktop 0.2.10
+
+### What changed for privacy in 0.2.10
+
+- **A conversation on your ChatGPT plan keeps your OpenAI API key out.** While it runs on the plan, TALOS does not use the
+  key for its agents and does not ask OpenAI for the model list with it, in workflow drafts too. If you choose the key
+  yourself, it is used as before.
+- **Secrets in tool results are hidden on the computer too.** Tokens, passwords and private keys are covered in the chat, in
+  the agent terminal and in the Processes page, as on the phone. Download, export and copying the transcript keep the full text.
+- **Doctor no longer keeps credentials from git errors.** A password, a token or a user name that git or gh wrote in an error
+  message is left out; the rest of the message stays. A refused push says why without the address or anything that looks
+  like a key or a password.
+- **Connected devices cannot open access by themselves.** Pairing a device, turning on remote control, and opening or
+  unblocking a folder for a device can be allowed only on the computer, at every access level.
+- **Built-in browser pages stay while you are away.** Minimizing or covering the window no longer closes the page, so your
+  sign-in stays: a page you clicked or typed in is kept for 60 minutes without use, any other for 10. If a separate space for
+  the session cannot be created, the page is not opened.
+- **A new connection that drops is not sent twice.** When a new connection to a provider drops before any answer, TALOS does
+  not send the same request again on its own. It can still try again in other cases, for example when the connection had
+  already been used or when the provider does not start answering in time.
+- **Remote connectors (new).** You can add a connector by its address. After you trust it, TALOS itself connects to that address
+  when you send a message in that project (see "What TALOS sends because you chose it").
 
 ### What changed for privacy in 0.2.9
 
@@ -35,7 +57,8 @@ and whether it uses it for training, is governed by that provider's terms; TALOS
 
 - **No TALOS account, no telemetry.** TALOS has no analytics, no crash reporting and no server of its own that receives your data.
 - **Your work stays on your computer:** chats, sessions, projects, notes, settings and downloaded models.
-- **TALOS goes online on its own only in the cases in the table below**, with what each one sends and how to turn it off. The public model list is **off by default**: it starts only after you pick
+- **TALOS goes online on its own only in the cases in the table below**, with what each one sends and how to turn it off, and to
+  open early the connection to the provider of the cloud model you picked (described under the table). The public model list is **off by default**: it starts only after you pick
   an OpenRouter model, add an OpenRouter key or turn it on; only the administrator setting described below keeps it off even then.
 - **Everything else goes online because you chose it:** a cloud model, a web search, a model download, voice input, remote control,
   a link you open.
@@ -53,6 +76,9 @@ and whether it uses it for training, is governed by that provider's terms; TALOS
 An administrator can turn off every row above with one variable, `TALOS_OFFLINE=1`: it works as both
 variables of the last column together, and it also stops the context-window row. In the names of these variables, *aggiornamenti* is Italian for "updates" and *catalogo
 pubblico* for "public catalogue".
+
+When you open a chat with a cloud model whose key you set, TALOS opens the connection to that provider before your first message,
+with an empty `OPTIONS /` request: no key and no chat content.
 
 The spell checker of the built-in browser engine is off in every TALOS window, so it downloads no spell-check dictionaries from Google.
 
@@ -96,23 +122,26 @@ The spell checker of the built-in browser engine is off in every TALOS window, s
   long task that ended), at most once every 10 seconds per phone.
 - **TALOS Cyber.** When you turn on the cyber features and install the TALOS-Kali environment, TALOS downloads the official Kali Linux
   WSL image and its checksum list from `kali.download`, over HTTPS only, and checks the image against a hash fixed in this version.
-- **Voice input.** When you dictate, the app uses the speech recognition of its built-in browser engine (the Web Speech API). In
-  Chromium-based engines, like the one inside the app, this recognition runs on a Google server, so your voice may be sent to Google
-  under Google's own terms.
+- **Voice input.** Dictation does not work yet on the PC. Pressing the microphone button can still start the speech recognition of
+  the app's built-in browser engine (the Web Speech API). In Chromium-based engines, like the one inside the app, this recognition
+  runs on a Google server, so your voice may be sent to Google under Google's own terms. TALOS shows no question of its own before
+  the microphone starts.
 - **Claude subscription** (in versions that have it, off by default). When it is turned on, TALOS starts the Claude Code program
   (`claude`) that you installed and signed in to yourself, and your requests go through it. That program talks to Anthropic under
   Anthropic's own terms and privacy policy. TALOS starts it with `DISABLE_TELEMETRY=1` and `DISABLE_ERROR_REPORTING=1`, which
   tell it not to send usage data or error reports. If you set either variable yourself, your value is passed on unchanged: your
   choice always wins. Anything else it sends on its own is covered by Anthropic's terms.
 - **Chrome extension** (off by default; it works only when the environment variable `TALOS_ESTENSIONE_CHROME=1` is set,
-  *estensione* being Italian for "extension"; the extension itself is published with the next version). When it is on and
+  *estensione* being Italian for "extension"; the extension's source is published with this version). When it is on and
   you share a Chrome tab with TALOS, the model receives the tab's address and a list of the page's elements from its
   accessibility tree (their names and roles), like any other tool result: with a cloud model, they go to its provider.
 - **Report a problem** and links in the chat open your own browser. TALOS itself sends nothing; you decide whether to submit.
 - **Signing in with ChatGPT.** The sign-in sends OpenAI (`auth.openai.com`) a random id made for this installation.
-- **MCP servers and connectors you add** run as their own programs. What the model sends them, and what they do with it, goes to
-  the services they talk to, under their own terms. A server started with `npx` may first download its package from the npm
-  registry.
+- **MCP servers and connectors you add.** A local server runs as its own program. What the model sends it, and what it does with
+  it, goes to the services it talks to, under their own terms. A server started with `npx` may first download its package from the
+  npm registry. For a remote connector, one you add by its address, TALOS itself connects to that address, only after you trust
+  the connector: it does so when you send a message in that project, even if the model does not use the connector. The service
+  at that address sees your IP address and receives what the model sends it, under its own terms.
 
 ### What the model provider receives
 
@@ -233,7 +262,8 @@ A local model sends none of this to a provider, unless it hands a task to a clou
 ### What changed for privacy in 0.1.54
 
 - **The Code workspace runs on the core of TALOS Desktop 0.2.9** (0.1.53 ran on the core of 0.2.6). The desktop rows that
-  apply to the Code workspace, listed after the table below, are the ones of the TALOS Desktop 0.2.9 section.
+  apply to the Code workspace, listed after the table below, are the ones of the TALOS Desktop section above as of 0.2.9
+  (what changed in 0.2.10 is not in 0.1.54).
 - **Artifacts can no longer open WebRTC connections.** The artifact window already blocked network requests; with Android
   System WebView 152 or later it now also blocks connections to a STUN or TURN server chosen by the page. On an older WebView,
   or when its version cannot be read, the window does not open the artifact.

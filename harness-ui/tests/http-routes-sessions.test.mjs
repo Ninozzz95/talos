@@ -405,10 +405,12 @@ function registroFinto() {
       return { ok: true, figli: [{ sessionId: 'figlio-finto', task: 'un compito delegato', conclusa: true, esitoDelega: 'concluso', avviataAlle: '2026-08-28T10:00:00.000Z' }] };
     },
     ultimaFiduciaHook: null,
-    async fidaHook(sessionId, hookId) {
-      this.ultimaFiduciaHook = { sessionId, hookId };
+    async fidaHook(sessionId, hookId, { impronta } = {}) {
+      this.ultimaFiduciaHook = { sessionId, hookId, impronta };
       if (!sessioni.has(sessionId)) return { erroreAvvio: 'Sessione non trovata', code: 'NOT_FOUND' };
       if (hookId === 'hook-inesistente') return { erroreAvvio: `Hook "${hookId}" non trovato in .harness-ui-hooks.json`, code: 'NOT_FOUND' };
+      if (hookId === 'hook-cambiato') return { erroreAvvio: 'This hook changed after it was shown', code: 'HOOK_CHANGED' };
+      if (hookId.startsWith('TRUST_')) throw Object.assign(new Error('thrown by fiducia-per-progetto.mjs'), { code: hookId });
       if (hookId === 'hook-file-rotto') return { erroreAvvio: '.harness-ui-hooks.json non è un JSON valido', code: 'HOOK_INVALID' };
       return { ok: true };
     },
@@ -540,8 +542,8 @@ function registroFinto() {
       return { ok: true };
     },
     ultimaFiduciaServerMcp: null,
-    async fidaServerMcp(sessionId, serverId) {
-      this.ultimaFiduciaServerMcp = { sessionId, serverId };
+    async fidaServerMcp(sessionId, serverId, { impronta } = {}) {
+      this.ultimaFiduciaServerMcp = { sessionId, serverId, impronta };
       if (!sessioni.has(sessionId)) return { erroreAvvio: 'Sessione non trovata', code: 'NOT_FOUND' };
       if (serverId === 'server-inesistente') return { erroreAvvio: `Server MCP "${serverId}" non trovato in .harness-ui-mcp.json`, code: 'NOT_FOUND' };
       if (serverId === 'server-file-rotto') return { erroreAvvio: '.harness-ui-mcp.json non è un JSON valido', code: 'MCP_INVALID' };
@@ -558,10 +560,11 @@ function registroFinto() {
       return { ok: true, plugin: [{ id: 'esempio', nome: 'esempio', descrizione: 'un plugin di prova', hooks: [], tools: [{ nome: 'conta_righe', descrizione: 'conta', parametri: {}, comando: 'echo 3' }], fidato: false, avvisi: [] }], errore: null };
     },
     ultimaFiduciaPlugin: null,
-    async fidaPlugin(sessionId, pluginId) {
-      this.ultimaFiduciaPlugin = { sessionId, pluginId };
+    async fidaPlugin(sessionId, pluginId, { impronta } = {}) {
+      this.ultimaFiduciaPlugin = { sessionId, pluginId, impronta };
       if (!sessioni.has(sessionId)) return { erroreAvvio: 'Sessione non trovata', code: 'NOT_FOUND' };
       if (pluginId === 'plugin-inesistente') return { erroreAvvio: `Plugin "${pluginId}" non trovato in .harness-ui-plugins/`, code: 'NOT_FOUND' };
+      if (pluginId === 'plugin-cambiato') return { erroreAvvio: 'This plugin changed after it was shown', code: 'PLUGIN_CHANGED' };
       if (pluginId === 'plugin-file-rotto') return { erroreAvvio: '.harness-ui-plugins/esempio/plugin.json non è un JSON valido', code: 'PLUGIN_INVALID' };
       return { ok: true };
     },
@@ -718,7 +721,7 @@ test('POST /api/v1/sessions con client:\'mobile\' passa {mobile:true} a sessionR
     body: JSON.stringify({ taskId: 'sconto-a-scaglioni', client: 'mobile' }),
   });
   assert.equal(risposta.status, 200);
-  assert.deepEqual(sessionRegistry.ultimeOpzioniAvvio, { modelloScelto: null, modelloPlannerScelto: null, reasoningScelto: null, fasciaVeloceScelta: false, mobile: true, permessiScelto: null, permessiPerAttrezzoScelto: null, modalitaOperativaScelta: null });
+  assert.deepEqual(sessionRegistry.ultimeOpzioniAvvio, { modelloScelto: null, modelloPlannerScelto: null, reasoningScelto: null, fasciaVeloceScelta: false, mobile: true, permessiScelto: null, permessiPerAttrezzoScelto: null, modalitaOperativaScelta: null, dispositivoDelGiro: null });
 });
 
 test('⛔ AL CONTRARIO: client:\'desktop\' ESPLICITO e client ASSENTE producono entrambi {mobile:false} — nessuna differenza di comportamento', async (t) => {
@@ -728,13 +731,13 @@ test('⛔ AL CONTRARIO: client:\'desktop\' ESPLICITO e client ASSENTE producono 
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ taskId: 'sconto-a-scaglioni', client: 'desktop' }),
   });
-  assert.deepEqual(sessionRegistry.ultimeOpzioniAvvio, { modelloScelto: null, modelloPlannerScelto: null, reasoningScelto: null, fasciaVeloceScelta: false, mobile: false, permessiScelto: null, permessiPerAttrezzoScelto: null, modalitaOperativaScelta: null });
+  assert.deepEqual(sessionRegistry.ultimeOpzioniAvvio, { modelloScelto: null, modelloPlannerScelto: null, reasoningScelto: null, fasciaVeloceScelta: false, mobile: false, permessiScelto: null, permessiPerAttrezzoScelto: null, modalitaOperativaScelta: null, dispositivoDelGiro: null });
 
   await fetch(`${base}/api/v1/sessions`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ taskId: 'sconto-a-scaglioni' }),
   });
-  assert.deepEqual(sessionRegistry.ultimeOpzioniAvvio, { modelloScelto: null, modelloPlannerScelto: null, reasoningScelto: null, fasciaVeloceScelta: false, mobile: false, permessiScelto: null, permessiPerAttrezzoScelto: null, modalitaOperativaScelta: null });
+  assert.deepEqual(sessionRegistry.ultimeOpzioniAvvio, { modelloScelto: null, modelloPlannerScelto: null, reasoningScelto: null, fasciaVeloceScelta: false, mobile: false, permessiScelto: null, permessiPerAttrezzoScelto: null, modalitaOperativaScelta: null, dispositivoDelGiro: null });
 });
 
 /*
@@ -1183,19 +1186,40 @@ test('E1 HTTP-STRUMENTO-01: POST .../approve with scope «strumento» reaches th
  * http-app.mjs sopra questa rotta per il perché (fail-closed, stesso
  * principio dei CLI concorrenti).
  */
-test('⭐⭐⭐ POST /api/v1/sessions/:id/hooks/:hookId/trust raggiunge sessionRegistry.fidaHook con id decodificati', async (t) => {
+const SI_MOSTRATO = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ impronta: 'a'.repeat(64) }) }; // the yes carries the fingerprint shown
+test('⭐⭐⭐ POST /api/v1/sessions/:id/hooks/:hookId/trust raggiunge sessionRegistry.fidaHook con id decodificati e l\'impronta mostrata', async (t) => {
   const { base, sessionRegistry } = await listen(t);
   const { sessionId } = sessionRegistry.avvia('sconto-a-scaglioni');
-  const risposta = await fetch(`${base}/api/v1/sessions/${sessionId}/hooks/${encodeURIComponent('audit hook')}/trust`, {
-    method: 'POST',
-  });
+  const risposta = await fetch(`${base}/api/v1/sessions/${sessionId}/hooks/${encodeURIComponent('audit hook')}/trust`, SI_MOSTRATO);
   assert.equal(risposta.status, 200);
-  assert.deepEqual(sessionRegistry.ultimaFiduciaHook, { sessionId, hookId: 'audit hook' });
+  assert.deepEqual(sessionRegistry.ultimaFiduciaHook, { sessionId, hookId: 'audit hook', impronta: 'a'.repeat(64) });
+});
+
+test('an extension that changed between the card and the click: 409 with a clear sentence, for hooks and plugins', async (t) => {
+  const { base, sessionRegistry } = await listen(t);
+  const { sessionId } = sessionRegistry.avvia('sconto-a-scaglioni');
+  for (const [strada, code, message] of [['hooks/hook-cambiato', 'HOOK_CHANGED', 'Hook changed after it was shown'], ['plugins/plugin-cambiato', 'PLUGIN_CHANGED', 'Plugin changed after it was shown']]) {
+    const risposta = await fetch(`${base}/api/v1/sessions/${sessionId}/${strada}/trust`, SI_MOSTRATO);
+    assert.equal(risposta.status, 409, strada);
+    const { error } = await risposta.json();
+    assert.deepEqual([error.code, error.message], [code, message]);
+  }
+});
+
+test('row 133: a yes that could not be saved: 409 with a sentence that says what to do, never the generic 500', async (t) => {
+  const { base, sessionRegistry } = await listen(t);
+  const { sessionId } = sessionRegistry.avvia('sconto-a-scaglioni');
+  for (const [code, message] of [['TRUST_PROJECT_UNRESOLVED', 'The project folder cannot be resolved: check that it still exists and try again'],
+    ['TRUST_FILE_UNAVAILABLE', 'The file with your approvals cannot be opened right now: close any program using it and try again']]) {
+    const risposta = await fetch(`${base}/api/v1/sessions/${sessionId}/hooks/${code}/trust`, SI_MOSTRATO);
+    const { error } = await risposta.json();
+    assert.deepEqual([risposta.status, error.code, error.message], [409, code, message]);
+  }
 });
 
 test('⛔ AL CONTRARIO — .../trust su una sessione inesistente: 404 NOT_FOUND', async (t) => {
   const { base } = await listen(t);
-  const risposta = await fetch(`${base}/api/v1/sessions/mai-esistita/hooks/audit/trust`, { method: 'POST' });
+  const risposta = await fetch(`${base}/api/v1/sessions/mai-esistita/hooks/audit/trust`, SI_MOSTRATO);
   assert.equal(risposta.status, 404);
   assert.equal((await risposta.json()).error.code, 'NOT_FOUND');
 });
@@ -1203,7 +1227,7 @@ test('⛔ AL CONTRARIO — .../trust su una sessione inesistente: 404 NOT_FOUND'
 test('⛔⛔ AL CONTRARIO — .../trust su un hookId che non esiste in hooks.json: 404 NOT_FOUND, mai un {ok:true} bugiardo', async (t) => {
   const { base, sessionRegistry } = await listen(t);
   const { sessionId } = sessionRegistry.avvia('sconto-a-scaglioni');
-  const risposta = await fetch(`${base}/api/v1/sessions/${sessionId}/hooks/hook-inesistente/trust`, { method: 'POST' });
+  const risposta = await fetch(`${base}/api/v1/sessions/${sessionId}/hooks/hook-inesistente/trust`, SI_MOSTRATO);
   assert.equal(risposta.status, 404);
   assert.equal((await risposta.json()).error.code, 'NOT_FOUND');
 });
@@ -1211,7 +1235,7 @@ test('⛔⛔ AL CONTRARIO — .../trust su un hookId che non esiste in hooks.jso
 test('⛔⛔⛔ AL CONTRARIO — .../trust con hooks.json malformato: 422 HOOK_INVALID, mai fidato per errore', async (t) => {
   const { base, sessionRegistry } = await listen(t);
   const { sessionId } = sessionRegistry.avvia('sconto-a-scaglioni');
-  const risposta = await fetch(`${base}/api/v1/sessions/${sessionId}/hooks/hook-file-rotto/trust`, { method: 'POST' });
+  const risposta = await fetch(`${base}/api/v1/sessions/${sessionId}/hooks/hook-file-rotto/trust`, SI_MOSTRATO);
   assert.equal(risposta.status, 422);
   assert.equal((await risposta.json()).error.code, 'HOOK_INVALID');
 });
@@ -1228,19 +1252,18 @@ test('⛔ AL CONTRARIO — GET .../trust (metodo sbagliato) non raggiunge mai fi
  * ⭐⭐⭐ 29/8 — POST .../mcp/:serverId/trust, FASE E. Stesso ruolo esatto
  * della rotta hooks/trust appena sopra, per i server MCP.
  */
+/* R5 (22/12/2026): the yes carries the hash that was shown. */
 test('⭐⭐⭐ POST /api/v1/sessions/:id/mcp/:serverId/trust raggiunge sessionRegistry.fidaServerMcp con id decodificati', async (t) => {
   const { base, sessionRegistry } = await listen(t);
   const { sessionId } = sessionRegistry.avvia('sconto-a-scaglioni');
-  const risposta = await fetch(`${base}/api/v1/sessions/${sessionId}/mcp/${encodeURIComponent('filesystem server')}/trust`, {
-    method: 'POST',
-  });
+  const risposta = await fetch(`${base}/api/v1/sessions/${sessionId}/mcp/${encodeURIComponent('filesystem server')}/trust`, SI_MOSTRATO);
   assert.equal(risposta.status, 200);
-  assert.deepEqual(sessionRegistry.ultimaFiduciaServerMcp, { sessionId, serverId: 'filesystem server' });
+  assert.deepEqual(sessionRegistry.ultimaFiduciaServerMcp, { sessionId, serverId: 'filesystem server', impronta: 'a'.repeat(64) });
 });
 
 test('⛔ AL CONTRARIO — .../mcp/.../trust su una sessione inesistente: 404 NOT_FOUND', async (t) => {
   const { base } = await listen(t);
-  const risposta = await fetch(`${base}/api/v1/sessions/mai-esistita/mcp/filesystem/trust`, { method: 'POST' });
+  const risposta = await fetch(`${base}/api/v1/sessions/mai-esistita/mcp/filesystem/trust`, SI_MOSTRATO);
   assert.equal(risposta.status, 404);
   assert.equal((await risposta.json()).error.code, 'NOT_FOUND');
 });
@@ -1248,7 +1271,7 @@ test('⛔ AL CONTRARIO — .../mcp/.../trust su una sessione inesistente: 404 NO
 test('⛔⛔ AL CONTRARIO — .../mcp/.../trust su un serverId che non esiste in .harness-ui-mcp.json: 404 NOT_FOUND, mai un {ok:true} bugiardo', async (t) => {
   const { base, sessionRegistry } = await listen(t);
   const { sessionId } = sessionRegistry.avvia('sconto-a-scaglioni');
-  const risposta = await fetch(`${base}/api/v1/sessions/${sessionId}/mcp/server-inesistente/trust`, { method: 'POST' });
+  const risposta = await fetch(`${base}/api/v1/sessions/${sessionId}/mcp/server-inesistente/trust`, SI_MOSTRATO);
   assert.equal(risposta.status, 404);
   assert.equal((await risposta.json()).error.code, 'NOT_FOUND');
 });
@@ -1256,7 +1279,7 @@ test('⛔⛔ AL CONTRARIO — .../mcp/.../trust su un serverId che non esiste in
 test('⛔⛔⛔ AL CONTRARIO — .../mcp/.../trust con .harness-ui-mcp.json malformato: 422 MCP_INVALID, mai fidato per errore', async (t) => {
   const { base, sessionRegistry } = await listen(t);
   const { sessionId } = sessionRegistry.avvia('sconto-a-scaglioni');
-  const risposta = await fetch(`${base}/api/v1/sessions/${sessionId}/mcp/server-file-rotto/trust`, { method: 'POST' });
+  const risposta = await fetch(`${base}/api/v1/sessions/${sessionId}/mcp/server-file-rotto/trust`, SI_MOSTRATO);
   assert.equal(risposta.status, 422);
   assert.equal((await risposta.json()).error.code, 'MCP_INVALID');
 });
@@ -1276,16 +1299,14 @@ test('⛔ AL CONTRARIO — GET .../mcp/.../trust (metodo sbagliato) non raggiung
 test('⭐⭐⭐ POST /api/v1/sessions/:id/plugins/:pluginId/trust raggiunge sessionRegistry.fidaPlugin con id decodificati', async (t) => {
   const { base, sessionRegistry } = await listen(t);
   const { sessionId } = sessionRegistry.avvia('sconto-a-scaglioni');
-  const risposta = await fetch(`${base}/api/v1/sessions/${sessionId}/plugins/${encodeURIComponent('esempio plugin')}/trust`, {
-    method: 'POST',
-  });
+  const risposta = await fetch(`${base}/api/v1/sessions/${sessionId}/plugins/${encodeURIComponent('esempio plugin')}/trust`, SI_MOSTRATO);
   assert.equal(risposta.status, 200);
-  assert.deepEqual(sessionRegistry.ultimaFiduciaPlugin, { sessionId, pluginId: 'esempio plugin' });
+  assert.deepEqual(sessionRegistry.ultimaFiduciaPlugin, { sessionId, pluginId: 'esempio plugin', impronta: 'a'.repeat(64) });
 });
 
 test('⛔ AL CONTRARIO — .../plugins/.../trust su una sessione inesistente: 404 NOT_FOUND', async (t) => {
   const { base } = await listen(t);
-  const risposta = await fetch(`${base}/api/v1/sessions/mai-esistita/plugins/esempio/trust`, { method: 'POST' });
+  const risposta = await fetch(`${base}/api/v1/sessions/mai-esistita/plugins/esempio/trust`, SI_MOSTRATO);
   assert.equal(risposta.status, 404);
   assert.equal((await risposta.json()).error.code, 'NOT_FOUND');
 });
@@ -1293,7 +1314,7 @@ test('⛔ AL CONTRARIO — .../plugins/.../trust su una sessione inesistente: 40
 test('⛔⛔ AL CONTRARIO — .../plugins/.../trust su un pluginId che non esiste in .harness-ui-plugins/: 404 NOT_FOUND, mai un {ok:true} bugiardo', async (t) => {
   const { base, sessionRegistry } = await listen(t);
   const { sessionId } = sessionRegistry.avvia('sconto-a-scaglioni');
-  const risposta = await fetch(`${base}/api/v1/sessions/${sessionId}/plugins/plugin-inesistente/trust`, { method: 'POST' });
+  const risposta = await fetch(`${base}/api/v1/sessions/${sessionId}/plugins/plugin-inesistente/trust`, SI_MOSTRATO);
   assert.equal(risposta.status, 404);
   assert.equal((await risposta.json()).error.code, 'NOT_FOUND');
 });
@@ -1301,7 +1322,7 @@ test('⛔⛔ AL CONTRARIO — .../plugins/.../trust su un pluginId che non esist
 test('⛔⛔⛔ AL CONTRARIO — .../plugins/.../trust con plugin.json malformato: 422 PLUGIN_INVALID, mai fidato per errore', async (t) => {
   const { base, sessionRegistry } = await listen(t);
   const { sessionId } = sessionRegistry.avvia('sconto-a-scaglioni');
-  const risposta = await fetch(`${base}/api/v1/sessions/${sessionId}/plugins/plugin-file-rotto/trust`, { method: 'POST' });
+  const risposta = await fetch(`${base}/api/v1/sessions/${sessionId}/plugins/plugin-file-rotto/trust`, SI_MOSTRATO);
   assert.equal(risposta.status, 422);
   assert.equal((await risposta.json()).error.code, 'PLUGIN_INVALID');
 });
@@ -3029,8 +3050,12 @@ test('⭐⭐ POST .../queue/invia a giro vivo reindirizza col messaggio; ⛔ un 
   assert.equal(risposta.status, 200);
   const corpo = await risposta.json();
   assert.equal(corpo.data.modo, 'reindirizzato');
-  assert.deepEqual(corpo.data.coda.voci, []);
-  assert.equal((await postJson(indirizzo, { id: voce.id })).status, 404, 'lo stesso messaggio non si invia due volte');
+  // Riga 316, N1c: il giro continua, e la voce resta a vista come urgente finché il nucleo non la legge.
+  assert.deepEqual(corpo.data.coda.voci.map((v) => [v.id, v.testo, v.urgente]), [[voce.id, 'cambia strada', true]]);
+  const seconda = await postJson(indirizzo, { id: voce.id });
+  assert.equal(seconda.status, 200, 'un doppio clic non è un errore');
+  assert.deepEqual((await seconda.json()).data.coda.voci.map((v) => v.id), [voce.id], 'e lo stesso messaggio non si invia due volte');
+  assert.equal((await postJson(indirizzo, { id: 'mai-vista' })).status, 404);
 });
 
 test('⭐⭐ GET .../events: chi apre la sessione DOPO riceve la coda subito dopo la storia — anche da un’altra finestra', async (t) => {

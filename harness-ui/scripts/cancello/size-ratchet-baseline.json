@@ -5,11 +5,17 @@
   "generated": {
     "cli/src/report/forme-di-segreto.mjs": "copy of harness-ui/src/forme-di-segreto.mjs written by harness-ui/scripts/genera-copie-segnalazione.mjs; the source is measured",
     "cli/src/report/segnalazione-comune.mjs": "copy of harness-ui/src/segnalazione-comune.mjs written by harness-ui/scripts/genera-copie-segnalazione.mjs; the source is measured",
+    "cli/src/report/segreti-viste.mjs": "copy of harness-ui/src/segreti-viste.mjs written by harness-ui/scripts/genera-copie-segnalazione.mjs; the source is measured",
     "harness-ui/frontend/src/condivisi/forme-di-segreto.mjs": "copy of harness-ui/src/forme-di-segreto.mjs written by harness-ui/scripts/genera-copie-segnalazione.mjs; the source is measured",
+    "harness-ui/frontend/src/condivisi/percorsi-segreti.mjs": "copy of harness-ui/src/percorsi-segreti.mjs written by harness-ui/scripts/genera-copie-segnalazione.mjs; the source is measured",
+    "harness-ui/frontend/src/condivisi/risultato-per-lo-schermo.mjs": "copy of harness-ui/src/risultato-per-lo-schermo.mjs written by harness-ui/scripts/genera-copie-segnalazione.mjs; the source is measured",
+    "harness-ui/frontend/src/condivisi/segreti-viste.mjs": "copy of harness-ui/src/segreti-viste.mjs written by harness-ui/scripts/genera-copie-segnalazione.mjs; the source is measured",
     "harness-ui/frontend/src/condivisi/sfondo-per-lo-schermo.mjs": "copy of harness-ui/src/sfondo-per-lo-schermo.mjs written by harness-ui/scripts/genera-copie-segnalazione.mjs; the source is measured",
+    "harness-ui/frontend/src/condivisi/volo-del-cursore.mjs": "copy of harness-ui/src/computer-use/volo-del-cursore.mjs written by harness-ui/scripts/genera-copie-segnalazione.mjs; the source is measured",
     "mobile/src/lib/documents/pdfFonts.ts": "base64 Roboto subset written by mobile/scripts/build-pdf-fonts.mjs; data, no code",
     "mobile/src/lib/report/forme-di-segreto.mjs": "copy of harness-ui/src/forme-di-segreto.mjs written by harness-ui/scripts/genera-copie-segnalazione.mjs; the source is measured",
-    "mobile/src/lib/report/segnalazione-comune.mjs": "copy of harness-ui/src/segnalazione-comune.mjs written by harness-ui/scripts/genera-copie-segnalazione.mjs; the source is measured"
+    "mobile/src/lib/report/segnalazione-comune.mjs": "copy of harness-ui/src/segnalazione-comune.mjs written by harness-ui/scripts/genera-copie-segnalazione.mjs; the source is measured",
+    "mobile/src/lib/report/segreti-viste.mjs": "copy of harness-ui/src/segreti-viste.mjs written by harness-ui/scripts/genera-copie-segnalazione.mjs; the source is measured"
   },
   "files": {
     "cli/src/protocol/v2/events.ts": {
@@ -28,7 +34,7 @@
       "longestFunction": 257
     },
     "cli/src/runtime/talos-composition.ts": {
-      "longestFunction": 1003
+      "longestFunction": 997
     },
     "cli/src/security/permission-engine.ts": {
       "longestFunction": 217
@@ -37,7 +43,7 @@
       "longestFunction": 267
     },
     "cli/src/services/mcp-facade.ts": {
-      "longestFunction": 236
+      "longestFunction": 218
     },
     "cli/src/tui/app.ts": {
       "lines": 5017,
@@ -67,14 +73,11 @@
     "harness-ui/frontend/src/components/blocchi/aggancio.js": {
       "longestFunction": 655
     },
-    "harness-ui/frontend/src/components/browser-vivo.js": {
-      "longestFunction": 203
-    },
     "harness-ui/frontend/src/components/browser.js": {
       "longestFunction": 869
     },
     "harness-ui/frontend/src/components/calm-controls.js": {
-      "longestFunction": 323
+      "longestFunction": 319
     },
     "harness-ui/frontend/src/components/catalogo-faccette.js": {
       "longestFunction": 274
@@ -118,7 +121,7 @@
     },
     "harness-ui/frontend/src/components/inspector.js": {
       "lines": 2465,
-      "longestFunction": 246
+      "longestFunction": 245
     },
     "harness-ui/frontend/src/components/lab-cornice-v3.js": {
       "longestFunction": 312
@@ -181,16 +184,16 @@
       "longestFunction": 219
     },
     "harness-ui/frontend/src/features/navigation/workspace-chrome.ts": {
-      "longestFunction": 226
+      "longestFunction": 224
     },
     "harness-ui/frontend/src/features/settings/settings-view.ts": {
-      "longestFunction": 991
+      "longestFunction": 988
     },
     "harness-ui/frontend/src/i18n/testi/app.js": {
-      "lines": 3642
+      "lines": 3608
     },
     "harness-ui/frontend/src/i18n/testi/chat.js": {
-      "lines": 2738
+      "lines": 2722
     },
     "harness-ui/frontend/src/i18n/testi/errori.js": {
       "lines": 2315
@@ -199,21 +202,21 @@
       "lines": 2399
     },
     "harness-ui/frontend/src/i18n/testi/modello.js": {
-      "lines": 4128
+      "lines": 4100
     },
     "harness-ui/frontend/src/i18n/testi/sezioni.js": {
-      "lines": 2366
+      "lines": 2362
     },
     "harness-ui/frontend/src/i18n/testi/varie.js": {
       "lines": 2592
     },
     "harness-ui/frontend/src/legacy/app.js": {
-      "lines": 36849,
-      "longestFunction": 36591
+      "lines": 36517,
+      "longestFunction": 36249
     },
     "harness-ui/src/agent-service.mjs": {
-      "lines": 3570,
-      "longestFunction": 2948
+      "lines": 3560,
+      "longestFunction": 2931
     },
     "harness-ui/src/allegati-dati.mjs": {
       "longestFunction": 462
@@ -240,14 +243,14 @@
       "longestFunction": 224
     },
     "harness-ui/src/computer-use/attrezzo.mjs": {
-      "lines": 2982,
-      "longestFunction": 2071
+      "lines": 2978,
+      "longestFunction": 2067
     },
     "harness-ui/src/computer-use/barra-supervisione.mjs": {
       "longestFunction": 299
     },
     "harness-ui/src/computer-use/ciclo.mjs": {
-      "lines": 2327,
+      "lines": 2325,
       "longestFunction": 1693
     },
     "harness-ui/src/computer-use/file-approvati.mjs": {
@@ -278,12 +281,12 @@
       "longestFunction": 436
     },
     "harness-ui/src/git-service.mjs": {
-      "lines": 3447,
-      "longestFunction": 2769
+      "lines": 3443,
+      "longestFunction": 2764
     },
     "harness-ui/src/http-app.mjs": {
-      "lines": 11966,
-      "longestFunction": 8241
+      "lines": 11817,
+      "longestFunction": 8205
     },
     "harness-ui/src/impostazioni/servizio-impostazioni.mjs": {
       "longestFunction": 771
@@ -299,8 +302,8 @@
       "longestFunction": 281
     },
     "harness-ui/src/kernel/pavimento-comandi.mjs": {
-      "lines": 3695,
-      "longestFunction": 214
+      "lines": 3687,
+      "longestFunction": 205
     },
     "harness-ui/src/kernel/proxy-ambito.mjs": {
       "longestFunction": 231
@@ -316,8 +319,8 @@
       "longestFunction": 2312
     },
     "harness-ui/src/kernel/talosHarness.mjs": {
-      "lines": 25038,
-      "longestFunction": 8449
+      "lines": 25032,
+      "longestFunction": 8436
     },
     "harness-ui/src/kernel/talosHarness.test.mjs": {
       "lines": 8071,
@@ -342,7 +345,7 @@
       "longestFunction": 207
     },
     "harness-ui/src/path-policy.mjs": {
-      "lines": 2777
+      "lines": 2502
     },
     "harness-ui/src/provider-credential-store.mjs": {
       "longestFunction": 473
@@ -357,19 +360,19 @@
       "longestFunction": 282
     },
     "harness-ui/src/punti-di-ripristino.mjs": {
-      "longestFunction": 571
+      "longestFunction": 448
     },
     "harness-ui/src/remoto/cartelle-dispositivi.mjs": {
-      "longestFunction": 598
+      "longestFunction": 595
     },
     "harness-ui/src/remoto/file-dispositivi.mjs": {
       "longestFunction": 824
     },
     "harness-ui/src/remoto/index.mjs": {
-      "longestFunction": 323
+      "longestFunction": 317
     },
     "harness-ui/src/remoto/operazioni.mjs": {
-      "longestFunction": 408
+      "longestFunction": 405
     },
     "harness-ui/src/remoto/servizio.mjs": {
       "longestFunction": 317
@@ -386,17 +389,17 @@
     },
     "harness-ui/src/runtime-owner-adapter.mjs": {
       "lines": 3090,
-      "longestFunction": 651
+      "longestFunction": 650
     },
     "harness-ui/src/session-lease.mjs": {
       "longestFunction": 309
     },
     "harness-ui/src/session-registry.mjs": {
-      "lines": 21040,
-      "longestFunction": 18038
+      "lines": 20823,
+      "longestFunction": 17792
     },
     "harness-ui/src/session-store.mjs": {
-      "lines": 1743
+      "lines": 1739
     },
     "harness-ui/src/subagent-orchestrator.mjs": {
       "longestFunction": 880

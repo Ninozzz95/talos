@@ -12,6 +12,7 @@
     "aggiorna": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/aggiorna-4174.ps1",
     "kernel:controlla": "node scripts/kernel-controlla.mjs",
     "test:kernel": "node --test --import=./desktop/tests/gancio-portachiavi.mjs --test-global-setup=./tests/aiuto/impostazione-comune.mjs src/kernel/talosHarness.test.mjs",
+    "test:banchi": "node --test --import=./desktop/tests/gancio-portachiavi.mjs benchmarks/velocita/misure-gratis.test.mjs benchmarks/velocita/banco-interfaccia.test.mjs",
     "veli:sani": "node frontend/scripts/cancello/veli-sani.mjs"
   },
   "description": "Backend locale di Harness UI (server.mjs + src/*.mjs). Le dipendenze sono limitate al backend e motivate nei rispettivi adapter; il watcher workspace usa direttamente node:fs su Windows.",

@@ -10,10 +10,10 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { LATO, PERCORSI_DEL_SERVER, alberoDelRamo, blobDellOracolo, git } from './aiuto/oracolo-evoluzione.mjs';
+import { LATO, PERCORSI_DEL_SERVER, SALTA_SENZA_ORACOLO, alberoDelRamo, blobDellOracolo, git } from './aiuto/oracolo-evoluzione.mjs';
 import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
 
-test('EVV-LATO-01: con un lato fissato l albero del ramo è il commit LATO, non il lavoro di adesso', { skip: LATO ? false : 'nessun lato fissato: il ramo è il lavoro di adesso' }, (t) => {
+test('EVV-LATO-01: con un lato fissato l albero del ramo è il commit LATO, non il lavoro di adesso', { skip: SALTA_SENZA_ORACOLO || (LATO ? false : 'nessun lato fissato: il ramo è il lavoro di adesso') }, (t) => {
   const dentro = mkdtempSync(path.join(tmpdir(), 'talos-evv-lato-'));
   t.after(() => rimuoviCartellaDiProva(dentro));
   const cartella = alberoDelRamo(dentro);

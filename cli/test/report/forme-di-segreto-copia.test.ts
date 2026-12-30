@@ -22,7 +22,7 @@ const read=(rel:string)=>readFileSync(path.join(ROOT,rel),'utf8').replace(/\r\n/
 
 test('the CLI copies of the report core and the secret forms match their kernel source byte for byte', () => {
   const cli=copieAttese().filter(({rel})=>rel.startsWith('cli/'));
-  assert.equal(cli.length,2);
+  assert.deepEqual(cli.map(({rel})=>rel),['cli/src/report/segnalazione-comune.mjs','cli/src/report/forme-di-segreto.mjs','cli/src/report/segreti-viste.mjs']);
   for(const {rel,testo} of cli)assert.equal(read(rel)===testo,true,`${rel} is stale: run node harness-ui/scripts/genera-copie-segnalazione.mjs`);
 });
 

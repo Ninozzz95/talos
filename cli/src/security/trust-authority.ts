@@ -4,7 +4,7 @@ import {realpathTolerant as realpath} from './real-path.ts';
 import {homedir} from 'node:os';
 import path from 'node:path';
 import {normalizeProjectRoot} from '../paths.ts';
-import {createProjectTrustService,projectResourceKey,type ExecutableResourceIdentity,type ProjectResourceTrustInspection,type ProjectTrustState} from './project-trust.ts';
+import {createProjectTrustService,projectResourceKey,type ExecutableResourceIdentity,type ProjectResourceTrustInspection,type ProjectTrustState,type TrustRollbackPreview} from './project-trust.ts';
 import {inventoryProjectResources} from './project-resource-inventory.ts';
 import {findNestedRepositories,resolveWorkspaceIdentity,type NestedRepository,type WorkspaceIdentity} from './workspace-identity.ts';
 
@@ -60,8 +60,9 @@ export type TrustAuthority={
   quarantineScope(scope:TrustExecutableScope,options?:{reason?:string|null;expected?:TrustAuthoritySnapshot|TrustExpectation}):Promise<{changed:boolean;snapshot:TrustAuthoritySnapshot;record:TrustQuarantineRecord}>;
   releaseQuarantine(scope:TrustExecutableScope):Promise<{changed:boolean}>;
   quarantineStatus(scope:TrustExecutableScope):Promise<TrustQuarantineRecord|null>;
-  migrateLegacy(options?:{includeNested?:boolean}):Promise<TrustAuthoritySnapshot>;
-  rollbackMigration():Promise<TrustAuthoritySnapshot>;
+  migrateLegacy(options?:{expected?:TrustAuthoritySnapshot;includeNested?:boolean}):Promise<TrustAuthoritySnapshot>;
+  rollbackPreview():Promise<TrustRollbackPreview>;
+  rollbackMigration(options?:{expectedText?:string}):Promise<TrustAuthoritySnapshot>;
   migrationBackupPath():Promise<string>;
   compatibilityRoots():Promise<TrustCompatibilityRoots>;
 };
@@ -73,6 +74,8 @@ function expectationOf(value:TrustAuthoritySnapshot|TrustExpectation):TrustExpec
   if('workspaceIdentityHash'in value)return value;
   return{workspaceIdentityHash:value.workspace.identityHash,resources:value.resources.flatMap(row=>row.current?[row.current]:[]),nestedRepositories:value.nestedRepositories};
 }
+/** Nested repositories need `--include-nested`: said before the question, so nobody answers for nothing. */
+export function assertNestedConsent(snapshot:TrustAuthoritySnapshot,includeNested:boolean):void{if(snapshot.nestedRepositories.length&&!includeNested)nestedConsentFailure(snapshot);}
 function nestedConsentFailure(snapshot:TrustAuthoritySnapshot):never{
   const crossing=snapshot.nestedRepositories.reduce((total,row)=>total+row.resources.length,0);
   const detail=snapshot.nestedRepositories.map(row=>`${row.relativePath} (${row.resources.slice(0,3).join(', ')}${row.resources.length>3?`, and ${row.resources.length-3} more`:''})`).join('; ');
@@ -326,7 +329,7 @@ export function createTrustAuthority({projectRoot,trustRoot,clock,homeDir}:{proj
       return readQuarantineRecord(trustRoot,snapshot.workspace,scope);
     },
     async migrateLegacy(options={}){
-      const before=await current();if(before.storeSchema!=='v1')return before;
+      const before=await current();if(options.expected)await exactExpected(options.expected,before);if(before.storeSchema!=='v1')return before;
       const resourcesClean=before.resources.every(row=>row.state==='trusted');
       if(!resourcesClean)fail('TRUST_MIGRATION_SNAPSHOT_CHANGED');
       if(before.nestedRepositories.length&&!options.includeNested)nestedConsentFailure(before);
@@ -334,7 +337,8 @@ export function createTrustAuthority({projectRoot,trustRoot,clock,homeDir}:{proj
       await service.migrate(before.workspace,resources,before.nestedRepositories.map(row=>row.relativePath));
       return current();
     },
-    async rollbackMigration(){const before=await current();await service.rollbackMigration(before.workspace);return current();},
+    async rollbackPreview(){return service.rollbackPreview((await current()).workspace);},
+    async rollbackMigration(options={}){const before=await current();await service.rollbackMigration(before.workspace,options);return current();},
     async migrationBackupPath(){const snapshot=await current();return service.migrationBackupPath(snapshot.workspace);},
     async compatibilityRoots(){const snapshot=await current();return compatibilityTrustRoots(trustRoot,snapshot.workspace);}
   };

@@ -23,6 +23,10 @@
 import { t } from './lingua.js';
 import { processiDagliEventi } from './inspector.js';
 import { leggiEsitoComando, rigaDiStatoComando } from './esito-comando.js';
+import { mascheraDelRisultato, esitoCoperto, codaCoperta, trattieniVivo, codaVivaCoperta } from '../condivisi/risultato-per-lo-schermo.mjs';
+
+/** 0.2.10: comando, uscita e uscita viva si mostrano coperti (maschera piena di un comando), come nella chat. */
+const VISTA_SHELL = mascheraDelRisultato('shell', null);
 
 /** Le righe dell'uscita viva che si tengono: la stessa misura della chat (`RIGHE_USCITA_VIVA` in `legacy/app.js`). */
 export const RIGHE_VIVE_AGENTE = 40;
@@ -46,14 +50,6 @@ export function idComandoVivoUnico(comandi = []) {
   return vivi.length === 1 ? vivi[0].id : null;
 }
 
-function coda(testo, righe) {
-  const parti = testo.split('\n');
-  const finale = testo.endsWith('\n');
-  const piene = finale ? parti.slice(0, -1) : parti;
-  if (piene.length <= righe) return testo;
-  return `${piene.slice(-righe).join('\n')}${finale ? '\n' : ''}`;
-}
-
 /**
  * @param {object[]} eventi gli eventi della sessione, in ordine
  * @param {{chiuse?: Map<string, number>, righeVive?: number, adesso?: number, uscite?: Map<string, {vivo?:string, testo?:string|null}>|null}} [opzioni]
@@ -73,7 +69,7 @@ export function schedeAgenteDagliEventi(eventi = [], { chiuse = new Map(), righe
   const vivi = new Map();
   for (const e of eventi) {
     if (e?.type === 'ToolCallOutput' && typeof e.delta === 'string' && e.delta) {
-      vivi.set(e.toolCallId, coda(`${vivi.get(e.toolCallId) ?? ''}${e.delta}`, righeVive));
+      vivi.set(e.toolCallId, trattieniVivo(`${vivi.get(e.toolCallId) ?? ''}${e.delta}`, righeVive)); // il grezzo con un margine: si copre accumulato
     } else if (e?.type === 'ToolCallResult') {
       testi.set(e.toolCallId, e.content == null ? '' : String(e.content));
       vivi.delete(e.toolCallId); // l'uscita viva lascia il posto a quella vera: due copie, una senza tetto, sono peggio di nessuna
@@ -94,7 +90,7 @@ export function schedeAgenteDagliEventi(eventi = [], { chiuse = new Map(), righe
       durataMs: p.durataMs, avviatoA: p.avviatoA, giro: p.giro ?? null,
       testo,
       sfrattato: fuori?.sfrattato === true,
-      vivo: testo === null ? (typeof fuori?.vivo === 'string' ? coda(fuori.vivo, righeVive) : (vivi.get(p.id) ?? '')) : '',
+      vivo: testo === null ? codaVivaCoperta(typeof fuori?.vivo === 'string' ? trattieniVivo(fuori.vivo, righeVive) : (vivi.get(p.id) ?? ''), righeVive, VISTA_SHELL) : '',
     });
     scheda.giro = p.giro ?? null; // il giro CORRENTE: quello dell'ultimo comando arrivato
     if (STATI_VIVI.has(p.stato)) scheda.stato = 'live';
@@ -127,9 +123,9 @@ const VISTA_TESTA_CARATTERI = 2_000;
 const VISTA_CODA_CARATTERI = 6_000;
 
 function uscitaPerLaVista(uscita) {
-  if (uscita.length <= USCITA_VISTA_MAX_CARATTERI) return uscita;
+  if (uscita.length <= USCITA_VISTA_MAX_CARATTERI) return VISTA_SHELL(uscita);
   const tagliati = uscita.length - (VISTA_TESTA_CARATTERI + VISTA_CODA_CARATTERI);
-  return `${uscita.slice(0, VISTA_TESTA_CARATTERI)}\n${ANSI.attenuato}${t('processi.agentTerminal.outputCapped', { n: String(tagliati) })}${ANSI.fine}\n${uscita.slice(-VISTA_CODA_CARATTERI)}`;
+  return `${esitoCoperto(uscita, VISTA_SHELL, VISTA_TESTA_CARATTERI)}\n${ANSI.attenuato}${t('processi.agentTerminal.outputCapped', { n: String(tagliati) })}${ANSI.fine}\n${codaCoperta(uscita, VISTA_CODA_CARATTERI, VISTA_SHELL)}`;
 }
 
 /**
@@ -161,7 +157,7 @@ export function testoSchedaAgente(scheda = {}) {
       righe.push(`${ANSI.attenuato}${c.giro == null ? t('processi.agentTerminal.turnSeparatorAgente') : t('processi.agentTerminal.turnSeparator', { giro: c.giro })}${ANSI.fine}`);
       giroPrecedente = c.giro;
     }
-    righe.push(`${ANSI.grassetto}$ ${c.comando || c.descrizione || 'comando'}${ANSI.fine}`);
+    righe.push(`${ANSI.grassetto}$ ${VISTA_SHELL(c.comando || c.descrizione || 'comando')}${ANSI.fine}`);
     const letto = typeof c.testo === 'string' ? leggiEsitoComando(c.testo) : null;
     /* senza testata (un rifiuto: «REFUSED. …», in inglese e per il modello) l'uscita non si mostra: lo dice la riga d'esito */
     const uscita = letto ? (letto.verdetto ? letto.output : '') : c.vivo || '';

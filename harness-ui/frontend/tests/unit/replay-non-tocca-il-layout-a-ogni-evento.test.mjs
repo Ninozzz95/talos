@@ -80,12 +80,13 @@ test('RIPRISTINO-02: il fondo FINALE resta sincrono — la cura non lo affida al
   // 30/09: 4200 come RIPRISTINO-03 — il custode ora segue anche l'altezza (`seguiCrescita`) e il corpo è più lungo.
   const controllo = (s) => {
     const corpo = corpoCustode(s);
-    assert.match(corpo, /const scopri = \(\) => \{[^}]*inFondo\(\);[^}]*classList\.remove\('is-restoring'\);[^}]*inFondo\(\);/);
+    // 21/12: coperta la colonna non si impagina, quindi il fondo si prende DOPO aver tolto il velo e nello stesso compito
+    assert.match(corpo, /const scopri = \(\) => \{[^}]*classList\.remove\('is-restoring'\); inFondo\(\); \};/);
     assert.match(corpo, /scopri\(\);\s*if \(!smesso\) \{\s*frameFinale = window\.requestAnimationFrame\(\(\) => \{[^}]*inFondo\(\);/);
     assert.match(corpo, /timerFinale = window\.setTimeout\(\(\) => \{[^}]*inFondo\(\); \}, 250\);/);
   };
   controllo(NUDO);
-  morde(controllo, NUDO.replace("return; inFondo(); conversation.classList.remove('is-restoring');", "return; window.requestAnimationFrame(inFondo); conversation.classList.remove('is-restoring');"));
+  morde(controllo, NUDO.replace("conversation.classList.remove('is-restoring'); inFondo(); };", "conversation.classList.remove('is-restoring'); window.requestAnimationFrame(inFondo); };"));
 });
 
 test('RIPRISTINO-03 (A1-R2, 07/10/2026): la rete di sicurezza non scopre MAI a tempo — solo un flusso morto la fa scoprire', () => {

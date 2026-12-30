@@ -13,6 +13,7 @@ import test from 'node:test';
 import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
 
 import { ATTREZZI_ESTESI_OPENAI, ATTREZZI_PIANO_FISSI, rifiutoDellaModalitaPiano, talosLavora } from '../src/kernel/talosHarness.mjs';
+import { FLUSSI_PER_IL_NUCLEO } from '../src/workflow/flussi-per-il-nucleo.mjs';
 
 const TASK = { consegna: 'scrivi un programma che lancia tre agenti in parallelo' };
 const CONCLUSO = { role: 'assistant', content: 'fatto', tool_calls: [] };
@@ -48,7 +49,7 @@ const ospite = (visti, risposta) => async (richiesta) => { visti.push(richiesta)
 
 test('FL2-B-01 — al root con l\'ospite i due si offrono in fondo, e gli attrezzi che vengono prima restano dove erano', async (t) => {
   const altri = ['workflow_status', 'workflow_output', 'local_model'];
-  const comuni = { onWorkflowFn: async () => 'ok', onFlussoFn: ospite([], { ok: false, messaggio: 'no' }) };
+  const comuni = { onWorkflowFn: async () => 'ok', flussiFn: FLUSSI_PER_IL_NUCLEO, onFlussoFn: ospite([], { ok: false, messaggio: 'no' }) };
   const senza = nomiAttrezzi((await giro(t, { ...comuni, strumentiEstesi: altri })).chiamate[0].corpo);
   const con = nomiAttrezzi((await giro(t, { ...comuni, strumentiEstesi: [...FLUSSI, ...altri] })).chiamate[0].corpo);
   const i = con.indexOf('workflow_run');
@@ -62,7 +63,7 @@ test('FL2-B-01 — al root con l\'ospite i due si offrono in fondo, e gli attrez
 });
 
 test('FL2-B-02 — AL CONTRARIO: alla figlia no, senza ospite no, la guida da sola no', async (t) => {
-  const conOspite = { onFlussoFn: ospite([], { ok: false, messaggio: 'no' }) };
+  const conOspite = { flussiFn: FLUSSI_PER_IL_NUCLEO, onFlussoFn: ospite([], { ok: false, messaggio: 'no' }) };
   const casi = [
     [{ ...conOspite, strumentiEstesi: FLUSSI, agentRole: 'child' }, 'child'],
     [{ strumentiEstesi: FLUSSI }, 'no host'],
@@ -92,7 +93,7 @@ test('FL2-B-03 — lo schema d\'ingresso è già quello finale', () => {
 
 test('FL2-B-04 — in Piano il lancio si rifiuta con la forma comune e l\'ospite non è chiamato; la guida risponde', async (t) => {
   const visti = [];
-  const r = await giro(t, { modalitaOperativa: 'piano', strumentiEstesi: FLUSSI, onFlussoFn: ospite(visti, { ok: true, testo: 'no' }) },
+  const r = await giro(t, { modalitaOperativa: 'piano', strumentiEstesi: FLUSSI, flussiFn: FLUSSI_PER_IL_NUCLEO, onFlussoFn: ospite(visti, { ok: true, testo: 'no' }) },
     chiama('workflow_run', { programma: PROGRAMMA }), CONCLUSO);
   const nomi = nomiAttrezzi(r.chiamate[0].corpo);
   for (const n of FLUSSI) assert.ok(nomi.includes(n), `${n} offered in Plan`);
@@ -100,7 +101,7 @@ test('FL2-B-04 — in Piano il lancio si rifiuta con la forma comune e l\'ospite
   assert.equal(esitoDelTool(r), `REFUSED. ${motivo} Nothing was started.`);
   assert.equal(visti.length, 0);
 
-  const g = await giro(t, { modalitaOperativa: 'piano', strumentiEstesi: FLUSSI, onFlussoFn: ospite([], { ok: false }) },
+  const g = await giro(t, { modalitaOperativa: 'piano', strumentiEstesi: FLUSSI, flussiFn: FLUSSI_PER_IL_NUCLEO, onFlussoFn: ospite([], { ok: false }) },
     chiama('workflow_guide', {}), CONCLUSO);
   const guida = esitoDelTool(g);
   for (const pezzo of ['maxAgents', 'agent(', 'parallel(', 'schema', 'modalita']) assert.ok(guida.includes(pezzo), `guide mentions ${pezzo}`);
@@ -108,27 +109,27 @@ test('FL2-B-04 — in Piano il lancio si rifiuta con la forma comune e l\'ospite
 
 test('FL2-B-05 — fuori dal Piano il lancio va all\'ospite (anteprima); un suo rifiuto arriva col motivo; una carta per ora si rifiuta', async (t) => {
   const visti = [];
-  const r = await giro(t, { strumentiEstesi: FLUSSI, onFlussoFn: ospite(visti, { ok: false, messaggio: 'maxAgents is missing.' }) },
+  const r = await giro(t, { strumentiEstesi: FLUSSI, flussiFn: FLUSSI_PER_IL_NUCLEO, onFlussoFn: ospite(visti, { ok: false, messaggio: 'maxAgents is missing.' }) },
     chiama('workflow_run', { programma: PROGRAMMA, argomenti: { n: 3 }, nome: 'tre' }), CONCLUSO);
   assert.equal(visti.length, 1);
   assert.deepEqual({ fase: visti[0].fase, programma: visti[0].programma, argomenti: visti[0].argomenti, nome: visti[0].nome },
     { fase: 'anteprima', programma: PROGRAMMA, argomenti: { n: 3 }, nome: 'tre' });
   assert.equal(esitoDelTool(r), 'REFUSED. maxAgents is missing.');
 
-  const c = await giro(t, { strumentiEstesi: FLUSSI, onFlussoFn: ospite([], { ok: true, carta: { titolo: 'x' }, azione: {} }) },
+  const c = await giro(t, { strumentiEstesi: FLUSSI, flussiFn: FLUSSI_PER_IL_NUCLEO, onFlussoFn: ospite([], { ok: true, carta: { titolo: 'x' }, azione: {} }) },
     chiama('workflow_run', { programma: PROGRAMMA }), CONCLUSO);
   assert.match(esitoDelTool(c), /^REFUSED\. workflow_run is not available yet/u);
 
-  const v = await giro(t, { strumentiEstesi: FLUSSI, onFlussoFn: ospite([], { ok: false }) }, chiama('workflow_run', {}), CONCLUSO);
+  const v = await giro(t, { strumentiEstesi: FLUSSI, flussiFn: FLUSSI_PER_IL_NUCLEO, onFlussoFn: ospite([], { ok: false }) }, chiama('workflow_run', {}), CONCLUSO);
   assert.match(esitoDelTool(v), /^INVALID\./u, 'a missing program never reaches the host');
 });
 
 test('FL2-B-06 — la guida per argomento: «limiti» dice i tetti, senza argomento tutte e tre le parti', async (t) => {
-  const g = await giro(t, { strumentiEstesi: FLUSSI, onFlussoFn: ospite([], { ok: false }) }, chiama('workflow_guide', { argomento: 'limiti' }), CONCLUSO);
+  const g = await giro(t, { strumentiEstesi: FLUSSI, flussiFn: FLUSSI_PER_IL_NUCLEO, onFlussoFn: ospite([], { ok: false }) }, chiama('workflow_guide', { argomento: 'limiti' }), CONCLUSO);
   const limiti = esitoDelTool(g);
   assert.ok(limiti.includes('200'), 'the maxAgents ceiling');
   assert.ok(!limiti.includes('parallel('), 'only the asked part');
-  const tutto = esitoDelTool(await giro(t, { strumentiEstesi: FLUSSI, onFlussoFn: ospite([], { ok: false }) }, chiama('workflow_guide', {}), CONCLUSO));
+  const tutto = esitoDelTool(await giro(t, { strumentiEstesi: FLUSSI, flussiFn: FLUSSI_PER_IL_NUCLEO, onFlussoFn: ospite([], { ok: false }) }, chiama('workflow_guide', {}), CONCLUSO));
   assert.ok(tutto.length > limiti.length && tutto.includes('parallel(') && tutto.includes('200'));
 });
 
@@ -136,12 +137,12 @@ test('FL2-B-07 — un hook pre_tool_call che dice no ferma il lancio (mutante) e
   const visti = [];
   const eventi = [];
   const hookFn = async (evento) => { eventi.push(evento); return evento.tipo === 'pre_tool_call' ? { consentito: false, motivo: 'blocked by policy.' } : undefined; };
-  const r = await giro(t, { strumentiEstesi: FLUSSI, onFlussoFn: ospite(visti, { ok: false, messaggio: 'host reached' }), hookFn },
+  const r = await giro(t, { strumentiEstesi: FLUSSI, flussiFn: FLUSSI_PER_IL_NUCLEO, onFlussoFn: ospite(visti, { ok: false, messaggio: 'host reached' }), hookFn },
     chiama('workflow_run', { programma: PROGRAMMA }), CONCLUSO);
   assert.ok(eventi.some((e) => e.tipo === 'pre_tool_call' && e.azione === 'workflow_run'), 'the hook sees the launch');
   assert.equal(esitoDelTool(r), 'REFUSED. blocked by policy. Nothing was done.');
   assert.equal(visti.length, 0, 'a hook refusal never reaches the host');
 
-  const g = await giro(t, { strumentiEstesi: FLUSSI, onFlussoFn: ospite([], { ok: false }), hookFn }, chiama('workflow_guide', {}), CONCLUSO);
+  const g = await giro(t, { strumentiEstesi: FLUSSI, flussiFn: FLUSSI_PER_IL_NUCLEO, onFlussoFn: ospite([], { ok: false }), hookFn }, chiama('workflow_guide', {}), CONCLUSO);
   assert.ok(esitoDelTool(g).includes('parallel('), 'the read-only guide is not blocked by the hook');
 });

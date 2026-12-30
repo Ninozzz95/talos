@@ -1,8 +1,9 @@
 // @ts-check
 /*
  * L'ORACOLO della prova «Evolution spenta, byte per byte» (EV-1, forma `FORMA-CODICE-EV1-027-2026-12-06.md`, sezione «La prova byte per
- * byte»). L'oracolo è il commit da cui parte il ramo di Evolution (`9f2ee18c7`, testa della 0.2.7 il 05/12; si cambia con
- * `TALOS_EVOLUZIONE_ORACOLO`), estratto con `git archive` come fa `tests/aiuto/oracolo-0.2.1.mjs:1-9`: mai i file del ramo.
+ * byte»). L'oracolo è il commit di prima dell'unione di Evolution nella 0.2.7 (`PRIMA_DELL_UNIONE_027`; si cambia con
+ * `TALOS_EVOLUZIONE_ORACOLO`, per esempio `9f2ee18c7`, da cui partiva il ramo), estratto con `git archive` come fa
+ * `tests/aiuto/oracolo-0.2.1.mjs:1-9`: mai i file del ramo.
  *
  * Dà: le impronte git dei file dell'oracolo e del lavoro (anche non ancora committato), l'elenco delle differenze, e un albero estratto
  * per far girare il server dell'oracolo. I pacchetti dell'albero estratto si prendono dal repo con `pacchetti-dal-repo.mjs`
@@ -16,14 +17,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const RADICE_DEL_REPO = fileURLToPath(new URL('../../../', import.meta.url));
-/* Sulla 0.2.7 (giudice v3261) le guardie confrontano l'unione di Evolution col suo primo genitore, hash fissati: vedono solo ciò che
-   Evolution ha portato, anche dopo le unioni che vengono dopo. Sul ramo resta 9f2ee18c7 contro il lavoro di adesso. */
+/* Giudice v3261: le guardie confrontano l'unione di Evolution col suo primo genitore, hash fissati: vedono solo ciò che Evolution ha
+   portato, anche dopo le unioni che vengono dopo. Riga 92 (0.2.10): basta che i due commit ESISTANO nel deposito, non che siano antenati
+   di HEAD (su un'altra linea si finiva a confrontare 9f2ee18c7 col codice di adesso, rosso per cambi che con Evolution non c'entrano).
+   Un oracolo diverso entra solo con TALOS_EVOLUZIONE_ORACOLO, e allora il lato è il lavoro di adesso, salvo TALOS_EVOLUZIONE_LATO. */
 const UNIONE_027 = '79e6a14d763f1733f01a7de1677e1a13e5f64459';
 const PRIMA_DELL_UNIONE_027 = 'f636972688bceab4bf8d2ee997a23ae6499f5022';
-const sullUnione027 = spawnSync('git', ['-C', RADICE_DEL_REPO, 'merge-base', '--is-ancestor', UNIONE_027, 'HEAD'], { windowsHide: true }).status === 0;
-export const ORACOLO = process.env.TALOS_EVOLUZIONE_ORACOLO || (sullUnione027 ? PRIMA_DELL_UNIONE_027 : '9f2ee18c7');
+export const ORACOLO = process.env.TALOS_EVOLUZIONE_ORACOLO || PRIMA_DELL_UNIONE_027;
 /** Il lato confrontato: un commit fissato (sulla 0.2.7, o `TALOS_EVOLUZIONE_LATO`), altrimenti null = il lavoro di adesso. */
-export const LATO = process.env.TALOS_EVOLUZIONE_LATO || (sullUnione027 && !process.env.TALOS_EVOLUZIONE_ORACOLO ? UNIONE_027 : null);
+export const LATO = process.env.TALOS_EVOLUZIONE_LATO || (process.env.TALOS_EVOLUZIONE_ORACOLO ? null : UNIONE_027);
 
 /** @param {string[]} argomenti @param {string} [ingresso] */
 export function git(argomenti, ingresso) {
@@ -31,9 +33,11 @@ export function git(argomenti, ingresso) {
   return { status: r.status, stdout: r.stdout ?? Buffer.alloc(0), stderr: String(r.stderr ?? '') };
 }
 
-export function conLOracolo() {
-  try { return git(['cat-file', '-e', `${ORACOLO}^{commit}`]).status === 0; } catch { return false; }
-}
+const commitAssenti = [ORACOLO, LATO].filter((c) => c && git(['cat-file', '-e', `${c}^{commit}`]).status !== 0);
+/** `false` se i commit da confrontare ci sono tutti, altrimenti il motivo del salto, col nome di quelli che mancano. */
+export const SALTA_SENZA_ORACOLO = commitAssenti.length === 0 ? false : `oracolo di Evolution: commit ${commitAssenti.join(' e ')} assente (copia senza storia)`;
+
+export const conLOracolo = () => SALTA_SENZA_ORACOLO === false;
 
 /** `git ls-tree -r -z`: percorso → impronta del blob, nei percorsi dati. */
 export function blobDellOracolo(percorsi, commit = ORACOLO) {

@@ -8,7 +8,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {createRedactor} from '../../src/diagnostics/redact.ts';
 import {projectId,resolveCliPaths} from '../../src/paths.ts';
 import {createV2EventBridge,createV2FailureEvent} from '../../src/protocol/v2/events.ts';
-import {approvalDialogLines,approvalDialogModel} from '../../src/tui/overlays/approval-dialog.ts';
+import {approvalChoicesFor,approvalDialogLines,approvalDialogModel} from '../../src/tui/overlays/approval-dialog.ts';
 import {createTuiSessionController,type PendingTuiApproval} from '../../src/tui/session-controller.ts';
 
 const request=(azione:Record<string,unknown>,requestId='r')=>({type:'ApprovalRequested',requestId,azione});
@@ -119,7 +119,7 @@ test('CLI-174-09 the engine judges the original and the dialog shows both masked
     assert.deepEqual(model.segments.map(x=>x.command),['run API_KEY=[redacted]','next ok']);
     const screen=approvalDialogLines(model,{columns:120}).map(x=>x.text).join('\n');
     assert.match(screen,/API_KEY=\[redacted\]&next ok/u);
-    assert.doesNotMatch(JSON.stringify([p,model,s.events]),/abc|questo valore viene eseguito/u);
+    assert.doesNotMatch(JSON.stringify([p,model,s.events]),/abc|questo valore viene eseguito|this value is executed/u);
   }
 });
 test('CLI-174-10 a rule on the original command still decides, never a rule on its mask',async t=>{
@@ -234,7 +234,7 @@ test('CLI-174-R3 the live dialog shows execution, the durable event and the deci
     const screen=approvalDialogLines(model,{columns:140}).map(x=>x.text).join('\n');
     // The reread value stays masked; the warning says the variable is executed.
     assert.doesNotMatch(screen,/sintetico029/u);
-    assert.match(screen,/GH_TOKEN=\[redacted\] \[questo valore viene eseguito\]/u);
+    assert.match(screen,/GH_TOKEN=\[redacted\] \[this value is executed\]/u);
     assert.equal(model.alwaysPreview,undefined);
   }
   assert.doesNotMatch(JSON.stringify(s.events),/sintetico029/u);
@@ -284,7 +284,7 @@ test('CLI-174-R3-decisions the PowerShell quote rule applies before writing deci
   s.emit(request({tipo:'shell',comando,shellDellaCarta:'pwsh'}));
   await s.settled(1);
   assert.doesNotMatch(s.pending[0]!.action.command!,/Sintetico029/u);
-  assert.match(s.pending[0]!.action.command!,/GH_TOKEN=\[redacted\] \[questo valore viene eseguito\]/u);
+  assert.match(s.pending[0]!.action.command!,/GH_TOKEN=\[redacted\] \[this value is executed\]/u);
   await s.controller.resolveApproval('r','deny-once');
   for(let i=0;i<100&&!(await s.controller.decisions()).length;i++)await delay(5);
   const rows=await s.controller.decisions();
@@ -307,9 +307,9 @@ test('CLI-174-R4 only a live request can show an indirectly used value for appro
   const model=approvalDialogModel(s.pending[0]!,{expanded:true});
   const screen=approvalDialogLines(model,{columns:140}).map(x=>x.text).join('\n');
   assert.doesNotMatch(screen,/sintetico029/u);
-  assert.match(screen,/TOKEN=\[redacted\] \[questo valore viene eseguito\]/u);
+  assert.match(screen,/TOKEN=\[redacted\] \[this value is executed\]/u);
   const wire=createV2EventBridge('s').translate(request(raw.azione,'replay'));
-  assert.doesNotMatch(JSON.stringify([wire,s.events]),/sintetico029|questo valore viene eseguito/u);
+  assert.doesNotMatch(JSON.stringify([wire,s.events]),/sintetico029|questo valore viene eseguito|this value is executed/u);
   await s.controller.resolveApproval('r','deny-once');
   s.emit(JSON.parse(JSON.stringify(wire)));
   await s.settled(3);
@@ -328,7 +328,7 @@ test('CLI-174-R4 durable aliases hide ANSI-C, translated strings and attached my
 /* Round 5: the 77 red combinations of the r4 verifier (22 attacks). Synthetic text, never executed. */
 import {maskApprovalCommand} from '../../src/runtime/secret-masks.ts';
 import {approvalActionForDialog} from '../../src/protocol/v2/events.ts';
-const P5='touch pX',S5='Zq9sint174R4',WARN5='questo valore viene eseguito';
+const P5='touch pX',S5='Zq9sint174R4',WARN5='this value is executed',KERNEL5='questo valore viene eseguito';
 const ROSSI_R4 = [
   ["R10","GH_TOKEN='\u0000P'; for v in ${!GH_@}; do ${!v}; done","- sh bash","C"],
   ["R11","GH_TOKEN='\u0000P'; for v in ${!GH_*}; do eval \"\\$$v\"; done","- sh bash","C"],
@@ -398,7 +398,7 @@ test('CLI-174-R6 any other value stays masked, with the warning only when reread
       assert.ok(!v[k].includes(seen)&&v[k].includes('[redacted]'),`${k}: ${v[k]}`);
       assert.equal(v[k].includes(WARN5),warn,`${k}: ${v[k]}`);
     }
-    assert.ok(!v.v2.includes(seen)&&!v.v2.includes(WARN5),`v2: ${v.v2}`);
+    assert.ok(!v.v2.includes(seen)&&!v.v2.includes(WARN5)&&!v.v2.includes(KERNEL5),`v2: ${v.v2}`);
   }
 });
 test('CLI-174-G4 a card the kernel marks only once keeps no exact line and offers only once or deny',async t=>{
@@ -416,4 +416,23 @@ test('CLI-174-G4 a card the kernel marks only once keeps no exact line and offer
   const model=approvalDialogModel(s.pending[0]!,{expanded:true});
   assert.deepEqual(model.choices?.map(c=>c.action),['approval-once','approval-deny-once']);
   assert.equal(model.alwaysPreview,undefined);
+});
+test('CLI-0210-01 the root card of a command TALOS cannot read is for one time only; a readable one still has «for this chat»',async t=>{
+  const wslRoot={distro:'Ubuntu',utente:'root'};
+  const cases:[Record<string,unknown>,string[]][]=[
+    [{soloUnaVolta:true,sempreNonBasta:true},['approval-once','approval-deny-once']],
+    [{},['approval-once','approval-session','approval-deny-once']],
+  ];
+  for(const [marks,expected] of cases){
+    const s=await session();t.after(()=>s.controller.close());
+    s.emit(request({tipo:'shell',comando:'npm run build',shellDellaCarta:'bash',wslRoot,...marks}));
+    await s.settled(1);
+    assert.equal(s.pending.length,1,JSON.stringify(s.answers));
+    assert.deepEqual(approvalDialogModel(s.pending[0]!,{expanded:true}).choices?.map(c=>c.action),expected,JSON.stringify(marks));
+  }
+  // An ordinary command, with no mark, keeps «for this session».
+  const plain=await session();t.after(()=>plain.controller.close());
+  plain.emit(request({tipo:'shell',comando:'npm run build',shellDellaCarta:'bash'}));
+  await plain.settled(1);
+  assert.deepEqual(approvalChoicesFor(plain.pending[0]!.action).map(c=>c.action),['approval-once','approval-session','approval-always','approval-deny-once']);
 });

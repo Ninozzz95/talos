@@ -282,7 +282,7 @@ export function anteprimaAnnullaPerIlDispositivo(dati) {
 /* L'esito di «annulla» e «rifai»: come nell'anteprima `fuori` vale solo per il numero, e `dettaglio` è testo del PC, che non esce */
 export function esitoAnnullaPerIlDispositivo(dati) {
   return {
-    ...tieni(dati, { ok: D, motivo: D, turno: D, ripristinati: [R], rifatti: [R], nonTolti: [R], saltati: [R], durante: [R] }),
+    ...tieni(dati, { ok: D, motivo: D, causa: D, turno: D, ripristinati: [R], rifatti: [R], nonTolti: [R], nonRimessi: [R], saltati: [R], durante: [R], senzaCopia: [R], bloccati: [R], altroArchivio: [R] }),
     ...(Array.isArray(dati?.fuori) ? { fuori: dati.fuori.map(() => '') } : {}),
   };
 }

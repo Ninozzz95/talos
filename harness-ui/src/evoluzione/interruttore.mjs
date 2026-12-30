@@ -27,17 +27,22 @@ function leggiDalVivo(acceso) {
  * Il cuore dell'interruttore con la costante passata: lo usano `porteDellEvoluzione` (con la costante vera) e le prove (con la costante
  * accesa, per provare gli altri due cancelli). Non si chiama da nessun'altra parte.
  * @param {boolean} costante
- * @param {{ acceso?: unknown, env?: Record<string, unknown>, carica?: () => Promise<any> }} [opzioni]
+ * 21/12: `creaFirmatore` rende la porta del firmatore di QUESTA cartella. Crearla non tocca il TPM: qui `avvia()` non si chiama mai, la
+ * prima prova parte dal gesto della persona nelle Impostazioni. Le prove passano un chip finto.
+ * @param {{ acceso?: unknown, env?: Record<string, unknown>, carica?: () => Promise<any>, creaFirmatore?: (o: { cartellaDati: string }) => any }} [opzioni]
  */
-export async function _porteConLaCostante(costante, { acceso, env = process.env, carica = () => import('./servizio.mjs') } = {}) {
+export async function _porteConLaCostante(costante, { acceso, env = process.env, carica = () => import('./servizio.mjs'),
+  creaFirmatore = async o => (await import('./firmatore.mjs')).creaPortaDelFirmatore(o) } = {}) {
   if (costante !== true || typeof acceso !== 'function') return vuote();
   const cartellaDati = env?.TALOS_DESKTOP_DATA_DIR;
   if (typeof cartellaDati !== 'string' || cartellaDati.trim() === '') return vuote();
   const accesoOra = leggiDalVivo(acceso);
   if (!accesoOra()) return vuote();
   const servizio = await carica();
-  const porte = servizio.creaPorteDellEvoluzione({ cartellaDati, accesoOra });
-  return { acceso: true, perHttp: porte?.perHttp ?? {}, perNucleo: porte?.perNucleo ?? {}, perRemoto: porte?.perRemoto ?? {} };
+  const porte = servizio.creaPorteDellEvoluzione({ cartellaDati, accesoOra, firmatore: await creaFirmatore({ cartellaDati }) });
+  return { acceso: true, perHttp: porte?.perHttp ?? {}, perNucleo: porte?.perNucleo ?? {}, perRemoto: porte?.perRemoto ?? {},
+    // 17/12: the shutdown hook travels with the gates only when the service gives one (server.mjs awaits it)
+    ...(typeof porte?.ferma === 'function' ? { ferma: porte.ferma } : {}) };
 }
 
 /**

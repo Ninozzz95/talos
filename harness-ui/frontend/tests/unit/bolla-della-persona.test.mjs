@@ -50,13 +50,15 @@ test('BOLLA-FE-04 what is sent: only when the person sees something else; images
   assert.deepEqual(allegatiPerBolla([{ tipo: 'immagine' }, null, { tipo: 'file' }]), [], 'nothing to name, nothing to show');
 });
 
-test('BOLLA-FE-05 the queue banner shows the person\'s sentence, never the files pasted for the model; a plain message as before', async () => {
-  const { descriviCoda } = await import('../../src/components/coda-messaggi.js');
-  const conBolla = descriviCoda({ voci: [{ id: 'a', testo: VECCHIA_IT, immagini: 0, bolla: { testo: 'guarda questo', allegati: [] } }] });
-  assert.match(conBolla.testo, /guarda questo/u);
-  assert.doesNotMatch(conBolla.titoloTesto, /RIGA-DEL-FILE|Allegati di questo messaggio/u);
-  const senza = descriviCoda({ voci: [{ id: 'b', testo: 'solo testo', immagini: 0 }] });
-  assert.match(senza.testo, /solo testo/u);
+test('BOLLA-FE-05 the waiting row shows the person\'s sentence, never the files pasted for the model; a plain message as before', async () => {
+  const { descriviVoceDiCoda, normalizzaStatoCoda } = await import('../../src/components/coda-messaggi.js');
+  const [conBolla, senza] = normalizzaStatoCoda({ voci: [
+    { id: 'a', testo: VECCHIA_IT, immagini: 0, bolla: { testo: 'guarda questo', allegati: [{ tipo: 'testo', nome: 'nota.txt', percorso: 'C:\\p\\nota.txt' }] } },
+    { id: 'b', testo: 'solo testo', immagini: 0 },
+  ] }).voci.map((voce) => descriviVoceDiCoda(voce));
+  assert.equal(conBolla.testo, 'guarda questo');
+  assert.deepEqual(conBolla.allegati, ['nota.txt'], 'the attachment stays visible by name');
+  assert.equal(senza.testo, 'solo testo');
 });
 
 /*

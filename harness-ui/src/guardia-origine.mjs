@@ -89,8 +89,9 @@ export function origineLoopback(origine) {
 // lo stesso buco della v1, solo più stretto (review del bugfixer, 09/10). Se una build vecchia la mandasse, si misura prima.
 const ORIGINI_WEBVIEW = new Set(['https://localhost']);
 
+/** null: a port no address can have (`:99999` has the right shape, and `new URL` throws on it); it equals no port of the Host. */
 function portaDiOrigine(origine) {
-  const url = new URL(origine);
+  let url; try { url = new URL(origine); } catch { return null; }
   return url.port || (url.protocol === 'https:' ? '443' : '80');
 }
 export function portaDaHost(host) {

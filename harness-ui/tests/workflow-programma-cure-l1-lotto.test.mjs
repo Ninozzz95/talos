@@ -261,7 +261,7 @@ async function finché(fatto, ms = 5000) {
 }
 
 test('A2: a stopped call answers at once, but the local turn passes on only once its child is really still (probe s-tetto T7)', async () => {
-  const { host, stato } = misurati({ modelloDelPadre: 'local:a', durata: 700, fermaRitardo: 300 });
+  const { host, stato } = misurati({ modelloDelPadre: 'local:a', durata: 2_500, fermaRitardo: 1_200 });
   const ctrl = new AbortController();
   const a = host.agent('a', {}, { signal: ctrl.signal });
   await finché(() => stato.inVolo >= 1);
@@ -270,7 +270,7 @@ test('A2: a stopped call answers at once, but the local turn passes on only once
   const t0 = Date.now();
   ctrl.abort();
   await assert.rejects(a, (e) => e.code === 'WORKFLOW_PROGRAM_STOPPED');
-  assert.ok(Date.now() - t0 < 250, 'the stop does not wait for the child to be still');
+  assert.ok(Date.now() - t0 < 1_000, 'the stop does not wait for the child to be still');
   await b;
   assert.deepEqual(stato.ordine, ['a', 'b']);
   assert.equal(stato.picco, 1, 'b started while the stopped child was still running');

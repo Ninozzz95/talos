@@ -5,25 +5,29 @@
    "height": 40,
    "footRows": 2,
    "text": [
-    "── While TALOS works, Enter… your choice for this project ──────────────────────────────────────────────────────────── ✕",
-    " › ● Queues the message",
-    "     sent when the turn ends; see and edit it in /queue",
-    "   ○ Steers the turn",
-    "     added to the current turn at its next step",
+    "── Messages while TALOS is working ─────────────────────────────────────────────────────────────────────────────────── ✕",
+    "  Applies to messages you send with Enter. “Send now” always works.",
+    "",
+    " › ● Read as soon as the current step ends",
+    "     the same choice as in the TALOS app on this computer",
+    "   ○ Read when the work is done",
+    "     the same choice as in the TALOS app on this computer",
     "   ○ Interrupts and sends",
-    "     stops the turn, then sends your message",
+    "     stops the turn, then sends your message; only in the terminal",
     "",
     "",
     " ↑/↓ move   enter use   esc close"
    ],
    "style": [
-    "0+2:acc 2+27:acc,b 29+29:dim 58+60:acc 118+2:faint",
+    "0+2:acc 2+33:acc,b 35+83:acc 118+2:faint",
+    "0+67:dim",
+    "",
     "0+5:acc 5+114:acc,b",
-    "0+55:dim",
+    "0+57:dim",
     "0+3:acc 3+2:faint",
-    "0+47:dim",
+    "0+57:dim",
     "0+3:acc 3+2:faint",
-    "0+44:dim",
+    "0+66:dim",
     "",
     "",
     "1+3:acc 4+8:faint 12+5:acc 17+7:faint 24+3:acc 27+9:faint"
@@ -790,7 +794,7 @@
     "",
     "",
     "",
-    " ↑/↓ move   enter send now (steer)   u move up   n new   e edit   d delete   esc close"
+    " ↑/↓ move   enter send now   u Move up   j Move down   n new   e edit   d delete   esc close"
    ],
    "style": [
     "0+2:acc 2+17:acc,b 19+33:dim 52+66:acc 118+2:faint",
@@ -802,7 +806,7 @@
     "",
     "",
     "",
-    "1+3:acc 4+8:faint 12+5:acc 17+20:faint 37+1:acc 38+11:faint 49+1:acc 50+7:faint 57+1:acc 58+8:faint 66+1:acc 67+10:faint 77+3:acc 80+9:faint"
+    "1+3:acc 4+8:faint 12+5:acc 17+12:faint 29+1:acc 30+11:faint 41+1:acc 42+13:faint 55+1:acc 56+7:faint 63+1:acc 64+8:faint 72+1:acc 73+10:faint 83+3:acc 86+9:faint"
    ]
   },
   "120x40/cmd-copy": {
@@ -1233,25 +1237,29 @@
    "height": 24,
    "footRows": 1,
    "text": [
-    "── While TALOS works, Enter… your choice for this project ──────────────────── ✕",
-    " › ● Queues the message",
-    "     sent when the turn ends; see and edit it in /queue",
-    "   ○ Steers the turn",
-    "     added to the current turn at its next step",
+    "── Messages while TALOS is working ─────────────────────────────────────────── ✕",
+    "  Applies to messages you send with Enter. “Send now” always works.",
+    "",
+    " › ● Read as soon as the current step ends",
+    "     the same choice as in the TALOS app on this computer",
+    "   ○ Read when the work is done",
+    "     the same choice as in the TALOS app on this computer",
     "   ○ Interrupts and sends",
-    "     stops the turn, then sends your message",
+    "     stops the turn, then sends your message; only in the terminal",
     "",
     "",
     " ↑/↓ move   enter use   esc close"
    ],
    "style": [
-    "0+2:acc 2+27:acc,b 29+29:dim 58+20:acc 78+2:faint",
+    "0+2:acc 2+33:acc,b 35+43:acc 78+2:faint",
+    "0+67:dim",
+    "",
     "0+5:acc 5+74:acc,b",
-    "0+55:dim",
+    "0+57:dim",
     "0+3:acc 3+2:faint",
-    "0+47:dim",
+    "0+57:dim",
     "0+3:acc 3+2:faint",
-    "0+44:dim",
+    "0+66:dim",
     "",
     "",
     "1+3:acc 4+8:faint 12+5:acc 17+7:faint 24+3:acc 27+9:faint"
@@ -2028,7 +2036,7 @@
     "",
     "",
     "",
-    " ↑/↓ move   enter send now (steer)   u move up   n new   e edit   d delete   esc"
+    " ↑/↓ move   enter send now   u Move up   j Move down   n new   e edit   d delete"
    ],
    "style": [
     "0+2:acc 2+17:acc,b 19+33:dim 52+26:acc 78+2:faint",
@@ -2040,7 +2048,7 @@
     "",
     "",
     "",
-    "1+3:acc 4+8:faint 12+5:acc 17+20:faint 37+1:acc 38+11:faint 49+1:acc 50+7:faint 57+1:acc 58+8:faint 66+1:acc 67+10:faint 77+3:acc"
+    "1+3:acc 4+8:faint 12+5:acc 17+12:faint 29+1:acc 30+11:faint 41+1:acc 42+13:faint 55+1:acc 56+7:faint 63+1:acc 64+8:faint 72+1:acc 73+7:faint"
    ]
   },
   "80x24/cmd-copy": {

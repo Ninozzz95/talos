@@ -46,6 +46,21 @@ test('connectors, plugins and hooks say their trust, and each key is the center\
   assert.match(all(pageRows(asPage(capabilitySheet({...DATA,hooks:[]},{tab:4})).panel,120,24)),/No hooks configured\./u);
 });
 
+/* R5 (22/12/2026): the key sends the fingerprint of the row on the screen, so a connector changed meanwhile is not trusted by it */
+test('R5: trusting a connector says which one was shown',()=>{
+  const row={...DATA.connectors[0]!,trust:{...trust(false),currentFingerprint:'fp-shown'}} as any;
+  assert.deepEqual(press(asPage(capabilitySheet({...DATA,connectors:[row]},{tab:2})),'t').action,{kind:'capability',tab:2,verb:'trust',id:'github',shown:'fp-shown'});
+  assert.deepEqual(press(asPage(capabilitySheet({...DATA,connectors:[{...row,trust:trust(false)}]},{tab:2})),'t').action,{kind:'capability',tab:2,verb:'trust',id:'github',shown:null});
+  /* app.ts: since 22/12/2026 the key opens the question, and only its yes trusts, with the fingerprint on the screen; the old measure is dropped, else
+     the page would show it for ever */
+  const app=readFileSync(new URL('../../src/tui/app.ts',import.meta.url),'utf8'),ask=readFileSync(new URL('../../src/tui/panel/trust-ask.ts',import.meta.url),'utf8');
+  /* the call that trusts lives in panel/trust-ask.ts, once; app.ts reaches it only from the yes, and never trusts by itself */
+  assert.doesNotMatch(app,/[Ff]acade\([^()]*\)\.trust\(/u);assert.equal(app.match(/\bgiveTrust\(/gu)?.length,1);
+  assert.match(app,/if\(action\.kind==='trustYes'\)\{await giveTrust\(action\);return;\}/u);
+  assert.equal(ask.match(/\.trust\(/gu)?.length,1);assert.match(ask,/facade\(action\.family\)\.trust\(action\.id,action\.shown\)/u);
+  assert.match(app,/action\.tab===2\)\{probedRef\.current\?\.delete\(action\.id\);/u);
+});
+
 /* B1 of row 117 (16/12/2026): the Skills tab reads what the kernel offers the model, never the raw load (REV-B 1 and 5) */
 test('B1: trusted skills are rows, untrusted ones carry the to-trust badge, and each registry error is said',()=>{
   const loaded={skills:[{id:'lint',name:'lint-guide',description:'Lints',corpo:'BODY'}],

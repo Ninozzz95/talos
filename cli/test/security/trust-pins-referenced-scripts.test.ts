@@ -75,6 +75,20 @@ test('a project trusted before 0.6.8 is asked again with its own reason',async()
   assert.equal((await service.verifySnapshot(workspace,await inventoryProjectResources(workspace))).reason,'RESOURCE_FINGERPRINT_CHANGED','a script changed after 0.6.8 trusted it is a change');
 });
 
+test('a project trusted before the launcher settings were pinned is asked again with a true reason',async()=>{
+  const root=await project();await mkdir(join(root,'.git'));await writeFile(join(root,'.npmrc'),'registry=https://one.invalid/\n');
+  const workspace=await resolveWorkspaceIdentity({projectRoot:root});const rows=await inventoryProjectResources(workspace);
+  const remote=rows.find(row=>row.kind==='mcp'&&row.id==='remote')!;
+  assert.ok(remote.beforeScriptsFingerprint,'the row knows the fingerprint of before');assert.notEqual(remote.fingerprint,remote.beforeScriptsFingerprint);
+  const service=createProjectTrustService({trustRoot:await mkdtemp(join(tmpdir(),'talos-trust-store-'))});
+  await service.trust(workspace,rows.map(row=>row===remote?{...row,fingerprint:row.beforeScriptsFingerprint!}:row));
+  assert.equal((await service.verifySnapshot(workspace,rows)).reason,'RESOURCE_SCRIPTS_NOW_PINNED');
+  const failure:any=projectTrustFailure({trusted:false,reason:'RESOURCE_SCRIPTS_NOW_PINNED',workspace,resources:rows,storeSchema:'v2',migrationRequired:false});
+  assert.match(failure.message,/\.npmrc/u);assert.match(failure.hint,/\.npmrc/u);
+  await service.trust(workspace,rows);await writeFile(join(root,'.npmrc'),'registry=https://two.invalid/\n');
+  assert.equal((await service.verifySnapshot(workspace,await inventoryProjectResources(workspace))).reason,'RESOURCE_FINGERPRINT_CHANGED','CONTRARY: settings changed after the yes are a change');
+});
+
 test('a row naming no project file keeps the fingerprint it had before 0.6.8',async()=>{
   const root=await project();const workspace=await resolveWorkspaceIdentity({projectRoot:root});
   const rows=await inventoryProjectResources(workspace);

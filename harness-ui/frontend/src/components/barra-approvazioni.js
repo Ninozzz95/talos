@@ -53,17 +53,62 @@ export function creaBarraApprovazioni({ document: doc, nomeAzione, alVedi, alCon
   nodo.setAttribute('aria-label', t('chat.approval.bar.label'));
   nodo.hidden = true;
   let inCorso = false;
+  /* 28/12/2026 (giudice): quando la carta che aspetta non ci sta nella vista (`carta-in-attesa.js`), l'elenco è UNA riga: quante sono e un solo «Vedi», che porta alla prima.
+     «Consenti tutte» resta all'elenco intero: si preme solo coi dati davanti. */
+  let inUnaRiga = false;
+  let forme = null; // { intera: Node[], riga: Node[] }
+  let intera = null; // { larga, alta }: l'elenco intero misurato a quella larghezza
 
-  function aggiorna({ visibile, voci, n }) {
-    nodo.hidden = !visibile;
-    inCorso = false;
-    if (!visibile) { nodo.replaceChildren(); return; }
+  const mostra = () => nodo.replaceChildren(...(inUnaRiga ? forme.riga : forme.intera));
+  const colFuoco = () => (nodo.contains(doc.activeElement) ? doc.activeElement : null);
+  /** Passa da una forma all'altra. Il fuoco di chi era sull'elenco va su un «Vedi», mai su «Consenti tutte»: un Invio già partito non deve consentire niente. */
+  function stringi(si) {
+    if (!forme || inUnaRiga === si) return;
+    const fuoco = colFuoco();
+    inUnaRiga = si;
+    mostra();
+    if (fuoco) (si ? forme.riga[0] : forme.intera[1]).querySelector('button')?.focus({ preventScroll: true });
+  }
+  /** Quanto è alto adesso e quanto lo è intero (px), o null se non c'è. Da stretto rimisura l'intero solo se è cambiato lui o la larghezza. */
+  function misura() {
+    if (!forme) return null;
+    const adesso = nodo.offsetHeight;
+    const larga = nodo.offsetWidth;
+    if (!inUnaRiga) intera = { larga, alta: adesso };
+    else if (intera?.larga !== larga) {
+      const fuoco = colFuoco();
+      nodo.replaceChildren(...forme.intera);
+      intera = { larga, alta: nodo.offsetHeight };
+      mostra();
+      fuoco?.focus({ preventScroll: true });
+    }
+    return { adesso, intera: intera.alta };
+  }
+
+  function rigaDellaTesta(voci) {
     const testa = doc.createElement('div');
     testa.className = 'talos-queue';
     const frase = doc.createElement('span');
     frase.className = 'talos-queue__text';
     frase.textContent = t('chat.approval.bar.pending', { n: voci.length });
     testa.append(frase);
+    return testa;
+  }
+  function pulsanteVedi(voce) {
+    const vedi = doc.createElement('button');
+    vedi.type = 'button';
+    vedi.className = 'talos-button talos-button--ghost talos-button--sm';
+    vedi.textContent = t('chat.approval.bar.see');
+    vedi.addEventListener('click', () => alVedi(voce.requestId));
+    return vedi;
+  }
+
+  function aggiorna({ visibile, voci, n }) {
+    nodo.hidden = !visibile;
+    inCorso = false;
+    intera = null;
+    if (!visibile) { forme = null; inUnaRiga = false; nodo.replaceChildren(); return; }
+    const testa = rigaDellaTesta(voci);
     const lista = doc.createElement('ul');
     lista.className = 'talos-approvazioni__lista';
     for (const v of voci) {
@@ -78,14 +123,7 @@ export function creaBarraApprovazioni({ document: doc, nomeAzione, alVedi, alCon
         codice.textContent = dato;
         riga.append(codice);
       }
-      if (!v.approvabile) {
-        const vedi = doc.createElement('button');
-        vedi.type = 'button';
-        vedi.className = 'talos-button talos-button--ghost talos-button--sm';
-        vedi.textContent = t('chat.approval.bar.see');
-        vedi.addEventListener('click', () => alVedi(v.requestId));
-        riga.append(vedi);
-      }
+      if (!v.approvabile) riga.append(pulsanteVedi(v));
       lista.append(riga);
     }
     if (n > 0) {
@@ -101,7 +139,10 @@ export function creaBarraApprovazioni({ document: doc, nomeAzione, alVedi, alCon
       });
       testa.append(tutte);
     }
-    nodo.replaceChildren(testa, lista);
+    const unaRiga = rigaDellaTesta(voci);
+    unaRiga.append(pulsanteVedi(voci[0]));
+    forme = { intera: [testa, lista], riga: [unaRiga] };
+    mostra();
   }
-  return { nodo, aggiorna };
+  return { nodo, aggiorna, stringi, misura };
 }

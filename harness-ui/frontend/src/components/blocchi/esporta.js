@@ -23,6 +23,7 @@
 import { ripiegoTestuale } from '../../../../src/blocchi/catalogo.mjs';
 import { disponiDiagramma, NODO } from '../../../../src/blocchi/disposizione.mjs';
 import { marcaTemporale, sanificaNomeFile } from '../codice-esporta.js';
+import { conUnita, valutaDellUnita } from './comune.js';
 
 const BOM = '﻿';
 const FORMULA = /^[=+\-@\t\r\n＝＋－＠]/u;
@@ -113,7 +114,7 @@ function barre(serie, area, { unita, numero }) {
       segni.push(`<rect x="${cifra(bx)}" y="${cifra(y)}" width="${cifra(barra)}" height="${cifra(Math.abs(py(v) - py(0)))}" fill="${colore(j)}"/>`);
       /* R-4e: il valore di OGNI barra, come a schermo; sopra se positiva, sotto se negativa */
       const ty = v < 0 ? py(v) + 12 : py(v) - 4;
-      segni.push(`<text class="valore" x="${cifra(bx + barra / 2)}" y="${cifra(ty)}" text-anchor="middle" font-size="10">${xml(corto(conUnita(p.y, unita, numero), 14))}</text>`);
+      segni.push(`<text class="valore" x="${cifra(bx + barra / 2)}" y="${cifra(ty)}" text-anchor="middle" font-size="10">${xml(valoreCorto(p.y, unita, numero))}</text>`);
     });
     segni.push(etichettaX(x, area.x + i * gruppo + gruppo / 2, area, gruppo));
   });
@@ -131,18 +132,17 @@ function linee(serie, area, { unita, numero }) {
     s.punti.forEach((p) => segni.push(`<circle cx="${cifra(px(p.x))}" cy="${cifra(py(valore(p)))}" r="3" fill="${colore(j)}"/>`));
     /* R-4e: il valore dell'ULTIMO punto di ogni serie, come a schermo */
     const ultimo = s.punti[s.punti.length - 1];
-    segni.push(`<text class="valore" x="${cifra(Math.min(px(ultimo.x), area.x + area.l - 4))}" y="${cifra(py(valore(ultimo)) - 8)}" text-anchor="end" font-size="10">${xml(corto(conUnita(ultimo.y, unita, numero), 14))}</text>`);
+    segni.push(`<text class="valore" x="${cifra(Math.min(px(ultimo.x), area.x + area.l - 4))}" y="${cifra(py(valore(ultimo)) - 8)}" text-anchor="end" font-size="10">${xml(valoreCorto(ultimo.y, unita, numero))}</text>`);
   });
   const passo = xs.length < 2 ? area.l : area.l / (xs.length - 1);
   xs.forEach((x) => segni.push(etichettaX(x, px(x), area, passo)));
   return segni;
 }
 
-/* come `conUnita` di `grafico.js`: «12%» per le percentuali, «12 €» per le altre unità */
-function conUnita(y, unita, numero) {
-  const n = typeof y === 'number' && Number.isFinite(y) ? numero(y) : String(y ?? '');
-  if (!unita) return n;
-  return unita === '%' ? `${n}%` : `${n} ${unita}`;
+/* un'unità libera può essere lunga e si accorcia; un importo mai: tagliato direbbe un'altra cifra */
+function valoreCorto(y, unita, numero) {
+  const n = numero(y, unita);
+  return valutaDellUnita(unita) ? n : corto(n, 14);
 }
 
 function torta(serie, area, { unita, numero }) {
@@ -167,7 +167,7 @@ function torta(serie, area, { unita, numero }) {
     }
     /* la legenda come a schermo (`grafico.js`): nome · valore con l'unità · quota */
     const parte = somma ? `${numero(Math.round((valori[i] / somma) * 1000) / 10)}%` : '—';
-    const testo = corto(`${p.x} · ${conUnita(p.y, unita, numero)} · ${parte}`, Math.floor(spazio / PX_PER_CARATTERE));
+    const testo = corto(`${p.x} · ${numero(p.y, unita)} · ${parte}`, Math.floor(spazio / PX_PER_CARATTERE));
     segni.push(`<rect x="${cifra(cx + r + 24)}" y="${area.y + i * 20}" width="10" height="10" rx="2" fill="${colore(i)}"/><text x="${cifra(cx + r + 40)}" y="${area.y + i * 20 + 9}">${xml(testo)}</text>`);
   });
   return segni;
@@ -198,8 +198,7 @@ function legenda(serie) {
 export function svgDelGrafico(blocco, lingua = 'en') {
   const serie = (blocco.serie || []).filter((s) => Array.isArray(s?.punti));
   const area = { x: MARGINE.sx, y: MARGINE.su, l: L - MARGINE.sx - MARGINE.dx, a: A - MARGINE.su - MARGINE.giu };
-  const formato = new Intl.NumberFormat(italiano(lingua) ? 'it-IT' : 'en-US', { maximumFractionDigits: 6 });
-  const numero = (n) => formato.format(n);
+  const numero = (n, unita) => conUnita(n, unita, italiano(lingua) ? 'it-IT' : 'en-US');
   const forma = blocco.forma === 'torta' ? torta : (blocco.forma === 'linee' ? linee : barre);
   /* una serie sola senza legenda, dalla seconda in su legenda sempre (le regole di `grafico.js`) */
   const { segni: voci, righe } = blocco.forma === 'torta' || serie.length < 2 ? { segni: [], righe: 0 } : legenda(serie);

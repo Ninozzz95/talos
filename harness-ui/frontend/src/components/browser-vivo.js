@@ -86,6 +86,7 @@
  */
 
 import { t } from './lingua.js';
+import { creaPresentazione, creaAvvisoBreve } from './browser-presentazione.js';
 
 /** Gli unici stati che questa vista sa dire. Fuori da qui non si inventa niente. */
 export const STATI = Object.freeze(['apro', 'carico', 'fermo', 'errore', 'pronto']);
@@ -304,6 +305,7 @@ export function creaVistaViva(contenitore, { onGesto, onErrore, documento = glob
   etichetta.setAttribute('role', 'status');
 
   radice.append(tela, velo, etichetta);
+  const avviso = creaAvvisoBreve(radice, { documento: doc, finestra, classe: `${CLASSE}__avviso` });
   contenitore.replaceChildren(radice);
 
   const ascolti = [];
@@ -313,14 +315,9 @@ export function creaVistaViva(contenitore, { onGesto, onErrore, documento = glob
   };
 
   let corrente = 'apro';
-  let attesa = null;          // l'ULTIMO fotogramma arrivato e non ancora dipinto
-  let prenotato = null;       // l'id del requestAnimationFrame in volo
-  let inCoda = false;
   let distrutto = false;
   let metadatiDipinti = null; // i metadati di ciò che si VEDE, non di ciò che è arrivato
-  let ricevuti = 0;
   let dipinti = 0;
-  let scartati = 0;
 
   function segnala(motivo, dettaglio) {
     try { onErrore?.({ motivo, dettaglio: dettaglio ? String(dettaglio.message || dettaglio) : '' }); } catch { /* chi ascolta non deve poter fermare la vista */ }
@@ -361,40 +358,10 @@ export function creaVistaViva(contenitore, { onGesto, onErrore, documento = glob
     return true;
   }
 
-  async function dipingi() {
-    inCoda = false;
-    prenotato = null;
-    const fotogramma = attesa;
-    attesa = null;
-    if (!fotogramma || distrutto) return;
-    let immagine = null;
-    try {
-      immagine = await decodifica(fotogramma.dati);
-    } catch (errore) {
-      applicaStato('errore', t("varie.liveBrowser.status.unreadableFrame"));
-      segnala('decodifica', errore);
-      return;
-    }
-    if (distrutto) { immagine?.close?.(); return; }
-    disegna(immagine, fotogramma.metadati);
-    // ⛔ Un ImageBitmap tiene la sua memoria grafica finché non lo si chiude (MDN, 07/09/2026).
-    immagine?.close?.();
-  }
-
-  /**
-   * Un fotogramma arrivato. Non si dipinge subito: si tiene solo l'ultimo e si dipinge una volta
-   * per fotogramma di schermo. Torna `true` se è stato preso in carico.
-   */
-  function frame(fotogramma) {
-    if (distrutto) return false;
-    const dati = fotogramma?.dati;
-    if (typeof dati !== 'string' || dati.length === 0) { segnala('fotogramma-vuoto'); return false; }
-    ricevuti += 1;
-    if (attesa) scartati += 1; // quello di prima non si vedrà mai: si conta, non si nasconde
-    attesa = { dati, metadati: fotogramma.metadati || null };
-    if (!inCoda) { inCoda = true; prenotato = chiediFotogramma(dipingi); }
-    return true;
-  }
+  const presentazione = creaPresentazione({
+    decodifica, disegna, chiediFotogramma, annullaFotogramma, segnala,
+    suIlleggibile: (errore) => { applicaStato('errore', t("varie.liveBrowser.status.unreadableFrame")); segnala('decodifica', errore); },
+  });
 
   /** Lo stato: senza argomento legge, con un nome noto scrive. Un nome ignoto non cambia niente. */
   function stato(nome, dettaglio) {
@@ -414,9 +381,8 @@ export function creaVistaViva(contenitore, { onGesto, onErrore, documento = glob
       metadatiUltimoFrame: metadatiDipinti,
       scala: rettangolo && dip > 0 ? (Number(rettangolo.width) || 0) / dip : 0,
       stato: corrente,
-      ricevuti,
+      ...presentazione.conti(),
       dipinti,
-      scartati,
       viaBitmap,
       senzaMoto,
     };
@@ -460,14 +426,12 @@ export function creaVistaViva(contenitore, { onGesto, onErrore, documento = glob
   function distruggi() {
     if (distrutto) return;
     distrutto = true;
-    if (inCoda && prenotato !== null) annullaFotogramma(prenotato);
-    inCoda = false;
-    prenotato = null;
-    attesa = null;
+    presentazione.distruggi();
+    avviso.via();
     for (const [nodo, tipo, mano, opzioni] of ascolti) nodo.removeEventListener?.(tipo, mano, opzioni);
     ascolti.length = 0;
     contenitore.replaceChildren?.();
   }
 
-  return { frame, stato, misura, distruggi, radice, tela };
+  return { frame: presentazione.frame, avviso: avviso.mostra, stato, misura, distruggi, radice, tela };
 }

@@ -185,3 +185,34 @@ test('PASSI-NUOVA-06 un ramo (Riprova / Modifica e rimanda) mostra i SUOI passi,
   await expect(page.locator('.talos-passi')).toHaveCount(1);
   await foto(page, 'ramo-coi-suoi-passi');
 });
+
+test('PASSI-NUOVA-07 riga 63 (d): giro finito con passi aperti, poi la ricarica: «non finito», niente punto vivo; «altri N» si apre da tastiera', async ({ page }) => {
+  const TESTI = ['Capire il difetto', 'Leggere il file', 'Scrivere la prova', 'Correggere', 'Rilanciare le prove', 'Aggiornare le note', 'Chiudere'];
+  const storia = [{ type: 'RunStarted', threadId: A, runId: 'ra' }, ...giroDiPassi(TESTI, 1), { type: 'RunFinished', threadId: A, runId: 'ra', outcome: { type: 'success' } }]
+    .map((e, i) => ({ ...e, _sequenza: i + 1 }));
+  await apriA(page, storia);
+  const passi = page.locator('.talos-chat-foot > .talos-passi');
+  const controlla = async (quando) => {
+    await expect(passi, quando).toBeVisible();
+    await expect(passi.locator('.talos-tool-row[data-passo="nonfinito"]'), quando).toHaveCount(5);
+    await expect(passi.locator('.talos-dot--live'), `${quando}: nessun punto vivo`).toHaveCount(0);
+    await expect(passi.locator('[data-attivita-da]'), `${quando}: i secondi non corrono`).toHaveCount(0);
+    await expect(passi.locator('.talos-tool-row[data-passo="fatto"]'), `${quando}: niente «fatto» inventato`).toHaveCount(0);
+  };
+  await controlla('a giro finito');
+  await page.reload();
+  await page.waitForFunction(() => window.__talosHarnessUiRuntime);
+  await page.locator('#talosAvvio').waitFor({ state: 'detached', timeout: 8000 });
+  await vaiSuA(page, true);
+  await controlla('dopo la ricarica');
+  const altri = passi.locator('.passi-altri');
+  await expect(altri).toHaveAttribute('aria-expanded', 'false');
+  await altri.focus();
+  await page.keyboard.press('Enter');
+  await expect(passi.locator('.talos-tool-row')).toHaveCount(7);
+  await expect(passi.locator('.passi-altri')).toHaveAttribute('aria-expanded', 'true');
+  await expect(passi.locator('.passi-altri')).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(passi.locator('.talos-tool-row')).toHaveCount(5);
+  await expect(passi.locator('.passi-altri')).toHaveAttribute('aria-expanded', 'false');
+});

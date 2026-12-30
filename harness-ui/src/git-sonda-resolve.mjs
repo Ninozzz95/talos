@@ -16,7 +16,7 @@
  * Niente testo di git (e tradotto): riuscita = ha detto `push`; morto = codice 128 senza risposta; il resto (tempo, avvio) non prova.
  */
 
-import { dirname } from 'node:path';
+import { fuoriDaOgniDeposito } from './scratch.mjs';
 
 /** @param {Function} git quello di git-service.mjs @param {string} cartella neutra, fuori da ogni deposito
  *  @param {string} indirizzo @param {string|undefined} backend l'http.sslBackend effettivo, quello che l'invio fissa
@@ -29,7 +29,7 @@ export async function ogniResolveFermaGit(git, cartella, indirizzo, backend) {
   const sonda = async (...resolve) => {
     const chiavi = [...fisse, ...resolve.map((v) => `${h}.curloptResolve=${v}`)].flatMap((x) => ['-c', x]);
     const r = await git(cartella, [...chiavi, `remote-${/^https:/u.test(indirizzo) ? 'https' : 'http'}`, indirizzo, indirizzo],
-      { tollera: true, timeoutMs: 10_000, ingresso: 'capabilities\n', ambiente: { GIT_CEILING_DIRECTORIES: dirname(cartella), GIT_TERMINAL_PROMPT: '0' } });
+      { tollera: true, timeoutMs: 10_000, ingresso: 'capabilities\n', ambiente: { ...fuoriDaOgniDeposito(cartella), GIT_TERMINAL_PROMPT: '0' } });
     const detto = String(r?.stdout ?? '');
     return /^push$/mu.test(detto) ? 'vivo' : r?.codice === 128 && detto.trim() === '' ? 'morto' : 'ignoto';
   };

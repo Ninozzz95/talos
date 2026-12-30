@@ -158,7 +158,8 @@ test('B1-PRONTE-04: a chat with a live run is not kept (its story goes on), and 
   expect((await pronte(page)).ultimoEsito).toEqual({ sessionId: 'viva', esito: 'giro-vivo' });
   expect((await pronte(page)).ids).toEqual([]);
   await apri(page, 'viva', { conclusa: false });
-  expect(traffico.eventi.filter((r) => r.id === 'viva').map((r) => r.after)).toEqual([null, null]);
+  /* opened twice, twice from the start; in between the page may reopen by itself the stream this fake server closes, from the last number seen */
+  expect(traffico.eventi.filter((r) => r.id === 'viva' && r.after === null)).toHaveLength(2);
 });
 
 test('B1-PRONTE-05: a language change drops the kept chats (they were drawn in the other language)', async ({ page }) => {

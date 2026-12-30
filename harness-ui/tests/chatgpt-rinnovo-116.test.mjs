@@ -295,8 +295,7 @@ async function attendi(condizione, cosa) {
 }
 const terminali = (registro, id) => (registro.esporta(id)?.eventi ?? []).filter((e) => e.type === 'RunFinished' || e.type === 'RunError').length;
 
-/* What holds in 0.2.9 while R116-11 waits: one row per resumed turn, never lost nor doubled, with the right outcome and session.
-   It says nothing about the position nor the runId, which are the known defect below. */
+/* One row per resumed turn, never lost nor doubled, with the right outcome and session. The position and the runId are checked by R116-11 below. */
 test('R116-11b — resume { ripresaDopo }: the row is there exactly once, with its outcome, allInvio and the session', async (t) => {
   for (const [ripresaDopo, esitoAtteso] of [['accesso-rifatto', 'rientrato'], ['rete-tornata', 'raggiunto'], ['rinnovo', 'ripreso']]) {
     const { registro } = bancoRegistro(t);
@@ -316,8 +315,7 @@ test('R116-11b — resume { ripresaDopo }: the row is there exactly once, with i
   }
 });
 
-/* TODO only for 0.2.9: remove the `todo` when 0.2.9 enters 0.2.10, where 3c2e4f41b and 821c303cf cure the defect. */
-test('R116-11 (R10) — resume { ripresaDopo }: the durable row right after the RunStarted, with allInvio from the failed turn', { todo: 'known defect of 0.2.9: since c90d880ce the row is written before the RunStarted of the resumed turn; cured in 0.2.10 by 3c2e4f41b and 821c303cf' }, async (t) => {
+test('R116-11 (R10) — resume { ripresaDopo }: the durable row right after the RunStarted, with allInvio from the failed turn', async (t) => {
   for (const [ripresaDopo, esitoAtteso] of [['accesso-rifatto', 'rientrato'], ['rete-tornata', 'raggiunto'], ['rinnovo', 'ripreso']]) {
     const { registro } = bancoRegistro(t);
     const { sessionId } = registro.avvia('task-116');

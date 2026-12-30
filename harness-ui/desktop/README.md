@@ -49,7 +49,7 @@ Get-FileHash -Algorithm SHA256 .\TALOS-Setup-<version>.exe
 Get-FileHash -Algorithm SHA256 .\TALOS-<version>-win.zip
 ```
 
-Every release asset carries a GitHub provenance attestation; with the GitHub CLI installed:
+The installer and the zip carry a GitHub provenance attestation; with the GitHub CLI installed:
 
 ```powershell
 gh attestation verify .\TALOS-Setup-<version>.exe --repo Ninozzz95/talos
@@ -120,8 +120,10 @@ The desktop version lives in `package.json` and in the tag `desktop-vX.Y.Z`; the
 frontend, runs the server, kernel, frontend and Electron tests, builds the installer and the zip,
 installs the executable silently, starts it, checks the health endpoint with the cookie, closes and
 uninstalls it, writes `SHA256SUMS.txt` and the release notes, attests both artifacts with
-`actions/attest`, and creates the GitHub release with exactly three assets. Any failing step stops
-the publication. The `apk` job handles mobile tags (`v*`) only.
+`actions/attest`, and creates a draft GitHub release with six assets: the installer, the zip,
+`SHA256SUMS.txt`, the update manifest (`latest.yml`), its signature and the installer's blockmap. Any
+failing step stops the publication. The `apk` job handles mobile tags (`mobile-v*`, and `v*` for the
+older ones) only.
 
 ## Security notes
 

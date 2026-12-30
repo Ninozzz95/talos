@@ -24,7 +24,7 @@ const PRIMO = 'Prima risposta, corta.';
 const SECONDO = Array.from({ length: 12 }, (_, i) => `Paragrafo ${i + 1} della risposta lunga, con abbastanza parole da riempire una riga.`).join('\n\n');
 const piatto = (t) => String(t).replace(/\s+/gu, ' ').trim();
 
-async function conServer(run, { ritmo = 8, secondo = SECONDO } = {}) {
+async function conServer(run, { ritmo = 8, secondo = SECONDO, silenzio = 0 } = {}) {
   const store = mkdtempSync(join(tmpdir(), 'talos-inizio-doppio-'));
   const writes = [];
   let giri = 0;
@@ -44,7 +44,7 @@ async function conServer(run, { ritmo = 8, secondo = SECONDO } = {}) {
         input.onEvento({ type: 'RunFinished' });
         resolve({ ok: true, esito: { detto: testo, comeFinita: 'concluso', messaggiFinali: [{ role: 'user', content: 'Primo messaggio' }, { role: 'assistant', content: testo }] } });
       };
-      passo();
+      if (giri > 1 && silenzio) setTimeout(passo, silenzio); else passo();
     }) };
   const registry = createSessionRegistry(options);
   const server = createServer(createHttpApp({ senzaGettone: 'prove', sessionRegistry: registry, staticHandler: createStaticHandler(BUNDLE) }));
@@ -105,3 +105,43 @@ test('INIZIO-DOPPIO-03 — al contrario: pezzi ogni 250 ms (il ritmo di un forni
   test.setTimeout(60_000);
   await giroDoppio(page, { attendiIlPrimoPezzo: true, ritmo: 250, secondo: SECONDO.split('\n\n').slice(0, 2).join('\n\n') });
 });
+
+/*
+ * 28/12/2026 (live tour of 0.2.10): the whole answer, end included, can reach the old stream while POST /resume is still in flight.
+ * The stream opened afterwards asks only for what the page has not seen, so nothing of that answer comes again: the text still being
+ * revealed must go on, and the wait line must not stay over a run that is already over.
+ */
+for (const [nome, secondo, silenzio] of [
+  ['INIZIO-DOPPIO-04 — a short answer that ends before the POST answers', 'Fatto: ho letto il file e la risposta è tutta qui, in una riga sola.', 0],
+  ['INIZIO-DOPPIO-05 — a longer answer that ends before the POST answers', SECONDO, 0],
+  ['INIZIO-DOPPIO-06 — a run that only started before the POST answers', 'Fatto dopo una pausa: la riga di attesa è rimasta accesa.', 2_500],
+]) {
+  test(`${nome} is shown whole and settles`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await conServer(async ({ registry, base }) => {
+      const { sessionId } = registry.avvia('task');
+      await new Promise((fatto) => { setTimeout(fatto, 400); });
+      await page.addInitScript(() => { try { localStorage.setItem('talos.harness.desktop.intro.v1', JSON.stringify({ esito: 'saltata' })); } catch { /* nothing */ } });
+      await page.goto(base);
+      await page.waitForFunction(() => window.__talosHarnessUiRuntime);
+      await page.locator('#talosAvvio').waitFor({ state: 'detached', timeout: 15000 }).catch(() => {});
+      await page.evaluate((sid) => window.__talosHarnessUiRuntime.passaASessione(sid, 'workspace', 'Fine prima', 'test', { conclusa: true, modello: 'test' }), sessionId);
+      await expect.poll(async () => piatto(await ultimaRisposta(page)), { timeout: 10_000 }).toBe(PRIMO);
+      const giriPrima = await page.evaluate(() => window.__talosHarnessUiRuntime.realSessionState.giriVivi ?? 0);
+      await page.route('**/resume', async (route) => {
+        const risposta = await route.fetch();
+        await page.waitForFunction(([prima, finito]) => { const s = window.__talosHarnessUiRuntime.realSessionState; return (s.giriVivi ?? 0) > prima && s.eventoTerminaleVisto === finito; }, [giriPrima, !silenzio], { timeout: 10_000, polling: 5 });
+        await route.fulfill({ response: risposta });
+      });
+      const flussoNuovo = page.waitForRequest((r) => /\/events\?.*after=/u.test(r.url()), { timeout: 15_000 });
+      await page.locator('#composerInput').fill('Secondo messaggio');
+      await page.locator('#composerInput').press('Enter');
+      await flussoNuovo;
+      const adesso = await page.evaluate(() => { const s = window.__talosHarnessUiRuntime.realSessionState; return { finito: s.eventoTerminaleVisto === true, attesa: Boolean(s.attesaBubble) }; });
+      expect(adesso).toEqual(silenzio ? { finito: false, attesa: true } : { finito: true, attesa: false });
+      await expect.poll(async () => piatto(await ultimaRisposta(page)), { timeout: 8_000 }).toBe(piatto(secondo));
+      await expect(page.locator('#conversation .is-streaming')).toHaveCount(0, { timeout: 3_000 });
+      await expect.poll(() => page.evaluate(() => Boolean(window.__talosHarnessUiRuntime.realSessionState.attesaBubble)), { timeout: 3_000 }).toBe(false);
+    }, { ritmo: 1, secondo, silenzio });
+  });
+}

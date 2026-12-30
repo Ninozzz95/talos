@@ -7,11 +7,13 @@ import assert from 'node:assert/strict';
 import { leggi } from '../../../src/blocchi/lettore.mjs';
 import { scriviSorgente } from '../../../src/blocchi/versioni.mjs';
 import { impostaLingua, t } from '../../src/components/lingua.js';
+import { documento } from './aiuto-dom-blocchi.mjs';
+import { disegnaBlocco } from '../../src/components/blocchi/guscio.js';
 import { altraVista, graficoInTabella, tabellaInGrafico } from '../../src/components/blocchi/cambio-vista.js';
 
 impostaLingua('it');
 const BARRE = Object.freeze({
-  tipo: 'grafico', id: 'g1', titolo: 'Spese', forma: 'barre', descrizione: 'Spese per mese', unita: '€',
+  tipo: 'grafico', id: 'g1', titolo: 'Spese', forma: 'barre', descrizione: 'Spese per mese', unita: 'EUR',
   serie: [
     { nome: 'Casa', punti: [{ x: 'gen', y: 10 }, { x: 'feb', y: 12 }] },
     { nome: 'Auto', punti: [{ x: 'feb', y: 3 }, { x: 'mar', y: -4 }] },
@@ -35,9 +37,40 @@ test('UIG-1.6 table → bars and back gives the same series; empty cells are lef
   const g = tabellaInGrafico(graficoInTabella(BARRE));
   ok(g);
   assert.equal(g.forma, 'barre');
-  assert.equal(g.unita, '€');
+  assert.equal(g.unita, 'EUR');
   assert.deepEqual(g.serie, BARRE.serie);
   assert.equal(g.descrizione, t('blocchi.view.asBars', { title: 'Spese' }), 'a chart always has its text alternative');
+});
+
+/* Row 248: the currency comes from the data and survives the switch, in both directions and in both languages */
+test('248 bars ↔ table keep the currency of the data, drawn in the language of the app', () => {
+  const norma = (s) => s.replace(/[\u00A0\u202F]/gu, ' ');
+  const importi = (blocco, scelta) => disegnaBlocco({ stato: 'completo', blocco }, { document: documento() }).querySelectorAll(scelta).map((n) => norma(n.textContent));
+  const barre = { ...BARRE, unita: 'USD', serie: [{ nome: 'Casa', punti: [{ x: 'gen', y: 1234.5 }] }] };
+  const tab = graficoInTabella(barre);
+  assert.deepEqual(tab.colonne[1], { id: 's1', titolo: 'Casa', tipo: 'soldi', valuta: 'USD' });
+  const g = tabellaInGrafico(tab);
+  assert.equal(g.unita, 'USD');
+  for (const [lingua, atteso] of [['en', '$1,234.50'], ['it', '1.234,50 USD']]) {
+    impostaLingua(lingua);
+    assert.equal(importi(tab, 'tbody td')[1], atteso);
+    assert.deepEqual(importi(g, '.gr__v'), [atteso]);
+  }
+});
+
+test('248 mixed currencies in one table: no bar view; without a currency the chart has no unit, never an invented one', () => {
+  const tabella = (...valute) => ({
+    tipo: 'tabella', id: 't', titolo: 'T',
+    colonne: [{ id: 'a', titolo: 'A', tipo: 'testo' }, ...valute.map((valuta, i) => ({ id: `s${i}`, titolo: `S${i}`, tipo: 'soldi', ...(valuta ? { valuta } : {}) }))],
+    righe: [['x', ...valute.map((_, i) => i + 1)]],
+  });
+  assert.equal(altraVista(tabella('EUR', 'USD')), null, 'two currencies on one scale would lie');
+  assert.equal(altraVista(tabella('EUR', null)), null, 'a known and an unknown currency are mixed too');
+  assert.equal(altraVista(tabella('EUR', 'EUR')).unita, 'EUR');
+  const senza = altraVista(tabella(null, null));
+  ok(senza);
+  assert.equal('unita' in senza, false);
+  assert.equal('unita' in altraVista(tabella('ABC')), false, 'a code that does not exist is no currency');
 });
 
 test('UIG-1.6 no other view: lines, pie, a table with a text column after the first, a table with no numbers, other types', () => {

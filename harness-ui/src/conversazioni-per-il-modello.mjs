@@ -22,6 +22,7 @@
  */
 import { chiedeTutto, paroleDellaRicerca, piega, punteggioPerParole } from './ricerca-per-parole.mjs';
 import { testoPerLoSchermo } from './kernel/confine-dati.mjs'; // F-027: estratto di un risultato senza impalcatura del confine
+import { oscuraFormeDiSegreto } from './forme-di-segreto.mjs'; // riga 137: le chiavi di un'ALTRA chat non arrivano al modello
 import { classeDellaRiga, motivoDa, statoGalaxyDellaRiga } from './galaxy-stati.mjs'; // Galaxy V2 L9: gli stati della mappa, una fonte sola
 import { GALAXY_V2_ACCESO } from './galaxy-campi-elenco.mjs'; // revisione L7, ROSSO 2: il lotto 9 dietro l'interruttore del server
 
@@ -98,7 +99,7 @@ const intero = (valore, predefinito, minimo, massimo) => {
 };
 const unaRiga = (testo) => String(testo ?? '').replace(/\s+/g, ' ').trim();
 const taglia = (testo, max) => (testo.length > max ? `${testo.slice(0, max)}… [${testo.length - max} more characters]` : testo);
-const titoloDi = (riga) => unaRiga(riga.nome) || unaRiga(riga.taskId) || 'Untitled conversation';
+const titoloDi = (riga) => unaRiga(oscuraFormeDiSegreto(String(riga.nome ?? ''))) || unaRiga(riga.taskId) || 'Untitled conversation';
 const ultimaAttivita = (riga) => riga.ultimaRispostaAlle || riga.avviataAlle || '';
 /*
  * Quando, detto come la Board a schermo («2 min fa», `frontend/src/components/board.js` `tempoBoard`) più l'orario marcato UTC.
@@ -131,8 +132,9 @@ function giriDellaRiga(r) {
  */
 /* C1 (09/10/2026): `completo` per il RECUPERO dentro la conversazione corrente — l'uscita di un attrezzo intera (gli «aghi»: un
    percorso, un'impronta, un errore stanno quasi sempre lì) e gli argomenti fino a 2.000 caratteri; i tetti si applicano poi a
-   ciò che si mostra. Per le ALTRE conversazioni resta l'anteprima di 200 caratteri di sempre. */
-export function messaggiDaEventi(eventi, { completo = false } = {}) {
+   ciò che si mostra. Per le ALTRE conversazioni resta l'anteprima di 200 caratteri di sempre.
+   Riga 137: per le ALTRE le chiavi si coprono sul testo intero, prima dei tagli; `completo` è la chat in corso, e resta com'è. */
+export function messaggiDaEventi(eventi, { completo = false, copri = completo ? (t) => t : oscuraFormeDiSegreto } = {}) {
   const messaggi = [];
   const testi = new Map();
   const attrezzi = new Map();
@@ -168,13 +170,13 @@ export function messaggiDaEventi(eventi, { completo = false } = {}) {
            `conversation_search` torna al modello dentro un confine suo (`talosHarness.mjs`, ramo delle sezioni). */
         messaggi.push({ ruolo: 'tool', testo: completo
           ? `${a.nome} ${taglia(unaRiga(a.argomenti), 2_000)} → ${String(testoPerLoSchermo(e.content) ?? '')}`
-          : `${a.nome} ${taglia(unaRiga(a.argomenti), 160)} → ${taglia(unaRiga(testoPerLoSchermo(e.content)), 200)}` });
+          : `${a.nome} ${taglia(unaRiga(copri(a.argomenti)), 160)} → ${taglia(unaRiga(copri(String(testoPerLoSchermo(e.content) ?? ''))), 200)}` });
         break;
       }
       default:
     }
   }
-  return messaggi.filter((m) => m.testo.trim() !== '').map((m, i) => ({ n: i + 1, ...m }));
+  return messaggi.filter((m) => m.testo.trim() !== '').map((m, i) => ({ n: i + 1, ...m, testo: m.ruolo === 'tool' ? m.testo : copri(m.testo) }));
 }
 
 /** Le righe che il modello può vedere: niente figlie, niente conversazione corrente. */
@@ -273,7 +275,7 @@ export function cercaConversazioni(voci, { query, limit, correnteId = null, ades
   const parole = paroleDellaRicerca(query);
   const ammesse = new Set(visibili(voci.map((v) => v.riga), correnteId).map((r) => r.sessionId));
   const candidati = voci.filter((v) => ammesse.has(v.riga.sessionId)).map((v) => {
-    const messaggi = messaggiDaEventi(v.eventi).filter((m) => m.ruolo !== 'tool');
+    const messaggi = messaggiDaEventi(v.eventi, { copri: (t) => t }).filter((m) => m.ruolo !== 'tool'); // si copre l'estratto che esce, non tutte le chat
     const corpo = messaggi.map((m) => m.testo).join('\n');
     const punti = punteggioPerParole({ titolo: titoloDi(v.riga), corpo }, parole);
     let migliore = null;
@@ -297,7 +299,7 @@ export function cercaConversazioni(voci, { query, limit, correnteId = null, ades
     const testa = `${i + 1}. [${titoloDi(r)}](${link(r.sessionId)}) — ${statoConMotivo(r, adesso, galaxy)}`
       + `${r.senzaInterfaccia ? ' · automation' : ''} · last activity ${quando(ultimaAttivita(r), adesso) || 'unknown'} — id ${r.sessionId}`;
     const corpo = c.migliore
-      ? `   message #${c.migliore.n} (${c.migliore.ruolo}): ${estratto(c.migliore.testo, parole)}`
+      ? `   message #${c.migliore.n} (${c.migliore.ruolo}): ${estratto(oscuraFormeDiSegreto(c.migliore.testo), parole)}`
       : '   (the words are in the title)';
     return `${testa}\n${corpo}`;
   });

@@ -54,7 +54,7 @@ test('PANNELLO-CONTESTO-RIASSUNTO — «col modello» solo quando lo si sa: vero
 test('PANNELLO-CONTESTO-CACHE — la cache ripartita da capo (owner 28/10, punto 2): motivo, ora e token; mai un motivo inventato', () => {
   const c = cacheRipartita({ motivo: 'modello', at: '2026-10-30T10:00:00.000Z', tokenDaRileggere: 45_000 });
   assert.deepEqual(c, { chiave: 'pannello.contesto.cacheMotivoModello', at: Date.parse('2026-10-30T10:00:00.000Z'), token: 45_000 });
-  for (const [motivo, chiave] of [['attrezzi', 'Attrezzi'], ['attrezzi-caricati', 'AttrezziCaricati'], ['sistema', 'Sistema'], ['compattazione', 'Compattazione'], ['pausa', 'Pausa'], ['sconosciuto', 'Sconosciuto'], ['fornitore', 'Fornitore'], ['persa-dal-fornitore', 'PersaDalFornitore']]) {
+  for (const [motivo, chiave] of [['attrezzi', 'Attrezzi'], ['attrezzi-caricati', 'AttrezziCaricati'], ['sistema', 'Sistema'], ['compattazione', 'Compattazione'], ['pausa', 'Pausa'], ['sconosciuto', 'Sconosciuto'], ['fornitore', 'Fornitore'], ['persa-dal-fornitore', 'PersaDalFornitore'], ['storia-riscritta', 'StoriaRiscritta']]) {
     assert.equal(cacheRipartita({ motivo }).chiave, `pannello.contesto.cacheMotivo${chiave}`, motivo);
   }
   assert.equal(cacheRipartita({ motivo: 'domani-uno-nuovo' }).chiave, 'pannello.contesto.cacheMotivoAltro', 'un motivo che non conosce non diventa «il fornitore non ha detto perché»');

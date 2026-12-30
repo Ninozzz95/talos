@@ -72,6 +72,8 @@ const SEZIONI = [
       'settings-group-privacy-public-catalog', 'setting-publicCatalogToggle', 'setting-publicCatalogToggle--calm', 'settingsHelp-publicCatalogToggle',
       // 11/12/2026 (giudice v3616): la carta «Spazio degli allegati» (riga 8, PC 0.2.7) porta la testata come le altre, col suo titolo
       'settings-group-privacy-attachments',
+      // 28/12/2026: la carta «Funzioni cyber» (TALOS Cyber B5 giro 2, 28f5d7e7c del 16/12, `cyber-impostazione.js`), dopo «Catalogo pubblico»
+      'settings-group-privacy-cyber', 'setting-cyberFeaturesToggle', 'setting-cyberFeaturesToggle--calm', 'settingsHelp-cyberFeaturesToggle',
     ],
   },
   {
@@ -86,9 +88,12 @@ const SEZIONI = [
       // delle sorelle data da cdb475867 (decisioni 331, 335, 339): titolo, distintivo, interruttore, sua copia calma e suo aiuto.
       'settings-group-tools-computer-use', 'settings-group-tools-computer-use-segno',
       'setting-computerUseToggle', 'setting-computerUseToggle--calm', 'settingsHelp-computerUseToggle',
+      'setting-computerUseDrawings', 'setting-computerUseDrawings--calm', 'settingsHelp-computerUseDrawings', // owner 28/12/2026: «Disegni sullo schermo», accesi di serie
       // 03/12/2026 (suite della 0.2.6): «Unisci i passi in un piccolo programma», CodeMode (decisione 265; f59140938 con 658583e48, testi en/it
       // di 29af99685): la carta, l'interruttore con la sua copia calma e il suo aiuto, come «Uso del computer»
       'settings-group-tools-code-mode', 'setting-codeModeToggle', 'setting-codeModeToggle--calm', 'settingsHelp-codeModeToggle',
+      // 28/12/2026: la carta «Preriscaldo della cache (Anthropic)» (riga 309, ce61b6cb7 del 18/12, `preriscaldo-cache-impostazione.js`), dopo CodeMode
+      'settings-group-tools-cache-prewarm', 'setting-cachePrewarmToggle', 'setting-cachePrewarmToggle--calm', 'settingsHelp-cachePrewarmToggle',
     ],
   },
 ];
@@ -107,8 +112,9 @@ async function apriSezione(page, sezione) {
 }
 
 /* `lente`: indirizzi le cui GET si fanno attendere `ritardo` ms prima di passare (FORME-07, decisione 331, 07/11/2026). Le rotte stanno
-   DOPO quella generale, così Playwright le sceglie per prime; il resto della pagina non cambia. */
-async function avvia(page, { lingua = 'it', lente = [], ritardo = 400 } = {}) {
+   DOPO quella generale, così Playwright le sceglie per prime; il resto della pagina non cambia.
+   `trattenute`: coppie [indirizzo, promessa], la GET passa quando la promessa si scioglie (FORME-07 bis). */
+async function avvia(page, { lingua = 'it', lente = [], ritardo = 400, trattenute = [] } = {}) {
   const tentate = [];
   await page.route('**/*', (route) => {
     const metodo = route.request().method();
@@ -130,6 +136,13 @@ async function avvia(page, { lingua = 'it', lente = [], ritardo = 400 } = {}) {
       return route.continue();
     });
   }
+  for (const [indirizzo, promessa] of trattenute) {
+    await page.route(indirizzo, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      await promessa;
+      return route.continue();
+    });
+  }
   await page.goto('/');
   await expect(page.locator('.talos-sidebar [data-vaia="impostazioni"]')).toBeVisible({ timeout: 15_000 });
   return tentate;
@@ -141,22 +154,27 @@ test('FORME-01 · ogni carta delle tre sezioni ha la sua TESTATA, col titolo dal
   const attese = {
     // decisione owner 164 (bozzetto 14 B): «Link dalla chat» in cima, la banda resta in fondo; 12/11: «Catalogo pubblico dei modelli» subito dopo (965f53023)
     // 11/12/2026 (giudice v3616): «Spazio degli allegati» (riga 8, PC 0.2.7) è l'ultima carta, sempre prima della banda delle azioni
-    privacy: ['Link dalla chat', 'Catalogo pubblico dei modelli', 'Dati locali del browser', 'Trasferisci le preferenze', 'Spazio degli allegati'],
+    // 28/12/2026: «Funzioni cyber» (28f5d7e7c, 16/12) dopo il catalogo; negli Strumenti «Preriscaldo della cache (Anthropic)» (ce61b6cb7, 18/12) dopo CodeMode
+    privacy: ['Link dalla chat', 'Catalogo pubblico dei modelli', 'Funzioni cyber', 'Dati locali del browser', 'Trasferisci le preferenze', 'Spazio degli allegati'],
     /* «Dove girano i comandi» (owner 27/10) arriva dopo una lettura dal server: la prova leggeva le carte prima, e passava per tempismo
        (rossa nel blocco 12 quando la risposta è arrivata prima). Si aspetta la carta, poi si contano tutte. */
-    tools: ['Policy della sessione', 'Dove girano i comandi · conversazioni nuove', 'Tieni sveglio il PC', 'Uso del computer', 'Unisci i passi in un piccolo programma', 'Origine della ricerca web'], // 01/11: «Tieni sveglio il PC» (77bf7608e); 03/12: CodeMode (f59140938)
+    tools: ['Policy della sessione', 'Dove girano i comandi · conversazioni nuove', 'Tieni sveglio il PC', 'Uso del computer', 'Unisci i passi in un piccolo programma', 'Preriscaldo della cache (Anthropic)', 'Origine della ricerca web'], // 01/11: «Tieni sveglio il PC» (77bf7608e); 03/12: CodeMode (f59140938)
   };
   for (const sezione of Object.keys(attese)) {
     await apriSezione(page, sezione);
     /* 12/11/2026 (D3 a): FORME-01 era rossa solo nella corsa intera perché leggeva le carte senza aspettare questa, che si monta dopo la
        lettura dal server: il colore dipendeva da chi arrivava prima. Misurato con l'elenco nuovo e senza attesa: 4 rosse su 12 (le prime
        di ogni lavoratore, server freddo). Si aspetta la carta, poi si contano tutte, come per gli Strumenti. */
-    if (sezione === 'privacy') await expect(page.locator(CARTA_CATALOGO)).toBeAttached();
+    if (sezione === 'privacy') {
+      await expect(page.locator(CARTA_CATALOGO)).toBeAttached();
+      await expect(page.locator('#setting-panel-privacy [data-settings-card="privacy-cyber"]')).toBeAttached(); // anche lei dopo una lettura dal server
+    }
     if (sezione === 'tools') {
       await expect(page.locator('#setting-panel-tools [data-settings-card="tools-dove-girano"]')).toBeAttached();
       await expect(page.locator('#setting-panel-tools [data-settings-card="tools-pc-sveglio"]')).toBeAttached(); // anche lei dopo una lettura dal server
       await expect(page.locator('#setting-panel-tools [data-settings-card="tools-computer-use"]')).toBeAttached(); // 03/12: anche queste due
       await expect(page.locator('#setting-panel-tools [data-settings-card="tools-code-mode"]')).toBeAttached();
+      await expect(page.locator('#setting-panel-tools [data-settings-card="tools-cache-prewarm"]')).toBeAttached(); // 28/12: ce61b6cb7
     }
     const carte = await page.evaluate((s) => [...document.querySelectorAll(`#setting-panel-${s} [data-settings-card]`)].map((carta) => ({
       chiave: carta.dataset.settingsCard,
@@ -226,6 +244,61 @@ test('FORME-02 · i fatti misurati sono una lista CHIAVE/VALORE, non due liste d
       expect(riga.tag, `${sezione}: il nodo non è più un li`).toBe('LI');
     }
   }
+  expect(tentate).toEqual([]);
+});
+
+/* 28/12/2026: la pagina riscrive l'elenco a ogni cambio di sezione. Le righe che arrivano o cambiano DOPO il primo disegno devono essere
+   vestite come le prime, la frase della lista vuota no, e la grandezza resta a 12 px con la scala del testo (decisione 186, reperto N7). */
+test('FORME-02 bis · i dati locali restano chiave/valore quando arrivano o cambiano dopo, e la grandezza resta a 12 px', async ({ page }) => {
+  const tentate = await avvia(page);
+  await apriSezione(page, 'privacy');
+  const lista = page.locator('#settingsPrivacyList');
+  await expect(lista.locator('[data-dato-locale].talos-kv').first()).toBeVisible();
+  await expect(lista).not.toContainText('Bozze non inviate');
+  await page.evaluate(() => {
+    localStorage.setItem('talos.ask-draft.v1:forme02-a', 'una bozza');
+    window.__talosHarnessUiRuntime.setSettingsSection('tools', { persist: false });
+    window.__talosHarnessUiRuntime.setSettingsSection('privacy', { persist: false });
+  });
+  const bozze = lista.locator('[data-dato-locale]', { hasText: 'Bozze non inviate' });
+  await expect(bozze).toHaveClass(/(^| )talos-kv( |$)/u);
+  await page.evaluate(() => {
+    localStorage.setItem('talos.ask-draft.v1:forme02-b', 'un\'altra bozza');
+    window.__talosHarnessUiRuntime.setSettingsSection('privacy', { persist: false });
+  });
+  await expect(bozze).toContainText('2 voci');
+  await expect(bozze).toHaveClass(/(^| )talos-kv( |$)/u);
+  const vestite = await lista.evaluate((n) => [...n.querySelectorAll('[data-dato-locale]')].map((r) => [r.matches('li.talos-kv'), r.children[0].matches('.talos-kv__k'), r.children[1].matches('.talos-kv__v.muted-copy')]));
+  expect(vestite.length).toBeGreaterThan(1);
+  expect(vestite.flat().every(Boolean), JSON.stringify(vestite)).toBe(true);
+  /* il separatore che stava fra nome e grandezza non apre il valore, anche nelle righe arrivate dopo; quello fra grandezza e voci resta */
+  await expect(bozze.locator('.talos-kv__k')).toHaveText('Bozze non inviate');
+  expect(await bozze.locator('.talos-kv__v').evaluate((n) => n.textContent)).toBe('meno di 1 KB · 2 voci');
+  const valori = await lista.evaluate((n) => [...n.querySelectorAll('.talos-kv__v')].map((v) => v.textContent));
+  expect(valori.filter((v) => /^\s*·|^\s*$/u.test(v))).toEqual([]);
+  /* il filetto sotto l'ultima riga è quello di tutte le schede con gli stessi fatti (settings.css, sezione C): qui non è né di più né di meno */
+  const filetti = await page.evaluate(() => ['settingsPrivacyList', 'settingsToolsFacts', 'settingsWorkspaceFacts', 'settingsChatFacts'].map((id) => {
+    const s = getComputedStyle([...document.querySelectorAll(`#${id} > .talos-kv`)].at(-1));
+    return `${s.borderBottomWidth} ${s.borderBottomStyle} ${s.borderBottomColor}`;
+  }));
+  expect(filetti).toEqual(filetti.map(() => filetti[1]));
+  const corpo = (scala) => bozze.locator('.muted-copy').evaluate((n, s) => {
+    const riga = n.parentElement;
+    if (s) riga.style.setProperty('--talos-ui-font-scale', s);
+    const px = getComputedStyle(n).fontSize;
+    riga.style.removeProperty('--talos-ui-font-scale');
+    return px;
+  }, scala);
+  expect(await corpo('')).toBe('12px');
+  expect(await corpo('1.3')).toBe('15.6px');
+  /* la frase della lista vuota è una frase, non una coppia: passa dallo stesso osservatore e resta com'è */
+  const frase = await lista.evaluate(async (n) => {
+    const li = document.createElement('li'); li.className = 'muted-copy'; li.textContent = 'Nessuna preferenza';
+    n.replaceChildren(li);
+    await new Promise((r) => setTimeout(r, 50));
+    return li.className;
+  });
+  expect(frase).toBe('muted-copy');
   expect(tentate).toEqual([]);
 });
 
@@ -300,10 +373,11 @@ test('FORME-06 · il RIMONTAGGIO non duplica la testata', async ({ page }) => {
     };
   });
   const prima = await forma();
-  /* 11/12/2026 (giudice v3616): CINQUE carte, la quinta è «Spazio degli allegati» (riga 8, PC 0.2.7), con la sua testata. */
-  expect(prima.testate).toBe(5);
-  expect(prima.carte).toBe(5);
-  expect(prima.titoli).toEqual(['Link dalla chat', 'Catalogo pubblico dei modelli', 'Dati locali del browser', 'Trasferisci le preferenze', 'Spazio degli allegati']);
+  /* 11/12/2026 (giudice v3616): CINQUE carte, la quinta è «Spazio degli allegati» (riga 8, PC 0.2.7), con la sua testata.
+     28/12/2026: SEI carte, la terza è «Funzioni cyber» (28f5d7e7c, 16/12), subito dopo il catalogo. */
+  expect(prima.testate).toBe(6);
+  expect(prima.carte).toBe(6);
+  expect(prima.titoli).toEqual(['Link dalla chat', 'Catalogo pubblico dei modelli', 'Funzioni cyber', 'Dati locali del browser', 'Trasferisci le preferenze', 'Spazio degli allegati']);
   expect(prima.id).toEqual([...idPrivacy].sort());
   await page.locator('#settingsRipristina').click();
   await page.getByRole('button', { name: 'Ripristina', exact: true }).click();
@@ -313,9 +387,9 @@ test('FORME-06 · il RIMONTAGGIO non duplica la testata', async ({ page }) => {
      chiave delle preferenze, quindi `uiLanguage` torna al predefinito dell'app — che è l'inglese.
      È il prodotto che lo fa, non la corsia: quello che si prova qui è che la testata NON si
      duplica e che gli id restano gli stessi. */
-  expect(dopo.testate, 'la testata si è duplicata al rimontaggio').toBe(5);
-  expect(dopo.carte).toBe(5);
-  expect(dopo.titoli.length).toBe(5);
+  expect(dopo.testate, 'la testata si è duplicata al rimontaggio').toBe(6);
+  expect(dopo.carte).toBe(6);
+  expect(dopo.titoli.length).toBe(6);
   expect(dopo.titoli.every((t) => t && t.length > 0)).toBe(true);
   expect(dopo.id).toEqual(prima.id);
   expect(tentate).toEqual([]);
@@ -333,13 +407,14 @@ test('FORME-05 · la copia che la testata ha spostato c\'è ancora, in italiano 
     /* 23/09/2026, decisione owner: «Provider e accessi» è tolta del tutto dalle Impostazioni: niente più «Stato degli accessi» / «Access state». */
     it: {
       // 12/12/2026: «Spazio degli allegati» (riga 8, PC 0.2.7) porta ora il titolo delle testate, e la sua copia c'è nelle due lingue
-      privacy: ['Link dalla chat', 'Catalogo pubblico dei modelli', 'Dati locali del browser', 'Trasferisci le preferenze', 'Spazio degli allegati'], // 12/11: la carta della rete (965f53023)
-      tools: ['Policy della sessione', 'Dove girano i comandi · conversazioni nuove', 'Tieni sveglio il PC', 'Uso del computer', 'Unisci i passi in un piccolo programma', 'Origine della ricerca web'], // 27/10: la carta di serie dei comandi; 01/11: il PC sveglio; 03/12: CodeMode
+      // 28/12/2026: «Funzioni cyber» (28f5d7e7c) e «Preriscaldo della cache (Anthropic)» (ce61b6cb7), nelle due lingue
+      privacy: ['Link dalla chat', 'Catalogo pubblico dei modelli', 'Funzioni cyber', 'Dati locali del browser', 'Trasferisci le preferenze', 'Spazio degli allegati'], // 12/11: la carta della rete (965f53023)
+      tools: ['Policy della sessione', 'Dove girano i comandi · conversazioni nuove', 'Tieni sveglio il PC', 'Uso del computer', 'Unisci i passi in un piccolo programma', 'Preriscaldo della cache (Anthropic)', 'Origine della ricerca web'], // 27/10: la carta di serie dei comandi; 01/11: il PC sveglio; 03/12: CodeMode
       costi: ['Consumo registrato'],
     },
     en: {
-      privacy: ['Links from chat', 'Public model list', 'Local browser data', 'Transfer preferences', 'Attachment space'],
-      tools: ['Session policy', 'Where commands run · new conversations', 'Keep the PC awake', 'Computer use', 'Combine steps into a small program', 'Web search source'],
+      privacy: ['Links from chat', 'Public model list', 'Cyber features', 'Local browser data', 'Transfer preferences', 'Attachment space'],
+      tools: ['Session policy', 'Where commands run · new conversations', 'Keep the PC awake', 'Computer use', 'Combine steps into a small program', 'Cache prewarm (Anthropic)', 'Web search source'],
       costi: ['Recorded usage'],
     },
   };
@@ -361,7 +436,8 @@ test('FORME-05 · la copia che la testata ha spostato c\'è ancora, in italiano 
 /* 03/12/2026 (suite della 0.2.6): «Unisci i passi in un piccolo programma» (CodeMode, f59140938) sta fra «Uso del computer» e la ricerca, e si
    ancora anche lei alla ricerca: senza la cura di `computer-use-impostazione.js` la carta lenta finiva DOPO di lei (rossa nella suite, 2 su 2).
    È una sorella: nel primo verso risponde tardi con le altre, nel secondo prima della carta. */
-const ORDINE_STRUMENTI = ['tools-policy', 'tools-dove-girano', 'tools-pc-sveglio', 'tools-computer-use', 'tools-code-mode', 'tools-search'];
+/* 28/12/2026: «Preriscaldo della cache (Anthropic)» (ce61b6cb7, 18/12) sta fra CodeMode e la ricerca, il posto che dichiara `preriscaldo-cache-impostazione.js`. */
+const ORDINE_STRUMENTI = ['tools-policy', 'tools-dove-girano', 'tools-pc-sveglio', 'tools-computer-use', 'tools-code-mode', 'tools-cache-prewarm', 'tools-search'];
 for (const [nome, lente] of [
   ['le sorelle rispondono 400 ms dopo', ['**/api/v1/keep-awake-settings', '**/api/v1/command-settings', '**/api/v1/code-mode-settings']],
   ['la carta risponde 400 ms dopo', ['**/api/v1/computer-use/settings']],
@@ -369,7 +445,7 @@ for (const [nome, lente] of [
   test(`FORME-07 · il posto della carta «Uso del computer» è fisso: ${nome}`, async ({ page }) => {
     const tentate = await avvia(page, { lente });
     await apriSezione(page, 'tools');
-    for (const chiave of ['tools-dove-girano', 'tools-pc-sveglio', 'tools-computer-use', 'tools-code-mode']) {
+    for (const chiave of ['tools-dove-girano', 'tools-pc-sveglio', 'tools-computer-use', 'tools-code-mode', 'tools-cache-prewarm']) {
       await expect(page.locator(`#setting-panel-tools [data-settings-card="${chiave}"]`)).toBeAttached({ timeout: 8000 });
     }
     /* le letture lente devono essere finite: l'interruttore si accende e il menu del PC sveglio ha il suo valore solo dopo la risposta */
@@ -378,6 +454,36 @@ for (const [nome, lente] of [
     await page.waitForTimeout(500);
     const ordine = await page.evaluate(() => [...document.querySelectorAll('#setting-panel-tools > [data-settings-card]')].map((c) => c.dataset.settingsCard));
     expect(ordine).toEqual(ORDINE_STRUMENTI);
+    expect(tentate).toEqual([]);
+  });
+}
+
+/* 28/12/2026: i due versi qui sopra non bastano, perché tre carte si ancorano alla ricerca. Le risposte si trattengono tutte e si lasciano
+   andare una alla volta: le tre in tutti e sei gli ordini, con «Dove girano» e «Tieni sveglio» prima di loro, in mezzo o dopo. */
+const RISPOSTE = {
+  dove: ['tools-dove-girano', '**/api/v1/command-settings'], sveglio: ['tools-pc-sveglio', '**/api/v1/keep-awake-settings'],
+  computer: ['tools-computer-use', '**/api/v1/computer-use/settings'], codemode: ['tools-code-mode', '**/api/v1/code-mode-settings'],
+  cache: ['tools-cache-prewarm', '**/api/v1/cache-prewarm-settings'],
+};
+for (const arrivo of [
+  ['dove', 'sveglio', 'computer', 'codemode', 'cache'], ['computer', 'cache', 'codemode', 'sveglio', 'dove'], ['codemode', 'dove', 'computer', 'sveglio', 'cache'],
+  ['sveglio', 'codemode', 'cache', 'computer', 'dove'], ['cache', 'computer', 'dove', 'codemode', 'sveglio'], ['cache', 'codemode', 'computer', 'dove', 'sveglio'],
+]) {
+  test(`FORME-07 bis · l'ordine delle carte di Strumenti è uno solo: arrivano ${arrivo.join(', ')}`, async ({ page }) => {
+    const apri = {}; const lascia = {};
+    for (const nome of arrivo) apri[nome] = new Promise((fatto) => { lascia[nome] = fatto; });
+    const tentate = await avvia(page, { trattenute: arrivo.map((nome) => [RISPOSTE[nome][1], apri[nome]]) });
+    await apriSezione(page, 'tools');
+    const carte = () => page.evaluate(() => [...document.querySelectorAll('#setting-panel-tools > [data-settings-card]')].map((c) => c.dataset.settingsCard));
+    const arrivate = ['tools-policy', 'tools-search'];
+    expect(await carte()).toEqual(arrivate);
+    for (const nome of arrivo) {
+      lascia[nome]();
+      arrivate.push(RISPOSTE[nome][0]);
+      await expect(page.locator(`#setting-panel-tools > [data-settings-card="${RISPOSTE[nome][0]}"]`)).toBeAttached({ timeout: 8000 });
+      expect(await carte(), `dopo l'arrivo di ${nome}`).toEqual(ORDINE_STRUMENTI.filter((c) => arrivate.includes(c)));
+    }
+    expect(await carte()).toEqual(ORDINE_STRUMENTI);
     expect(tentate).toEqual([]);
   });
 }

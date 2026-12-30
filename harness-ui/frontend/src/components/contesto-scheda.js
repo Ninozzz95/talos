@@ -28,6 +28,7 @@ export function limiteCheAgisce({ budget = null, politica = null } = {}) {
      dalla persona). La politica lo dice con `windowSource` e `workingWindowTokens` (`session-registry.mjs::sogliePerVoce`). */
   if (politica?.windowSource === 'working-window' && Number.isSafeInteger(politica.workingWindowTokens) && politica.workingWindowTokens > 0) {
     ignota.lavoro = politica.workingWindowTokens;
+    if (politica.workingWindowChosen === true) ignota.lavoroScelto = true; // 0.2.10: lo dice il nucleo; senza, non si afferma una scelta
   }
   if (typeof politica?.modelId === 'string' && politica.modelId) ignota.modello = politica.modelId;
   if (budget && Number.isSafeInteger(budget.triggerTokens) && budget.triggerTokens > 0) {
@@ -68,8 +69,8 @@ export function percheDelLimite(limite) {
   if (!limite) return null;
   /* la riga «memoria non nota» (owner 11/11, v1465): solo con la finestra prudente; un tetto scritto apposta resta il suo perché */
   if (limite.finestraIgnota === true && limite.fonte !== 'explicit-cap') return { chiave: 'processi.inspector.limitWhyPrudent', soglia: limite.soglia, finestra: limite.finestra };
-  /* riga 31: la finestra di lavoro scelta dalla persona è il perché, col numero suo e quello vero */
-  if (Number.isSafeInteger(limite.lavoro)) return { chiave: 'processi.inspector.limitWhyWorking', soglia: limite.soglia, finestra: limite.finestra, lavoro: limite.lavoro };
+  /* riga 31: la finestra di lavoro è il perché, col numero suo e quello vero; «hai scelto» solo se l'ha scelta la persona (0.2.10) */
+  if (Number.isSafeInteger(limite.lavoro)) return { chiave: limite.lavoroScelto === true ? 'processi.inspector.limitWhyWorking' : 'processi.inspector.limitWhyWorkingAuto', soglia: limite.soglia, finestra: limite.finestra, lavoro: limite.lavoro };
   if (Number.isSafeInteger(limite.sopraIlCatalogo) && limite.fonte !== 'explicit-cap') return { chiave: 'processi.inspector.limitWhyWrittenAbove', soglia: limite.soglia, finestra: limite.finestra, catalogo: limite.sopraIlCatalogo };
   if (limite.fonte === 'motore') return { chiave: 'processi.inspector.limitWhyEngine', soglia: limite.soglia, finestra: limite.finestra };
   if (limite.scritta === true && limite.fonte === 'route-minimum') return { chiave: 'processi.inspector.limitWhyWritten', soglia: limite.soglia, finestra: limite.finestra };

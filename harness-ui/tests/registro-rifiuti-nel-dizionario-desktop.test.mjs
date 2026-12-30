@@ -27,7 +27,7 @@ import { impostaLingua } from '../frontend/src/components/lingua.js';
 import { testoErroreServer } from '../frontend/src/components/errori.js';
 import { eFraseItaliana } from '../frontend/scripts/cancello/testi-a-schermo.mjs';
 import { vociDeiLetteraliDelServer } from './aiuto/letterali-del-server.mjs';
-import { motiviDellInvio, sorgenteDelServizioGit, vociDellInvio } from './aiuto/rifiuti-dell-invio.mjs';
+import { chiaviDelMotivo, motiviDellInvio, sorgenteDelServizioGit, vociDellInvio } from './aiuto/rifiuti-dell-invio.mjs';
 import { toPublicProblem } from '../src/public-problem.mjs';
 
 /*
@@ -198,6 +198,7 @@ const TABELLA = [
   ['SESSION_NOT_READY', 'mcp-not-trusted', 'Questo server MCP non è ancora fidato: rendilo fidato dal computer.', 'This MCP server is not trusted yet: trust it from the computer first.'],  // decisione 198 (04/11/2026): ▶ senza niente da riprendere
   ['SESSION_NOT_READY', 'nothing-to-resume', 'L’ultimo giro è finito: non c’è niente da riprendere. Scrivi un messaggio, o usa Riprova sulla risposta.', 'The last turn finished: there is nothing to resume. Write a message, or use Retry on the answer.'],
   ['APPROVAL_ANSWER_FORBIDDEN', 'permission-answer-only-in-window', 'Rispondi a questa richiesta per una volta sola, nella finestra del desktop.', 'Answer this request once in the desktop window.'],
+  ['APPROVAL_WORLD_CHANGED', 'permission-world-changed', 'Dopo questa richiesta TALOS ha continuato a lavorare: i file possono essere cambiati.', 'TALOS kept working after this request: files may have changed.'],
   ['NOT_FOUND', 'skill-not-found', 'Skill "{skillId}" non trovata', 'Skill "{skillId}" not found'],
 ];
 const NUOVE = new Set(['fork-not-saved', 'fork-point-compacted', 'fork-point-not-found', 'permission-answer-outside-chain',
@@ -223,7 +224,7 @@ const NUOVE = new Set(['fork-not-saved', 'fork-point-compacted', 'fork-point-not
   // project skills (56dd609c2, 16/12/2026): born in English
   'skill-not-found',
   // the Claude subscription (89a8ccc92, 15/12/2026): it borrowed the reason of another sentence, so its Italian was never found
-  'permission-answer-only-in-window']);
+  'permission-answer-only-in-window', 'permission-world-changed']);
 const chiaveDizionario = (code, reason) => `${code}.${reason.replace(/-/gu, '_')}`;
 const voce = (chiave, lingua) => AREE.errori[lingua][chiave];
 
@@ -238,7 +239,8 @@ const CODICI_DI_RIPIEGO = {
   'automation-run-not-started': ['INTERNAL_ERROR'],
 };
 function rifiutiDelSorgente() {
-  const sorgente = readFileSync(new URL('../src/session-registry.mjs', import.meta.url), 'utf8');
+  /* riga 316 (24/12/2026): le porte della coda sono nel loro modulo, i rifiuti restano gli stessi */
+  const sorgente = ['session-registry', 'session-registry-coda', 'session-registry-invia-ora', 'session-registry-permesso-tardivo'].map((nome) => readFileSync(new URL(`../src/${nome}.mjs`, import.meta.url), 'utf8')).join('\n');
   const trovati = [];
   const re = /rifiuto\(\s*([^,()]+(?:\([^)]*\))?[^,()]*?)\s*,\s*'([a-z0-9-]+)'\s*,\s*'((?:[^'\\]|\\.)*)'/gu;
   for (const m of sorgente.matchAll(re)) {
@@ -369,12 +371,12 @@ test('RIFIUTI-INVIO-01 — every push refusal the person reads is in the diction
     const [, reason, inglese] = m;
     if (toPublicProblem({ code: 'GIT_PUSH_REJECTED', reason, message: inglese }).explanation !== inglese) continue;
     pubblicate += 1;
-    const chiave = chiaveDizionario('GIT_PUSH_REJECTED', reason);
+    const chiave = chiaviDelMotivo(reason).find((c) => voce(c, 'en') === inglese) ?? chiaveDizionario('GIT_PUSH_REJECTED', reason);
     assert.equal(voce(chiave, 'en'), inglese, `${chiave}: the English of the server`);
     assert.ok(voce(chiave, 'it') && voce(chiave, 'it') !== inglese, `${chiave}: the Italian`);
     assert.ok(voci.has(chiave), chiave);
   }
-  assert.ok(pubblicate >= 4, `published sentences found: ${pubblicate}`);
+  assert.ok(pubblicate >= 11, `published sentences found: ${pubblicate}`);
   // the other way round: a reason or a sentence the server no longer has, and an English changed on one side only
   assert.ok(voci.has('GIT_PUSH_REJECTED.secret') && voci.has('GIT_PUSH_REJECTED.push_address_changed_stopped'));
   assert.equal(vociDellInvio(AREE.errori.en, sorgente.replace("'secret' : 'secret-in-commit'", "'other'")).has('GIT_PUSH_REJECTED.secret'), false);

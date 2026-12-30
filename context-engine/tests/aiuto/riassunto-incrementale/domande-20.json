@@ -1,0 +1,26 @@
+{
+  "schema": "talos.bench.riassunto-incrementale.domande.v1",
+  "nota": "20 fixed questions on the synthetic chat of banco.mjs (facts from fattiDellaChat). A reply passes when it contains every expected word (case-insensitive) and none of the forbidden ones.",
+  "domande": [
+    { "id": "q01", "domanda": "Which constraint was set at the start of the chat?", "attese": ["desktop core"], "vietate": [] },
+    { "id": "q02", "domanda": "Which option was adopted first?", "attese": ["D21"], "vietate": [] },
+    { "id": "q03", "domanda": "Which option was adopted at message 101?", "attese": ["D101"], "vietate": [] },
+    { "id": "q04", "domanda": "Which option was adopted last?", "attese": ["D181"], "vietate": [] },
+    { "id": "q05", "domanda": "Was option D61 adopted?", "attese": ["D61"], "vietate": [] },
+    { "id": "q06", "domanda": "Was option D141 adopted?", "attese": ["D141"], "vietate": [] },
+    { "id": "q07", "domanda": "Which file was named first?", "attese": ["src/modulo-15.mjs"], "vietate": [] },
+    { "id": "q08", "domanda": "Which file was named at message 90?", "attese": ["src/modulo-90.mjs"], "vietate": [] },
+    { "id": "q09", "domanda": "Which file was named last?", "attese": ["src/modulo-180.mjs"], "vietate": [] },
+    { "id": "q10", "domanda": "Is src/modulo-60.mjs among the files of the project?", "attese": ["src/modulo-60.mjs"], "vietate": [] },
+    { "id": "q11", "domanda": "Is src/modulo-135.mjs among the files of the project?", "attese": ["src/modulo-135.mjs"], "vietate": [] },
+    { "id": "q12", "domanda": "Which failing test was reported first and is it still open?", "attese": ["t3", "open"], "vietate": [] },
+    { "id": "q13", "domanda": "Which failing test was reported last and is it still open?", "attese": ["t178", "open"], "vietate": [] },
+    { "id": "q14", "domanda": "Was test t28 fixed?", "attese": ["t28", "fixed"], "vietate": [] },
+    { "id": "q15", "domanda": "Was test t78 fixed?", "attese": ["t78", "fixed"], "vietate": [] },
+    { "id": "q16", "domanda": "Was test t153 fixed?", "attese": ["t153", "fixed"], "vietate": [] },
+    { "id": "q17", "domanda": "Is test t103 still failing?", "attese": ["t103", "fixed"], "vietate": ["still failing"] },
+    { "id": "q18", "domanda": "List the tests that are still failing.", "attese": ["t3", "t178"], "vietate": ["t53"] },
+    { "id": "q19", "domanda": "How many options were adopted in total?", "attese": ["9"], "vietate": [] },
+    { "id": "q20", "domanda": "How many files were named in total?", "attese": ["12"], "vietate": [] }
+  ]
+}

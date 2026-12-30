@@ -21,7 +21,7 @@ export type KernelAutomationStore={
 /** C9, the Calendar: for each active automation, the hours (from the start of `from`'s day) in which a run is already due. */
 export type AutomationCalendar={from:string;days:number;rows:{id:string;name:string;hours:number[]}[]};
 type PlanModule={prossimoGiro:(plan:any,options:{dopo:Date;fusoOrario:string;ultimoGiro?:Date|null})=>Date|null};
-type Deps={loadAutomationStore?:()=>Promise<KernelAutomationStore>;probeHealth?:typeof probeWindowsAutomationRunner;loadPlan?:()=>Promise<PlanModule>};
+type Deps={loadAutomationStore?:()=>Promise<KernelAutomationStore>;probeHealth?:typeof probeWindowsAutomationRunner;loadPlan?:()=>Promise<PlanModule>;atTerminal?:()=>boolean};
 
 export type AutomationCenterRow={id:string;name:string;active:boolean;legacy:boolean;schedule:string;timezone:string|null;nextRunAt:string|null;
   folder:string|null;mode:AutomationMode|null;model:string|null;instructions:string|null;runsLeft:number|null;running:boolean;lastRunAt:string|null;
@@ -97,6 +97,7 @@ export function createAutomationFacade(input:{projectRoot:string;dataRoot:string
   let storePromise:Promise<KernelAutomationStore>|null=null;
   const store=()=>storePromise??=(deps.loadAutomationStore?deps.loadAutomationStore():(async()=>{const mod:any=await importTalosModule(input.repoRoot??findTalosRepoRoot(input.projectRoot),'automation-store.mjs');return mod.createAutomationStore(kernelStoreOptions(input.dataRoot));})());
   const healthProbe=deps.probeHealth??probeWindowsAutomationRunner;
+  const atTerminal=deps.atTerminal??(()=>process.stdin.isTTY===true&&process.stdout.isTTY===true);
   const v2=async(id:string)=>{const raw=await (await store()).leggi(id);if(!raw)fail('AUTOMATION_NOT_FOUND');if(raw.versione!==2)fail('AUTOMATION_LEGACY',t('error.code.AUTOMATION_LEGACY.what'));return raw;};
   async function list():Promise<{state:'ready'|'invalid';rows:AutomationCenterRow[];error:{code:string;message:string}|null}>{
     try{const rows=(await (await store()).elenca()).map(rowOf);return{state:'ready' as const,rows,error:null};}
@@ -112,7 +113,8 @@ export function createAutomationFacade(input:{projectRoot:string;dataRoot:string
     const schedule=parseWhen(entry.when);
     const created=await (await store()).crea({nome:entry.name?.trim()||nameFromInstructions(instructions),istruzioni:instructions,cartella:entry.folder,
       ...(entry.model?{modello:entry.model}:{}),permessi:storeWordFor(entry.mode??AUTOMATION_MODE_DEFAULT),coordinazione:entry.coordination===true,pianificazione:schedule,
-      ...(entry.timezone?{fusoOrario:entry.timezone}:{}),...(entry.repeat!==undefined&&entry.repeat!==null?{ripeti:entry.repeat}:{}),origine:{tipo:'interfaccia'}});
+      ...(entry.timezone?{fusoOrario:entry.timezone}:{}),...(entry.repeat!==undefined&&entry.repeat!==null?{ripeti:entry.repeat}:{}),
+      origine:{tipo:'interfaccia',...(atTerminal()?{daDispositivo:false}:{})}}); // row 130: the person at this computer's terminal; run by a program, with no real terminal, the author stays unknown
     return rowOf(created);
   }
   async function edit(id:string,changes:Partial<AutomationInput>){

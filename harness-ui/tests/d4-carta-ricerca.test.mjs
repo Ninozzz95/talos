@@ -36,7 +36,7 @@ async function ricerca(t, { argomenti = { question: 'Come fanno i concorrenti?',
   return { carte, avviate, esito: esitoTool(r), corpi: r.corpi };
 }
 
-test('D4-1 Accesso pieno: una carta con domanda, profondità e costo; la ricerca parte col sì', async (t) => {
+test('D4-1 Accesso pieno, ospite senza il segno del 20/12 (owner; la regola D4 del 02/11 è superata, vedi pieno-ricerca.test.mjs): una carta con domanda, profondità e costo; la ricerca parte col sì', async (t) => {
   const { carte, avviate } = await ricerca(t);
   assert.equal(carte.length, 1);
   assert.equal(carte[0].tipo, 'research_start');

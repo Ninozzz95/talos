@@ -40,7 +40,7 @@ test('stage 7.14: /queue during a turn — the sheet lists them in order; u, e, 
     await app.type('/queue');app.press(ENTER);
     let s=await app.waitFor('the sheet',x=>/── Queued messages sent in order when the turn ends/u.test(x.text));
     assert.deepEqual(sheetRows(s.text).slice(1,3),[' › Also run the auth unit tests','   Then draft the commit message']);
-    assert.match(s.text,/enter send now \(steer\) {3}u move up {3}n new {3}e edit {3}d delete {3}esc close/u);
+    assert.match(s.text,/enter send now {3}u Move up {3}j Move down {3}n new {3}e edit {3}d delete {3}esc close/u);
     app.press(DOWN);await app.type('u');
     s=await app.waitFor('moved up',x=>sheetRows(x.text)[1]===' › Then draft the commit message');
     assert.equal(sheetRows(s.text)[2],'   Also run the auth unit tests');

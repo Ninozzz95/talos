@@ -64,7 +64,10 @@ for (const tema of ['light', 'dark']) {
     await foto(page, `7-dati-locali-${tema}`);
     await expect(elenco).toContainText('Schede del terminale');
     await expect(elenco).toContainText('Spazio di lavoro');
-    await expect(elenco).toContainText(/Bozze non inviate · meno di 1 KB · 2 voci/u);
+    /* 28/12/2026 (FORME-02): nome a sinistra e grandezza a destra, senza il separatore in mezzo */
+    const bozze = elenco.locator('[data-dato-locale]', { hasText: 'Bozze non inviate' });
+    await expect(bozze.locator('.talos-kv__k')).toHaveText('Bozze non inviate');
+    await expect(bozze.locator('.talos-kv__v')).toHaveText('meno di 1 KB · 2 voci');
     await expect(elenco).not.toContainText('talos');
     await expect(elenco.locator('code')).toHaveCount(0);
     await expect(elenco).not.toContainText(/\d B\b/u);

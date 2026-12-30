@@ -55,25 +55,32 @@ export function creaCartaFiducia(doc, { cartella = '', accessoPieno = true, aMet
   no.textContent = t('chat.trust.no'); no.dataset.fiduciaNo = '';
   let errore = null;
   let finita = false;
+  let inCorso = false; // il clic di questa carta è partito e il server non ha ancora risposto
+  let daFuori = null;
   let chiudiDaFuori = () => {};
   const risposta = new Promise((risolvi) => {
     /* controllore 11/11 (a): la carta chiusa da fuori (risposta in un'altra finestra, o dal menu) perde i pulsanti; un clic che arriva
        dopo non scrive niente. La risposta `null`: la decisione l'ha presa un altro. */
     chiudiDaFuori = (fidata) => {
       if (finita) return;
+      /* 27/12/2026, dal vivo: il server manda la fotografia nuova PRIMA di rispondere al clic. Chiudere qui scriveva «da un'altra finestra»
+         a chi aveva appena premuto «Sì»: col clic in corso decide la sua risposta, e la fotografia vale solo se il salvataggio fallisce. */
+      if (inCorso) { daFuori = { fidata }; return; }
       finita = true;
       segnaEsitoApprovazione(scheda, { approvato: fidata === true, altrove: true }, { document: doc });
       risolvi(null);
     };
     const rispondi = async (fidata) => {
       if (finita) return;
-      si.disabled = true; no.disabled = true;
+      si.disabled = true; no.disabled = true; inCorso = true;
       errore?.remove(); errore = null;
       let detta = fidata;
       try {
         const esito = await salva?.(fidata);
         if (typeof esito?.fidata === 'boolean') detta = esito.fidata; // il server dice la decisione vera (un'altra finestra prima di questa)
       } catch (e) {
+        inCorso = false;
+        if (daFuori) { chiudiDaFuori(daFuori.fidata); return; }
         errore = nodo(doc, 'p', 'talos-approval__motivo talos-fiducia__errore', t('chat.trust.saveFailed', { errore: e?.messaggio ?? e?.message ?? '' }));
         errore.setAttribute('role', 'alert');
         scheda.append(errore);

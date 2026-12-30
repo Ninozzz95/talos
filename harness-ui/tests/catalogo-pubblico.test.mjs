@@ -18,7 +18,7 @@ import { creaServizioImpostazioni } from '../src/impostazioni/servizio-impostazi
 import { creaCopiaFinestra } from '../src/impostazioni/copia-finestra.mjs';
 import { creaFonteSessione, creaFontiDelServer } from '../src/impostazioni/fonti-impostazioni.mjs';
 import { voceDelCatalogo } from '../src/impostazioni/catalogo-impostazioni.mjs';
-import { cartaAncheInAccessoPieno } from '../src/kernel/impostazioni-app.mjs';
+import { cartaSoloDellaPersona } from '../src/kernel/impostazioni-app.mjs';
 import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
 
 const URL_IMP = '/api/v1/public-catalog/settings';
@@ -297,7 +297,7 @@ test('CP-13: «OpenRouter scelto» anche da una conversazione nuova (POST /sessi
   }
 });
 
-test('CP-12: app_settings — voce models.publicCatalog del gruppo sicurezza (carta sempre, anche in accesso pieno), stessa fonte; un modello scelto dopo la carta conta come scelta', async (t) => {
+test('CP-12: app_settings — voce models.publicCatalog del gruppo sicurezza (carta fuori dall\'accesso pieno, owner 20/12/2026), stessa fonte; un modello scelto dopo la carta conta come scelta', async (t) => {
   const imp = creaImpostazioneCatalogoPubblico({ file: join(cartella(t), 'c.json'), diSerie: true });
   const voce = voceDelCatalogo('models.publicCatalog');
   assert.deepEqual([voce.gruppo, voce.sezione, voce.testo.en, voce.testo.it], ['sicurezza', 'models', 'Public model list', 'Catalogo pubblico dei modelli']);
@@ -309,7 +309,7 @@ test('CP-12: app_settings — voce models.publicCatalog del gruppo sicurezza (ca
     const arg = { action: 'set', expected_revision: await rev(), changes: [{ key: 'models.publicCatalog', value: valore }] };
     const carta = await fn('app_settings', arg, { fase: 'anteprima', toolCallId: id });
     assert.equal(carta.carta, true);
-    assert.equal(cartaAncheInAccessoPieno(carta.azione), true, `anche in accesso pieno (${valore})`);
+    assert.equal(cartaSoloDellaPersona(carta.azione), true, `quella carta la approva solo la persona (${valore})`);
     assert.equal(imp.consentito(), !valore, 'la carta da sola non cambia niente');
     const fatto = await fn('app_settings', arg, { fase: 'esegui', toolCallId: id });
     assert.equal(fatto.ok, true, fatto.testo ?? fatto.messaggio);

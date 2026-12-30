@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import test from 'node:test';
 import { rimuoviCartellaDiProva } from '../../../tests/aiuto/rimuovi-cartella-di-prova.mjs';
+import { voceDelCatalogo } from '../../../src/impostazioni/catalogo-impostazioni.mjs';
 import { AREE, TESTI } from '../../src/i18n/testi/index.js';
 import { elenco, impostaLingua, linguaDaIndirizzo, t } from '../../src/components/lingua.js';
 import { eFraseItaliana, frasiItalianeNelSorgente, testiFissiNelSorgente, eTestoDaTradurre } from '../../scripts/cancello/testi-a-schermo.mjs';
@@ -56,7 +57,12 @@ test('LINGUA-1-LETTERALI: ogni letterale a forma di chiave di un\'area esiste ne
     }
   }
   assert.ok(viste > 1000, 'il controllo guarda davvero qualcosa');
-  assert.deepEqual(mancanti, [], 'chiavi che uscirebbero grezze a schermo');
+  /* Riga 316: `chat` è un'area del dizionario e anche una sezione del catalogo delle impostazioni. Questo è il NOME di un'impostazione,
+     voce della tabella `CHIAVE_DEL_VALORE`: a `t()` va il testo che la tabella rende, mai il nome. Vale una volta, in quel file: un altro
+     nome, un altro file o una seconda volta sono rossi, e se la tabella non lo usa più l'eccezione si toglie. */
+  const nomeDiImpostazione = 'chat.messageDuringRun';
+  assert.equal(voceDelCatalogo(nomeDiImpostazione)?.chiave, nomeDiImpostazione, 'è davvero un\'impostazione del catalogo');
+  assert.deepEqual(mancanti, [`components/impostazioni-dalla-chat.js: ${nomeDiImpostazione}`], 'chiavi che uscirebbero grezze a schermo');
   // AL CONTRARIO: una chiave inventata passata da un aiuto si vede; una stringa che non è di un'area no
   const prova = chiaviLetteraliNelSorgente("node('p', '', 'home.chiaveInventata'); const f = 'index.html'; x('talos.evento');", 'x.ts', aree);
   assert.deepEqual(prova.filter((k) => TESTI.it[k] === undefined), ['home.chiaveInventata']);

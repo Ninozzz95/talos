@@ -101,7 +101,8 @@ test('GRAFO-FONTE-PAGINE: le celle chiedono solo le pagine che mancano, al più 
   assert.equal(fonte.cella('p', 0), null, 'una cella senza la sua pagina non inventa niente');
   fonte.chiedi('p', 0, 419); // tutte e 9 le pagine
   fonte.chiedi('p', 10, 60); // doppione: niente di nuovo
-  await new Promise((fatto) => setTimeout(fatto, 120));
+  for (const fine = Date.now() + 5_000; Date.now() < fine && cambi < 9;) await new Promise((fatto) => setTimeout(fatto, 5));
+  await new Promise((fatto) => setTimeout(fatto, 40)); // the time for one page too many to show itself
   const pagine = client.stato.letture.filter((l) => l.startsWith('gruppo:'));
   assert.deepEqual(pagine, Array.from({ length: 9 }, (_, n) => `gruppo:p:${n * PAGINA}`));
   assert.ok(client.stato.massimo <= 4, `concorrenza ${client.stato.massimo}`);

@@ -14,14 +14,17 @@ import {englishDelegationText} from '../i18n/delegation-text.ts';
 import {textForScreen} from './data-boundary.ts';
 import type {CardQuestion} from './question-card.ts';
 import {WORKTREE_TO_MERGE,worktreeToMergeLine} from '../runtime/worktree-to-merge.ts';
+import {isAnswerOrigin,isQueueOrigin,openQuestionsOf,queueFactsOf,queueItemFactsOf,queueOriginOf} from '../runtime/kernel-queue.ts';
+import type {CliKernelQueueOrigin,CliQueueWait} from '../runtime/types.ts';
 import {CLOUD_AGENT} from '../runtime/cloud-agent.ts';
+import {waitingLineWarning} from '../runtime/waiting-line.ts';
 import {CLOUD_AGENT_ROW} from './transcript-model.ts';
 
 type EventIdentity={eventId?:string};
 /* F-Q1 (owner 03/10): a queued item as the screen sees it. A person's words are shown; a sub-agent's result only as its parsed
    fields (`result`); a dialogue message only as who sent it. */
 /* 0.6.15 T5: `device` is the name of the device a person's message came from through remote control ('' when it has none) */
-export type TuiKernelQueueItem={id:string;origin:'person'|'delegation'|'dialogue'|'background'|'workflow';text?:string;images?:number;childId?:string;device?:string;result?:{status:'completed'|'failed';task:string|null;summary?:string}};
+export type TuiKernelQueueItem={id:string;origin:CliKernelQueueOrigin;text?:string;images?:number;childId?:string;urgent?:true;editing?:true;device?:string;result?:{status:'completed'|'failed';task:string|null;summary?:string}};
 export type TuiEvent=
  | ({type:'run.started';sessionId:string;runId?:string;prompt?:string;device?:string;history?:true;delegation?:DelegationResult[]}&EventIdentity)
  | ({type:'message.started';messageId:string;role:'user'|'assistant'}&EventIdentity)
@@ -77,8 +80,10 @@ export type TuiEvent=
  | ({type:'tool.read.cut';toolCallId:string;shownLines:number;totalLines:number|null;limitChars:number}&EventIdentity)
  | ({type:'file.changed';change:FileChange}&EventIdentity)
  | ({type:'file.changed';data:Record<string,unknown>}&EventIdentity)
- | ({type:'approval.required';requestId:string;payload:Record<string,unknown>;toolCallId?:string}&EventIdentity)
+ /* `postponable`: this kernel lets the card wait while the person writes. `approval.overtaken`: other work was done while it waited. */
+ | ({type:'approval.required';requestId:string;payload:Record<string,unknown>;toolCallId?:string;postponable?:true}&EventIdentity)
  | ({type:'approval.resolved';requestId:string;approved?:boolean}&EventIdentity)
+ | ({type:'approval.overtaken'|'approval.repeated';requestId:string}&EventIdentity)
  /* Stage 3 (owner 01-02/10): the model asks the person (v2 `question.required`, the kernel contract's questions) and how the
     questions closed (`question.resolved`: answered, skipped, cancelled, expired, unanswerable; who and why). */
  | ({type:'question.required';requestId:string;questions:CardQuestion[];toolCallId?:string;origin?:{mode?:string;agent?:string}}&EventIdentity)
@@ -95,8 +100,8 @@ export type TuiEvent=
  | ({type:'session.settings.changed';version:number;reason:string;model:string|null;reasoningEffort:string|null;mode?:string;name:string|null;
      origin:{kind:'computer'}|{kind:'model'}|{kind:'device';deviceId:string}}&EventIdentity)
  /* F-Q1 (owner 03/10): the kernel's queue changed, and one queued item entered the conversation. */
- | ({type:'queue.changed';items:TuiKernelQueueItem[];paused:boolean}&EventIdentity)
- | ({type:'queue.delivered'}&TuiKernelQueueItem&EventIdentity)
+ | ({type:'queue.changed';items:TuiKernelQueueItem[];paused:boolean;revision?:number;waitingFor?:CliQueueWait}&EventIdentity)
+ | ({type:'queue.delivered';openQuestions?:string[];openPlans?:string[];openPermissions?:string[]}&TuiKernelQueueItem&EventIdentity)
  | ({type:'plan.resolved';requestId:string;status:string;decision?:string;feedback?:string;newSessionId?:string;by?:string;reason?:string}&EventIdentity)
  | ({type:'question.resolved';requestId:string;status:string;answers?:Record<string,string|string[]>;skipped?:string[];notes?:Record<string,string>;by?:string;reason?:string}&EventIdentity)
  | ({type:'usage.updated';value:unknown}&EventIdentity)
@@ -111,15 +116,15 @@ function objectValue(value:unknown):Record<string,unknown>|null{
 }
 function queueItemOf(raw:unknown):TuiKernelQueueItem|null{
   const row=raw&&typeof raw==='object'?raw as Record<string,unknown>:null;if(!row)return null;
-  const origin=row.origin==='delegation'||row.origin==='dialogue'||row.origin==='background'||row.origin==='workflow'?row.origin:'person';
+  const origin=isQueueOrigin(row.origin)?row.origin:'person';
   const id=typeof row.id==='string'?row.id:'';const text=typeof row.text==='string'?row.text:undefined;
-  if(origin==='person'&&!text)return null;
+  if(origin==='person'&&!text&&!(Number(row.images)>0))return null;
   const childId=typeof row.childId==='string'&&row.childId?row.childId:undefined;
   const r=row.result&&typeof row.result==='object'?row.result as Record<string,unknown>:null;
   /* 0.6.8 L3-17: a finished agent is called by its name, its task when it has none */
   const result=r?{status:r.status==='failed'?'failed' as const:'completed' as const,task:typeof r.name==='string'&&r.name?r.name:typeof r.task==='string'?r.task:null,...(typeof r.summary==='string'?{summary:r.summary}:{})}:undefined;
   const device=origin==='person'?deviceOf(row.bubble):undefined;
-  return{id,origin,...(text!==undefined&&origin==='person'?{text}:{}),...(device!==undefined?{device}:{}),...(Number.isSafeInteger(row.images)&&Number(row.images)>0?{images:Number(row.images)}:{}),...(childId?{childId}:{}),...(result?{result}:{})};
+  return{id,origin,...queueItemFactsOf(row),...(text!==undefined&&origin==='person'?{text}:{}),...(device!==undefined?{device}:{}),...(Number.isSafeInteger(row.images)&&Number(row.images)>0?{images:Number(row.images)}:{}),...(childId?{childId}:{}),...(result?{result}:{})};
 }
 /** 0.6.15 T5: the device a message came from (v2 `bubble.origin`, Italian `bolla.origine` too): its name, '' unnamed, else none. */
 export function deviceOf(bubble:unknown):string|undefined{
@@ -178,7 +183,7 @@ function identity(event:TalosV2Event):EventIdentity{return{eventId:event.eventId
  * (runtime/attachments.ts:65-70) are cut, the `@path` the person wrote stays. The local runtime passes chat messages instead.
  */
 const REFERENCE_BLOCKS='\n\n[TALOS project reference: ',REFERENCE_END='[End TALOS project reference]';
-function typedPrompt(value:string){const cut=value.indexOf(REFERENCE_BLOCKS);return cut>=0&&value.endsWith(REFERENCE_END)?value.slice(0,cut):value;}
+export function typedPrompt(value:string){const cut=value.indexOf(REFERENCE_BLOCKS);return cut>=0&&value.endsWith(REFERENCE_END)?value.slice(0,cut):value;}
 function messageText(content:unknown){
   if(typeof content==='string')return content;
   if(!Array.isArray(content))return undefined;
@@ -195,6 +200,9 @@ function delegationOf(input:unknown):DelegationResult[]|null{
 }
 export function runPrompt(input:unknown):string|undefined{
   if(Array.isArray(input)){for(let i=input.length-1;i>=0;i--){const row=objectValue(input[i]);if(row?.role==='user')return stringValue(messageText(row.content));}return undefined;}
+  /* Row 316: a turn opened by a late answer to a question carries the kernel's note for the model, never the person's words. The
+     export and the digest read the kernel's own events, so the check is here for all of them. */
+  const answered=objectValue(input);if(answered&&(isAnswerOrigin(answered.origin)||isAnswerOrigin(queueOriginOf(answered.origine))))return undefined;
   /* R2 lane J (E11): protocol v2 renames `consegna` to `prompt`; the TUI reads both. */
   const text=stringValue(objectValue(input)?.prompt)??stringValue(objectValue(input)?.consegna);
   return text===undefined?undefined:stringValue(typedPrompt(text));
@@ -271,10 +279,10 @@ function projectCanonical(event:TalosV2Event):TuiEvent|null{
         type:'approval.required',
         requestId:String(data.requestId??''),
         payload:{...payload},
-        ...(toolCallId?{toolCallId}:{}),
+        ...(toolCallId?{toolCallId}:{}),...(data.postponable===true||data.rimandabile===true?{postponable:true as const}:{}),
         ...id
       };
-    }
+    }case 'approval.overtaken':case 'approval.repeated':return{type:event.type,requestId:String(data.requestId??''),...id};
     case 'approval.resolved':{
       const approved=booleanValue(data.approvato)??booleanValue(data.approved);
       return{type:'approval.resolved',requestId:String(data.requestId??''),...(approved!==undefined?{approved}:{}),...id};
@@ -301,9 +309,9 @@ function projectCanonical(event:TalosV2Event):TuiEvent|null{
     }
     case 'queue.changed':{
       const items=Array.isArray(data.items)?data.items.map(queueItemOf).filter((row:TuiKernelQueueItem|null):row is TuiKernelQueueItem=>row!==null):[];
-      return{type:'queue.changed',items,paused:data.paused===true&&items.length>0,...id};
+      return{type:'queue.changed',items,paused:data.paused===true&&items.length>0,...queueFactsOf(data),...id};
     }
-    case 'queue.delivered':{const item=queueItemOf(data);return item?{type:'queue.delivered',...item,...id}:null;}
+    case 'queue.delivered':{const item=queueItemOf(data);return item?{type:'queue.delivered',...item,...openQuestionsOf(data),...id}:null;}
     case 'agent.dialogue':{
       const answer=stringValue(data.answer),reason=stringValue(data.reason);
       return{type:'agent.dialogue',requestId:String(data.requestId??''),childId:String(data.childId??''),direction:data.direction==='parent-to-child'?'parent-to-child':'child-to-parent',
@@ -379,7 +387,7 @@ function projectCanonical(event:TalosV2Event):TuiEvent|null{
       if(data.code===CLOUD_AGENT&&typeof data.childId==='string'&&data.childId&&typeof data.message==='string')
         return{type:'warning',message:data.message,eventId:`${CLOUD_AGENT_ROW}${data.phase==='started'?'start':'end'}:${data.childId}`};
       if(data.code===WORKTREE_TO_MERGE&&typeof data.branch==='string'&&typeof data.path==='string')return{type:'warning',message:worktreeToMergeLine(data.branch,data.path),...id};
-      return looksItalian(message)?{type:'warning',message:t('error.warning.untranslated'),raw:message,...id}:{type:'warning',message,...id};
+      return waitingLineWarning(data)??(looksItalian(message)?{type:'warning',message:t('error.warning.untranslated'),raw:message,...id}:{type:'warning',message,...id});
     }
     case 'session.snapshot':
       return{type:'session.snapshot',data:{...data},...id};

@@ -87,6 +87,12 @@ export const DISPLAY_CODES:Readonly<Record<string,string>>=Object.freeze({
   CHATGPT_CODICE_MANCANTE:'CHATGPT_CODE_MISSING',CHATGPT_ID_TOKEN_NON_VALIDO:'CHATGPT_IDENTITY_INVALID',CHATGPT_STATO_DIVERSO:'CHATGPT_STATE_MISMATCH',
   CHATGPT_SCAMBIO_RIFIUTATO:'CHATGPT_EXCHANGE_REFUSED',CHATGPT_RITORNO_SCONOSCIUTO:'CHATGPT_RETURN_UNKNOWN',CHATGPT_ERRORE:'CHATGPT_ERROR',
   CHATGPT_PORTA_NON_VALIDA:'CHATGPT_PORT_INVALID',CHATGPT_RICHIESTA_NON_VALIDA:'CHATGPT_REQUEST_INVALID',CHATGPT_ROTTA_SCONOSCIUTA:'CHATGPT_ROUTE_UNKNOWN',
+  /* The live browser (browser-vivo.mjs): starting it, its tab, and the connection TALOS drives it through. */
+  BROWSER_VIVO_PROFILO_MANCANTE:'BROWSER_PROFILE_MISSING',BROWSER_VIVO_SENZA_BINARIO:'BROWSER_NOT_FOUND',BROWSER_VIVO_PROFILO_NON_CREABILE:'BROWSER_PROFILE_NOT_CREATED',
+  BROWSER_VIVO_NON_PARTE:'BROWSER_START_FAILED',BROWSER_VIVO_SENZA_STDERR:'BROWSER_OUTPUT_MISSING',BROWSER_VIVO_ATTESA_SCADUTA:'BROWSER_START_TIMEOUT',
+  BROWSER_VIVO_USCITO_SUBITO:'BROWSER_EXITED_EARLY',BROWSER_VIVO_STDERR_CHIUSO:'BROWSER_OUTPUT_CLOSED',BROWSER_VIVO_SCHEDA_SENZA_ID:'BROWSER_TAB_UNKNOWN',
+  BROWSER_VIVO_SESSIONE_MANCANTE:'BROWSER_TAB_NOT_CONNECTED',CDP_SOCKET_INVALIDO:'BROWSER_CONNECTION_INVALID',CDP_ERRORE:'BROWSER_COMMAND_REFUSED',
+  CDP_SOCKET_CHIUSO:'BROWSER_CONNECTION_CLOSED',CDP_ATTESA_SCADUTA:'BROWSER_ANSWER_TIMEOUT',CDP_INVIO_FALLITO:'BROWSER_SEND_FAILED',
 });
 
 /** Kernel run texts compared whole. `fermato` covers both the person's stop and a generation that stopped by itself
@@ -136,6 +142,8 @@ export const RECEIPT_VIA:Readonly<Record<string,string>>=Object.freeze({
   'app-senza-primo-piano':'foreground-app-asks',
   /* blocked folders step B (Desktop e33e35efe): a device's turn reaching a folder the person blocked for it — a hard deny, no card */
   'cartella-bloccata':'blocked-folder',
+  /* 0.2.9: a folder the host protects from every write (path-policy-mai-scrivibili.mjs), refused before the permission gate */
+  'mai-scrivibile':'never-writable',
   /* r4 blocks 13-18: a shell wait the kernel stopped, and a command that would touch the person's own work */
   'attesa-fermata':'wait-stopped','lavoro-della-persona':'person-work',
   /* K1 (Desktop 6d9cf7be1): the early refusals, before the permission gate, now with their receipt */

@@ -9,6 +9,7 @@
  * stanno in fila: due clic rapidi non si perdono.
  */
 import { readFile } from 'node:fs/promises';
+import { prontoDaRiscrivere } from './file-rotto.mjs';
 import { scriviAtomico } from './research-store.mjs';
 
 export const SCHEMA_PREFERENZE_MODELLI = 'talos.model-preferences.v1';
@@ -67,32 +68,44 @@ export function applicaAzione(stato, azione) {
   return { preferiti: unione(preferiti, azione.preferiti, MASSIMO_PREFERITI), recenti: unione(recenti, azione.recenti, MASSIMO_RECENTI) };
 }
 
+/** Un id non valido scarta solo sé stesso (riga 123); `scarti` li conta. Lancia se il testo non è la nostra forma. */
 function daTesto(testo) {
   const dato = JSON.parse(testo);
+  let scarti = 0;
   const lista = (v, massimo) => {
-    if (!Array.isArray(v) || !v.every(idModelloValido)) throw new Error('lists of model ids expected');
-    return [...new Set(v)].slice(0, massimo);
+    if (!Array.isArray(v)) throw new Error('lists of model ids expected');
+    const buoni = v.filter(idModelloValido);
+    scarti += v.length - buoni.length;
+    return [...new Set(buoni)].slice(0, massimo);
   };
   if (!dato || typeof dato !== 'object' || Array.isArray(dato)) throw new Error('an object expected');
-  return { preferiti: lista(dato.preferiti, MASSIMO_PREFERITI), recenti: lista(dato.recenti, MASSIMO_RECENTI) };
+  const stato = { preferiti: lista(dato.preferiti, MASSIMO_PREFERITI), recenti: lista(dato.recenti, MASSIMO_RECENTI) };
+  return { stato, scarti };
 }
 
 export function createPreferenzeModelli({ file, avvisa = (m) => console.warn(m) } = {}) {
   if (typeof file !== 'string' || !file) throw errore('MODEL_PREFERENCES_UNAVAILABLE', 'The model preferences file is required.');
   let corrente = null;
   let coda = Promise.resolve();
-  async function carica() {
-    if (corrente) return corrente;
+  let guasto = null; // `file-rotto.mjs`: 'rotto', o l'errore di lettura
+  /** `perScrivere` (solo dalla fila): dopo una lettura andata male si rilegge, perché chi scrive non parta da un elenco vuoto non vero. */
+  async function carica(perScrivere = false) {
+    if (corrente && !(perScrivere && guasto)) return corrente;
     let testo = null;
-    try { testo = await readFile(file, 'utf8'); } catch (e) {
-      if (e?.code !== 'ENOENT') avvisa(`[model-preferences] ${file} cannot be read (${e?.code}): empty lists until it is saved again`);
-    }
-    if (testo === null) corrente = { preferiti: [], recenti: [] };
-    else {
-      try { corrente = daTesto(testo); } catch (e) {
-        avvisa(`[model-preferences] ${file} is unreadable (${e?.message ?? e}): empty lists until it is saved again`);
-        corrente = { preferiti: [], recenti: [] };
-      }
+    let mancata = null;
+    try { testo = await readFile(file, 'utf8'); } catch (e) { if (e?.code !== 'ENOENT') mancata = e; }
+    if (corrente && !perScrivere) return corrente; // mentre si leggeva è finita una scrittura: il testo in mano è quello di prima
+    guasto = mancata;
+    corrente = { preferiti: [], recenti: [] };
+    if (mancata) avvisa(`[model-preferences] ${file} cannot be read (${mancata.code}): empty lists for now, and it is not rewritten`);
+    if (testo === null) return corrente;
+    try {
+      const { stato, scarti } = daTesto(testo);
+      corrente = stato;
+      if (scarti) { guasto = 'rotto'; avvisa(`[model-preferences] ${file}: ${scarti} invalid model id(s) ignored, the others stay`); }
+    } catch (e) {
+      guasto = 'rotto';
+      avvisa(`[model-preferences] ${file} is damaged (${e?.message ?? e}): empty lists until it is saved again`);
     }
     return corrente;
   }
@@ -104,10 +117,12 @@ export function createPreferenzeModelli({ file, avvisa = (m) => console.warn(m) 
       let azione;
       try { azione = validaAzione(corpo); } catch (e) { return Promise.reject(e); }
       const giro = coda.catch(() => {}).then(async () => {
-        const prossimo = applicaAzione(await carica(), azione);
+        const prossimo = applicaAzione(await carica(true), azione);
         if (prossimo !== corrente) {
+          prontoDaRiscrivere(file, guasto, avvisa);
           await scriviAtomico(file, `${JSON.stringify({ schema: SCHEMA_PREFERENZE_MODELLI, ...prossimo }, null, 2)}\n`);
           corrente = prossimo;
+          guasto = null;
         }
         return copia(corrente);
       });

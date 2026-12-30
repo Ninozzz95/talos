@@ -1226,7 +1226,12 @@ test('LANC-U-27 — il colpo per maniglia, seconde prove: «ferma» ridato e mut
   t.mock.timers.tick(1_999)
   assert.equal(a.uccisi, 0)
   t.mock.timers.tick(1)
-  assert.equal(a.uccisi, 1, 'ai 2 s, «ferma» ancora muto: dalla maniglia')
+  // rilettura avversaria del 19/12/2026 (medio 2): ai 2 s, senza risposta a «ferma», il nucleo aspetta ancora fino al tetto di 5 s
+  assert.equal(a.uccisi, 0, 'ai 2 s si aspetta ancora la risposta')
+  t.mock.timers.tick(2_999)
+  assert.equal(a.uccisi, 0)
+  t.mock.timers.tick(1)
+  assert.equal(a.uccisi, 1, 'ai 5 s, «ferma» ancora muto: dalla maniglia')
   assert.equal(fermi(), 1, `il gruppo non chiuso si dice (${righe.join(' | ')})`)
   assert.deepEqual(taskkillDi(sa.chiamate), [])
   // b. un secondo Stop che non chiude il gruppo, su un altro comando: dalla maniglia anche lui, ma l'avviso resta UNO
@@ -1309,8 +1314,11 @@ test('LANC-U-28 — il colpo per maniglia, seconde strade: tempo scaduto con «f
   a.p.kill()
   assert.equal(a.s.ferme.length, 1)
   t.mock.timers.tick(2_000)
+  // rilettura avversaria del 19/12/2026 (medio 2): ai 2 s, senza risposta a «ferma», il nucleo aspetta ancora fino al tetto di 5 s
+  assert.equal(a.f.uccisi, 0, 'ai 2 s si aspetta ancora la risposta')
+  t.mock.timers.tick(3_000)
   assert.equal(a.f.uccisi, 1)
-  assert.equal(fermi(), 1, `ferma muto ai 2 s (${righe.join(' | ')})`)
+  assert.equal(fermi(), 1, `ferma muto ai 5 s (${righe.join(' | ')})`)
   // b. tempo scaduto prima di «avvio», il primo «ferma» risponde 0, quello ridato a «avvio» resta muto: «fermo» non cresce (una riga),
   //    ma la maniglia si chiude lo stesso ai 2 s (J9 lascerebbe «chiuso» del primo 0 e la chiuderebbe senza il ramo «non chiuso»)
   azzeraLanciatorePerProve()
@@ -1322,6 +1330,9 @@ test('LANC-U-28 — il colpo per maniglia, seconde strade: tempo scaduto con «f
   await giri()
   assert.equal(b.s.ferme.length, 2)
   t.mock.timers.tick(2_000)
+  // rilettura avversaria del 19/12/2026 (medio 2): ai 2 s, senza risposta a «ferma», il nucleo aspetta ancora fino al tetto di 5 s
+  assert.equal(b.f.uccisi, 0, 'ai 2 s si aspetta ancora la risposta')
+  t.mock.timers.tick(3_000)
   assert.equal(b.f.uccisi, 1)
   assert.equal(fermi(), 1, 'il primo 0 non vale per la shell arrivata dopo')
   // c. «ferma» che non parte (errore) su due comandi: due chiusure dalla maniglia, una riga sola (J15)
@@ -1770,4 +1781,41 @@ test('LANC-U-44b — sottofondo, primo piano, sottofondo, ognuno col lanciatore 
   assert.equal(righe.filter((r) => /\(slegato\)$/u.test(r)).length, 1, righe.join(' | '))
   assert.equal(righe.filter((r) => /\(incerto\)$/u.test(r)).length, 1, righe.join(' | '))
   assert.equal(righe.length, 2, righe.join(' | '))
+})
+
+/* Giro 3 (rilettura 2 del 19/12/2026, B4): la risposta a «ferma» che arriva fra i 2 e i 5 s (lo Stop che risparmia le finestre guarda
+   due volte, a 3 s di distanza) chiude il lanciatore dalla sua maniglia SUBITO alla risposta, senza «fermo», e scrive UNA riga
+   leggibile nell'uscita del comando; il motivo «appoggio» ha la sua riga. */
+test('LANC-U-40 — la risposta a «ferma» fra 2 e 5 s: chiusura alla risposta, una riga scritta, nessun «fermo»; il motivo «appoggio» si dice', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  azzeraLanciatorePerProve()
+  const exe = exeFinto(t)
+  const righe = []
+  const log = (r) => righe.push(r)
+  const prova = async (pid, risposta) => {
+    const a = figlioFinto(pid)
+    const s = spawnAFasi(exe, { lanciatore: a, diPrima: figlioFinto(pid + 100) })
+    const p = lanciaComando('ping -n 30 127.0.0.1', { shell: true }, { spawnFn: s.spawnFn, piattaforma: 'win32', ambiente: AMBIENTE(exe), log })
+    let uscita = ''
+    p.stdout.on('data', (d) => { uscita += d })
+    a.scrivi({ avvio: 9, nipoti: true })
+    await giri()
+    p.fermaAlbero()
+    await giri()
+    assert.equal(s.ferme.length, 1, 'premessa: «ferma» scritto al lanciatore')
+    t.mock.timers.tick(3_200)
+    assert.equal(a.uccisi, 0, 'a 3,2 s senza risposta si aspetta ancora')
+    a.scrivi(risposta)
+    a.scrivi(risposta) // una seconda risposta non scrive una seconda riga
+    await giri()
+    assert.equal(a.uccisi, 1, 'alla risposta il lanciatore si chiude dalla sua maniglia, senza aspettare i 5 s')
+    t.mock.timers.tick(2_000)
+    assert.equal(a.uccisi, 1, 'e una volta sola')
+    return uscita
+  }
+  const uscita = await prova(170, { ferma: true, risparmiate: [{ pid: 7, exe: 'tf.exe', cartella: 'c:\\app', titolo: 'Doc' }], sfondo: 1 })
+  assert.equal(uscita, '[TALOS] Stop: still open: tf.exe in c:\\app, window title: "Doc"; +1 background process\n')
+  const appoggio = await prova(171, { ferma: true, sacrificate: true, motivo: 'appoggio' })
+  assert.equal(appoggio, '[TALOS] Stop: Windows refused to tie the command programs to TALOS, so every program it started was closed, windows included\n')
+  assert.equal(righe.filter((x) => /\(fermo\)$/u.test(x)).length, 0, `nessun «fermo» (${righe.join(' | ')})`)
 })

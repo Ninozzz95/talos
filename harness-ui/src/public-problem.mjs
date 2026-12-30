@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { STATUS_CODES } from 'node:http';
+import { oscuraFormeDiSegretoNellaProsa } from './forme-di-segreto.mjs';
 import { FRASI_DEI_MOTIVI_DEI_FILE } from './motivi-dei-file.mjs';
+import { dettaglioDellInvio, rifiutoDellInvioPubblico } from './motivi-dell-invio.mjs';
 
 const diagnostics = new Map();
 export const MESSAGES = Object.freeze({
@@ -112,9 +114,16 @@ function referenceFor(code, requestId, operation) {
   return `doctor-${createHash('sha256').update(`${code}|${requestId || ''}|${operation || ''}`).digest('hex').slice(0, 12)}`;
 }
 
+// The credentials of an address: up to the last «@» before the first «/»; with a «:» also past a raw «/», unless it is a real host:port.
+// `ssh://git@host` is not a secret. The bounds keep it fast on any text.
+const CREDENZIALI_DI_INDIRIZZO = /:\/\/(?!git@[^\s/@]*(?:[\s/]|$))(?:[^\s/]*|(?!(?:localhost|[^\s/:@]*\.[^\s/:@]*|\[[^\s\]]*\]):\d+\/)[^\s/:@]*:\S*)@/gu;
+const TETTO_DA_LEGGERE = 4096;
+/** For every error. The secrets go out BEFORE the cut at 240; of a huge text only the start is read, without its last cut word. */
 function safeDiagnosticDetail(error) {
   if (typeof error?.message !== 'string') return '';
-  return error.message
+  const letto = error.message.slice(0, TETTO_DA_LEGGERE);
+  const intero = error.message.length > TETTO_DA_LEGGERE ? letto.replace(/\s\S*$/u, '') : letto;
+  return oscuraFormeDiSegretoNellaProsa(intero.replace(CREDENZIALI_DI_INDIRIZZO, '://'))
     .replace(/\b(?:sk|pk)-[A-Za-z0-9_-]+\b/giu, '[redacted]')
     .replace(/\bsecret\b/giu, '[redacted]')
     .replace(/\bTALOS_[A-Z0-9_]+\b/gu, '[setting]')
@@ -156,11 +165,13 @@ const MESSAGGIO_PER_LA_PERSONA_CON_MOTIVO = new Set(['SESSION_STORE_WRITE_FAILED
 /* A2 giro 13 pezzo 3: `remote-unreachable` e `push-address-unknown`, l invio non partito (remoto muto, indirizzo ignoto) */
 /* A2 giro 13 (H19, H20): `check-incomplete`, l invio non partito perche il controllo dei segreti non ha letto tutto; la frase dice cosa fare */
 /* A2 giro 14 (C4): `push-address-changed`, l indirizzo d invio cambiato durante il controllo (niente parte) o durante il push (errore dichiarato) */
-const MOTIVI_CON_FRASE_PER_LA_PERSONA = new Set(['provider-key-missing', 'provider-key-missing-named', 'standalone-terminals-in-use', 'context-settings-invalid', 'check-incomplete', 'remote-unreachable', 'push-address-unknown', 'push-address-changed', 'push-address-changed-after', 'push-not-confirmed', 'push-program-not-confirmed', 'push-not-verified', 'push-hooks-unreadable', 'push-git-protocol', 'push-git-connection-settings', 'push-login-refused', ...Object.keys(FRASI_DEI_MOTIVI_DEI_FILE)]);
+const MOTIVI_CON_FRASE_PER_LA_PERSONA = new Set(['permission-yes-only-on-computer', 'provider-key-missing', 'provider-key-missing-named', 'standalone-terminals-in-use', 'context-settings-invalid', 'check-incomplete', 'remote-unreachable', 'push-address-unknown', 'push-address-changed', 'push-address-changed-after', 'push-not-confirmed', 'push-program-not-confirmed', 'push-not-verified', 'push-hooks-unreadable', 'push-git-protocol', 'push-git-connection-settings', 'push-login-refused', ...Object.keys(FRASI_DEI_MOTIVI_DEI_FILE)]);
 /* REV2-GOAL-05 (14/10/2026): la copia per MOTIVO, quando un motivo di un codice non parla di ciò che il codice dice. I due che la
    usavano (`summary-invalid-result`, `summary-invalid-history`, il riassunto storto del /compact a mano) non esistono più dal 22/10/2026:
    il /compact scrive un record come il riassunto di fine giro (S2-A), e un riassunto che non vale si dice con `motivo`, non è un errore. */
-const COPIA_PER_MOTIVO = Object.freeze({});
+const COPIA_PER_MOTIVO = Object.freeze({
+  'permission-yes-only-on-computer': { title: 'Answer on the computer', action: 'Open TALOS on the computer and answer the request there.' }, // owner 20/12/2026
+});
 
 /** Un testo del registro e pubblicabile solo se e corto e non porta percorsi o identificatori. */
 function messaggioPubblicabile(testo) {
@@ -178,7 +189,8 @@ function messaggioPubblicabile(testo) {
  * ⛔ Passano SOLO testi e numeri, e solo quelli che l'errore dichiara in `params`: niente che non sia stato scelto per la persona.
  */
 export function paramsPubblici(error) {
-  const grezzi = error?.params;
+  const invio = rifiutoDellInvioPubblico(error); // 20/12/2026: i valori di un invio rifiutato passano solo se controllati
+  const grezzi = invio ? invio.params : error?.params;
   if (!grezzi || typeof grezzi !== 'object' || Array.isArray(grezzi)) return null;
   const fuori = {};
   for (const [nome, valore] of Object.entries(grezzi)) {
@@ -205,12 +217,13 @@ export function toPublicProblem(error, { requestId = '', operation = '', messagg
     ? { ...COPIA_NEUTRA, title: STATUS_CODES[statoDelCodice] ?? COPIA_NEUTRA.title, explanation: messaggioDelCodice.trim() } : null;
   const copy = MESSAGES[code] ?? neutra ?? MESSAGES.INTERNAL_ERROR;
   const doctorReference = referenceFor(code, requestId, operation);
-  diagnostics.set(doctorReference, Object.freeze({ code, operation: String(operation || 'operation'), requestId: String(requestId || ''), detail: safeDiagnosticDetail(error) }));
+  diagnostics.set(doctorReference, Object.freeze({ code, operation: String(operation || 'operation'), requestId: String(requestId || ''), detail: dettaglioDellInvio(error) ?? safeDiagnosticDetail(error) }));
   ricordaCodice(code);
   /* MOTIVI-REV-02 (bugfixer, 16/10/2026): per i motivi dei file si pubblica la frase della TABELLA, mai il `message` dell'errore — la
      protezione non dipende più da come l'errore è stato costruito. */
   const dellaTabella = typeof error?.reason === 'string' && Object.hasOwn(FRASI_DEI_MOTIVI_DEI_FILE, error.reason) ? FRASI_DEI_MOTIVI_DEI_FILE[error.reason] : '';
-  const vero = dellaTabella ? dellaTabella : MESSAGGIO_GIA_PER_LA_PERSONA.has(code) || (MESSAGGIO_PER_LA_PERSONA_CON_MOTIVO.has(code) && typeof error?.reason === 'string')
+  const invio = rifiutoDellInvioPubblico(error); // 20/12/2026: segreto trovato e frasi fisse di un invio rifiutato (`motivi-dell-invio.mjs`)
+  const vero = invio?.explanation !== undefined ? invio.explanation : dellaTabella ? dellaTabella : MESSAGGIO_GIA_PER_LA_PERSONA.has(code) || (MESSAGGIO_PER_LA_PERSONA_CON_MOTIVO.has(code) && typeof error?.reason === 'string')
     || (typeof error?.reason === 'string' && MOTIVI_CON_FRASE_PER_LA_PERSONA.has(error.reason))
     ? messaggioPubblicabile(error?.message) : '';
   const params = paramsPubblici(error);

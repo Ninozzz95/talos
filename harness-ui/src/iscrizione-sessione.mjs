@@ -65,14 +65,19 @@ export function domandaPerLaCarta(domanda) {
   return { ...domanda, azione };
 }
 
-export function iscriviConRigiocata({ sessionRegistry, sessionId, daSequenza = 0, manda, capacita = null }) {
+/** `daDispositivo` lo dice solo il controllo remoto (`remoto/operazioni.mjs`), mai un campo mandato dal client. */
+export function iscriviConRigiocata({ sessionRegistry, sessionId, daSequenza = 0, manda, capacita = null, daDispositivo = false }) {
   const replay = creaReplayCoalescente((evento) => { manda(evento.type === 'ApprovalRequested' ? domandaPerLaCarta(evento) : evento); });
-  const disiscrivi = sessionRegistry.iscriviti(sessionId, replay.ascoltatore, daSequenza, { capacita }); // R-34 parte 2: le capacità del client
+  const disiscrivi = sessionRegistry.iscriviti(sessionId, replay.ascoltatore, daSequenza, { capacita, ...(daDispositivo ? { daDispositivo } : {}) }); // R-34 parte 2: le capacità del client
   replay.fineReplay();
   manda({ type: 'CUSTOM', name: 'talos.fine-rigiocata', value: null });
   if (typeof sessionRegistry.statoCoda === 'function') {
     const coda = sessionRegistry.statoCoda(sessionId);
-    if (coda && !('erroreAvvio' in coda)) manda({ type: 'CUSTOM', name: 'talos.coda', value: { voci: coda.voci, inPausa: coda.inPausa } });
+    if (coda && !('erroreAvvio' in coda)) {
+      // Come nella diretta: Modifica e Sposta richiedono la revisione del registro, e la carta che trattiene un messaggio pronto si dice anche qui.
+      const { voci, inPausa, revisione, aspettaLaCarta } = coda;
+      manda({ type: 'CUSTOM', name: 'talos.coda', value: { voci, inPausa, ...(aspettaLaCarta ? { aspettaLaCarta } : {}), ...(Number.isSafeInteger(revisione) ? { revisione } : {}) } });
+    }
   }
   if (typeof sessionRegistry.statoObiettivo === 'function') {
     const stato = sessionRegistry.statoObiettivo(sessionId);

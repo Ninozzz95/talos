@@ -33,6 +33,7 @@ import { decidiVia } from './browser-proxy-universale.mjs'; // 07/9: la scelta d
 import { proxyPagina } from './browser-proxy.mjs';
 import { leggiPaginaPerLaVista } from './agent-service.mjs';
 import { paginaBrowserValida } from './pagina-browser-ospite.mjs'; // decisione 201: la pagina del Browser che un messaggio riporta
+import { SCHEMA_ANNULLA_GIT } from './git-senza-carta.mjs'; // owner 20/12/2026: l'annulla di git in accesso completo
 import { ritrattoCartella } from './workspace-info.mjs'; // 06/9 F9/F10/F19-F21: cosa c'e' dentro la cartella, PRIMA di darla a un agente // 06/9: gli occhi del modello sulla pagina dove navighi TU // 06/9: il proxy locale per annotare gli elementi
 import { modelloRichiestaValido, permessiPerAttrezzoRichiestaValido, permessiRichiestaValido, reasoningRichiestaValido } from './config.mjs';
 import { bollaValida, idAllegatiDellaBolla, TIPO_MODIFICA_DEL_BLOCCO } from './bolla-della-persona.mjs';
@@ -40,7 +41,16 @@ import { byteDichiarati, creaArchivioAllegati, eIdAllegato } from './allegati-da
 import { TETTI_ALLEGATI_CONDIVISI } from './allegati-tetti.mjs'; // decisioni 43 e 47: gli allegati nei dati di TALOS
 import { MAX_LOCAL_IMPORT_BYTES_DEFAULT } from './hf-direct-transfer.mjs'; // F8 round 3 (v3252): the cap sentence reads the real cap
 import { provaIlMotoreLocale } from './doctor-motore-locale.mjs'; // 023 cura piccola: «Prova il motore locale» del Doctor
+import { bandiereEvoluzione, CODICE_SOLO_SU_QUESTO_PC, creaPorteFinestraPC, rispondiCreazioni, scritturaDiGestione } from './creazioni-http.mjs'; // EV-1 lotto E
 import { ORIGINE_REMOTA, bollaConOrigine, origineValida } from './origine-remota.mjs'; // 18/10/2026: «dal telefono X»; R5.8 la chiusura
+import { guidaDellaRotta } from './remoto/mano-del-dispositivo.mjs';
+
+/** Whose the gesture is, for the registry (`mano-del-dispositivo.mjs`): `null` = the computer, an id = a device, empty = a device without one. */
+const chiManda = (req) => (req[ORIGINE_REMOTA] ? req[ORIGINE_REMOTA].dispositivoId ?? '' : null);
+/** The same as the mark of an automation (`automation-store.mjs`): `false` = the computer, an id = that device, `true` = a device without one. */
+const chiScrive = (req) => (chiManda(req) === null ? false : chiManda(req) || true);
+/** The same for a turn that starts again WITHOUT a message: a device says it is its own; the computer says nothing, so it takes nothing away. */
+const chiRiprende = (req) => (req[ORIGINE_REMOTA] ? { dispositivoDelGiro: chiManda(req) } : null);
 
 /** C09 (owner 10/10/2026): la copia per lo schermo viaggia accanto al messaggio e si stacca prima dei validatori dei corpi, che
  *  rifiutano le chiavi sconosciute. Facoltativa: chi non la manda (la CLI, i client vecchi) non vede cambiare niente. */
@@ -54,7 +64,7 @@ function separaBolla(corpo, req = null) {
   if (valida) delete valida.origine;
   return { corpo: resto, bolla: valida, origine };
 }
-import { ID_CATALOGO_IN_UI, REGISTRO_FORNITORI } from './provider-registry.mjs'; // 12/09, P-A: le rotte del catalogo per fornitore si costruiscono dal registro, non da una terna ricopiata due volte
+import { ID_MODELLI_INTERROGABILI, REGISTRO_FORNITORI } from './provider-registry.mjs'; // 12/09, P-A: le rotte del catalogo per fornitore si costruiscono dal registro, non da una terna ricopiata due volte
 import { cartelleFrequenti as cartelleFrequentiReale } from './frequent-dirs.mjs';
 import { CustomTaskError, validaCartellaLibera } from './custom-task.mjs'; // automazioni a due porte (08/10/2026): la cartella si verifica alla creazione
 import { RUNTIME_BOOTSTRAP_SCHEMA, RUNTIME_RESOURCE_SCHEMA, parseBootstrapEnvelope } from './runtime-contract.mjs';
@@ -70,13 +80,13 @@ import { eventoDiRichiesta } from './remoto/cartelle-dispositivi.mjs'; // R2.1 (
 import { allineaSessioneDaFuori, domandaPerLaCarta, iscriviConRigiocata } from './iscrizione-sessione.mjs';
 import { ROTTE_LUOGHI, PREFISSO_ROTTE_LUOGHI, creaRotteLuoghi } from './computer-use/luoghi-rotte.mjs'; // 03/11/2026: i luoghi di «Consenti sempre»
 import { COMPUTER_USE_ACCESO } from './computer-use/interruttore.mjs'; // decisioni 79-80: spento in questa release
-import { ROTTE_NOTIFICHE, creaRotteNotifiche } from './notifiche-rotte.mjs'; // contratto «notifiche» 31/10/2026: il registro del «visto» nel server
+import { ROTTE_NOTIFICHE } from './notifiche-rotte.mjs'; // contratto «notifiche» 31/10/2026: il registro del «visto» nel server
 import { PREFISSO_ROTTE_IMPOSTAZIONI, ROTTA_APPLICA_IMPOSTAZIONI, ROTTE_IMPOSTAZIONI, applicaToccaLaConversazione, voceCheVuoleIlPc, fraseDelPcPerIlDispositivo, creaRotteImpostazioni } from './impostazioni/rotte-impostazioni.mjs'; // Fase 8 (01/11/2026): impostazioni dalla chat
 import { PREFISSO_ROTTE_REMOTO, ROTTA_EVENTI_REMOTO, ROTTE_REMOTO, creaRotteRemoto } from './remoto/rotte.mjs'; // 18/10/2026: il controllo remoto, rotte della finestra // 18/10/2026: la stessa iscrizione per la finestra e per il telefono
 import { iconaDelDominio } from './favicon-proxy.mjs'; // 10/09: le favicon delle fonti, prese dal server e mai dal browser
 import { creaRegistroAttese, ritornoDaHost, scambiaCodicePerChiave } from './openrouter-oauth.mjs'; // PO-01 10/9: i conti dell'accesso a OpenRouter, puri e provabili senza rete
 import { intestazioniDellaPagina, paginaDiRitorno } from './pagina-ritorno-accesso.mjs';
-import { ROTTA_ACCESSO_LOCALE_OSPITE, ROTTA_DIMENTICA_LOCALE_OSPITE } from './accesso-locale-ospite.mjs'; // 18/10/2026: il motore locale dell'app che ospita r4
+import { rispondiAccessoLocaleOspite, rispondiNotifiche } from './notifiche-http.mjs'; // 18/10 e 31/10/2026: motore locale dell'app ospite, notifiche
 import { PREFISSO_ROTTE as PREFISSO_ROTTE_CHATGPT, ROTTE_TOKEN_CHATGPT, creaRotteChatgpt, ragionamentoDelPiano } from './chatgpt-rotte.mjs'; // 11/10/2026: «Continue with ChatGPT» // 11/10/2026: la pagina comune del ritorno dagli accessi
 import { slugDelFornitore } from './openrouter-fornitori.mjs'; // decisione 14 (08/10/2026): dal nome del fornitore a valle allo slug
 import { fileURLToPath } from 'node:url'; // 11/09: i tre magazzini GLOBALI stanno accanto a server.mjs, come li trova session-registry.mjs
@@ -94,8 +104,11 @@ import { CARTELLA_MEMORIA, MemoryStoreError, aggiornaMemoria, creaMemoria, elimi
    (`research-store.mjs`): scriverne una seconda qui vorrebbe dire due difese che divergono
    proprio sul confine che conta. Qui serve per rispondere 400 invece di far lanciare il magazzino. */
 import { idRicercaValido } from './research-store.mjs';
-import { aliasDiLoopback, etichettaDaHost, hostAmmesso, nomeDaHost, origineDellaFinestra, portaDaHost, rifiutoLetturaDaAltroSito, rifiutoScritturaDaAltroSito } from './guardia-origine.mjs'; // 0.1.25; giro 5 delle anteprime: nomi di pagina e letture da un altro sito
-import { CAMPO_BIGLIETTO, cookieValido, creaCassaDeiBiglietti, DURATA_COOKIE_S, firmaPaginaLocale, gettoneUguale, MODO_SENZA_GETTONE, NOME_COOKIE, valoreDelCookie } from './gettone.mjs'; // owner 02/11: il gettone c'è sempre
+import { API_SCHEMA, SECURITY_HEADERS, creaNonceCsp, iniettaNonceNelDocumento, intestazioniDocumentoConNonce, send } from './documento-sicuro.mjs';
+import { aliasDiLoopback, etichettaDaHost, hostAmmesso, origineDellaFinestra, portaDaHost, rifiutoLetturaDaAltroSito, rifiutoScritturaDaAltroSito } from './guardia-origine.mjs'; // 0.1.25; giro 5 delle anteprime: nomi di pagina e letture da un altro sito
+import { CAMPO_BIGLIETTO, cookieValido, creaCassaDeiBiglietti, DURATA_COOKIE_S, firmaPaginaLocale, gettoneUguale, leggiCookie, MODO_SENZA_GETTONE, NOME_COOKIE, valoreDelCookie } from './gettone.mjs'; // owner 02/11: il gettone c'è sempre
+import { improntaMostrata } from './impronta-mostrata.mjs';
+import { entraColGettone } from './ingresso-gettone.mjs';
 /* ⭐⭐⭐⭐ 12/09, owner: «la ricerca approfondita deve avere una suite di esportazioni COMPLETA».
    ⛔ Il modulo è UNO e non conosce HTTP: qui si importa solo la porta (`costruisciEsportazione`) e
    l'elenco dei formati, che serve a scrivere il motivo di un 400 senza ricopiarlo. Nessun formato,
@@ -109,6 +122,8 @@ import { requireRicercaDelMessaggio } from './ricerca-due-porte.mjs'; // 01/11/2
 import { creaServizioKali } from './kernel/servizio-kali.mjs'; // B5-UI 16/12/2026: la Console Kali
 import { creaRegistroKali } from './kernel/registro-kali.mjs'; // B5-UI: il registro firmato dei comandi di Kali
 import { TETTI_LATO } from './chat-a-lato.mjs'; // l'Assistente (12/11/2026): da un dispositivo la domanda si chiude prima dei 120 s della chiamata in processo
+import { cambiaLaCoda } from './rotte-coda.mjs'; // riga 316: togliere, modificare e riordinare i messaggi in attesa
+import { rispostaPostWsl } from './crea-utente-wsl.mjs'; // riga 9 (owner 19/12/2026): le scritture di /api/v1/wsl
 
 /*
  * La lingua di un messaggio SCRITTO che arriva senza `linguaDelMessaggio` (accordo con il Mobile, 28/10/2026 notte). Il server la riconosce
@@ -124,7 +139,7 @@ export async function linguaScrittaDellaRichiesta(req, testo, { acceso = true, r
   return riconosci(testo);
 }
 
-export const API_SCHEMA = 'talos.harness-ui.api.v1';
+export { API_SCHEMA, leggiCookie };
 
 const MAX_REQUEST_TARGET_BYTES = 4096;
 /** ⛔ Un corpo POST qui è solo `{taskId}` — poche decine di byte. 4096 è già generoso, stesso ordine di grandezza di MAX_REQUEST_TARGET_BYTES. */
@@ -185,6 +200,7 @@ const API_ERROR_CODES = new Set([
   'BROWSER_VIVO_SENZA_SESSIONE',
   'BROWSER_VIVO_CONNESSIONE_FALLITA',
   'BROWSER_VIVO_SENZA_CONNESSIONE',
+  'BROWSER_VIVO_SENZA_ISOLAMENTO',
   'CONFIG_INVALID',
   'QUERY_INVALID',
   'MODEL_ID_INVALID', 'REASONING_INVALID', 'PERMISSIONS_INVALID', // 25/09/2026 sera: i rifiuti d'avvio dicono il motivo vero
@@ -225,6 +241,7 @@ const API_ERROR_CODES = new Set([
   'AUTOMATION_RUN_IN_PROGRESS',
   'AUTOMATION_NO_RUN_IN_PROGRESS',
   'AUTOMATION_RUN_NOT_STARTED',
+  'AUTOMATION_OF_ANOTHER_DEVICE',
   'CATALOG_UNREACHABLE',
   'CATALOG_UPSTREAM_ERROR',
   'CATALOG_CONFIGURATION_REQUIRED', // P-K-bis/P-L-bis: configurazione mancante, non guasto interno.
@@ -291,6 +308,7 @@ const API_ERROR_CODES = new Set([
   /* Riga 117 L2 (16/12/2026): una SKILL.md malformata, uno skillId che non c'è, o una skill che non si può verificare. */
   'SKILL_INVALID',
   'SKILL_CHANGED',
+  'MCP_CHANGED', 'HOOK_CHANGED', 'PLUGIN_CHANGED', 'TRUST_PROJECT_UNRESOLVED', 'TRUST_FILE_UNAVAILABLE',
   /* ⭐ 30/8, QA visiva (Task 14) — DELETE su una sessione ancora viva (né conclusa né interrotta): un controller attivo potrebbe star lavorando davvero. */
   'SESSION_STILL_RUNNING',
   /* ⭐ 10/10/2026 — l'affitto fra processi: la sessione la tiene un altro processo di TALOS vivo, o è cambiata lì (409). */
@@ -298,7 +316,7 @@ const API_ERROR_CODES = new Set([
   /* Owner 26/09/2026: una conversazione con un Workflow ancora in corso non si elimina (i run si eliminano con lei, solo finiti). */
   'WORKFLOW_RUN_NOT_FINISHED',
   /* ⭐ 07/9, O-49 — la risposta a una richiesta di consenso che nel frattempo non è più in attesa. */
-  'APPROVAL_NOT_PENDING',
+  'APPROVAL_NOT_PENDING', 'APPROVAL_WORLD_CHANGED', // TALOS worked after the card: the yes needs the person to have seen it
   'QUESTION_NOT_PENDING',
   /* ⛔ C2 (07/10/2026) — la risposta a una richiesta di permesso dichiarata da una sessione fuori dalla catena della figlia. */
   'APPROVAL_ANSWER_FORBIDDEN',
@@ -339,7 +357,7 @@ const API_ERROR_CODES = new Set([
   'PROVIDER_POOL_FULL', 'PROVIDER_KEY_NOT_FOUND', 'PROVIDER_FALLBACK_INVALID', 'PROVIDER_FALLBACK_TOOLS_UNSUPPORTED', // P-H (12/09): pool di chiavi e riserve — senza questa riga il codice vero cadeva nel 500 di fondo
   // ⭐ 04/9, R-03 — fonte della ricerca web (search-source-store.mjs, duckduckgo-search.mjs).
   'SEARCH_SOURCE_INVALID', 'SEARCH_KEY_REQUIRED', 'SEARCH_KEY_INVALID', 'SEARCH_ENDPOINT_INVALID', 'SEARCH_STORE_UNAVAILABLE', 'SEARCH_NOT_READY', 'SEARCH_BLOCKED', 'SEARCH_UNREACHABLE', 'SEARCH_FAILED',
-  'WSL_STORE_UNAVAILABLE', // F009 (01/10/2026): la preferenza dell'utente di WSL
+  'WSL_STORE_UNAVAILABLE', 'WSL_CREATE_USER_TOO_SOON', // F009 (01/10/2026): la preferenza dell'utente di WSL; riga 9: un terminale ogni 10 s
   'CONTEXT_SETTINGS_UNAVAILABLE', // C1 (09/10/2026): l'interruttore del motore del contesto
   'COMMAND_SETTINGS_UNAVAILABLE', // owner 27/10/2026: dove girano i comandi, di serie
   'CHAT_SETTINGS_UNAVAILABLE', // decisione 140 (04/11/2026): «Blocchi vivi nelle risposte»
@@ -441,7 +459,7 @@ const API_ERROR_CODES = new Set([
   'LOCAL_GUEST_DISABLED', 'LOCAL_GUEST_SOCKET_INVALID',
   // 18/10/2026: il controllo remoto (`remoto/rotte.mjs`), le rotte della finestra
   'REMOTE_UNAVAILABLE', 'REMOTE_RELAY_NOT_CHOSEN', 'REMOTE_RELAY_INVALID', 'REMOTE_KEYRING_MISSING', 'REMOTE_KEY_INVALID',
-  'REMOTE_OFF', 'REMOTE_TOO_MANY_PHONES', 'REMOTE_DEVICE_UNKNOWN', 'REMOTE_DEVICE_BAD', 'REMOTE_DEVICES_UNREADABLE', 'PAIR_LOCKED', 'PAIR_NOT_PENDING',
+  'REMOTE_OFF', 'REMOTE_TOO_MANY_PHONES', 'REMOTE_DEVICE_UNKNOWN', 'REMOTE_DEVICE_BAD', 'REMOTE_DEVICES_UNREADABLE', 'REMOTE_FILE_UNREADABLE', 'REMOTE_FILE_PARTLY_SAVED','REMOTE_DEVICES_CHANGED_AGAIN', 'REMOTE_FILES_NOT_PROTECTED', 'PAIR_LOCKED', 'PAIR_NOT_PENDING', 'PAIR_COMPUTER_IN_USE',
   'REMOTE_ORIGIN_FORBIDDEN',
   'COMPUTER_USE_UNAVAILABLE', // 03/11/2026: il registro dei luoghi di «Consenti sempre» non c'è
   'NOTIFICATIONS_UNAVAILABLE', // 31/10/2026: il registro delle notifiche non c'è (server senza cartella dei dati)
@@ -486,6 +504,7 @@ const STATUS_BY_CODE = Object.freeze({
   BROWSER_VIVO_SENZA_SESSIONE: 400,
   BROWSER_VIVO_CONNESSIONE_FALLITA: 502,
   BROWSER_VIVO_SENZA_CONNESSIONE: 500,
+  BROWSER_VIVO_SENZA_ISOLAMENTO: 502,
   CONFIG_INVALID: 500,
   QUERY_INVALID: 400,
   MODEL_ID_INVALID: 400,
@@ -667,6 +686,7 @@ const STATUS_BY_CODE = Object.freeze({
   AUTOMATION_RUN_IN_PROGRESS: 409,
   AUTOMATION_NO_RUN_IN_PROGRESS: 409,
   AUTOMATION_RUN_NOT_STARTED: 422,
+  AUTOMATION_OF_ANOTHER_DEVICE: 409,
   /** ⭐ 27/8 — il catalogo modelli dipende da OpenRouter: quando è irraggiungibile o risponde male non è colpa del client. */
   CATALOG_UNREACHABLE: 503,
   CATALOG_UPSTREAM_ERROR: 503,
@@ -735,6 +755,7 @@ const STATUS_BY_CODE = Object.freeze({
   /** Riga 117 L2: stesso status di PLUGIN_INVALID, stesso motivo. */
   SKILL_INVALID: 422,
   SKILL_CHANGED: 409,
+  MCP_CHANGED: 409, HOOK_CHANGED: 409, PLUGIN_CHANGED: 409, TRUST_PROJECT_UNRESOLVED: 409, TRUST_FILE_UNAVAILABLE: 409,
   /** ⭐ 30/8 — stesso status di SESSION_NOT_READY: la richiesta è legittima ma lo stato attuale (ancora in corso) la blocca. */
   SESSION_STILL_RUNNING: 409,
   WORKFLOW_RUN_NOT_FINISHED: 409,
@@ -753,7 +774,7 @@ const STATUS_BY_CODE = Object.freeze({
    * SESSION_STILL_RUNNING e RUNTIME_ALREADY_RUNNING — non è colpa di chi chiama, è lo stato
    * che è cambiato sotto.
    */
-  APPROVAL_NOT_PENDING: 409,
+  APPROVAL_NOT_PENDING: 409, APPROVAL_WORLD_CHANGED: 409,
   QUESTION_NOT_PENDING: 409,
   /** C2 (07/10/2026): chi dichiara di rispondere da una sessione che non è la figlia né un suo antenato — 403, la richiesta è capita ma non ammessa. */
   APPROVAL_ANSWER_FORBIDDEN: 403,
@@ -798,7 +819,7 @@ const STATUS_BY_CODE = Object.freeze({
   SEARCH_KEY_INVALID: 422,
   SEARCH_ENDPOINT_INVALID: 422,
   SEARCH_STORE_UNAVAILABLE: 503,
-  WSL_STORE_UNAVAILABLE: 503,
+  WSL_STORE_UNAVAILABLE: 503, WSL_CREATE_USER_TOO_SOON: 429,
   CONTEXT_SETTINGS_UNAVAILABLE: 503,
   COMMAND_SETTINGS_UNAVAILABLE: 503,
   CHAT_SETTINGS_UNAVAILABLE: 503,
@@ -911,8 +932,8 @@ const STATUS_BY_CODE = Object.freeze({
   CHATGPT_CUSTODE_NON_APP: 409,
   LOCAL_GUEST_DISABLED: 404, LOCAL_GUEST_SOCKET_INVALID: 400,
   REMOTE_UNAVAILABLE: 503, REMOTE_RELAY_NOT_CHOSEN: 409, REMOTE_RELAY_INVALID: 400, REMOTE_KEYRING_MISSING: 503, REMOTE_KEY_INVALID: 409,
-  REMOTE_OFF: 409, REMOTE_TOO_MANY_PHONES: 409, REMOTE_DEVICE_UNKNOWN: 404, REMOTE_DEVICE_BAD: 400, REMOTE_DEVICES_UNREADABLE: 500, PAIR_LOCKED: 429,
-  PAIR_NOT_PENDING: 409, REMOTE_ORIGIN_FORBIDDEN: 403, NOTIFICATIONS_UNAVAILABLE: 503, COMPUTER_USE_UNAVAILABLE: 503,
+  REMOTE_OFF: 409, REMOTE_TOO_MANY_PHONES: 409, REMOTE_DEVICE_UNKNOWN: 404, REMOTE_DEVICE_BAD: 400, REMOTE_DEVICES_UNREADABLE: 500, REMOTE_FILE_UNREADABLE: 500, REMOTE_FILE_PARTLY_SAVED: 500,REMOTE_DEVICES_CHANGED_AGAIN: 409, REMOTE_FILES_NOT_PROTECTED: 503, PAIR_LOCKED: 429,
+  PAIR_NOT_PENDING: 409, PAIR_COMPUTER_IN_USE: 409, REMOTE_ORIGIN_FORBIDDEN: 403, NOTIFICATIONS_UNAVAILABLE: 503, COMPUTER_USE_UNAVAILABLE: 503,
 });
 
 export const MESSAGE_BY_CODE = Object.freeze({
@@ -931,7 +952,7 @@ export const MESSAGE_BY_CODE = Object.freeze({
   SEARCH_KEY_INVALID: 'Invalid search key',
   SEARCH_ENDPOINT_INVALID: 'Invalid source address',
   SEARCH_STORE_UNAVAILABLE: 'Search keychain not available',
-  WSL_STORE_UNAVAILABLE: 'WSL preferences not available',
+  WSL_STORE_UNAVAILABLE: 'WSL preferences not available', WSL_CREATE_USER_TOO_SOON: 'Wait a few seconds before opening another terminal',
   CONTEXT_SETTINGS_UNAVAILABLE: 'Context engine settings not available',
   COMMAND_SETTINGS_UNAVAILABLE: 'The default for where commands run is not available',
   CHAT_SETTINGS_UNAVAILABLE: 'Live blocks in replies is not available',
@@ -1080,6 +1101,7 @@ export const MESSAGE_BY_CODE = Object.freeze({
   AUTOMATION_RUN_IN_PROGRESS: 'A run of this automation is still going: wait for it, or stop it',
   AUTOMATION_NO_RUN_IN_PROGRESS: 'No run of this automation is going right now',
   AUTOMATION_RUN_NOT_STARTED: 'The run did not start',
+  AUTOMATION_OF_ANOTHER_DEVICE: 'This automation belongs to another connected device: start it from the computer or from that device',
   CATALOG_UNREACHABLE: 'Model catalog unreachable',
   CATALOG_UPSTREAM_ERROR: 'Model catalog unavailable',
   CATALOG_CONFIGURATION_REQUIRED: 'Set up the models or the external agent in Providers and access',
@@ -1144,6 +1166,8 @@ export const MESSAGE_BY_CODE = Object.freeze({
   PLUGIN_INVALID: 'Invalid plugin configuration',
   SKILL_INVALID: 'Invalid skill',
   SKILL_CHANGED: 'Skill changed after it was shown',
+  MCP_CHANGED: 'Connector changed after it was shown',
+  HOOK_CHANGED: 'Hook changed after it was shown', PLUGIN_CHANGED: 'Plugin changed after it was shown', TRUST_PROJECT_UNRESOLVED: 'The project folder cannot be resolved: check that it still exists and try again', TRUST_FILE_UNAVAILABLE: 'The file with your approvals cannot be opened right now: close any program using it and try again',
   SESSION_STILL_RUNNING: 'Session still running — stop it before deleting it',
   SESSION_LEASED: 'This chat is open in another TALOS window',
   SESSION_CHANGED_ELSEWHERE: 'This chat was changed in another TALOS window: open it again',
@@ -1156,8 +1180,9 @@ export const MESSAGE_BY_CODE = Object.freeze({
   BROWSER_VIVO_SENZA_SESSIONE: 'The session the page belongs to is needed',
   BROWSER_VIVO_CONNESSIONE_FALLITA: 'The browser started but does not answer the control protocol',
   BROWSER_VIVO_SENZA_CONNESSIONE: 'There is no way to connect to the driven browser',
+  BROWSER_VIVO_SENZA_ISOLAMENTO: 'The browser could not create a separate space for this session, so the page was not opened',
   /* ⛔ 07/9, O-49: questo testo finisce dentro il fumetto rosso in basso a destra — deve dire cos’è successo, non «Invalid query». */
-  APPROVAL_NOT_PENDING: 'This permission request is no longer pending: the session has moved on',
+  APPROVAL_NOT_PENDING: 'This permission request is no longer pending: the session has moved on', APPROVAL_WORLD_CHANGED: 'TALOS kept working after this request: files may have changed.',
   APPROVAL_ANSWER_FORBIDDEN: 'This permission request can be answered only from the session that asked or from one that started it',
   QUESTION_NOT_PENDING: 'This question is no longer pending: the session has moved on',
   QUESTION_ANSWER_FORBIDDEN: 'This question can be answered only from the session that asked or from one that started it',
@@ -1238,9 +1263,10 @@ export const MESSAGE_BY_CODE = Object.freeze({
   REMOTE_TOO_MANY_PHONES: 'At most 16 devices can be connected to this computer: remove one first',
   REMOTE_DEVICE_UNKNOWN: 'This device is not connected to this computer',
   REMOTE_DEVICE_BAD: 'The device name cannot be empty',
-  REMOTE_DEVICES_UNREADABLE: 'The list of connected devices cannot be read',
+  REMOTE_DEVICES_UNREADABLE: 'The list of connected devices cannot be read', REMOTE_FILE_UNREADABLE: 'A remote access file cannot be read or changed: nothing was saved. Close the programs that use it and try again', REMOTE_FILE_PARTLY_SAVED: 'A remote access file cannot be read or changed. Close the programs that use it and try again', REMOTE_DEVICES_CHANGED_AGAIN: 'The remote access data was changed outside TALOS: look at the list and choose in Settings on this computer', REMOTE_FILES_NOT_PROTECTED: 'The change is saved, but TALOS could not update the protection of this data on this computer: after a restart, or from another open TALOS, it could be undone or asked again. Try again in a moment',
   PAIR_LOCKED: 'Too many wrong attempts: connecting a device is paused for 15 minutes',
   PAIR_NOT_PENDING: 'This request expired: show a new code on this computer',
+  PAIR_COMPUTER_IN_USE: 'TALOS is using the computer: wait until it finishes, then confirm the code yourself',
   REMOTE_ORIGIN_FORBIDDEN: 'Devices can be connected only from the TALOS window',
   FILE_GONE: 'The file changed or is no longer in this conversation', // R5.13 corsa 2 (24/10/2026)
   RUNTIME_NOT_AVAILABLE: 'Local runtime not available',
@@ -1269,136 +1295,9 @@ export const MESSAGE_BY_CODE = Object.freeze({
   LOCAL_IMPORT_INVALID: 'Check the chosen GGUF file and try again', LOCAL_IMPORT_TOO_LARGE: `The chosen model is larger than ${MAX_LOCAL_IMPORT_BYTES_DEFAULT / 1024 ** 3} GiB, the most TALOS imports from a file`, LOCAL_IMPORT_SIZE_MISMATCH: 'The file size does not match the declared one', LOCAL_IMPORT_EMPTY: 'The chosen file is empty', LOCAL_IMPORT_NOT_GGUF: 'The chosen file is not a GGUF model',
 });
 
-const SECURITY_HEADERS = Object.freeze({
-  'Cache-Control': 'no-store',
-  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'", // K-I 06/9: `frame-src` è ciò che NOI incorniciamo (cura 029 privacy (b), 17/12: `https:` lo aggiunge SOLO il documento dell'app, dove vive l'anteprima web; una pagina https; il dev server locale passa dal proxy, `intestazioniDocumentoConNonce`); `frame-ancestors 'none'` resta: nessuno incornicia TALOS
-  'Referrer-Policy': 'no-referrer',
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY',
-});
-
-/*
- * ⛔⛔⛔ 08/9, BH-06 — LA CSP SPEGNEVA IL TERMINALE. `style-src 'self'`, senza nonce né hash,
- * faceva cadere OGNI `<style>` che xterm.js crea a runtime: ~12 violazioni rosse in console a
- * ogni apertura del Terminale, e i colori ANSI del renderer DOM persi — è esattamente il muro
- * che `public/vendor/xterm/README.md` racconta di aver aggirato ripiegando su WebGL, mai
- * rimosso. ⛔ La via vietata era `'unsafe-inline'`: aprirebbe a QUALUNQUE stile iniettato.
- *
- * Ricerca fatta PRIMA di scrivere, 08/09/2026:
- *  · MDN «CSP: style-src» — un hash è confrontato col TESTO ESATTO del foglio, spazi e
- *    maiuscole comprese; e uno stile impostato per proprietà (`el.style.width = ...`) NON è
- *    bloccato dalla CSP, quindi il rumore in console viene solo dagli elementi `<style>`.
- *  · xtermjs/xterm.js#4445 «Latest version requires unsafe-inline due to inline styles»,
- *    tuttora APERTO: xterm non offre nessuna opzione `nonce`. Verificato anche qui, sul
- *    bundle vendorizzato: ZERO occorrenze della parola `nonce` nei 477 KB di
- *    `public/vendor/xterm/xterm.js` (@xterm/xterm 6.0.0).
- *  · MDN «HTMLElement.nonce» — per via del *nonce hiding* il valore va scritto e letto dalla
- *    PROPRIETÀ IDL (`el.nonce`), non dall'attributo, che i browser recenti svuotano.
- *  · Invicti «Static Nonce Identified in CSP» e la guida CSP di Next.js — un nonce deve essere
- *    nuovo a OGNI risposta, e la pagina che lo porta non può essere messa in cache.
- *
- * ⇒ Delle due strade regge SOLO il nonce. L'hash non basta: leggendo il bundle, i quattro
- *   `<style>` di xterm hanno un testo che CAMBIA a runtime — i colori del tema
- *   (`onChangeColors`), l'altezza di cella e il selettore del terminale
- *   (`_dimensionsStyleElement`), font e colori del renderer (`_injectCss`). Un hash fissato
- *   oggi smetterebbe di valere al primo ridimensionamento o cambio di tema.
- * ⇒ E poiché xterm il nonce non se lo mette da solo, non basta metterlo nell'intestazione: il
- *   documento riceve anche la riga che lo timbra sui `<style>` appena creati. Senza quella, il
- *   nonce non toccherebbe mai gli elementi che stiamo cercando di far passare — sarebbe una
- *   cura che si legge bene e non cura niente.
- * ⛔ Il `Cache-Control: no-store` qui sopra è la condizione che rende lecito il nonce: un
- *   documento con nonce finito in cache lo regalerebbe a chiunque lo rilegga.
- */
-const BYTE_NONCE_CSP = 16; // 128 bit, la lunghezza minima raccomandata per un nonce CSP
-
-function creaNonceCsp() {
-  return randomBytes(BYTE_NONCE_CSP).toString('base64');
-}
-
-/*
- * ⛔ Le sostituzioni passano da una FUNZIONE e non da una stringa: in `String.replace` una
- * stringa di rimpiazzo interpreta `$` (già pagato altrove in questo repo), e un nonce base64
- * arriva da bytes casuali.
- */
-/*
- * ⛔⛔ N1 della seconda revisione del gettone (S1, 03/11/2026, `REVISIONE-GETTONE-2-2026-11-03.md`): qui c'era `frame-src … http://localhost:* http://127.0.0.1:*`.
- *   Una cornice diretta su un altro server di loopback (la lettura di `naviga`, un rimando da una pagina pubblica) è lo STESSO sito della finestra: la porta non
- *   conta, e il cookie Strict partiva verso il server di un comando (nell'app installata è il gettone vero). Ora il documento ammette in cornice, in http, solo
- *   l'ALTRO nome alla STESSA porta: è dove `/api/v1/browser/proxy` rimanda la pagina di un dev server, senza cookie. Ogni altra cornice di loopback il browser la rifiuta,
- *   comunque ci si arrivi. Host assente o non di loopback: nessuna cornice http.
- */
-function intestazioniDocumentoConNonce(nonce, host) {
-  /* un Host non di loopback non arriva fin qui: la guardia dell'Host lo rifiuta prima (`hostAmmesso`, in testa a `handle`) */
-  /* Giro di sicurezza 5 delle anteprime: nel guscio del PC (che apre l'app su 127.0.0.1) ogni pagina resa ha un'origine sua alla stessa porta,
-     `<etichetta>.localhost` (`guardia-origine.mjs`). Solo quella porta, e sul nome `localhost` (il browser) no: lì le pagine restano dove erano. */
-  const pagine = typeof host === 'string' && nomeDaHost(host) === '127.0.0.1' ? ` http://*.localhost:${portaDaHost(host)}` : '';
-  const proxy = typeof host === 'string' && host !== '' ? ` http://${aliasDiLoopback(host)}${pagine}` : '';
-  const csp = SECURITY_HEADERS['Content-Security-Policy']
-    .replace("script-src 'self'", () => `script-src 'self' 'nonce-${nonce}'`)
-    .replace("style-src 'self'", () => `style-src 'self' 'nonce-${nonce}'`)
-    .replace("frame-src 'self'", () => `frame-src 'self' https:${proxy}`); // https: solo qui: l'anteprima web incornicia le pagine pubbliche in diretta (`sorgenteDellaCornice`)
-  return { 'Content-Security-Policy': csp };
-}
-
-/*
- * ⛔ Il timbro deve essere installato PRIMA di xterm (che sta in fondo al body) e prima di
- * qualunque altro codice che crei fogli di stile, quindi entra in fondo al `<head>`. Se il
- * documento non avesse un `</head>` non si inventa un posto: si lascia l'HTML com'è e il
- * nonce resta solo nell'intestazione — meglio una cura che non scatta di una pagina rotta.
- */
-/*
- * ⭐⭐⭐ 11/09 — IL SEGNAPOSTO DEL NONCE, e il difetto che il server di prova non poteva mostrare.
- *
- * La schermata d'avvio nuova porta un `<style>` e uno `<script>` INLINE nel documento (devono
- * essere inline: un foglio esterno arriva dopo il primo disegno, cioè dopo il lampo che coprono).
- * Su un server statico funzionavano; sul 4174 **no**, e in silenzio: la CSP di questo server è
- * `style-src 'self' 'nonce-…'`, quindi il browser li scartava senza un errore in pagina. La sonda
- * diceva `regole: []` e `position: static` mentre il file su disco era giusto.
- * ⛔ È la lezione «una misura fatta nell'ambiente sbagliato conferma qualunque cosa»: la prova che
- *   conta è sempre sul server vero.
- *
- * Ricerca 11/09/2026 (MDN «nonce global attribute»; content-security-policy.com «CSP Nonce»;
- * guida CSP di Next.js): il nonce serve proprio per allowlistare UN elemento inline invece di
- * aprire `unsafe-inline`, e la forma raccomandata è «add nonce attributes which will be filled in
- * by the template system».
- *
- * ⛔ Si timbrano SOLO i tag che portano il marcatore, mai tutti gli inline del documento: timbrare
- *   a tappeto equivarrebbe a `unsafe-inline` scritto in un altro modo, e questo file esiste per
- *   NON averlo (vedi BH-06 qui sopra).
- */
-const MARCATORE_NONCE = 'data-talos-nonce';
-
-function iniettaNonceNelDocumento(html, nonce) {
-  /* ⛔ `split`/`join` e non `replace`: una stringa di sostituzione con `$` viene interpretata da
-     `String.replace`, e un nonce base64 può contenerne — è la lezione «String.replace MANGIA i
-     dollari», già pagata tre volte in questo progetto. `split`/`join` non interpreta niente.
-     ⛔ E la sostituzione va fatta PRIMA di cercare `</head>`: cercare l'indice e poi cambiare la
-     stringa sotto di lui lo lascerebbe puntare al punto sbagliato. */
-  const documento = html.split(MARCATORE_NONCE).join(`nonce="${nonce}"`);
-  const chiusuraHead = documento.search(/<\/head>/iu);
-  if (chiusuraHead < 0) return documento;
-  html = documento;
-  const timbro = `<script nonce="${nonce}">(function(){var n=${JSON.stringify(nonce)};var c=Document.prototype.createElement;`
-    + 'Document.prototype.createElement=function(t){var e=c.apply(this,arguments);'
-    + 'try{if(typeof t==="string"&&t.toLowerCase()==="style")e.nonce=n;}catch(_){}return e;};})();</script>';
-  return `${html.slice(0, chiusuraHead)}${timbro}${html.slice(chiusuraHead)}`;
-}
-
 function generatedAt(clock) {
   const value = clock();
   return (value instanceof Date ? value : new Date(value)).toISOString();
-}
-
-function send(res, statusCode, contentType, body, method, extraHeaders = {}) {
-  if (res.destroyed || res.writableEnded) return;
-  const payload = Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8');
-  res.writeHead(statusCode, {
-    ...SECURITY_HEADERS,
-    ...extraHeaders,
-    'Content-Type': contentType,
-    'Content-Length': payload.length,
-  });
-  res.end(method === 'HEAD' ? undefined : payload);
 }
 
 /*
@@ -1461,6 +1360,7 @@ function erroreDelRegistro(esito) {
   const errore = new Error(esito.erroreAvvio);
   errore.code = esito.code;
   if (typeof esito.reason === 'string') errore.reason = esito.reason;
+  if (esito.coda) errore.coda = esito.coda; // riga 316: `queue-changed` porta la coda di adesso
   if (esito.params && typeof esito.params === 'object') {
     const pubblici = Object.fromEntries(Object.entries(esito.params).filter(([, v]) => !(typeof v === 'string' && PERCORSO_ASSOLUTO.test(v))));
     if (Object.keys(pubblici).length > 0) errore.params = pubblici;
@@ -1475,7 +1375,7 @@ const problem = toPublicProblem(daMostrare, { ...restoContesto, messaggioDelCodi
 const motivo = motivoPubblico(daMostrare);
 return {
 ok: false,
-error: { code, message: MESSAGE_BY_CODE[code] ?? problem.title, ...problem, ...(motivo ? { reason: motivo } : {}) },
+error: { code, message: MESSAGE_BY_CODE[code] ?? problem.title, ...problem, ...(motivo ? { reason: motivo } : {}), ...(errore?.coda ? { coda: errore.coda } : {}) },
 meta: { schema: API_SCHEMA, generatedAt: generatedAt(clock) },
 };
 }
@@ -2137,7 +2037,7 @@ function normalizeError(error) {
  *   viceversa. Adesso è UNA costante, costruita dal registro.
  * ⛔ Gli id del registro sono validati contro `^[a-z][a-z0-9-]{0,31}$`: nessun carattere da citare.
  */
-const ROTTA_MODELLI_FORNITORE = new RegExp(`^/api/v1/providers/(${ID_CATALOGO_IN_UI.join('|')})/models$`, 'u');
+const ROTTA_MODELLI_FORNITORE = new RegExp(`^/api/v1/providers/(${ID_MODELLI_INTERROGABILI.join('|')})/models$`, 'u');
 
 const ROTTE_API = Object.freeze([
   // ⭐ F3 (24/09): lo spegnimento gentile (loopback + gettone) e l'Annulla della compattazione automatica.
@@ -2259,6 +2159,7 @@ const ROTTE_API = Object.freeze([
   { schema: '/api/v1/browser/vivo/stato', metodi: ['GET'] },
   { schema: '/api/v1/search-source', metodi: ['GET'] },
   { schema: '/api/v1/wsl', metodi: ['GET', 'POST'] }, // F009 (01/10/2026): i fatti di WSL e la preferenza dell'utente normale
+  { schema: '/api/v1/wsl/create-user', metodi: ['POST'] }, { schema: '/api/v1/wsl/recheck', metodi: ['POST'] }, // riga 9 (19/12/2026)
   { schema: '/api/v1/local-engine/window-policy', metodi: ['GET', 'POST'] },
   { schema: '/api/v1/local-engine/window/enlarge', metodi: ['POST'] }, // L1 1.3: «Enlarge the window» chiesto dalla persona // L1 1.3 (26/10/2026): quando la finestra di un modello locale si riempie // C1 (09/10/2026): l'interruttore del motore del contesto
   { schema: '/api/v1/context-settings', metodi: ['GET', 'POST'] }, // C1 (09/10/2026): l'interruttore del motore del contesto
@@ -2268,6 +2169,7 @@ const ROTTE_API = Object.freeze([
   { schema: '/api/v1/computer-use/settings', metodi: ['GET', 'POST'] },
   { schema: '/api/v1/code-mode-settings', metodi: ['GET', 'POST'] }, // CodeMode (decisione 265): «Unisci i passi in un piccolo programma»
   { schema: '/api/v1/follow-up-settings', metodi: ['GET', 'POST'] }, // riga 238 (0.2.7): «Proponi i prossimi messaggi»
+  { schema: '/api/v1/message-during-run-settings', metodi: ['GET', 'POST'] }, // riga 316
   { schema: '/api/v1/cache-prewarm', metodi: ['POST'] }, // VELOCITA V1.2 (riga 309): la persona comincia a scrivere
   { schema: '/api/v1/cache-prewarm-settings', metodi: ['GET', 'POST'] }, // VELOCITA V1.2 (riga 309): «Preriscalda la cache», acceso di serie
   { schema: '/api/v1/public-catalog/settings', metodi: ['GET', 'POST'] }, // 0.2.2 (SignPath): «Catalogo pubblico dei modelli» // decisione 310 (06/11/2026): «Uso del computer (Anteprima)», spento di serie
@@ -2481,6 +2383,8 @@ const ROTTE_API = Object.freeze([
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/plan-decision$/, metodi: ['POST'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/queue$/, metodi: ['GET', 'POST'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/queue\/annulla$/, metodi: ['POST'] },
+  { schema: /^\/api\/v1\/sessions\/([^/]+)\/queue\/modifica$/, metodi: ['POST'] },
+  { schema: /^\/api\/v1\/sessions\/([^/]+)\/queue\/riordina$/, metodi: ['POST'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/queue\/invia$/, metodi: ['POST'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/goal$/, metodi: ['GET', 'POST'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/goal\/(?:pausa|riprendi|togli|contratto|criteri|proposta|verifica)$/, metodi: ['POST'] }, // G3: verifica
@@ -3286,14 +3190,14 @@ function requireApprovaBody(body) {
   const chiavi = Object.keys(body ?? {});
   // automazioni a due porte (08/10/2026): `automazioneModificata` = «Modifica» sulla carta d'automazione, solo con un no
   // /goal G6 (owner 15/10/2026): `obiettivoModificato` = «Modifica i controlli» sulla carta di goal_create — la persona l'ha impostato lei
-  const AMMESSE = ['requestId', 'approvato', 'ambito', 'rispostoDa', 'automazioneModificata', 'obiettivoModificato', 'domandaModificata']; // D4: la domanda corretta sulla carta della ricerca, facoltativa
+  const AMMESSE = ['requestId', 'approvato', 'ambito', 'rispostoDa', 'automazioneModificata', 'obiettivoModificato', 'domandaModificata', 'altroLavoroVisto']; // D4: la domanda corretta sulla carta della ricerca, facoltativa; riga 316, F1: `altroLavoroVisto: true` = la persona ha visto che TALOS ha lavorato dopo la carta
   const conAmbito = chiavi.includes('ambito');
   const conRispostoDa = chiavi.includes('rispostoDa');
   const conModificata = chiavi.includes('automazioneModificata');
   const conObiettivo = chiavi.includes('obiettivoModificato');
-  const conDomanda = chiavi.includes('domandaModificata');
+  const conDomanda = chiavi.includes('domandaModificata'), conVisto = chiavi.includes('altroLavoroVisto');
   if (
-    chiavi.length !== 2 + (conAmbito ? 1 : 0) + (conRispostoDa ? 1 : 0) + (conModificata ? 1 : 0) + (conObiettivo ? 1 : 0) + (conDomanda ? 1 : 0) || !chiavi.every((k) => AMMESSE.includes(k))
+    chiavi.length !== 2 + (conAmbito ? 1 : 0) + (conRispostoDa ? 1 : 0) + (conModificata ? 1 : 0) + (conObiettivo ? 1 : 0) + (conDomanda ? 1 : 0) + (conVisto ? 1 : 0) || !chiavi.every((k) => AMMESSE.includes(k)) || (conVisto && body.altroLavoroVisto !== true)
     || (conModificata && (typeof body.automazioneModificata !== 'string' || body.automazioneModificata.length === 0 || body.approvato !== false || conAmbito))
     || (conDomanda && (typeof body.domandaModificata !== 'string' || !body.domandaModificata.trim() || body.domandaModificata.trim().length > 500 || body.approvato !== true || conAmbito || conModificata || conObiettivo))
     || (conObiettivo && (typeof body.obiettivoModificato !== 'string' || !/^ob-[0-9a-f-]{8,64}$/u.test(body.obiettivoModificato) || body.approvato !== false || conAmbito || conModificata))
@@ -3310,7 +3214,7 @@ function requireApprovaBody(body) {
     throw errore;
   }
   return { requestId: body.requestId, approvato: body.approvato, ...(conAmbito ? { ambito: body.ambito } : {}),
-    ...(conRispostoDa ? { rispostoDa: body.rispostoDa } : {}), ...(conModificata ? { automazioneModificata: body.automazioneModificata } : {}), ...(conObiettivo ? { obiettivoModificato: body.obiettivoModificato } : {}), ...(conDomanda ? { domandaModificata: body.domandaModificata.trim() } : {}) };
+    ...(conRispostoDa ? { rispostoDa: body.rispostoDa } : {}), ...(conModificata ? { automazioneModificata: body.automazioneModificata } : {}), ...(conObiettivo ? { obiettivoModificato: body.obiettivoModificato } : {}), ...(conDomanda ? { domandaModificata: body.domandaModificata.trim() } : {}), ...(conVisto ? { altroLavoroVisto: true } : {}) };
 }
 
 /*
@@ -3597,18 +3501,6 @@ function scriviEventoSse(res, evento) {
  *   l'esecuzione — stesso principio del `chiaveApi` opzionale in config.mjs.
  * @param {()=>Array<object>} [deps.listaTaskDisponibili]
  */
-/** ⭐ 04/9, W1-10 — legge un cookie dall'intestazione grezza; nessuna dipendenza, nessun parsing oltre il nome cercato. */
-export function leggiCookie(req, nome) {
-  const grezzo = req?.headers?.cookie;
-  if (typeof grezzo !== 'string' || grezzo === '') return null;
-  for (const parte of grezzo.split(';')) {
-    const i = parte.indexOf('=');
-    if (i === -1) continue;
-    if (parte.slice(0, i).trim() === nome) return parte.slice(i + 1).trim();
-  }
-  return null;
-}
-
 /*
  * ⭐⭐⭐ BC-15 — IL PROMPT ENHANCER. Owner 11/09/2026: «il prompt enhancer, il mobile ce l'ha
  * già bello e pronto quindi basta guardare lì».
@@ -3758,7 +3650,7 @@ export function createHttpApp({
   impostazioniAssistente = null, // l'Assistente (11/11/2026): il suo modello, di serie quello della chat (`impostazioni-assistente.mjs`)
   impostazioneComputerUse = null, // decisione 310 (06/11/2026): «Uso del computer (Anteprima)», spento di serie (`computer-use/impostazione.mjs`)
   impostazioneCodeMode = null, // CodeMode (decisione 265): spenta di serie (`impostazione-codemode.mjs`)
-  impostazioneSeguiti = null, // riga 238 (0.2.7): le proposte di seguito, spente di serie (`impostazione-seguiti.mjs`)
+  impostazioneSeguiti = null, impostazioneMessaggi = null, // riga 238 (`impostazione-seguiti.mjs`) e riga 316 (`impostazione-messaggi-durante-il-lavoro.mjs`)
   /* 0.2.2 (SignPath): «Catalogo pubblico dei modelli» (`catalogo-pubblico.mjs`): la sua riga, e la scelta di un modello di OpenRouter dalle
      rotte delle sessioni (una scelta della persona riapre la lista spenta) */
   catalogoPubblico = null,
@@ -3918,6 +3810,9 @@ export function createHttpApp({
   /* 03/11/2026: il registro dei luoghi di «Consenti sempre» (`computer-use/luoghi-ricordati.mjs`), come funzione. Non passata (computer use
      spento, `computer-use/interruttore.mjs`): le rotte non esistono, 404. Passata ma senza registro: 503. */
   luoghiFn = null,
+  /* EV-1, lotto E: rotte delle creazioni e gettone della finestra del PC, solo a porte accese (`creazioni-http.mjs`); assenti, tutto come prima. */
+  creazioni = null,
+  gettoneFinestraPC = null,
   /* Decisione 310 (06/11/2026): la scelta della persona dal vivo (`computer-use/interruttore.mjs`). Presente e spenta: le rotte dei luoghi
      rispondono 404 come una rotta inventata, a ogni metodo. Assente: contano solo `luoghiFn` e la costante. */
   computerUseAccesoFn = null,
@@ -3971,6 +3866,7 @@ export function createHttpApp({
   if (!token && senzaGettone !== MODO_SENZA_GETTONE) {
     throw Object.assign(new Error('TOKEN_REQUIRED: createHttpApp needs a token, or senzaGettone: \'prove\' in a test.'), { code: 'TOKEN_REQUIRED' });
   }
+  const { daFinestraPC, registroPerLeIscrizioni } = creaPorteFinestraPC({ creazioni, sessionRegistry, gettoneFinestraPC, token, rifiutoOrigineApprovazione }); // EV-1 lotto E
   const cassaBiglietti = token ? creaCassaDeiBiglietti({ gettone: token, adesso: adessoBiglietti }) : null;
   let campionatoreRisorse = campionatoreRisorseIniettato;
   const lettureAPezzi = creaLettureAPezzi({ sessionRegistry, cartella: cartellaEsportazioni });
@@ -4196,7 +4092,9 @@ export function createHttpApp({
      */
     const rifiutoScrittura = rifiutoScritturaDaAltroSito(req);
     if (rifiutoScrittura) {
-      sendJson(res, 403, errorEnvelope('ORIGIN_FORBIDDEN', clock), method);
+      const gestione = scritturaDiGestione(creazioni, req);
+      sendJson(res, 403, errorEnvelope(gestione ? CODICE_SOLO_SU_QUESTO_PC : 'ORIGIN_FORBIDDEN', clock), method,
+        gestione ? { 'Cache-Control': 'private, no-store' } : {});
       return;
     }
 
@@ -4262,6 +4160,8 @@ export function createHttpApp({
           return;
         }
       }
+      const guida = scrittura ? guidaDellaRotta(method, pezzi) : null; // owner 20/12/2026: chi guida da un dispositivo lascia il segno
+      if (guida) { try { sessionRegistry.segnaGuida?.(decodeURIComponent(pezzi[4]), guida); } catch { /* un id illeggibile: la rotta dirà 404 */ } }
     }
 
     /*
@@ -4300,16 +4200,7 @@ export function createHttpApp({
         return;
       }
       if (url.pathname === '/' && url.searchParams.has('token')) {
-        if (gettoneUguale(url.searchParams.get('token'), token)) {
-          res.writeHead(302, {
-            'Set-Cookie': `${NOME_COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/`,
-            Location: '/',
-            'Cache-Control': 'no-store',
-          });
-          res.end();
-        } else {
-          sendJson(res, 401, errorEnvelope('AUTH_REQUIRED', clock), method);
-        }
+        if (!entraColGettone(res, url.searchParams.get('token'), token)) sendJson(res, 401, errorEnvelope('AUTH_REQUIRED', clock), method);
         return;
       }
       /*
@@ -5275,40 +5166,10 @@ export function createHttpApp({
       } catch (error) { const normalized = normalizeError(error); sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method); }
       return;
     }
-    if (url.pathname === '/api/v1/notifications' || url.pathname.startsWith('/api/v1/notifications/')) {
-      try {
-        if (method !== 'GET') requireNoQuery(url);
-        if (req[ORIGINE_REMOTA] || (method === 'POST' && rifiutoOrigineApprovazione(req, { token }))) {
-          sendJson(res, 403, errorEnvelope('REMOTE_ORIGIN_FORBIDDEN', clock), method);
-          return;
-        }
-        const corpo = method === 'POST' ? await leggiCorpoJson(req, 64 * 1024) : null;
-        const esito = await creaRotteNotifiche({ registro: notificheFn() })({ method, percorso: url.pathname, query: url.searchParams, corpo });
-        if (esito?.dati !== undefined) { sendJson(res, esito.stato, successEnvelope(esito.dati, clock), method, { 'Cache-Control': 'private, no-store' }); return; }
-        const codice = esito?.stato === 404 ? 'NOT_FOUND' : esito?.stato === 405 ? 'METHOD_NOT_ALLOWED' : esito?.errore?.code;
-        sendJson(res, esito?.stato ?? 404, errorEnvelope(API_ERROR_CODES.has(codice) ? codice : 'INTERNAL_ERROR', clock, { errore: esito?.errore ?? null }), method, esito?.allow ? { Allow: esito.allow } : undefined);
-      } catch (error) { const normalized = normalizeError(error); sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method); }
-      return;
-    }
-    /* 18/10/2026 — il motore locale dell'app (contratto con la sessione mobile): `access` tiene socket, chiave, modello e finestra;
-       `access/remove` lo dimentica. La chiave non torna mai indietro: la risposta è lo `stato()` dell'accesso. */
-    if (url.pathname === ROTTA_ACCESSO_LOCALE_OSPITE || url.pathname === ROTTA_DIMENTICA_LOCALE_OSPITE) {
-      try {
-        if (method !== 'POST') { sendJson(res, 405, errorEnvelope('METHOD_NOT_ALLOWED', clock), method, { Allow: 'POST' }); return; }
-        requireNoQuery(url);
-        if (!accessoLocaleOspite?.attivo) throw Object.assign(new Error('This server does not take a local engine from an app.'), { code: 'LOCAL_GUEST_DISABLED' });
-        const corpo = await leggiCorpoJson(req, 4 * 1024);
-        if (url.pathname === ROTTA_DIMENTICA_LOCALE_OSPITE) {
-          if (corpo && (typeof corpo !== 'object' || Array.isArray(corpo) || Object.keys(corpo).length > 0)) throw Object.assign(new Error('The remove request takes no fields.'), { code: 'QUERY_INVALID' });
-          accessoLocaleOspite.dimentica();
-        } else {
-          const rifiuto = await accessoLocaleOspite.ricevi(corpo);
-          if (rifiuto) throw rifiuto;
-        }
-        sendJson(res, 200, successEnvelope(accessoLocaleOspite.stato(), clock), method, { 'Cache-Control': 'private, no-store' });
-      } catch (error) { const normalized = normalizeError(error); sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method); }
-      return;
-    }
+    const rotteFuori = { creazioni, sessionRegistry, clock, token, sendJson, errorEnvelope, successEnvelope, requireNoQuery, leggiCorpoJson, normalizeError,
+      rifiutoOrigineApprovazione, codiciApi: API_ERROR_CODES, daFinestraPC, notificheFn, accessoLocaleOspite, elencaCartelleProgetto, automationStore }; // rotte in `creazioni-http.mjs`, `notifiche-http.mjs`
+    if (await rispondiCreazioni(req, res, url, method, rotteFuori)) return; // EV-1 lotto E
+    if (await rispondiNotifiche(req, res, url, method, rotteFuori) || await rispondiAccessoLocaleOspite(req, res, url, method, rotteFuori)) return;
     /* R-34 parte 2 (forma del Mobile, OK di CLI e Performance, 30/10/2026): l'app del telefono dice se la persona è davanti. Solo con la
        presenza accesa (`TALOS_PRESENZA_DA_APP=1`), dietro la guardia d'origine delle scritture; `presente` dev'essere un booleano,
        altrimenti 400 e lo stato resta com'era (Performance: un corpo sbagliato non accende la carta). */
@@ -7075,7 +6936,7 @@ export function createHttpApp({
         if (typeof modello === 'string' && typeof preconnessioneFornitori === 'function') {
           try { Promise.resolve(preconnessioneFornitori(modello)).catch(() => {}); } catch { /* costa zero se fallisce */ }
         }
-        const esito = sessionRegistry.avvia(taskId, opzioniSessione, origineDellaRichiesta(req));
+        const esito = sessionRegistry.avvia(taskId, { ...opzioniSessione, dispositivoDelGiro: chiManda(req) }, origineDellaRichiesta(req));
         if ('erroreAvvio' in esito) {
           throw erroreDelRegistro(esito);
         }
@@ -7145,18 +7006,14 @@ export function createHttpApp({
 
     /*
      * ⛔⛔ F009 (owner 01/10/2026, «come gli altri, insieme») — la preferenza dell'utente di WSL. Stessa disciplina della fonte
-     * di ricerca: corpo con SOLO il campo atteso, errori con codice dichiarato. Risponde con lo stato aggiornato (fatti
-     * compresi), così chi ha cambiato la scelta vede subito con che utente gireranno i comandi.
+     * di ricerca: corpo con SOLO il campo atteso, errori con codice dichiarato. Risponde con lo stato aggiornato (fatti compresi).
      */
-    if (method === 'POST' && url.pathname === '/api/v1/wsl') {
+    if (method === 'POST' && /^\/api\/v1\/wsl(?:\/create-user|\/recheck)?$/u.test(url.pathname)) { // riga 9: «Crea utente» e «Ricontrolla», crea-utente-wsl.mjs
       try {
         requireNoQuery(url);
+        if (url.pathname !== '/api/v1/wsl' && (req[ORIGINE_REMOTA] || rifiutoOrigineApprovazione(req, { token }))) { sendJson(res, 403, errorEnvelope('REMOTE_ORIGIN_FORBIDDEN', clock), method); return; } // riga 9: aprono un terminale o rileggono WSL su questo PC, solo dalla finestra
         if (!preferenzeWslStore) { const error = new Error('WSL preferences not configured'); error.code = 'WSL_STORE_UNAVAILABLE'; throw error; }
-        const body = await leggiCorpoJson(req, 4 * 1024);
-        const keys = Object.keys(body || {});
-        if (keys.length !== 1 || typeof body.usaUtenteNormale !== 'boolean') { const error = new Error('Invalid body'); error.code = 'QUERY_INVALID'; throw error; }
-        preferenzeWslStore.imposta({ usaUtenteNormale: body.usaUtenteNormale });
-        sendJson(res, 200, successEnvelope(await preferenzeWslStore.stato(), clock), method);
+        sendJson(res, 200, successEnvelope(await rispostaPostWsl(preferenzeWslStore, url.pathname, await leggiCorpoJson(req, 4 * 1024)), clock), method);
       } catch (error) {
         const normalized = normalizeError(error);
         sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method);
@@ -7356,17 +7213,17 @@ export function createHttpApp({
       return;
     }
 
-    if (method === 'POST' && url.pathname === '/api/v1/follow-up-settings') {
-      /* Riga 238 (0.2.7) — Impostazioni → Chat, «Proponi i prossimi messaggi»: un campo solo, sì o no; spento di serie. Vale dal giro dopo.
-         Passa dalla guardia d'origine della finestra come CodeMode; il codice d'errore è quello delle altre impostazioni della Chat. */
+    /* Impostazioni → Chat, un campo solo ciascuna, controllato da chi la salva (righe 238 e 316); la guardia d'origine è quella di CodeMode. */
+    const campoDiChat = { '/api/v1/follow-up-settings': 'acceso', '/api/v1/message-during-run-settings': 'messageDuringRun' }[url.pathname];
+    const impostazioneDiChat = campoDiChat === 'acceso' ? impostazioneSeguiti : impostazioneMessaggi;
+    if (method === 'POST' && campoDiChat) {
       try {
         requireNoQuery(url);
         if (req[ORIGINE_REMOTA] || rifiutoOrigineApprovazione(req, { token })) { sendJson(res, 403, errorEnvelope('REMOTE_ORIGIN_FORBIDDEN', clock), method); return; }
-        if (!impostazioneSeguiti) { const error = new Error('Chat settings not configured'); error.code = 'CHAT_SETTINGS_UNAVAILABLE'; throw error; }
+        if (!impostazioneDiChat) { const error = new Error('Chat settings not configured'); error.code = 'CHAT_SETTINGS_UNAVAILABLE'; throw error; }
         const body = await leggiCorpoJson(req, 4 * 1024);
-        const keys = Object.keys(body || {});
-        if (keys.length !== 1 || typeof body.acceso !== 'boolean') { const error = new Error('Invalid body'); error.code = 'QUERY_INVALID'; throw error; }
-        sendJson(res, 200, successEnvelope(await impostazioneSeguiti.scrivi({ acceso: body.acceso }), clock), method);
+        if (Object.keys(body || {}).join() !== campoDiChat) { const error = new Error('Invalid body'); error.code = 'QUERY_INVALID'; throw error; }
+        sendJson(res, 200, successEnvelope(await impostazioneDiChat.scrivi({ [campoDiChat]: body[campoDiChat] }), clock), method);
       } catch (error) {
         const normalized = normalizeError(error);
         sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method);
@@ -7375,19 +7232,19 @@ export function createHttpApp({
     }
 
     if (method === 'POST' && url.pathname === '/api/v1/computer-use/settings') {
-      /* Decisione 310 (06/11/2026) — Impostazioni → Strumenti, «Uso del computer (Anteprima)»: un campo solo, sì o no; spento di serie. Vale dalla
-         richiesta e dal giro dopo, senza riavviare. Passa dalla guardia d'origine della finestra come le altre scritture. */
+      /* Decisione 310 (06/11/2026) — Impostazioni → Strumenti, «Uso del computer (Anteprima)»: un campo per volta, sì o no: `acceso`, spento di
+         serie, o `disegni` (owner 28/12/2026: bordo, segni e barra durante un compito), acceso di serie. Vale dalla richiesta e dal giro dopo, senza riavviare. Passa dalla guardia d'origine della finestra come le altre scritture. */
       try {
         requireNoQuery(url);
         if (req[ORIGINE_REMOTA] || rifiutoOrigineApprovazione(req, { token })) { sendJson(res, 403, errorEnvelope('REMOTE_ORIGIN_FORBIDDEN', clock), method); return; }
         if (!impostazioneComputerUse) { const error = new Error('Computer use settings not configured'); error.code = 'COMPUTER_USE_SETTINGS_UNAVAILABLE'; throw error; }
         const body = await leggiCorpoJson(req, 4 * 1024);
-        const keys = Object.keys(body || {});
-        if (keys.length !== 1 || typeof body.acceso !== 'boolean') { const error = new Error('Invalid body'); error.code = 'QUERY_INVALID'; throw error; }
-        /* Revisione dei permessi, 06/11/2026: SENZA gettone la guardia d'origine non distingue la finestra da un programma locale (come F1 della
-           porta generale, `serveLaCarta: !token`) ⇒ accendere passa dalla carta di `app_settings`; spegnere resta libero. */
-        if (body.acceso === true && !token) { sendJson(res, 403, errorEnvelope('PC_CONFIRMATION_REQUIRED', clock), method); return; }
-        sendJson(res, 200, successEnvelope(await impostazioneComputerUse.scrivi({ acceso: body.acceso }), clock), method);
+        const [campo, altro] = Object.keys(body || {});
+        if (altro !== undefined || !['acceso', 'disegni'].includes(campo) || typeof body[campo] !== 'boolean') { const error = new Error('Invalid body'); error.code = 'QUERY_INVALID'; throw error; }
+        /* Revisione dei permessi, 06/11/2026: SENZA gettone la guardia d'origine non distingue la finestra da un programma locale (come F1 della porta
+           generale) ⇒ accendere passa dalla carta di `app_settings`, spegnere resta libero; per i disegni è il contrario: sono il segno che TALOS lavora. */
+        if (!token && (campo === 'disegni' ? !body.disegni : body.acceso)) { sendJson(res, 403, errorEnvelope('PC_CONFIRMATION_REQUIRED', clock), method); return; }
+        sendJson(res, 200, successEnvelope(await impostazioneComputerUse.scrivi({ [campo]: body[campo] }), clock), method);
       } catch (error) {
         const normalized = normalizeError(error);
         sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method);
@@ -7478,6 +7335,7 @@ export function createHttpApp({
             || typeof body[dellaCartella[0]] !== 'string') { const error = new Error('Invalid body'); error.code = 'QUERY_INVALID'; throw error; }
           scelta = { [dellaCartella[0]]: body[dellaCartella[0]] };
           fidata = body.fidata;
+          if (req[ORIGINE_REMOTA] && fidata === true && scelta.sessionId) sessionRegistry.segnaGuida?.(scelta.sessionId, 'livello'); // la fiducia sblocca l'Accesso completo
         }
         const risolta = sessionRegistry.cartellaPerLaFiducia(scelta);
         if (!risolta?.ok) { const error = new Error(risolta?.erroreAvvio ?? 'Folder not found'); error.code = risolta?.code ?? 'QUERY_INVALID'; throw error; }
@@ -7489,7 +7347,7 @@ export function createHttpApp({
           return;
         }
         if (soloPerLaConversazione) {
-          const esito = sessionRegistry.fiduciaSoloPerQuestaConversazione?.(scelta.sessionId, fidata, { soloSeMaiChiesta });
+          const esito = sessionRegistry.fiduciaSoloPerQuestaConversazione?.(scelta.sessionId, fidata, { soloSeMaiChiesta, dispositivoDelGiro: chiManda(req) });
           if (!esito?.ok) { const error = new Error(esito?.erroreAvvio ?? 'Folder trust not configured'); error.code = esito?.code ?? 'FOLDER_TRUST_UNAVAILABLE'; throw error; }
           sendJson(res, 200, successEnvelope({ cartella: esito.cartella, fidata: esito.fidata, cambiate: esito.cambiate, soloPerLaConversazione: true }, clock), method);
           return;
@@ -7499,7 +7357,7 @@ export function createHttpApp({
         /* Riga 117 L2 (giudice 16/12 21:03): UNA fiducia, quella del progetto. Il sì su questa carta fissa anche l'impronta delle
            skill che il progetto ha adesso; un byte cambiato dopo ⇒ quella skill si richiede. Mai un errore per la carta. */
         if (prima !== true && ora === true) await sessionRegistry.fidaSkillDellaCartella?.(risolta.cartella);
-        const { cambiate = [] } = sessionRegistry.riapplicaFiducia?.() ?? {};
+        const { cambiate = [] } = sessionRegistry.riapplicaFiducia?.(null, { dispositivoDelGiro: chiManda(req) }) ?? {};
         sendJson(res, 200, successEnvelope({ cartella: risolta.cartella, fidata: ora, cambiate }, clock), method);
       } catch (error) {
         const normalized = normalizeError(error);
@@ -8016,7 +7874,7 @@ export function createHttpApp({
             return { messaggio, area: d.area, troncato, modello: r.modello };
           },
         };
-        const esito = PORTE[azione] ? await PORTE[azione]() : await gitService[azione]({ sessionId, percorsi: body.percorsi });
+        sessionRegistry?.primaDiUnAzioneGit?.(sessionId, azione); const esito = PORTE[azione] ? await PORTE[azione]() : await gitService[azione]({ sessionId, percorsi: body.percorsi }); // riga 316, F2c: prima, così vale anche per un sì che arriva durante
         if ('erroreAvvio' in esito) { throw erroreDelRegistro(esito); }
         sendJson(res, 200, successEnvelope(esito, clock), method);
       } catch (error) {
@@ -8325,7 +8183,6 @@ export function createHttpApp({
         const bolla = bollaConOrigine(bollaDelClient, origine, richiesta.consegna);
         if (bolla) richiesta.bolla = bolla;
         /* owner 27/10/2026: il dispositivo che apre la sessione — le sue cartelle bloccate valgono nei giri che manda (`dispositivoDelGiroDi`) */
-        if (typeof req[ORIGINE_REMOTA]?.dispositivoId === 'string') richiesta.dispositivoDelGiro = req[ORIGINE_REMOTA].dispositivoId;
         /* owner 28/10 sera: il primo messaggio scritto, senza lingua detta da chi lo manda ⇒ la riconosce il server */
         if (!richiesta.linguaDelMessaggio && typeof richiesta.consegna === 'string') {
           const riconosciuta = await linguaScrittaDellaRichiesta(req, richiesta.consegna, { acceso: riconosciLinguaScritta });
@@ -8335,7 +8192,7 @@ export function createHttpApp({
         if (typeof richiesta.modello === 'string' && typeof preconnessioneFornitori === 'function') { // VELOCITA V1.2, come POST /sessions
           try { Promise.resolve(preconnessioneFornitori(richiesta.modello)).catch(() => {}); } catch { /* costa zero se fallisce */ }
         }
-        const esito = sessionRegistry.avviaLibero({ ...richiesta, autore: 'persona' }, origineDellaRichiesta(req)); // riga 86 cura 1: il primo messaggio e della persona
+        const esito = sessionRegistry.avviaLibero({ ...richiesta, autore: 'persona', dispositivoDelGiro: chiManda(req) }, origineDellaRichiesta(req)); // riga 86 cura 1: il primo messaggio e della persona
         if ('erroreAvvio' in esito) {
           throw erroreDelRegistro(esito);
         }
@@ -8384,7 +8241,7 @@ export function createHttpApp({
         const { versione, ...richiesta } = requireAutomationCreateBody(corpo);
         if (versione === 2) {
           verificaCartellaAutomazione(richiesta.cartella);
-          richiesta.origine = { tipo: 'interfaccia' };
+          richiesta.origine = { tipo: 'interfaccia', daDispositivo: chiScrive(req) };
         }
         const voce = await automationStore.crea(richiesta);
         if (req.aborted || res.destroyed) return;
@@ -8436,7 +8293,7 @@ export function createHttpApp({
         }
         const corpo = await leggiCorpoJson(req);
         const accesa = requireAutomationCoordinationBody(corpo);
-        const voce = await automationStore.impostaCoordinazione(automationId, accesa);
+        const voce = await automationStore.impostaCoordinazione(automationId, accesa, { daDispositivo: chiScrive(req) });
         if (!voce) { sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method); return; }
         if (req.aborted || res.destroyed) return;
         sendJson(res, 200, successEnvelope(voce, clock), method);
@@ -8512,7 +8369,7 @@ export function createHttpApp({
         } else if (azione === 'modifica') {
           const campi = corpoAutomazioneV2(corpo, { parziale: true });
           if (typeof campi.cartella === 'string') verificaCartellaAutomazione(campi.cartella);
-          risposta = await automationStore.modifica(automationId, campi);
+          risposta = await automationStore.modifica(automationId, campi, { daDispositivo: chiScrive(req), dalModulo: true }); // a device's mark wins: only the computer's form frees it
         } else if (azione === 'letta') {
           if (Object.keys(corpo ?? {}).length !== 0) { const errore = new Error('Invalid body: expected {}'); errore.code = 'QUERY_INVALID'; throw errore; }
           risposta = await automationStore.segnaLetto(automationId, runId);
@@ -8520,7 +8377,7 @@ export function createHttpApp({
           if (!automationScheduler) { sendJson(res, 503, errorEnvelope('INTERNAL_ERROR', clock), method); return; }
           if (azione === 'ferma' && Object.keys(corpo ?? {}).length !== 0) { const errore = new Error('Invalid body: expected {}'); errore.code = 'QUERY_INVALID'; throw errore; }
           const esito = azione === 'esegui'
-            ? await automationScheduler.eseguiOra(automationId, { contesto: requireAutomationRunBody(corpo) })
+            ? await automationScheduler.eseguiOra(automationId, { contesto: requireAutomationRunBody(corpo), avviataDa: chiScrive(req) })
             : await automationScheduler.fermaGiro(automationId);
           if (esito && esito.ok === false) {
             const errore = new Error(esito.erroreAvvio ?? esito.code);
@@ -9063,7 +8920,7 @@ export function createHttpApp({
           sendJson(res, 200, successEnvelope({ childId, paused: true }, clock), method);
           return;
         }
-        const esito = sessionRegistry.riprendiDelega?.(childId, azione);
+        const esito = sessionRegistry.riprendiDelega?.(childId, azione, ...(req[ORIGINE_REMOTA] ? [chiRiprende(req)] : []));
         if (!esito || esito.motivo === 'not a sub-agent') { sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method); return; }
         if (esito.esito !== 'ripresa') { sendJson(res, 409, errorEnvelope('DELEGATION_STATE_CONFLICT', clock), method); return; }
         sendJson(res, 200, successEnvelope({ childId, resumed: true, action: azione }, clock), method);
@@ -9091,7 +8948,7 @@ export function createHttpApp({
         const { messaggio, redirectId } = requireRedirectBody(body);
         const bolla = bollaConOrigine(bollaDelClient, origine, messaggio);
         const allegatiDellInvio = await allegatiLegabili(sessionRegistry, sessionId, bollaDelClient);
-        const esito = sessionRegistry.reindirizza(sessionId, messaggio, { ...(redirectId ? { redirectId } : {}), ...(immagini.length ? { immagini } : {}), ...(bolla ? { bolla } : {}), dispositivoDelGiro: typeof req[ORIGINE_REMOTA]?.dispositivoId === 'string' ? req[ORIGINE_REMOTA].dispositivoId : null });
+        const esito = sessionRegistry.reindirizza(sessionId, messaggio, { ...(redirectId ? { redirectId } : {}), ...(immagini.length ? { immagini } : {}), ...(bolla ? { bolla } : {}), dispositivoDelGiro: chiManda(req) });
         if ('erroreAvvio' in esito) {
           throw erroreDelRegistro(esito);
         }
@@ -9131,7 +8988,7 @@ export function createHttpApp({
         }
         const primaDelGiro = chiaviFork.length ? corpoFork.primaDelGiro : null;
         if (sessionRegistry.staChiudendoIlGiro?.(sessionIdOrigine)) await sessionRegistry.attendiFuoriDallaFinestra(sessionIdOrigine);
-        const esito = primaDelGiro ? sessionRegistry.forka(sessionIdOrigine, { primaDelGiro }) : sessionRegistry.forka(sessionIdOrigine);
+        const esito = sessionRegistry.forka(sessionIdOrigine, { ...(primaDelGiro ? { primaDelGiro } : {}), dispositivoDelGiro: chiManda(req) });
         if ('erroreAvvio' in esito) {
           /* il punto non si trova con certezza o sta in una parte compattata: la richiesta è giusta ma lo stato no (409), col motivo
              del kernel — la finestra lo dice e propone il ramo dell'intera conversazione */
@@ -9180,7 +9037,7 @@ export function createHttpApp({
           throw Object.assign(new Error('The body accepts only primaDelGiro, the id of a turn.'), { code: 'QUERY_INVALID' });
         }
         if (sessionRegistry.staChiudendoIlGiro?.(sessionIdOrigine)) await sessionRegistry.attendiFuoriDallaFinestra(sessionIdOrigine);
-        const esito = sessionRegistry.riprova(sessionIdOrigine, chiavi.length ? { primaDelGiro: corpo.primaDelGiro } : {});
+        const esito = sessionRegistry.riprova(sessionIdOrigine, { ...(chiavi.length ? { primaDelGiro: corpo.primaDelGiro } : {}), dispositivoDelGiro: chiManda(req) });
         if ('erroreAvvio' in esito) {
           if (esito.code === 'FORK_POINT_NOT_FOUND' || esito.code === 'FORK_POINT_COMPACTED') {
             throw erroreDelRegistro({ ...esito, code: 'SESSION_NOT_READY', reason: esito.reason ?? (esito.code === 'FORK_POINT_COMPACTED' ? 'fork-point-compacted' : 'fork-point-not-found') });
@@ -9230,7 +9087,7 @@ export function createHttpApp({
         const allegatiDellInvio = await allegatiLegabili(sessionRegistry, sessionId, bollaDelClient);
         /* owner 27/10/2026: chi manda il messaggio (un dispositivo, o il PC) — solo col messaggio della persona */
         const paginaBrowser = nuovoMessaggioUtente ? requirePaginaBrowser(body, req) : undefined; // decisione 201
-        const opzioniDelMessaggio = nuovoMessaggioUtente ? { autore: 'persona', ...(body.contestoModifica ? { contestoModifica: body.contestoModifica } : {}), ...(bolla ? { bolla } : {}), linguaDelMessaggio, ...(paginaBrowser !== undefined ? { paginaBrowser } : {}), ...(body?.allegaSeTroppoGrande === true ? { allegaSeTroppoGrande: true } : {}), dispositivoDelGiro: typeof req[ORIGINE_REMOTA]?.dispositivoId === 'string' ? req[ORIGINE_REMOTA].dispositivoId : null } : null;
+        const opzioniDelMessaggio = nuovoMessaggioUtente ? { autore: 'persona', ...(body.contestoModifica ? { contestoModifica: body.contestoModifica } : {}), ...(bolla ? { bolla } : {}), linguaDelMessaggio, ...(paginaBrowser !== undefined ? { paginaBrowser } : {}), ...(body?.allegaSeTroppoGrande === true ? { allegaSeTroppoGrande: true } : {}), dispositivoDelGiro: chiManda(req) } : chiRiprende(req);
         const esito = sessionRegistry.resume(sessionId, nuovoMessaggioUtente, immagini, ...(opzioniDelMessaggio || ripresaDopo ? [{ ...(opzioniDelMessaggio ?? {}), ...(ripresaDopo ? { ripresaDopo } : {}) }] : []));
         if ('erroreAvvio' in esito) {
           throw erroreDelRegistro(esito);
@@ -9282,6 +9139,7 @@ export function createHttpApp({
         if ('erroreAvvio' in esito) {
           throw erroreDelRegistro(esito);
         }
+        if (!req[ORIGINE_REMOTA] && Object.hasOwn(patch, 'permessi')) sessionRegistry.segnaGuida?.(sessionId, 'pc');
         /* 0.2.2: la persona ha cambiato il modello della conversazione; se è di OpenRouter, la sua lista si può leggere (`catalogo-pubblico.mjs`) */
         if (typeof patch.modello === 'string') catalogoPubblico?.segnaSceltaDelModello(patch.modello);
         if (req.aborted || res.destroyed) return;
@@ -9498,7 +9356,7 @@ export function createHttpApp({
      *   GET  …/file-undo/<turno>  che cosa si rimetterebbe e che cosa si salterebbe, col diff;
      *   POST …/file-undo/<turno>  lo fa; `include` = i file saltati che la persona ha scelto di rimettere lo stesso;
      *   POST …/file-undo/redo     «Rifai»: rimette com'erano prima dell'ultimo annullamento (corpo vuoto).
-     * Il turno sta nel percorso: un intero in forma canonica, nient'altro.
+     * Il turno sta nel percorso: un intero in forma canonica, o `git-<uuid>`, l'avviso dell'accesso completo (owner 20/12/2026).
      */
     const annullaFileMatch = sessionRegistry && typeof sessionRegistry.puntiDiRipristinoDi === 'function'
       && /^\/api\/v1\/sessions\/([^/]+)\/file-undo(?:\/([^/]+))?$/.exec(url.pathname);
@@ -9511,7 +9369,7 @@ export function createHttpApp({
         const turnoGrezzo = annullaFileMatch[2];
         const rifai = turnoGrezzo === 'redo';
         if (rifai && method !== 'POST') { sendJson(res, 405, errorEnvelope('METHOD_NOT_ALLOWED', clock), method); return; }
-        const turno = turnoGrezzo === undefined || rifai ? null : (/^(0|[1-9][0-9]{0,8})$/u.test(turnoGrezzo) ? Number(turnoGrezzo) : NaN);
+        const turno = turnoGrezzo === undefined || rifai ? null : (/^(0|[1-9][0-9]{0,8})$/u.test(turnoGrezzo) ? Number(turnoGrezzo) : SCHEMA_ANNULLA_GIT.test(turnoGrezzo) ? turnoGrezzo : NaN);
         if (Number.isNaN(turno)) { sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method); return; }
         let esito;
         if (rifai) {
@@ -9648,7 +9506,7 @@ export function createHttpApp({
           return;
         }
         if (aLatoMatch[2]) {
-          const esito = sessionRegistry.forka(sessionId, { filoALato: corpo.filo ?? [] });
+          const esito = sessionRegistry.forka(sessionId, { filoALato: corpo.filo ?? [], dispositivoDelGiro: chiManda(req) });
           if ('erroreAvvio' in esito) throw erroreDelRegistro(esito);
           sendJson(res, 200, successEnvelope({ sessionId: esito.sessionId }, clock), method);
           return;
@@ -10072,7 +9930,7 @@ export function createHttpApp({
            Una ripetizione della stessa risposta riceve l'esito della prima (idempotenza, vedi
            `rispondiDomanda` in session-registry.mjs e draft-ietf-httpapi-idempotency-key-header-07 §2.6). */
         const esito = await sessionRegistry.rispondiDomanda(sessionId, risposta.requestId, risposta,
-          { ...(rispostoDa === undefined ? {} : { rispostoDa }), ...(showsDetails === true ? { mostraDettagli: true } : {}) });
+          { ...(rispostoDa === undefined ? {} : { rispostoDa }), ...(showsDetails === true ? { mostraDettagli: true } : {}), ...chiRiprende(req) });
         if ('erroreAvvio' in esito) {
           throw erroreDelRegistro(esito);
         }
@@ -10143,7 +10001,7 @@ export function createHttpApp({
         let sessionId;
         try { sessionId = decodeURIComponent(pendingMatch[1]); }
         catch { sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method); return; }
-        const esito = sessionRegistry.domandaInAttesa(sessionId, { capacita: url.searchParams.get('capacita') });
+        const esito = sessionRegistry.domandaInAttesa(sessionId, { capacita: url.searchParams.get('capacita'), ...(creazioni ? { daFinestraPC: daFinestraPC(req) } : {}) });
         if (esito && typeof esito === 'object' && 'erroreAvvio' in esito) { throw erroreDelRegistro(esito); }
         if (req.aborted || res.destroyed) return;
         /* il filtro della carta `semprePersona` sta nel registro (`domandaInAttesa`), lo stesso per l'HTTP e per chi legge in processo;
@@ -10170,7 +10028,7 @@ export function createHttpApp({
           return;
         }
         const corpo = await leggiCorpoJson(req);
-        const { requestId, approvato, ambito, rispostoDa, automazioneModificata, obiettivoModificato, domandaModificata } = requireApprovaBody(corpo);
+        const { requestId, approvato, ambito, rispostoDa, automazioneModificata, obiettivoModificato, domandaModificata, altroLavoroVisto } = requireApprovaBody(corpo);
         /* Fase 8, cura 2 (forma `FORMA-FASE-8-TRE-CURE-2026-11-01.md` §2; condizione (b) della CLI) — CHI ha detto sì lo stampa la
            ROTTA, dall'origine della richiesta e mai dal corpo (che non lo ammette: `requireApprovaBody`): la finestra del PC (nessuna
            `ORIGINE_REMOTA`) o il dispositivo che ha passato il ponte (`req[ORIGINE_REMOTA].dispositivoId`, un simbolo che non viaggia
@@ -10178,10 +10036,14 @@ export function createHttpApp({
            Il registro lo usa solo per la carta di `app_settings`. */
         const confermatoDa = req[ORIGINE_REMOTA]
           ? { tipo: 'dispositivo', dispositivoId: typeof req[ORIGINE_REMOTA].dispositivoId === 'string' ? req[ORIGINE_REMOTA].dispositivoId : null }
-          : { tipo: 'finestra-pc' };
+          : { tipo: 'finestra-pc', ...(creazioni ? { daFinestraPC: daFinestraPC(req) } : {}) };
         const opzioni = { ...(ambito === undefined ? {} : { ambito }), ...(rispostoDa === undefined ? {} : { rispostoDa }),
-          ...(automazioneModificata === undefined ? {} : { automazioneModificata }), ...(obiettivoModificato === undefined ? {} : { obiettivoModificato }), ...(domandaModificata === undefined ? {} : { domandaModificata }), confermatoDa };
+          ...(automazioneModificata === undefined ? {} : { automazioneModificata }), ...(obiettivoModificato === undefined ? {} : { obiettivoModificato }), ...(domandaModificata === undefined ? {} : { domandaModificata }), ...(altroLavoroVisto === undefined ? {} : { altroLavoroVisto }), confermatoDa };
         const esito = sessionRegistry.rispondiApprovazione(sessionId, requestId, approvato, opzioni);
+        if (creazioni && esito?.code === CODICE_SOLO_SU_QUESTO_PC) {
+          sendJson(res, 403, errorEnvelope(esito.code, clock, { errore: erroreDelRegistro(esito) }), method);
+          return;
+        }
         if ('erroreAvvio' in esito) {
           throw erroreDelRegistro(esito);
         }
@@ -10200,9 +10062,8 @@ export function createHttpApp({
      * "fail-closed" già visto altrove (un flag esplicito esiste solo
      * per bypassarlo esplicitamente): senza una chiamata
      * qui, `verificaTrust` in hook-registry.mjs torna sempre `false`.
-     * Nessun corpo richiesto: l'owner fida ESATTAMENTE l'hook che la UI
-     * gli ha mostrato per `hookId`, l'hash vero si rilegge da disco qui
-     * (sessionRegistry.fidaHook), mai passato dal client.
+     * Il corpo porta `{ impronta }`, quella che la UI ha MOSTRATO: se l'hook
+     * riletto da disco (sessionRegistry.fidaHook) non è più quello, 409.
      */
     const trustMatch = method === 'POST' && sessionRegistry
       && /^\/api\/v1\/sessions\/([^/]+)\/hooks\/([^/]+)\/trust$/.exec(url.pathname);
@@ -10218,7 +10079,7 @@ export function createHttpApp({
           sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method);
           return;
         }
-        const esito = await sessionRegistry.fidaHook(sessionId, hookId);
+        const esito = await sessionRegistry.fidaHook(sessionId, hookId, { impronta: improntaMostrata(await leggiCorpoJson(req)) });
         if ('erroreAvvio' in esito) {
           throw erroreDelRegistro(esito);
         }
@@ -10291,13 +10152,7 @@ export function createHttpApp({
           return;
         }
         /* Giro 3 (giudice R2): il sì vale solo per l'impronta che la carta ha mostrato; senza, niente fiducia. */
-        const corpoFiducia = await leggiCorpoJson(req);
-        const chiavi = corpoFiducia && typeof corpoFiducia === 'object' && !Array.isArray(corpoFiducia) ? Object.keys(corpoFiducia) : null;
-        if (!chiavi || chiavi.length !== 1 || chiavi[0] !== 'impronta' || typeof corpoFiducia.impronta !== 'string' || !/^[0-9a-f]{64}$/.test(corpoFiducia.impronta)) {
-          sendJson(res, 400, errorEnvelope('QUERY_INVALID', clock), method);
-          return;
-        }
-        const esito = await sessionRegistry.fidaSkill(sessionId, skillId, { impronta: corpoFiducia.impronta });
+        const esito = await sessionRegistry.fidaSkill(sessionId, skillId, { impronta: improntaMostrata(await leggiCorpoJson(req)) });
         if ('erroreAvvio' in esito) throw erroreDelRegistro(esito);
         if (req.aborted || res.destroyed) return;
         sendJson(res, 200, successEnvelope({ ok: true }, clock), method);
@@ -10321,7 +10176,7 @@ export function createHttpApp({
           sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method);
           return;
         }
-        const esito = await sessionRegistry.fidaServerMcp(sessionId, serverId);
+        const esito = await sessionRegistry.fidaServerMcp(sessionId, serverId, { impronta: improntaMostrata(await leggiCorpoJson(req)) });
         if ('erroreAvvio' in esito) {
           throw erroreDelRegistro(esito);
         }
@@ -10337,8 +10192,8 @@ export function createHttpApp({
     /*
      * ⭐⭐⭐ FASE G (29/8) — stesso ruolo esatto della rotta mcp/trust
      * appena sopra, per i plugin: l'UNICA strada che rende un plugin
-     * (tool+hook) attivo davvero. Nessun corpo richiesto, hash riletto
-     * DA DISCO in sessionRegistry.fidaPlugin, mai passato dal client.
+     * (tool+hook) attivo davvero. Il corpo porta l'`impronta` mostrata,
+     * confrontata con quella riletta DA DISCO in sessionRegistry.fidaPlugin.
      */
     const pluginTrustMatch = method === 'POST' && sessionRegistry
       && /^\/api\/v1\/sessions\/([^/]+)\/plugins\/([^/]+)\/trust$/.exec(url.pathname);
@@ -10354,7 +10209,7 @@ export function createHttpApp({
           sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method);
           return;
         }
-        const esito = await sessionRegistry.fidaPlugin(sessionId, pluginId);
+        const esito = await sessionRegistry.fidaPlugin(sessionId, pluginId, { impronta: improntaMostrata(await leggiCorpoJson(req)) });
         if ('erroreAvvio' in esito) {
           throw erroreDelRegistro(esito);
         }
@@ -10397,7 +10252,7 @@ export function createHttpApp({
         if ('erroreAvvio' in esito) {
           throw erroreDelRegistro(esito);
         }
-        sendJson(res, 200, successEnvelope({ voci: esito.voci, inPausa: esito.inPausa }, clock), method);
+        sendJson(res, 200, successEnvelope({ voci: esito.voci, inPausa: esito.inPausa, ...(esito.revisione === undefined ? {} : { revisione: esito.revisione }) }, clock), method);
       } catch (error) {
         const normalized = normalizeError(error);
         sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method);
@@ -10426,7 +10281,7 @@ export function createHttpApp({
         const bolla = bollaConOrigine(bollaDelClient, origine, messaggio);
         const allegatiDellInvio = await allegatiLegabili(sessionRegistry, sessionId, bollaDelClient);
         const paginaBrowser = requirePaginaBrowser(body, req); // decisione 201
-        const esito = sessionRegistry.accodaMessaggio(sessionId, messaggio, immagini, { ...(bolla ? { bolla } : {}), ...(body?.allegaSeTroppoGrande === true ? { allegaSeTroppoGrande: true } : {}), dispositivoDelGiro: typeof req[ORIGINE_REMOTA]?.dispositivoId === 'string' ? req[ORIGINE_REMOTA].dispositivoId : null, ...(paginaBrowser !== undefined ? { paginaBrowser } : {}) });
+        const esito = sessionRegistry.accodaMessaggio(sessionId, messaggio, immagini, { ...(bolla ? { bolla } : {}), ...(body?.allegaSeTroppoGrande === true ? { allegaSeTroppoGrande: true } : {}), dispositivoDelGiro: chiManda(req), ...(paginaBrowser !== undefined ? { paginaBrowser } : {}) });
         if ('erroreAvvio' in esito) {
           throw erroreDelRegistro(esito);
         }
@@ -10463,12 +10318,12 @@ export function createHttpApp({
           errore.code = 'QUERY_INVALID';
           throw errore;
         }
-        const esito = await sessionRegistry.inviaDallaCoda(sessionId, corpo.id);
+        const esito = await sessionRegistry.inviaDallaCoda(sessionId, corpo.id, { dispositivoDelGiro: chiManda(req) });
         if ('erroreAvvio' in esito) {
           throw erroreDelRegistro(esito);
         }
         if (req.aborted || res.destroyed) return;
-        sendJson(res, 200, successEnvelope({ ok: true, modo: esito.modo, coda: esito.coda, ...(esito.redirectId ? { redirectId: esito.redirectId } : {}) }, clock), method);
+        sendJson(res, 200, successEnvelope({ ok: true, modo: esito.modo, coda: esito.coda, ...(esito.redirectId ? { redirectId: esito.redirectId } : {}), ...(esito.consegna ? { consegna: esito.consegna } : {}) }, clock), method);
       } catch (error) {
         const normalized = normalizeError(error);
         sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method);
@@ -10476,31 +10331,27 @@ export function createHttpApp({
       return;
     }
 
-    const queueAnnullaMatch = method === 'POST' && sessionRegistry
-      && /^\/api\/v1\/sessions\/([^/]+)\/queue\/annulla$/.exec(url.pathname);
-    if (queueAnnullaMatch) {
+    /* Togliere, modificare e riordinare (riga 316, N1d): le stesse porte, il corpo di ciascuna in `rotte-coda.mjs` */
+    const cambiaCodaMatch = method === 'POST' && sessionRegistry
+      && (/^\/api\/v1\/sessions\/([^/]+)\/queue\/annulla$/.exec(url.pathname)
+        || /^\/api\/v1\/sessions\/([^/]+)\/queue\/modifica$/.exec(url.pathname)
+        || /^\/api\/v1\/sessions\/([^/]+)\/queue\/riordina$/.exec(url.pathname));
+    if (cambiaCodaMatch) {
       try {
         requireNoQuery(url);
         let sessionId;
         try {
-          sessionId = decodeURIComponent(queueAnnullaMatch[1]);
+          sessionId = decodeURIComponent(cambiaCodaMatch[1]);
         } catch {
           sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method);
           return;
         }
-        /* ⭐ 14/09 — «Togli» toglie il messaggio che la persona VEDE (`id`); senza corpo resta il comportamento di prima. */
-        const corpoAnnulla = await leggiCorpoJson(req);
-        if (corpoAnnulla && Object.hasOwn(corpoAnnulla, 'id') && (typeof corpoAnnulla.id !== 'string' || corpoAnnulla.id.length === 0)) {
-          const errore = new Error('Invalid body: expected {id?}');
-          errore.code = 'QUERY_INVALID';
-          throw errore;
-        }
-        const esito = sessionRegistry.svuotaCoda(sessionId, typeof corpoAnnulla?.id === 'string' ? { id: corpoAnnulla.id } : {});
+        const { esito, dati } = await cambiaLaCoda(sessionRegistry, url.pathname, sessionId, await leggiCorpoJson(req));
         if ('erroreAvvio' in esito) {
           throw erroreDelRegistro(esito);
         }
         if (req.aborted || res.destroyed) return;
-        sendJson(res, 200, successEnvelope({ ok: true, rimosso: esito.rimosso, ...(esito.coda ? { coda: esito.coda } : {}) }, clock), method);
+        sendJson(res, 200, successEnvelope(dati(), clock), method);
       } catch (error) {
         const normalized = normalizeError(error);
         sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method);
@@ -10957,11 +10808,10 @@ export function createHttpApp({
         requireNoQuery(url);
         if (!impostazionePreriscaldo) { const error = new Error('Chat settings not configured'); error.code = 'CHAT_SETTINGS_UNAVAILABLE'; throw error; }
         data = await impostazionePreriscaldo.leggi();
-      } else if (url.pathname === '/api/v1/follow-up-settings') {
-        /* Riga 238 (0.2.7) — Impostazioni → Chat, «Proponi i prossimi messaggi». */
+      } else if (campoDiChat) {
         requireNoQuery(url);
-        if (!impostazioneSeguiti) { const error = new Error('Chat settings not configured'); error.code = 'CHAT_SETTINGS_UNAVAILABLE'; throw error; }
-        data = await impostazioneSeguiti.leggi();
+        if (!impostazioneDiChat) { const error = new Error('Chat settings not configured'); error.code = 'CHAT_SETTINGS_UNAVAILABLE'; throw error; }
+        data = await impostazioneDiChat.leggi();
       } else if (url.pathname === '/api/v1/computer-use/settings') {
         /* Decisione 310 (06/11/2026) — Impostazioni → Strumenti, «Uso del computer (Anteprima)». */
         requireNoQuery(url);
@@ -11069,6 +10919,7 @@ export function createHttpApp({
         requireNoQuery(url);
         /* ⛔ Elenco vuoto, non un errore, se sessionRegistry non è configurato — stesso principio già seguito per le altre rotte di sessione. */
         data = { items: sessionRegistry ? sessionRegistry.elenca() : [] };
+        bandiereEvoluzione(creazioni, req, data); // il client desktop non sonda rotte assenti
       } else if (url.pathname === '/api/v1/galaxy/storia') {
         if (typeof galaxyV2AccesoFn !== 'function' || galaxyV2AccesoFn() !== true) throw Object.assign(new Error('Not found'), { code: 'NOT_FOUND' });
         const minuti = minutiDellaStoria(url);
@@ -11842,7 +11693,7 @@ export function createHttpApp({
                dopo lo riceve qui, anche `null`: la fascia di una finestra che ricordava un obiettivo tolto altrove si spegne. */
             /* 18/10/2026: la sequenza (rigiocata coalescente, fine della storia, coda, obiettivo) sta in `iscrizione-sessione.mjs`,
                condivisa col controllo remoto: il telefono vede la storia esattamente come questa finestra. */
-            const disiscrivi = iscriviConRigiocata({ sessionRegistry, sessionId, daSequenza, capacita: url.searchParams.get('capacita'), manda: (evento) => { sseSession.send(evento); } }); // R-34 parte 2
+            const disiscrivi = iscriviConRigiocata({ sessionRegistry: registroPerLeIscrizioni(req), sessionId, daSequenza, capacita: url.searchParams.get('capacita'), manda: (evento) => { sseSession.send(evento); } }); // R-34 parte 2
             /*
              * ⛔⛔⛔ 28/8 — SECONDA metà della stessa cura (setNoDelay sopra
              * è la prima): senza scritture nuove, una connessione può

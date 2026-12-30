@@ -29,6 +29,7 @@ import { createHash } from 'node:crypto';
 import { promises as fsp } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { POSIZIONI_CONFIGURAZIONE, primaPerId } from './configurazione-progetto.mjs';
+import { consensiSalvati, consensoPer, fidatoAltrove, salvaConsenso } from './fiducia-per-progetto.mjs';
 import { createProcessPolicy, parseProcessCommand } from './process-policy.mjs';
 import { VARIABILE_DIFESA_RICERCA } from './difesa-ricerca-programmi.mjs';
 import { areaDelProgetto, hookCommandTokens, referencedScripts } from './script-del-progetto.mjs';
@@ -201,21 +202,15 @@ function percorsoTrust(cartellaTrust, hookId) {
  * del comando attuale — un hook il cui contenuto è cambiato (hash
  * diverso) torna automaticamente "non fidato", senza bisogno di
  * un'azione esplicita di sfiducia: il trust è legato al CONTENUTO, non
- * al nome.
+ * al nome. E a UN progetto, `cartella` (`fiducia-per-progetto.mjs`): il sì
+ * dato altrove non basta mai.
  */
-export async function verificaTrust({ cartellaTrust, hookId, hash }, deps = {}) {
-  const readFileFn = deps.readFileFn ?? fsp.readFile;
-  let testo;
+export async function verificaTrust({ cartellaTrust, hookId, hash, cartella }, deps = {}) {
+  if (typeof hash !== 'string') return false;
   try {
-    testo = await readFileFn(percorsoTrust(cartellaTrust, hookId), 'utf8');
+    return consensoPer(await consensiSalvati(percorsoTrust(cartellaTrust, hookId), deps), cartella, deps)?.hash === hash;
   } catch {
-    return false; // mai fidato per default: assente = non fidato, non un errore
-  }
-  try {
-    const dati = JSON.parse(testo);
-    return dati?.hash === hash;
-  } catch {
-    return false;
+    return false; // mai fidato per default: un nome o un progetto che non si risolve = non fidato, non un errore
   }
 }
 
@@ -227,25 +222,32 @@ export async function verificaTrust({ cartellaTrust, hookId, hash }, deps = {}) 
 const CHIAVI_TRUST_HOOK = Object.freeze({
   'regola-precedente': 'server.hook.trust.scriptsNowCovered',
   'contenuto-cambiato': 'server.hook.trust.contentChanged',
+  'altro-progetto': 'server.hook.trust.otherProject',
 });
 const FRASI_TRUST_HOOK = Object.freeze({
   'regola-precedente': 'This hook was trusted when only the files named in its command were checked. It now also covers the project scripts it runs, which were not checked then: trust it again.',
   'contenuto-cambiato': 'This hook, or a script it runs, has changed since you trusted it.',
+  'altro-progetto': 'You trusted this hook before, but not for this project. Trust now counts for one project at a time.',
 });
 
 /**
  * Lo stato della fiducia di UN hook, col perché: `fidato`, `mai-approvato`, `regola-precedente` (l'impronta salvata è quella della
- * regola di prima: la persona non ha cambiato niente, TALOS ora guarda anche gli script) o `contenuto-cambiato`. ⛔ Il secondo e il
- * terzo NON sono fidati: cambia solo la frase. Non lancia mai: un archivio assente o illeggibile è «mai approvato».
+ * regola di prima: la persona non ha cambiato niente, TALOS ora guarda anche gli script), `altro-progetto` (lo stesso contenuto ha un
+ * sì, ma dato altrove o quando il sì non portava il progetto) o `contenuto-cambiato`. ⛔ Solo il primo è fidato: per gli altri cambia
+ * la frase. Non lancia mai: un archivio assente o illeggibile è «mai approvato».
  * @returns {Promise<{fidato:boolean, motivo:string, frase:string|null, fraseChiave:string|null}>}
  */
 export async function statoTrustHook({ cartellaTrust, hookId, hash, comando, cartella }, deps = {}) {
-  const readFileFn = deps.readFileFn ?? fsp.readFile;
   const esito = (motivo) => ({ fidato: motivo === 'fidato', motivo, frase: FRASI_TRUST_HOOK[motivo] ?? null, fraseChiave: CHIAVI_TRUST_HOOK[motivo] ?? null });
-  let salvato;
-  try { salvato = JSON.parse(await readFileFn(percorsoTrust(cartellaTrust, hookId), 'utf8'))?.hash; } catch { return esito('mai-approvato'); }
+  let consensi; let qui;
+  try {
+    consensi = await consensiSalvati(percorsoTrust(cartellaTrust, hookId), deps);
+    qui = consensoPer(consensi, cartella, deps)?.hash;
+  } catch { return esito('mai-approvato'); }
+  if (qui !== undefined && qui === hash) return esito('fidato');
+  if (qui === undefined && fidatoAltrove(consensi, hash)) return esito('altro-progetto');
+  const salvato = qui ?? consensi.hash; // a yes saved before the project was part of it still tells the person WHY it no longer counts
   if (typeof salvato !== 'string') return esito('mai-approvato');
-  if (salvato === hash) return esito('fidato');
   let prima = null;
   try { prima = await improntaHookRegolaPrecedente({ comando, cartella }); } catch { prima = null; }
   return esito(prima !== null && salvato === prima ? 'regola-precedente' : 'contenuto-cambiato');
@@ -253,13 +255,11 @@ export async function statoTrustHook({ cartellaTrust, hookId, hash, comando, car
 
 /**
  * Registra il trust — chiamata SOLO da un'azione owner esplicita (la
- * rotta HTTP dedicata, mai automatica dal ciclo dell'agente).
+ * rotta HTTP dedicata, mai automatica dal ciclo dell'agente). `cartella`: il
+ * progetto che dichiara l'hook; il sì vale solo lì.
  */
-export async function fidaHook({ cartellaTrust, hookId, hash }, deps = {}) {
-  const mkdirFn = deps.mkdirFn ?? fsp.mkdir;
-  const writeFileFn = deps.writeFileFn ?? fsp.writeFile;
-  await mkdirFn(cartellaTrust, { recursive: true });
-  await writeFileFn(percorsoTrust(cartellaTrust, hookId), JSON.stringify({ hash, fidatoIl: new Date().toISOString() }), 'utf8');
+export async function fidaHook({ cartellaTrust, hookId, hash, cartella }, deps = {}) {
+  await salvaConsenso(percorsoTrust(cartellaTrust, hookId), { hash, fidatoIl: new Date().toISOString() }, cartella, deps);
   return { fidato: true };
 }
 

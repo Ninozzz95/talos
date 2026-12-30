@@ -217,7 +217,7 @@ const CE_UNMAPPED:readonly string[]=[
   'CTX_IDEMPOTENCY_CONFLICT','CTX_INVALID_INPUT','CTX_INVALID_PROFILE','CTX_INVALID_SOURCE',
   'CTX_JOB_CANCELLED','CTX_JOB_NOT_FOUND','CTX_LEGACY_CORRUPT','CTX_LEGACY_NO_CHECKPOINT','CTX_MEASUREMENT_MISMATCH',
   'CTX_NOT_ENABLED','CTX_PORT_MISSING','CTX_PROJECTION_MISALIGNED','CTX_ROUTE_NOT_FOUND',
-  'CTX_SCHEMA_UNSUPPORTED','CTX_SERVICE_CLOSED','CTX_SOURCE_NOT_FOUND','CTX_STORE_CLOSED',
+  'CTX_SCHEMA_UNSUPPORTED','CTX_SERVICE_CLOSED','CTX_SOURCE_NOT_FOUND',
   'CTX_UNARCHIVED_CONTEXT','CTX_WORKER_EXIT',
 ];
 test('E5 (CE): every Context Engine code that can reach a failure line has English words, or is on its own list (which only shrinks)',()=>{
@@ -275,7 +275,8 @@ test('the two codes of the computer use files: what happened, what to do, and NO
    happened AND what to do, in English; the CLI has no Italian twin of errors.ts, so the words must not read as Italian either. */
 test('the eleven codes of the rebuilt kernel: what and what to do, in English, never the kernel text',()=>{
   for(const code of ['CTX_TOOL_ARGUMENTS','CTX_TOOL_CATALOG_INVALID','CTX_TOOL_DENIED','CTX_TOOL_NOT_FOUND','CTX_TOOL_SCHEMA_UNSUPPORTED',
-    'KALI_FERMATA','KALI_NON_DI_TALOS','KALI_WSL_NON_RISPONDE','RUNTIME_ALREADY_RUNNING','SKILL_CHANGED','SKILL_OUTSIDE']){
+    'KALI_FERMATA','KALI_NON_DI_TALOS','KALI_WSL_NON_RISPONDE','RUNTIME_ALREADY_RUNNING','SKILL_CHANGED','SKILL_OUTSIDE',
+    /* R5 (22/12/2026): the same refusal as SKILL_CHANGED, for a connector */'MCP_CHANGED','HOOK_CHANGED','PLUGIN_CHANGED','TRUST_NEEDS_TERMINAL','TRUST_NOT_CONFIRMED','TRUST_PROJECT_UNRESOLVED','TRUST_FILE_UNAVAILABLE']){
     const view=describeError({code,message:'kernel text that must not reach the screen'});
     assert.equal(hasEnglishFor(code),true,code);
     assert.ok(view.what.length>20&&!view.what.includes('kernel text'),`${code}: ${view.what}`);
@@ -292,6 +293,19 @@ test('the bug report and workflow codes: what and what to do, in English, never 
   for(const code of codes){
     const view=describeError({code,message:'kernel text that must not reach the screen'});
     assert.equal(hasEnglishFor(code),true,code);
+    assert.ok(view.what.length>20&&!view.what.includes('kernel text'),`${code}: ${view.what}`);
+    assert.ok((view.todo??'').length>10,`${code} has no "what to do"`);
+    assert.equal(looksItalian(view.what)||looksItalian(view.todo??''),false,`${code} reads as Italian`);
+  }
+});
+
+/* The live browser (browser-vivo.mjs, 24/12/2026): its codes are spelled in Italian; the screen shows an English name, what happened and what to do. */
+test('the live browser codes: an English name, what and what to do, never the kernel text nor the Italian code',()=>{
+  const codes=[...thrownCodes([join(KERNEL,'browser-vivo.mjs')])];
+  assert.ok(codes.length>=15,`the collector found only ${codes.length} codes in browser-vivo.mjs`);
+  for(const code of codes){
+    const view=describeError({code,message:'kernel text that must not reach the screen'});
+    assert.match(displayCode(code),/^BROWSER_(?!VIVO_)/u,code);assert.equal(view.code,displayCode(code));
     assert.ok(view.what.length>20&&!view.what.includes('kernel text'),`${code}: ${view.what}`);
     assert.ok((view.todo??'').length>10,`${code} has no "what to do"`);
     assert.equal(looksItalian(view.what)||looksItalian(view.todo??''),false,`${code} reads as Italian`);

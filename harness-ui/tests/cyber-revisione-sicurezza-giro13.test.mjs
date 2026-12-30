@@ -33,6 +33,8 @@ function repo() {
 const gancio = (base, nome, corpo) => { mkdirSync(join(base, '.git', 'hooks'), { recursive: true }); writeFileSync(join(base, '.git', 'hooks', nome), `#!/bin/sh\n${corpo}\n`); };
 const revisore = () => creaRevisoreAlCommit({ chiediAlModello: async () => '{"findings":[]}' });
 const servizio = (r, o = {}) => creaServizioGit({ cartellaDiSessione: () => r.base, ...o });
+// Under load 320 commits can take longer than the 120 s product cap; these two tests check the reading, not the cap (tested below).
+const SENZA_FRETTA = { tempoControlloInvioMs: 30 * 60_000 };
 const preparato = async (s) => s.commitPreparato({ sessionId: 's', messaggio: 'm', impronta: (await s.stato({ sessionId: 's' })).impronta, revisore: revisore() });
 const tocca = (r) => { writeFileSync(join(r.base, 'a.js'), 'const a = 2;\n'); r.g('add', 'a.js'); };
 const breve = (e) => JSON.stringify(e).slice(0, 500);
@@ -152,7 +154,7 @@ test('giro 13 (H20, V3, V7): 320 commit nuovi, segreto aggiunto al quinto e tolt
   try {
     const nudo = r.conOrigin();
     commitInFila(r, 320, 4);
-    const e = await inviaVisto(servizio(r), { sessionId: 's' });
+    const e = await inviaVisto(servizio(r, SENZA_FRETTA), { sessionId: 's' });
     assert.equal(e.ok, false, breve(e));
     assert.equal(e.motivo, 'segreto', breve(e));
     assert.equal(nelRemoto(nudo), false, breve(e));
@@ -164,7 +166,7 @@ test('giro 13 (H20 pulito): 320 commit nuovi puliti: letti 320 su 320, controllo
   try {
     r.conOrigin();
     commitInFila(r, 320, -1);
-    const e = await inviaVisto(servizio(r), { sessionId: 's' });
+    const e = await inviaVisto(servizio(r, SENZA_FRETTA), { sessionId: 's' });
     assert.equal(e.ok, true, breve(e));
     assert.deepEqual(e.controlloSegreti, { letti: 320, totale: 320, parziale: false, incompleto: false }, breve(e));
   } finally { r.via(); }

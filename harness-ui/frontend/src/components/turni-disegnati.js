@@ -15,9 +15,13 @@
  *   prima del 22/10, e il browser ne ricorda l'altezza vera. Il fotogramma dopo riceve il segno e da lì si salta fuori vista con
  *   quell'altezza. Un turno che in quei fotogrammi non ha un riquadro (la chat nascosta da un'altra sezione) aspetta il prossimo
  *   giro: meglio impaginato in più che saltato con un'altezza finta.
+ * ⇒ 21/12/2026 (apertura a freddo): mentre la chat si ripristina è coperta, e qui non si lavora: né letture né fotogrammi per turni
+ *   che la finestra della rigiocata smonta un attimo dopo. Caduto il velo si riparte dai turni rimasti, con gli stessi due
+ *   fotogrammi: il primo li disegna per intero, il secondo li segna. L'altezza ricordata resta quella vera.
  */
 
 export const SEGNO_DISEGNATO = 'data-disegnato';
+const CLASSE_VELO = 'is-restoring';
 
 /**
  * Segna i turni di `conversazione` (figli `.talos-turn`) dopo il loro primo disegno, ora e quando ne arrivano di nuovi.
@@ -28,13 +32,18 @@ export function segnaTurniDisegnati(conversazione, finestra = globalThis.window)
   const inAttesa = new Set();
   let programmato = false;
   let attivo = true;
+  let giro = 0; // un velo che si alza annulla il giro in volo: il suo fotogramma non ha disegnato i turni nuovi
+  const sottoIlVelo = () => conversazione.classList.contains(CLASSE_VELO);
 
-  const segna = () => {
+  const segna = (delGiro) => {
+    if (!attivo || delGiro !== giro) return;
     programmato = false;
-    if (!attivo) return;
-    for (const turno of inAttesa) {
+    const disegnati = [];
+    for (const turno of inAttesa) { // solo LETTURE: una impaginazione sola per tutti
       if (!turno.isConnected) { inAttesa.delete(turno); continue; }
-      if (turno.getClientRects().length === 0) continue; // nessun riquadro: non è stato disegnato, si riprova al prossimo giro
+      if (turno.getClientRects().length > 0) disegnati.push(turno); // senza riquadro non è stato disegnato: al prossimo giro
+    }
+    for (const turno of disegnati) { // poi solo SCRITTURE
       turno.setAttribute(SEGNO_DISEGNATO, '');
       inAttesa.delete(turno);
     }
@@ -43,18 +52,26 @@ export function segnaTurniDisegnati(conversazione, finestra = globalThis.window)
   const programma = () => {
     if (programmato || inAttesa.size === 0) return;
     programmato = true;
-    finestra.requestAnimationFrame(() => finestra.requestAnimationFrame(segna));
+    const mio = giro;
+    finestra.requestAnimationFrame(() => finestra.requestAnimationFrame(() => segna(mio)));
   };
   const aggiungi = (nodo) => {
     if (nodo?.nodeType === 1 && nodo.classList.contains('talos-turn') && !nodo.hasAttribute(SEGNO_DISEGNATO)) inAttesa.add(nodo);
   };
 
-  for (const figlio of conversazione.children) aggiungi(figlio);
-  programma();
+  const raccogliTutti = () => { for (const figlio of conversazione.children) aggiungi(figlio); programma(); };
+
+  if (!sottoIlVelo()) raccogliTutti();
   const osservatore = new finestra.MutationObserver((lista) => {
+    /* Sotto il velo non si raccoglie niente; quando cade (il valore VECCHIO della classe lo aveva) si riparte da ciò che è montato. */
+    if (sottoIlVelo() || lista.some((record) => record.oldValue?.includes(CLASSE_VELO))) {
+      giro += 1; programmato = false; inAttesa.clear();
+      if (!sottoIlVelo()) raccogliTutti();
+      return;
+    }
     for (const record of lista) for (const nodo of record.addedNodes) aggiungi(nodo);
     programma();
   });
-  osservatore.observe(conversazione, { childList: true });
+  osservatore.observe(conversazione, { childList: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
   return () => { attivo = false; osservatore.disconnect(); inAttesa.clear(); };
 }

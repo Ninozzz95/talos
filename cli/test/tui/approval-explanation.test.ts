@@ -43,6 +43,8 @@ function renderedText(model:any):string[]{
 const THREE_RULES:RuleSetInput={allow:['Bash(git status)','Bash(npm test)'],ask:['Bash(npm publish)'],deny:[]};
 const THREE_SEGMENTS='git status && npm test; npm publish';
 
+const UNREAD='[TALOS cannot read all of this command: check it]';
+
 test('scenario 1: a compound command shows one row per segment, in execution order, each with the rule that decided it',async()=>{
   const pending=await pendingFor({rules:THREE_RULES,azione:{tipo:'comando',comando:THREE_SEGMENTS}});
   const model:any=dialog.approvalDialogModel(pending,{expanded:false});
@@ -149,6 +151,19 @@ test('scenario 3: expanding shows what allow always would persist and what that 
   const broken=await pendingFor({rules:THREE_RULES,azione:{tipo:'comando',comando:`git status && npm test; echo "a${String.fromCharCode(10)}b"`}});
   const brokenExpanded:any=dialog.approvalDialogModel(broken,{expanded:true});
   assert.equal(brokenExpanded.segments.length,3,'the per-segment account is not lost with the simulation');
+  /* 375532ba2 (18/12): the kernel puts a notice in front of a command it cannot read to the end. It is the card's: in English, once, and it
+     takes nothing away from the rows or from the preview. */
+  assert.deepEqual(brokenExpanded.segments.map((row:any)=>row.command),['git status','npm test',`echo "a${String.fromCharCode(10)}b"`],'every row shows its own command');
+  assert.equal(broken.action.command!.split(UNREAD).length-1,1,'the notice is there, once');
+  assert.ok(broken.action.command!.startsWith(UNREAD));
+  assert.doesNotMatch(JSON.stringify(broken),/la carta non riesce/u,'no Italian sentence reaches the card');
+  /* with a secret in it as well: the rows still line up, the secret is nowhere */
+  const secret=`sk-${'or-v1'}-${'0123456789abcdef'.repeat(4)}`;
+  const both=await pendingFor({rules:THREE_RULES,azione:{tipo:'comando',comando:`git status && npm test; echo "a${String.fromCharCode(10)}${secret}"`}});
+  const bothExpanded:any=dialog.approvalDialogModel(both,{expanded:true});
+  assert.deepEqual(bothExpanded.segments.slice(0,2).map((row:any)=>row.command),['git status','npm test']);
+  assert.ok(both.action.command!.startsWith(UNREAD));
+  assert.ok(!JSON.stringify([both,bothExpanded]).includes(secret),'the secret is not on the card');
   assert.equal(brokenExpanded.alwaysPreview?.writes,null);
   assert.match(brokenExpanded.alwaysPreview?.refused??'',/RULE_COMPOUND_COMMAND/u);
   const unreadable=await pendingFor({rules:{allow:[],ask:[],deny:[]},azione:{tipo:'comando',comando:`echo "a${String.fromCharCode(10)}b"`}});
@@ -521,11 +536,46 @@ test('a command cmd cannot read whole keeps its segments and rule, and says so i
   const text=renderedText(model);
   assert.equal(model.segments?.length,3,JSON.stringify(model));
   assert.equal(model.reason,dialog.shownReason(pending.reason));assert.equal(model.rule,pending.rule);
-  assert.match(text.join(' '),/\[TALOS cannot read this whole command: check it\]/u);
+  assert.match(text.join(' '),/\[TALOS cannot read all of this command: check it\]/u);
   assert.equal(text.some(row=>looksItalian(row)),false,JSON.stringify(text));
 
   const secret='zqxj4471kwvb';
   const masked=renderedText(dialog.approvalDialogModel(await pendingFor({rules:THREE_RULES,azione:{tipo:'comando',comando:`mysql --password='${secret}' db; echo "a\nb"`,shellDellaCarta:'cmd'}}),{expanded:false})).join(' ');
   assert.ok(!masked.includes(secret),'the key is not on the card');
-  assert.match(masked,/\[TALOS cannot read this whole command: check it\]/u);
+  assert.match(masked,/\[TALOS cannot read all of this command: check it\]/u);
+});
+
+/* Line 113: the notice is the kernel's only when the command did not bring it. A command that starts with the sentence is shown whole. */
+test('a command that starts with either form of the notice is on the card whole, in the summary and in the rows',async()=>{
+  const italian='[la carta non riesce a leggere tutto questo comando: controllalo]';
+  const card=async(comando:string)=>dialog.approvalDialogModel(await pendingFor({rules:THREE_RULES,azione:{tipo:'comando',comando,shellDellaCarta:'cmd'}}),{expanded:true}) as any;
+  const count=(text:string)=>text.split(UNREAD).length-1;
+  const readable=await card(`${UNREAD} git status && npm test`);
+  assert.equal(count(readable.summary),1,readable.summary);
+  assert.ok(readable.summary.includes(`${UNREAD} git status && npm test`),readable.summary);
+  assert.equal(readable.segments[0].command,`${UNREAD} git status`);
+  // With a secret in it the rows come from the masked line: the sentence is still the command's.
+  const secret=await card(`${UNREAD} git status && mysql --password=zqxj4471kwvb db`);
+  assert.ok(!JSON.stringify(secret).includes('zqxj4471kwvb'));
+  assert.equal(count(secret.summary),1,secret.summary);
+  assert.equal(secret.segments[0].command,`${UNREAD} git status`,JSON.stringify(secret.segments));
+  const unreadable=await card(`${UNREAD} git status && echo "a\nb"`);
+  assert.equal(count(unreadable.summary),1,unreadable.summary);
+  // The kernel's own sentence, typed by the command: never said in English as if TALOS had put it there.
+  const typed=await card(`${italian}\ngit status`);
+  assert.ok(typed.summary.includes(italian)&&count(typed.summary)===0,typed.summary);
+});
+test('an executed value is announced in English on the card, and the mask stays as the kernel wrote it',async()=>{
+  const model:any=dialog.approvalDialogModel(await pendingFor({rules:THREE_RULES,azione:{tipo:'comando',comando:"export GH_TOKEN='echo x'; $GH_TOKEN",shellDellaCarta:'sh'}}),{expanded:true});
+  const text=renderedText(model).join(' ');
+  assert.match(text,/GH_TOKEN=\[redacted\] \[this value is executed\]/u);
+  assert.doesNotMatch(text,/questo valore viene eseguito/u);
+});
+test('the arguments the kernel already masked for an outside tool carry its notices: they are in English too',async()=>{
+  const argomenti={command:'[la carta non riesce a leggere tutto questo comando: controllalo]\nGH_TOKEN=[redacted] [questo valore viene eseguito]; $GH_TOKEN; echo "ciao'};
+  const pending=await pendingFor({rules:THREE_RULES,azione:{tipo:'mcp_tool',nome:'mcp__box__run',server:'box',attrezzo:'run',argomenti}});
+  const text=renderedText(dialog.approvalDialogModel(pending,{expanded:true})).join(' ');
+  assert.doesNotMatch(text,/la carta non riesce|questo valore viene eseguito/u);
+  assert.equal(text.split(UNREAD).length-1,1,text);
+  assert.match(text,/GH_TOKEN=\[redacted\] \[this value is executed\]; \$GH_TOKEN/u);
 });

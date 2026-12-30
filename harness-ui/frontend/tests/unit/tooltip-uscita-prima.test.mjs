@@ -62,7 +62,7 @@ test('TIP-USCITA-02 (UX 34) lo stesso per un suggerimento qualsiasi; uscire vers
   assert.equal(b.bolla.hidden, true);
   b.manda('pointerover', bottone);
   b.manda('pointerout', bottone, { relatedTarget: bottone }); // dentro di sé (un figlio): resta
-  await aspetta(60);
+  for (const fine = Date.now() + 5_000; Date.now() < fine && b.bolla.hidden;) await aspetta(5);
   assert.equal(b.bolla.hidden, false, 'il passaggio vero apre la bolla come prima');
   b.stacca();
 });

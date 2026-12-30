@@ -2,11 +2,12 @@ import type {PendingTuiApproval} from '../session-controller.ts';
 import {fitRow} from '../components/chrome-rows.ts';
 import type {StyledSegment} from '../components/styled-rows.ts';
 import type {UserApprovalChoice} from '../approval.ts';
+import {onlyOnce} from '../approval-world.ts';
 import {compileRules,PATH_BOUNDARY_RULE,patternNamesOnlyAVerb} from '../../security/evaluate.ts';
 import {explainPermission,simulatePermission,type PermissionExplanation,type PermissionSegmentExplanation,type PermissionSimulation} from '../../security/permission-explanation.ts';
 import {mcpWithoutItsTool,opaqueSecretCommand,permissionActionToRule} from '../../security/persist.ts';
 import {segmentShellCommand} from '../../security/shell-segmentation.ts';
-import {unreadCommandPrefix} from '../../runtime/secret-masks.ts';
+import {withoutUnreadNotice} from '../../runtime/secret-masks.ts';
 import {displayWidth,splitGraphemes} from '../text-width.ts';
 import {sliceByHeights} from './scroll-window.ts';
 import type {PermissionAction,PermissionEffect,RuleSetInput} from '../../security/types.ts';
@@ -62,6 +63,12 @@ export type ApprovalDialogModel={
   arguments?:ApprovalArguments;
   /* the choices this dialog offers when they are not the four (a network path) */
   choices?:ReadonlyArray<ApprovalChoiceRow>;
+  /* row 316: TALOS went on working while this card was open; under the title, whole or not at all */
+  note?:string;
+  /* S5: why the same permission is asked again; above the note, whole or not at all, and never counted as the note */
+  askedAgain?:string;
+  /* row 316: the kernel lets it wait, so Ctrl+X sets it aside; a card on few rows has no room to say it */
+  postponable?:true;
 };
 /*
  * B1 slice 13, round 2 — WHAT REACHES THE TERMINAL.
@@ -108,6 +115,13 @@ export type ApprovalChoiceRow={action:string;digit:string;label:MessageId};
 const NETWORK_ONCE:ReadonlyArray<ApprovalChoiceRow>=Object.freeze([{action:'approval-once',digit:'1',label:'approval.choice.once'},{action:'approval-deny-once',digit:'2',label:'approval.choice.deny'}]);
 /* The owner, 02/11: the research card has the question to change, Start and Cancel; Cancel stays the highlighted one */
 const RESEARCH_CARD:ReadonlyArray<ApprovalChoiceRow>=Object.freeze([{action:'approval-once',digit:'1',label:'approval.choice.startResearch'},{action:'approval-deny-once',digit:'2',label:'approval.choice.cancelResearch'},{action:'approval-edit',digit:'e',label:'approval.choice.editQuestion'}]);
+/* Row 316, T8: a card left open while TALOS went on takes «once» or «no»; the research one starts the question as written, or cancels it */
+const RESEARCH_LEFT_OPEN:ReadonlyArray<ApprovalChoiceRow>=Object.freeze(RESEARCH_CARD.slice(0,2));
+/** What the card on the screen offers, the same for its rows, keys and clicks. */
+export function cardChoices(pending:PendingTuiApproval|null|undefined):ReadonlyArray<ApprovalChoiceRow>{
+  if(!pending||!onlyOnce(pending))return approvalChoicesFor(pending?.action);
+  return pending.action.operation==='research_start'?RESEARCH_LEFT_OPEN:NETWORK_ONCE;
+}
 /* Decision 41: once (not remembered), for this chat (the kernel remembers it), Deny; no «always» */
 const WSL_ROOT_CARD:ReadonlyArray<ApprovalChoiceRow>=Object.freeze([{action:'approval-once',digit:'1',label:'approval.choice.once'},{action:'approval-session',digit:'2',label:'approval.choice.thisChat'},{action:'approval-deny-once',digit:'3',label:'approval.choice.deny'}]);
 /* A5h cure round 1: the same three rows as the root card of WSL, with «for this session» */
@@ -138,7 +152,8 @@ export function approvalChoicesFor(action:PermissionAction|null|undefined):Reado
   if(action?.criticalDelete)return NETWORK_ONCE;
   /* decision 373: a control file's card too (the kernel's `sempreNonBasta`: «always» is not enough there) */
   if(action?.controlFile)return NETWORK_ONCE;
-  if(action?.wslRoot)return WSL_ROOT_CARD;
+  /* 0.2.10: the kernel marks «only once» a command its card cannot read whole, as root too: «for this chat» would be a promise it refuses */
+  if(action?.wslRoot)return action.onlyOnce===true?NETWORK_ONCE:WSL_ROOT_CARD;
   /* desktop 0.2.6: before A5f's two choices below, which the kernel's `sempreNonBasta` on the same card would give */
   if(action&&exactCommandCard(action))return EXACT_COMMAND_CARD;
   /* A5f: where the kernel says «always» is not enough (a child's or delegate's card, a control file's ordinary write), once or deny */
@@ -265,14 +280,13 @@ export function approvalForDisplay(pending:PendingTuiApproval,diagnostic:(text:s
   if(raw===shown)return pending;
   const action={...pending.action,command:shown};
   commandChoices.set(action,approvalChoicesFor(pending.action));
-  /* 0.2.9: the notice that the card cannot read the whole command hides nothing. When it is all that was added, the account, the
-     rules and what [3] would do stay as the engine gave them; with a hidden value under it, only the command is split. */
-  const notice=unreadCommandPrefix();
-  const body=shown.startsWith(notice)&&!raw.startsWith(notice)?shown.slice(notice.length):shown;
-  if(body===raw)return{...pending,action};
-  const rule=(text:string)=>text===`Bash(${raw})`?`Bash(${body})`:diagnostic(text);
+  /* «TALOS cannot read all of this command» is the card's notice, not the command's. Alone it hides nothing: the rows and the preview stay
+     as they were. With a secret too, the rows are split without it, or none would line up and each one would read [redacted]. */
+  const line=withoutUnreadNotice(raw)===raw?withoutUnreadNotice(shown):shown;
+  if(line===raw)return{...pending,action};
+  const rule=(text:string)=>text===`Bash(${raw})`?`Bash(${line})`:diagnostic(text);
   let parts:ReturnType<typeof segmentShellCommand>=[];
-  try{parts=segmentShellCommand(body);}catch{/* The full line is still on the card. */}
+  try{parts=segmentShellCommand(line);}catch{/* The full line is still on the card. */}
   function explain(value:PermissionExplanation):PermissionExplanation{
     const aligned=parts.length===value.segments.length&&parts.every((part,i)=>part.operatorBefore===value.segments[i]?.operatorBefore);
     return{...value,reason:diagnostic(value.reason),...(value.rule?{rule:rule(value.rule)}:{}),
@@ -348,7 +362,7 @@ const REVIEW_SKIPPED=new Set(['tool','tipo','toolCallId','displayName','contenut
   /* twin repair of desktop 0.2.2: the arguments have their own rows (approvalArguments), never raw JSON here */
   'arguments','argomenti','argumentsCut','argomentiTagliati',
   /* decision 373: the control file's mark is said by the card's reason, never as a raw kernel key */
-  'fileDiControllo','controlFile','ganciDiGit','gitHooks',
+  'fileDiControllo','controlFile','ganciDiGit','gitHooks','daFiducia','givesTrust',
   /* A5f: nor «always is not enough»: the choices on the card say it */
   'sempreNonBasta','alwaysNotEnough',
   /* desktop 0.2.6: nor the safety net's exact line (the command is already its own row) nor the git settings' mark (the card's reason says it) */
@@ -387,7 +401,12 @@ function reviewText(pending:PendingTuiApproval,label:string):string{
     add('approval.review.server',field(payload,'server'));add('approval.review.plugin',field(payload,'plugin'));add('approval.review.itsTool',field(payload,'attrezzo'));
     const sentence=field(payload,'frase','sentence');if(sentence!==undefined)lines.push(sentence);
   }
-  const other=Object.entries(payload).filter(([key])=>!REVIEW_SKIPPED.has(key)&&!(outsideCard&&OUTSIDE_CARD_FIELDS.has(key)));
+  /* row 95 (desktop 0.2.10, frasi-della-carta.mjs): the card's sentence and its title are one row, in words. Only for these keys: another card's
+     sentence (a deep research says its cost there) stays where it was */
+  const spokenCard=String(payload.fraseChiave??payload.sentenceKey??'').startsWith('server.perm.');
+  if(spokenCard)lines.push([field(payload,'frase','sentence'),field(payload,'datoDellaCarta','cardDetail')].filter(Boolean).join(': '));
+  const spokenFields=['frase','sentence','fraseChiave','sentenceKey','fraseParams','sentenceParams','datoDellaCarta','cardDetail'];
+  const other=Object.entries(payload).filter(([key])=>!REVIEW_SKIPPED.has(key)&&!(outsideCard&&OUTSIDE_CARD_FIELDS.has(key))&&!(spokenCard&&spokenFields.includes(key)));
   if(other.length){lines.push(`${t('approval.review.other')}:`);for(const [key,value] of other)lines.push(`${key}: ${typeof value==='string'?value:JSON.stringify(value)}`);}
   return lines.join('\n');
 }
@@ -552,7 +571,7 @@ export function approvalDialogModel(pending:PendingTuiApproval,input:{expanded:b
   const summary=providerChange??[label,target].filter(Boolean).join(' · ');
   /* one line per part only in the full review: the collapsed card shows its text in one inert piece, where a line break reads «\u000a» (review of 0.6.1) */
   const fullPayload=providerChange?(input.expanded?providerChange.split(' · ').join('\n'):providerChange):input.expanded?reviewText(pending,label):summary;
-  const choices=approvalChoicesFor(action);const network=action.sensitive==='network'?action.network:undefined;
+  const choices=cardChoices(pending);const network=action.sensitive==='network'?action.network:undefined;
   const selected=Math.max(0,Math.min(choices.length-1,Math.floor(input.selected??approvalDefaultSelected(choices))));
   const questionId=`approval.question.${action.tool}` as MessageId;
   const question=t(questionId in QUESTION_IDS?questionId:'approval.question');
@@ -570,7 +589,7 @@ export function approvalDialogModel(pending:PendingTuiApproval,input:{expanded:b
     else segments=rows;
   }
   return{
-    title:title+origin,summary,fullPayload,expanded:input.expanded,reason:network?t(network.scope==='session'?'approval.network.folder':'approval.network.reason',{host:network.host||t('approval.network.unknownHost')}):shownReason(pending.reason),...(pending.rule?{rule:pending.rule}:{}),...(pending.runtimeHint?{runtimeHint:pending.runtimeHint}:{}),
+    title:title+origin,...(pending.askedAgain?{askedAgain:t('approval.askedAgain')}:{}),...(pending.otherWork?{note:t('approval.otherWork')}:{}),...(pending.postponable?{postponable:true as const}:{}),summary,fullPayload,expanded:input.expanded,reason:network?t(network.scope==='session'?'approval.network.folder':'approval.network.reason',{host:network.host||t('approval.network.unknownHost')}):shownReason(pending.reason),...(pending.rule?{rule:pending.rule}:{}),...(pending.runtimeHint?{runtimeHint:pending.runtimeHint}:{}),
     ...(ruleLine?{ruleLine}:{}),segments,...(segmentsWithheld?{segmentsWithheld}:{}),...(pending.explanationError?{explanationError:pending.explanationError}:{}),
     /* decision 373 and A5f: a card without [3] has no line that says what [3] would write */
     ...(input.expanded&&pending.alwaysSimulation&&choices.some(row=>row.action==='approval-always')?{alwaysPreview:alwaysPreview(pending,pending.alwaysSimulation)}:{}),
@@ -762,7 +781,7 @@ function controlLines(model:ApprovalDialogModel):ApprovalDialogLine[]{
     fixedLine(model.question,'plain',0),
     ...(model.choices??APPROVAL_CHOICES).map((_,index)=>{const line=fixedLine(choiceText(model.choices??APPROVAL_CHOICES,index,model.selected),index===model.selected?'selected':'plain',0);
       return line.kind==='text'?{...line,targets:[{start:0,width:displayWidth(line.text),action:`aopt:${index}`}]}:line;}),
-    fixedLine(t(model.expanded?(model.choices&&!offersAlways(model.choices)?'approval.hint.reviewNoAlways':'approval.hint.review'):'approval.hint.summary'),'dim',0),
+    fixedLine(t(model.expanded?(model.choices&&!offersAlways(model.choices)?'approval.hint.reviewNoAlways':'approval.hint.review'):'approval.hint.summary')+(model.postponable?` · ${t('screen.question.aside')}`:''),'dim',0),
   ];
 }
 /* When the height is short, the same choices on as few rows as the width allows; all of them, and the deny path, stay.
@@ -840,7 +859,7 @@ export function approvalDialogViewport(model:ApprovalDialogModel,{columns=80,row
  * says how much of the preview is not shown ("… N more lines"), then the reason, then the preview itself.
  */
 /* `compact`: the choices were packed on fewer rows (R3 E11) to leave room; nothing of them is dropped. */
-export type ApprovalDialogFit={lines:ApprovalDialogLine[];rows:number;offset:number;maxOffset:number;below:number;border:boolean;compact:boolean};
+export type ApprovalDialogFit={lines:ApprovalDialogLine[];rows:number;offset:number;maxOffset:number;below:number;border:boolean;compact:boolean;/** the whole of `model.note` is in `lines` */note:boolean};
 function wrappedFixed(text:string,tone:Extract<ApprovalDialogLine,{kind:'text'}>['tone'],width:number,indent=0):ApprovalDialogLine[]{
   return wrapToWidth(inertText(text),Math.max(1,width-indent)).map(piece=>({kind:'text',text:piece,tone,indent,modelText:false}));
 }
@@ -868,16 +887,20 @@ export function approvalDialogFit(model:ApprovalDialogModel,{columns=80,maxRows,
      them; below that, the same choices on as few rows as the width allows. Every choice and the deny path stay. */
   const fullControls=all.slice(all.length-controlRows(model)).flatMap(exact);
   const withQuestion=compactControlLines(model,inner,{question:true});
-  const controls=budget-fullControls.length>=2?fullControls:budget-withQuestion.length>=1?withQuestion:compactControlLines(model,inner,{question:false});
+  /* row 316: the note counts as seen only when it is all here, so it never gives up a row; it comes before the title, never before the operation */
+  const note=model.note?wrappedFixed(model.note,'plain',inner):[],again=model.askedAgain?wrappedFixed(model.askedAgain,'plain',inner):[],noteRows=note.length+again.length;
+  const controls=budget-fullControls.length>=2+noteRows?fullControls:budget-withQuestion.length>=1+noteRows?withQuestion:compactControlLines(model,inner,{question:false});
   const heights=body.map(approvalLineHeight),bodyRows=heights.reduce((sum,value)=>sum+value,0);
-  const total=title.length+bodyRows+controls.length;
+  const total=title.length+noteRows+bodyRows+controls.length;
   const compact=controls!==fullControls;
-  if(total<=budget)return{lines:[...title,...body,...controls],rows:total,offset:0,maxOffset:0,below:0,border,compact};
+  if(total<=budget)return{lines:[...title,...again,...note,...body,...controls],rows:total,offset:0,maxOffset:0,below:0,border,compact,note:note.length>0};
   let left=budget;
   const keep=(lines:ApprovalDialogLine[])=>{const taken=lines.slice(0,Math.max(0,left));left-=taken.length;return taken;};
-  const shownControls=keep(controls),shownTitle=keep(title);
+  const shownControls=keep(controls),shownNote=note.length<left?keep(note):[];
   const decisive=model.segments.find(row=>row.decisive);
-  const operation=keep([oneRow(decisive?`${decisive.effect}: ${decisive.command}`:model.summary,'plain',inner)]);
+  const operationRow=[oneRow(decisive?`${decisive.effect}: ${decisive.command}`:model.summary,'plain',inner)];
+  const early=shownNote.length?keep(operationRow):null,shownTitle=keep(title),operation=early??keep(operationRow);
+  const shownAgain=again.length<=left?keep(again):[]; // S5: after the note, the operation and the title have their rows
   let marker=left>=1?1:0;left-=marker;
   const reason=left>=3?keep([oneRow(model.reason,'plain',inner)]):[];
   const scroll=model.expanded&&left>=3?1:0;left-=scroll;
@@ -893,8 +916,8 @@ export function approvalDialogFit(model:ApprovalDialogModel,{columns=80,maxRows,
   const hint=model.expanded?'PgDn scrolls':'press v to review in full';
   const more=marker&&below>0?[fixedLine(`… ${below} more line${below===1?'':'s'} · ${hint}`,'dim',0)]:[];
   const review=scroll?[fixedLine(`Review ${view.start+1}/${view.maxOffset+1} · PgUp/PgDn scroll`,'dim',0)]:[];
-  const lines=[...shownTitle,...reason,...operation,...review,...visible,...more,...shownControls].map(line=>line.kind==='text'&&!line.modelText?{...line,text:wrapToWidth(line.text,Math.max(1,inner-line.indent))[0]??''}:line);
-  return{lines,rows:lines.reduce((sum,line)=>sum+approvalLineHeight(line),0),offset:view.start,maxOffset:view.maxOffset,below:marker?below:0,border,compact};
+  const lines=[...shownTitle,...shownAgain,...shownNote,...reason,...operation,...review,...visible,...more,...shownControls].map(line=>line.kind==='text'&&!line.modelText?{...line,text:wrapToWidth(line.text,Math.max(1,inner-line.indent))[0]??''}:line);
+  return{lines,rows:lines.reduce((sum,line)=>sum+approvalLineHeight(line),0),offset:view.start,maxOffset:view.maxOffset,below:marker?below:0,border,compact,note:shownNote.length>0};
 }
 
 /* D1 of MAPPA-RIDISEGNO (the mockup's `carte.js`, `│ ╭─ …`): the card in the composer's place, as rows. The fit stays the one above: every
@@ -916,6 +939,16 @@ export function approvalCardRows(model:ApprovalDialogModel,{columns,maxRows,scro
   });
   rows.push([{text:`╰${'─'.repeat(Math.max(0,columns-2))}╯`,roles:['warn']}]);
   return{rows,fit};
+}
+/** Row 316: the same card set aside with Ctrl+X, above the composer (question-aside.ts): what is asked and the way back, no choice to
+ *  click. The note is whole or not there; it counts as seen only on the card above. */
+export function approvalAsideRows(pending:PendingTuiApproval,{columns,maxRows}:{columns:number;maxRows:number}):Array<Array<{text:string;roles:string[]}>>{
+  const model=approvalDialogModel(pending,{expanded:false}),inner=Math.max(1,columns-2-BORDER_WIDTH),decisive=model.segments.find(row=>row.decisive);
+  const own=model.note?wrappedFixed(model.note,'plain',inner):[],again=model.askedAgain?wrappedFixed(model.askedAgain,'plain',inner):[],note=maxRows>=4+again.length+own.length?[...again,...own]:own,operation=oneRow(decisive?`${decisive.effect}: ${decisive.command}`:model.summary,'plain',inner);
+  const body=maxRows>=4+note.length?[...note,operation]:maxRows>=4?[operation]:[];
+  const lines=[fixedLine(model.title,'title',0),...body,fixedLine('ctrl+x ↑','dim',0)];
+  const rows=lines.flatMap((line,index)=>line.kind==='text'?[fitRow([{text:index===0?'│ ╭─ ':'│   ',roles:['faint']},{text:' '.repeat(line.indent)+line.text,roles:CARD_ROLES[line.tone]}],columns)]:[]);
+  return[...rows,[{text:`╰${'─'.repeat(Math.max(0,columns-2))}╯`,roles:['faint']}]].map(row=>row.map(({text,roles})=>({text,roles:[...roles]})));
 }
 
 // The dialog as Ink elements. Model text arrives already wrapped: one Text per terminal line, cut

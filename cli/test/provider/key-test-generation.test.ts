@@ -70,7 +70,7 @@ test('only the key test asks the probe to generate: listing providers and models
     writeProviderRuntime(h.paths,Object.fromEntries(MINIMAL_PROVIDERS.map(id=>[id,`${fakeOf(id).url}/v1`])));
     const calls:Array<{phase:string;id:string;consent:boolean;kind:'prova'|'elencaModelli'}>=[];let phase='compose';
     const modules=await spiedModules(calls,()=>phase);const keyring=fakeKeyring();
-    const createRuntimeContext=(input:any={})=>composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:input.model??'openai:gpt-5-mini',env:process.env,environmentKeys:input.environmentKeys??'consent',modules:modules as any,keyring});
+    const createRuntimeContext=async(input:any={})=>h.closeAtEnd(await composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:input.model??'openai:gpt-5-mini',env:process.env,environmentKeys:input.environmentKeys??'consent',modules:modules as any,keyring}));
     const context:any=await createRuntimeContext();
 
     phase='key-test';
@@ -112,7 +112,7 @@ test('talos provider set-key states the one-token request before reading the key
     const modelsUrl=`http://127.0.0.1:${(models.address() as any).port}`;
     writeProviderRuntime(h.paths,{'zai-anthropic':`${zai.url}/v1`,deepinfra:`${chat.url}/v1`,openrouter:`${modelsUrl}/api/v1`});
     const keyring=fakeKeyring();
-    const createRuntimeContext=(input:any={})=>composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:input.model??'openai:gpt-5-mini',env:process.env,environmentKeys:input.environmentKeys??'consent',keyring});
+    const createRuntimeContext=async(input:any={})=>h.closeAtEnd(await composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:input.model??'openai:gpt-5-mini',env:process.env,environmentKeys:input.environmentKeys??'consent',keyring}));
     for(const provider of ['zai-anthropic','deepinfra']){
       const statement=`One message with a one-token limit is sent to ${label(provider)} to test the key and may use a small amount of credit.\n`;
       for(const json of [false,true]){
@@ -135,7 +135,7 @@ test('talos provider test exits 11 when the provider refuses the key and 0 when 
   try{
     writeProviderRuntime(h.paths,{openai:`http://127.0.0.1:${(server.address() as any).port}/v1`});
     const keyring=fakeKeyring();
-    const createRuntimeContext=(input:any={})=>composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:input.model??'openai:gpt-5-mini',env:process.env,environmentKeys:input.environmentKeys??'consent',keyring});
+    const createRuntimeContext=async(input:any={})=>h.closeAtEnd(await composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:input.model??'openai:gpt-5-mini',env:process.env,environmentKeys:input.environmentKeys??'consent',keyring}));
     const context:any=await createRuntimeContext();
     context.providerStore.setKey('openai',dummyKey('provider-test'));
     const refused=await cli(h,createRuntimeContext,['provider','test','openai']);

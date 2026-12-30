@@ -85,7 +85,7 @@ test('Q-R4-17: revoking forgets the session grant; any trust asked of the home f
 test('Q-R4-17: `talos project trust` in the home folder saves nothing, files or not, and says why',async()=>{
   const f=await homeWithFiles();const out:string[]=[];
   const {runProjectCommand}=await import('../../src/commands/project-cli.ts');
-  const ctx:any={invocation:{outputFormat:'text'},io:{writeOut:(s:string)=>out.push(s),writeErr(){},stdinIsTTY:false,stdoutIsTTY:false,readStdin:async()=>''},projectRoot:f.home,repoRoot:f.home,paths:{trust:{projects:f.trustRoot}},createRuntimeContext:async()=>{throw new Error('runtime must not start');}};
+  const ctx:any={invocation:{outputFormat:'text'},io:{writeOut:(s:string)=>out.push(s),writeErr(){},stdinIsTTY:true,stdoutIsTTY:true,readStdin:async()=>'',readLine:async()=>'y'},projectRoot:f.home,repoRoot:f.home,paths:{trust:{projects:f.trustRoot}},createRuntimeContext:async()=>{throw new Error('runtime must not start');}};
   assert.equal(await runProjectCommand(ctx,['trust'],{homeDir:f.home}),0);
   assert.match(out.join(''),/every start/u);assert.doesNotMatch(out.join(''),/Trusted project/u);
   assert.deepEqual(await stored(f.trustRoot),[]);

@@ -9,13 +9,8 @@
  * ⛔ `descrizione` (obbligatoria nel catalogo) è il nome del `role="img"`; a schermo la stessa frase sta sotto, nascosta ai lettori di
  *   schermo per non leggerla due volte.
  */
-import { el, lista, numero, svg } from './comune.js';
+import { conUnita, el, lista, numero, svg } from './comune.js';
 
-const conUnita = (y, unita) => {
-  const n = numero(y);
-  if (!unita) return n;
-  return unita === '%' ? `${n}%` : `${n} ${unita}`;
-};
 const classeSerie = (k) => `gu-s${k + 1}`;
 
 function legenda(doc, voci) {

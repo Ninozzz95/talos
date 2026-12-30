@@ -7,6 +7,20 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { TESTI } from '../../src/i18n/testi/index.js';
+import { SPAZI_DI_LAVORO, STRUMENTI } from '../../src/components/nav-item.js';
+import { impostaLingua, linguaCorrenteDiT } from '../../src/components/lingua.js';
+
+/* Revisione della fusione 029, punto 5 (16/12/2026): a Evolution spenta l'etichetta della costante di navigazione resta quella di
+   prima della fusione (fa2075d79), «Officina attrezzi», in inglese e in italiano: la fusione l'aveva legata a una chiave i18n. */
+test('EVV-OFFICINA-01 a Evolution spenta la voce officina dice «Officina attrezzi» in inglese e in italiano, come prima della fusione', prova => {
+  const prima = linguaCorrenteDiT();
+  prova.after(() => impostaLingua(prima));
+  const officina = [...SPAZI_DI_LAVORO, ...STRUMENTI].find(v => v.vaia === 'officina');
+  for (const lingua of ['en', 'it']) {
+    impostaLingua(lingua);
+    assert.equal(officina.etichetta, 'Officina attrezzi', lingua);
+  }
+});
 
 const SEGNAPOSTO = /\{[^{}]*\}/g;
 const it = Object.entries(TESTI.it).filter(([, v]) => typeof v === 'string').map(([k, v]) => [k, v.replace(SEGNAPOSTO, '')]);

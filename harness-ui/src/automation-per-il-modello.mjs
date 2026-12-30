@@ -23,6 +23,17 @@ import { PianificazioneNonValida, fusoValido, soloCampiDelTipo } from './automat
 import { oltreLaChat, percorsoRisolto, scansionaIstruzioni } from './automation-sicurezza.mjs';
 import { confrontaChiavi, leggiParametriElenco, leggiValoreFiltro, paginaDa, testoElenco } from './elenco-paginato.mjs'; // C5: automation_list
 
+import { STATO_DELLA_CARTA } from './kernel/azione-della-carta.mjs';
+
+/* Riga 316 (F2b): ciò che si muove da sé (i giri, i contatori, l'attesa, le date), e di una bozza l'id e la nascita. Un campo nuovo della
+   voce entra di serie nello stato: per un permesso tardivo è il lato sicuro. */
+const SI_MUOVONO_DA_SOLI = new Set(['ultimaEsecuzione', 'prossimaEsecuzione', 'giroInCorso', 'eseguite', 'eseguiteOggi', 'giornoContatore',
+  'inAttesaFinoA', 'modificataAlle', 'spostatoDa', 'impronta']);
+const NATI_CON_LA_BOZZA = new Set(['id', 'creataAlle']);
+/* L'automazione intera com'è adesso, per l'impronta del permesso: la carta ne mostra un riassunto e la chiamata porta solo l'id. */
+const conLoStato = (azione, voce, { bozza = false } = {}) => ({ ...azione, [STATO_DELLA_CARTA]: Object.fromEntries(Object.entries(voce)
+  .filter(([campo, valore]) => valore !== undefined && !SI_MUOVONO_DA_SOLI.has(campo) && !(bozza && NATI_CON_LA_BOZZA.has(campo)))) });
+
 /* un percorso assoluto si risolve; un valore che non lo è (relativo, non stringa) passa com'è e lo rifiuta la validazione */
 const risolvi = (percorso) => percorsoRisolto(percorso) ?? percorso;
 
@@ -70,6 +81,10 @@ function rifiutoDa(errore) {
   if (errore && typeof errore.message === 'string' && typeof errore.code === 'string') return rifiuto(errore.message);
   throw errore;
 }
+
+/** Does a device steer this conversation? The runs then keep its cards (`mano-del-dispositivo.mjs`) and, when the turn is that device's (its
+ *  id), its blocked folders; who does not say it counts as one. */
+function daDispositivo(contestoChatFn) { try { const c = contestoChatFn(); return c.dispositivo || c.guidataDaDispositivo !== false; } catch { return true; } }
 
 /**
  * @param {{ store, scheduler, verificaCartellaFn?: (percorso:string)=>void, clock?: ()=>Date }} servizi
@@ -208,7 +223,7 @@ export function creaOspiteAutomazioni({ store, scheduler, verificaCartellaFn = (
       if (fase === 'anteprima') return { ok: true, carta: false };
       const frasi = [];
       if (prossimo) {
-        const dopo = await store.spostaProssimo(voce.id, prossimo);
+        const dopo = await store.spostaProssimo(voce.id, prossimo, { daDispositivo: daDispositivo(contestoChatFn) });
         await store.segnaCambioDelGiro(voce.id, ['prossimaEsecuzione']);
         frasi.push(`The next run of "${dopo.nome}" moved to ${oraLocale(dopo.prossimaEsecuzione, dopo.fusoOrario)} (${dopo.fusoOrario}).`);
       }
@@ -246,9 +261,9 @@ export function creaOspiteAutomazioni({ store, scheduler, verificaCartellaFn = (
         if (nome === 'automation_create') {
           if (fase === 'anteprima') {
             const bozza = store.anteprimaCrea(await campiDellaBozza(argomenti));
-            return { ok: true, carta: true, azione: { bozza, avvisi: avvisiPer(bozza, { testi: [bozza.istruzioni] }) } };
+            return { ok: true, carta: true, azione: conLoStato({ bozza, avvisi: avvisiPer(bozza, { testi: [bozza.istruzioni] }) }, bozza, { bozza: true }) };
           }
-          const voce = await store.crea({ ...(await campiDellaBozza(argomenti)), origine: { tipo: 'chat', ...(sessionId ? { sessionId } : {}) } });
+          const voce = await store.crea({ ...(await campiDellaBozza(argomenti)), origine: { tipo: 'chat', ...(sessionId ? { sessionId } : {}), daDispositivo: daDispositivo(contestoChatFn) } });
           return { ok: true, id: voce.id, testo: `Automation "${voce.nome}" created (id ${voce.id}). It is on and runs ${descriviPianificazione(voce.pianificazione)}: ${prossimoInParole(voce)}. `
             + 'The person can change or delete it in Automations.' };
         }
@@ -273,10 +288,10 @@ export function creaOspiteAutomazioni({ store, scheduler, verificaCartellaFn = (
             if (prossimo) { diff.prima.prossimaEsecuzione = voce.prossimaEsecuzione; diff.dopo.prossimaEsecuzione = prossimo; }
             const avvisi = avvisiPer({ ...voce, ...diff.dopo }, { campiToccati: new Set(Object.keys(diff.dopo)),
               testi: typeof diff.dopo.istruzioni === 'string' ? [diff.dopo.istruzioni] : [] });
-            return { ok: true, carta: true, azione: { automazione: { id: voce.id, nome: voce.nome, fusoOrario: voce.fusoOrario }, prima: diff.prima, dopo: diff.dopo, avvisi } };
+            return { ok: true, carta: true, azione: conLoStato({ automazione: { id: voce.id, nome: voce.nome, fusoOrario: voce.fusoOrario }, prima: diff.prima, dopo: diff.dopo, avvisi }, voce) };
           }
-          let dopo = Object.keys(campi).length ? await store.modifica(voce.id, campi) : voce;
-          if (prossimo) dopo = await store.spostaProssimo(voce.id, prossimo);
+          let dopo = Object.keys(campi).length ? await store.modifica(voce.id, campi, { daDispositivo: daDispositivo(contestoChatFn) }) : voce;
+          if (prossimo) dopo = await store.spostaProssimo(voce.id, prossimo, { daDispositivo: daDispositivo(contestoChatFn) });
           const cambiati = [...Object.keys(campi), ...(prossimo ? ['next run'] : [])].join(', ');
           return { ok: true, testo: `Automation "${dopo.nome}" updated (${cambiati}). It runs ${descriviPianificazione(dopo.pianificazione)}: ${prossimoInParole(dopo)}.` };
         }
@@ -289,8 +304,8 @@ export function creaOspiteAutomazioni({ store, scheduler, verificaCartellaFn = (
 
         if (nome === 'automation_resume') {
           if (fase === 'anteprima') {
-            return { ok: true, carta: true, azione: { automazione: { id: voce.id, nome: voce.nome, pianificazione: voce.pianificazione, fusoOrario: voce.fusoOrario },
-              avvisi: avvisiPer(voce, { testi: [voce.istruzioni] }) } };
+            return { ok: true, carta: true, azione: conLoStato({ automazione: { id: voce.id, nome: voce.nome, pianificazione: voce.pianificazione, fusoOrario: voce.fusoOrario },
+              avvisi: avvisiPer(voce, { testi: [voce.istruzioni] }) }, voce) };
           }
           const accesa = await store.imposta(voce.id, true);
           return { ok: true, testo: `Automation "${accesa.nome}" is on and runs ${descriviPianificazione(accesa.pianificazione)}: ${prossimoInParole(accesa)}.` };
@@ -299,10 +314,10 @@ export function creaOspiteAutomazioni({ store, scheduler, verificaCartellaFn = (
         if (nome === 'automation_run') {
           const contesto = typeof argomenti.contesto === 'string' && argomenti.contesto.trim() ? argomenti.contesto.trim().slice(0, 4000) : null;
           if (fase === 'anteprima') {
-            return { ok: true, carta: true, azione: { automazione: { id: voce.id, nome: voce.nome, cartella: voce.cartella, modello: voce.modello, permessi: voce.permessi, coordinazione: voce.coordinazione }, ...(contesto ? { contesto } : {}),
-              avvisi: avvisiPer(voce, { testi: [voce.istruzioni, ...(contesto ? [contesto] : [])] }) } };
+            return { ok: true, carta: true, azione: conLoStato({ automazione: { id: voce.id, nome: voce.nome, cartella: voce.cartella, modello: voce.modello, permessi: voce.permessi, coordinazione: voce.coordinazione }, ...(contesto ? { contesto } : {}),
+              avvisi: avvisiPer(voce, { testi: [voce.istruzioni, ...(contesto ? [contesto] : [])] }) }, voce) };
           }
-          const esito = await scheduler.eseguiOra(voce.id, { contesto });
+          const esito = await scheduler.eseguiOra(voce.id, { contesto, avviataDa: daDispositivo(contestoChatFn) });
           if (!esito?.ok) {
             return rifiuto(esito?.code === 'AUTOMATION_RUN_IN_PROGRESS'
               ? `a run of "${voce.nome}" is still going: wait for it, or stop it with automation_control (action "stop").`

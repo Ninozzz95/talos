@@ -100,11 +100,13 @@ test('BC-37/6 — CANCELLO: quando la fonte è «ripiego» si CHIEDE, con le due
     'il nome esce da UNA funzione sola, non da un `||` riscritto qui');
   assert.ok(/identita\.fonte === 'ripiego' \|\| identita\.contratto === null/.test(corpo),
     'si riconcilia quando il nome è un ripiego O quando il permesso non si conosce');
-  assert.ok(/generation !== state\.realSession\.generation \|\| sessionId !== state\.realSession\.id/.test(corpo),
-    'due guardie: mai scrivere il nome di una sessione che non è più quella a schermo');
-  assert.ok(/if \(!riga\) return;/.test(corpo), 'se il server non la conosce si resta al ripiego: non si inventa');
-  assert.ok(/if \(identita\.contratto === null\) applicaImpostazioniSessione\(riga\);/.test(corpo),
-    'e il permesso vero si applica solo se prima non lo sapevamo — non si sovrascrive una scelta già nota');
+  /* 20/12/2026 (0.2.10): the guards live in `app/ripiego-apertura.js`. Not the generation any more: a message already sent changes it, and the
+     default permission stayed on screen. `ripiego-apertura.test.mjs` runs the real functions of the page: another conversation, no row,
+     a choice of the person, a value confirmed by the server, a message already sent. Here only the wire. */
+  assert.ok(/completaDallaRiga\(\{ sessionId, arrivo: giroElenco, prima: \{ nome: identita\.nome, versione: versione\(\) \}, contrattoIgnoto: identita\.contratto === null,/.test(corpo),
+    'la riga passa dalla regola del ripiego, e il permesso vero si applica solo se prima non lo sapevamo');
+  assert.ok(/sessionId: state\.realSession\.id, riga: state\.sessionSelection\.available/.test(corpo), 'la sessione aperta si rilegge quando la riga arriva');
+  assert.equal(corpo.match(/applicaImpostazioniSessione\(riga\)/g)?.length, 1, 'nessuna seconda strada che applichi la riga senza la regola');
 });
 
 test('BC-36/37, AL CONTRARIO — i cancelli RESPINGONO il sorgente com\'era prima della cura', () => {

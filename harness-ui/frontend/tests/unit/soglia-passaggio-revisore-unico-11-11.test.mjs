@@ -32,13 +32,21 @@ test('SG3-FR-01 (punto 2): da un milione in su «1M», mai «1000k» né «1,000
 
 test('SG3-FR-02 (punto 4, rifatta con la riga 31 l\'11/12/2026): la finestra di lavoro scelta (`explicit-cap` + `working-window`) dice il suo numero e quello vero', () => {
   /* session-registry.mjs::sogliePerVoce: una scelta che decide la soglia si dice `explicit-cap` per il telefono di oggi, `working-window` per il PC */
-  const politica = { triggerTokens: 300_000, warningTokens: 240_000, windowTokens: 1_000_000, source: 'explicit-cap', windowSource: 'working-window', workingWindowTokens: 400_000, modelId: 'acme/grande' };
+  const politica = { triggerTokens: 300_000, warningTokens: 240_000, windowTokens: 1_000_000, source: 'explicit-cap', windowSource: 'working-window', workingWindowTokens: 400_000, workingWindowChosen: true, modelId: 'acme/grande' };
   const limite = limiteCheAgisce({ politica });
   assert.equal(limite.lavoro, 400_000);
   assert.equal(limite.modello, 'acme/grande');
   assert.deepEqual(percheDelLimite(limite), { chiave: 'processi.inspector.limitWhyWorking', soglia: 300_000, finestra: 1_000_000, lavoro: 400_000 });
   assert.match(TESTI.en['processi.inspector.limitWhyWorking'], /^You chose a working window of \{lavoro\}/u);
   assert.match(TESTI.it['processi.inspector.limitWhyWorking'], /^Hai scelto una finestra di lavoro di \{lavoro\}/u);
+  // 0.2.10: la finestra di lavoro messa da TALOS (`workingWindowChosen` assente, o di un server più vecchio) non dice «hai scelto»
+  for (const workingWindowChosen of [undefined, false, 'true', 1]) {
+    assert.deepEqual(percheDelLimite(limiteCheAgisce({ politica: { ...politica, workingWindowChosen } })),
+      { chiave: 'processi.inspector.limitWhyWorkingAuto', soglia: 300_000, finestra: 1_000_000, lavoro: 400_000 });
+  }
+  assert.match(TESTI.en['processi.inspector.limitWhyWorkingAuto'], /^For this model TALOS uses a working window of \{lavoro\}/u);
+  assert.match(TESTI.it['processi.inspector.limitWhyWorkingAuto'], /^Per questo modello TALOS usa una finestra di lavoro di \{lavoro\}/u);
+  for (const l of ['en', 'it']) assert.doesNotMatch(TESTI[l]['processi.inspector.limitWhyWorkingAuto'], /you chose|hai scelto/iu);
   // al contrario: un tetto scritto apposta (senza la finestra di lavoro) resta il suo perché
   assert.equal(percheDelLimite(limiteCheAgisce({ politica: { ...politica, windowSource: 'explicit-cap', workingWindowTokens: undefined, triggerTokens: 150_000 } })).chiave, 'processi.inspector.limitWhyCap');
   // un numero che non è un intero sicuro non diventa una finestra di lavoro

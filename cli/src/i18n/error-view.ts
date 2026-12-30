@@ -56,10 +56,13 @@ function facts(error:unknown):Facts{
 
 /** The code once: a message that repeats its own code as a `CODE:` prefix loses it (s02 D-06 printed it twice). */
 function withoutCodePrefix(raw:string,code:string){return raw.startsWith(code)?raw.slice(code.length).replace(/^\s*:\s*/u,'').trim():raw.trim();}
+/* the names a connector's row is written with, quoted inside an English sentence: they are the file's own words, not Italian prose
+   (22/12/2026: `"docs" is missing "comando"` was dropped, and the person was left with no name to look for) */
+const FILE_FIELDS=/"(?:comando|argomenti|trasporto)"/gu;
 function englishDetail(raw:string|null,code:string,what:string):string|null{
   if(!raw)return null;
   const rest=withoutCodePrefix(raw,code);
-  return rest&&rest!==code&&rest!==what&&!looksItalian(rest)?rest:null;
+  return rest&&rest!==code&&rest!==what&&!looksItalian(rest.replace(FILE_FIELDS,' '))?rest:null;
 }
 
 const ENGLISH_CLASSES:ReadonlySet<string>=new Set(Object.values(KERNEL_CLASSES));

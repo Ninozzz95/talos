@@ -289,6 +289,21 @@ test('G5-c «Apri» that closes the dialog is an effect proven by the windows: �
   assert.deepEqual(segniDellEffetto({ davanti: 802, finestre: new Set([801, 802]) }, { davanti: 801, finestre: new Set([801]) }), ['finestra-davanti', 'finestra-chiusa']);
 });
 
+test('G5-c a press whose only effect is one digit (as small as a caret) is an effect read from the elements: never «no effect», never blocked', async () => {
+  let conto = 0;
+  const a = conCatture(scena({ finestre: [DESKTOP, CHAT], lancia: nuovoNotepad(), alInput: (nome, argomenti, s, f) => {
+    apriDialogo()(nome, argomenti, s, f);
+    if (nome === 'click' && argomenti.element_token === 'apri') conto += 1;
+    const d = s.finestre.find((x) => x.title === 'Apri');
+    if (d && !d.conConto) { const veri = d.elementi; d.conConto = true;
+      d.elementi = () => [...veri(), { element_index: 4, element_token: 'conto', role: 'Text', label: `Contatore: ${conto}`, frame: { x: 110, y: 240, w: 80, h: 20 }, screenshot_frame: { x: 100, y: 240, w: 80, h: 20 } }]; }
+  } }));
+  const g = await compito(a, { testo: 'apri Blocco note e apri il file C:\\T\\x.txt', risposte: [modelloCheApre(4)] });
+  assert.equal(conto, 4, JSON.stringify(g.esiti));
+  assert.deepEqual(esitiDi(g, 'premi').map((e) => e.motivo), Array(4).fill('stato-cambiato'), JSON.stringify(g.esiti));
+  assert.ok(!g.prompt.some((p) => p.includes('had no effect')), 'the model is never told that a press that worked did nothing');
+});
+
 // ---------------- (d) cleaning up at the end: only TALOS's tab, title checked just before ----------------
 const NOTE_PERSONA = w(777, 55, 'Notepad.exe', 'appunti.txt - Blocco note', 45);
 // Notepad of Windows 11: Ctrl+N gives the blank tab, Ctrl+W closes the selected tab (the restored tab of the person comes back in front)

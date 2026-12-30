@@ -56,10 +56,10 @@ function creaScheda(documento) {
   return { scheda, gruppo, titolo: q('.settings-group__title'), descrizione: q('[data-dove-serie-descrizione]'), stato: q('[data-dove-serie-stato]') };
 }
 
-export function montaDoveGiranoDiSerie({ documento = globalThis.document, fetchFn = globalThis.fetch?.bind(globalThis) } = {}) {
+export function montaDoveGiranoDiSerie({ documento = globalThis.document, fetchFn = globalThis.fetch?.bind(globalThis), Osservatore = globalThis.IntersectionObserver } = {}) {
   if (!documento || typeof fetchFn !== 'function') return null;
   /* `stato`: null = non ancora letto; { doveDiSerie } = la risposta del server; 'non-disponibile' = la rotta risponde con un errore. */
-  let stato = null; let errore = null; let scheda = null; let salvando = false; let wsl = null;
+  let stato = null; let errore = null; let scheda = null; let salvando = false; let wsl = null; let occhio = null;
 
   async function chiama(url, metodo = 'GET', corpo) {
     const risposta = await fetchFn(url, { method: metodo, credentials: 'same-origin',
@@ -88,6 +88,7 @@ export function montaDoveGiranoDiSerie({ documento = globalThis.document, fetchF
       const sorella = pannello.querySelector('[data-settings-card="tools-policy"]');
       const azioni = pannello.querySelector(':scope > .talos-settings__actions');
       if (sorella) sorella.after(scheda.scheda); else if (azioni) azioni.before(scheda.scheda); else pannello.append(scheda.scheda);
+      guarda(scheda.scheda);
     }
     /* fase 8, forma §5 (Frontend 01/11): il titolo dice il suo ambito. Chiave sua: `modello.permissions.whereCommandsRun` resta al velo
        dei permessi della sessione («vale per questa sessione»), che non cambia */
@@ -138,11 +139,31 @@ export function montaDoveGiranoDiSerie({ documento = globalThis.document, fetchF
     void salva(bottoni[n].dataset.doveSerie || null);
   }
 
-  async function leggi() {
-    const [comandi, fatti] = await Promise.allSettled([chiama(URL_IMPOSTAZIONI).then(valida), chiama(URL_WSL)]);
-    stato = comandi.status === 'fulfilled' ? comandi.value : 'non-disponibile';
-    wsl = fatti.status === 'fulfilled' ? fatti.value : null; // senza i fatti di WSL restano le frasi di sempre, che sono vere
+  async function leggiScelta() {
+    try { stato = valida(await chiama(URL_IMPOSTAZIONI)); } catch { stato = 'non-disponibile'; }
     errore = null; disegna();
+  }
+  /* ⛔ Chiedere i fatti di WSL ACCENDE la macchina Linux (circa 1 GB di memoria): mai all'avvio della pagina, solo quando la carta si
+     vede. Prima ogni apertura di TALOS la accendeva per una carta che nessuno guardava (27/12/2026). */
+  let domandaWsl = null; // una sola domanda per volta: il clic sulla voce e la carta che entra in vista arrivano insieme
+  function leggiWsl() {
+    return (domandaWsl ??= chiama(URL_WSL).catch(() => null).then((fatti) => { // senza i fatti restano le frasi di sempre, che sono vere
+      wsl = fatti; domandaWsl = null; disegna();
+    }));
+  }
+  async function leggi() { await Promise.all([leggiScelta(), leggiWsl()]); }
+
+  /* La scheda può aprirsi senza un clic sulla sua voce (l'ultima sezione aperta, la ricerca, un comando): la prima volta che la carta
+     entra in vista si leggono i fatti di WSL. Dopo, li rilegge il clic sulla voce. */
+  function guarda(carta) {
+    if (typeof Osservatore !== 'function') return;
+    occhio?.disconnect();
+    occhio = new Osservatore((voci) => {
+      if (!voci.some((v) => v.isIntersecting)) return;
+      occhio.disconnect(); occhio = null;
+      if (wsl === null) void leggiWsl();
+    });
+    occhio.observe(carta);
   }
 
   async function salva(voluto) {
@@ -158,6 +179,6 @@ export function montaDoveGiranoDiSerie({ documento = globalThis.document, fetchF
   const suClic = (evento) => { if (evento.target?.closest?.('[data-settings-tab="tools"]')) void leggi(); };
   documento.addEventListener('click', suClic);
   documento.documentElement.addEventListener(EVENTO_LINGUA, disegna);
-  void leggi();
-  return { leggi, disegna, distruggi() { documento.removeEventListener('click', suClic); documento.documentElement.removeEventListener(EVENTO_LINGUA, disegna); } };
+  void leggiScelta();
+  return { leggi, disegna, distruggi() { occhio?.disconnect(); documento.removeEventListener('click', suClic); documento.documentElement.removeEventListener(EVENTO_LINGUA, disegna); } };
 }

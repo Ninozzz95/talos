@@ -64,6 +64,14 @@ export function costoInProporzione(scelte, soglia) {
   return { freddo: tondo(c.freddo), caldo: Number.isFinite(c.caldo) ? tondo(c.caldo) : null, valuta: c.valuta ?? 'USD' };
 }
 
+/** «Automatica · tutta la finestra (1M)», o «Automatica · 400k su 1M» dove il server la riduce (0.2.10, `finestraAutomaticaPer`). PURA. */
+function nomeAutomatica(token, finestra) {
+  if (!kiloToken(token)) return t('varie.workingWindow.card.auto');
+  return Number.isSafeInteger(finestra) && token < finestra
+    ? t('varie.workingWindow.card.autoPart', { n: kiloToken(token), finestra: kiloToken(finestra) })
+    : t('varie.workingWindow.card.autoWith', { n: kiloToken(token) });
+}
+
 /**
  * Le voci del menu della carta, nell'ordine del server (Automatica, poi 200k/400k/600k/900k sotto la finestra vera, poi la finestra vera
  * se sta sotto 900k): `[{ valore, testo }]`. Una scelta libera salvata da Avanzate che non è nell'elenco si aggiunge in coda. PURA.
@@ -73,7 +81,7 @@ export function vociDelMenu(blocco, modello = '') {
   const contesto = { prezzi: blocco.prezzi, modello };
   const testo = (voce, costo) => {
     const nome = voce.valore === 'auto'
-      ? (kiloToken(voce.token) ? t('varie.workingWindow.card.autoWith', { n: kiloToken(voce.token) }) : t('varie.workingWindow.card.auto'))
+      ? nomeAutomatica(voce.token, blocco.finestra)
       : kiloToken(voce.token ?? voce.valore);
     return costo ? `${nome} · ${costo}` : nome;
   };

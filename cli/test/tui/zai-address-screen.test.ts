@@ -11,7 +11,7 @@ import {dummyKey,flat,fakeKeyring,hermetic,KEYS,mountTui,REPO_ROOT,writeProvider
 async function compose(h:Hermetic){
   const {composeTalosRuntime}=await import('../../src/runtime/talos-composition.ts');
   writeProviderRuntime(h.paths,{});
-  const context:any=await composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:'openai:gpt-5-mini',env:{...process.env,ZAI_API_KEY:undefined},environmentKeys:'consent',keyring:fakeKeyring()} as any);
+  const context:any=h.closeAtEnd(await composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:'openai:gpt-5-mini',env:{...process.env,ZAI_API_KEY:undefined},environmentKeys:'consent',keyring:fakeKeyring()} as any));
   return context;
 }
 async function openZai(tui:any){

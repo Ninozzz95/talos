@@ -21,7 +21,7 @@ import { rimuoviCartellaDiProvaAttesa } from './aiuto/rimuovi-cartella-di-prova.
  */
 function gitContato({ ritardoAddMs = 0 } = {}) {
   const chiamate = [];
-  const esegui = ({ store, progetto, argomenti, indice, cwd }) => new Promise((esci) => {
+  const esegui = ({ store, progetto, argomenti, indice, cwd, ingresso }) => new Promise((esci) => {
     chiamate.push(argomenti[0]);
     const init = argomenti[0] === 'init';
     const env = {
@@ -33,7 +33,7 @@ function gitContato({ ritardoAddMs = 0 } = {}) {
     };
     const parti = () => execFile('git', ['-c', 'core.autocrlf=false', '-c', 'core.quotepath=false', ...argomenti], { cwd, env, encoding: 'buffer', windowsHide: true }, (e, stdout, stderr) => {
       esci({ codice: e ? (typeof e.code === 'number' ? e.code : -1) : 0, stdout: Buffer.from(stdout ?? ''), stderr: String(stderr ?? ''), assente: e?.code === 'ENOENT' });
-    });
+    }).stdin.end(ingresso);
     if (argomenti[0] === 'add' && ritardoAddMs > 0) setTimeout(parti, ritardoAddMs); else parti();
   });
   return { esegui, chiamate };

@@ -12,7 +12,8 @@
  *   · la riga della NOTIFICA `impostazioni` (in `notifiche.js`) — i nomi da qui;
  *   · il suggerimento di `/settings` (decisione 7: il valore sbagliato si dice NELL'ELENCO) — il catalogo `GET …/catalog`.
  *
- * ⛔ Mai una chiave grezza a schermo: un nome che il catalogo (o la carta) non dà ⇒ la riga non si scrive. I valori si dicono con la
+ * ⛔ Mai una chiave grezza a schermo: un nome che il catalogo (o la carta) non dà ⇒ «Un'altra impostazione che non so descrivere», senza
+ *   valori: la persona conta tutti i cambi che approva (22/12/2026, come il telefono). I valori si dicono con la
  *   parola che la finestra ha già (le opzioni delle Impostazioni, il selettore dei modelli, i permessi); un valore che non ha parola
  *   resta com'è (il modello l'ha scritto così: un id di modello, una cifra), mai un nome di chiave.
  * ⛔ Il DOM si costruisce a mano e il testo va sempre in `textContent`: nomi e valori arrivano dal server e, la ragione, dal modello.
@@ -25,6 +26,7 @@
  */
 import { t, tn, linguaCorrenteDiT } from './lingua.js';
 import { etichettaPermesso, nomeModelloUmano } from './chat-foot.js';
+import { nomeFornitore } from './fonti-modelli.js';
 import { formattaPrezzo } from './selettore-modelli.js';
 import { nomeDellaLinguaDaMostrare } from './lingue-delle-risposte.js';
 import { creaNotaSistema } from './conversazione.js';
@@ -82,9 +84,11 @@ const CHIAVE_DEL_VALORE = Object.freeze({
   'conversation.reasoningEffort': (v) => (v === 'default' ? 'modello.permissions.automatic' : `app.modelPicker.effort.${v === 'none' ? 'off' : v}`),
   'conversation.commandShell': DOVE,
   'tools.defaultCommandShell': DOVE,
+  'chat.messageDuringRun': (v) => ({ stepEnd: 'impostazioni.messageDuringRun.subito', workEnd: 'impostazioni.messageDuringRun.fine' }[v] ?? null),
   'tools.webSearchSource': (v) => ({ custom: 'modello.settings.customEndpoint', off: 'sezioni.searchSource.noSearch' }[v] ?? null),
   /* la carta del motore è un interruttore («Usalo per le conversazioni nuove»): acceso = sì */
   'context.engine': (v) => ({ engine: 'app.settings.facts.yes', legacy: 'app.settings.facts.no' }[v] ?? null),
+  'conversation.folderTrust': (v) => (v === 'trusted' ? 'appSettings.value.trusted' : v === 'notTrusted' ? 'appSettings.value.notTrusted' : null),
 });
 /* i nomi propri delle fonti della ricerca, come le scelte della carta (`fonte-ricerca.js`) */
 const NOMI_PROPRI = Object.freeze({ 'tools.webSearchSource': Object.freeze({ duckduckgo: 'DuckDuckGo', tavily: 'Tavily', brave: 'Brave Search', searxng: 'SearXNG' }) });
@@ -113,6 +117,24 @@ export function valoreInParole(chiave, valore, nome = null) {
   if (chiaveTesto) { const parola = t(chiaveTesto); if (parola !== chiaveTesto) return parola; }
   if (valore === null || valore === undefined) return t('appSettings.value.none');
   return String(valore);
+}
+
+/** Il fornitore che l'id di un modello porta davanti (`openai:x`; `openai/x` è di OpenRouter); '' se non c'è o se il nome lo dice già. */
+function fonteDelModello(valore) {
+  if (typeof valore !== 'string' || valore === 'conversazione') return { fonte: '', resto: '' };
+  const prefisso = /^([a-z][a-z0-9-]*):(?=.)/u.exec(valore)?.[1];
+  if (prefisso === 'esterno') return { fonte: '', resto: valore }; // «Agente sul PC» è già il nome della via
+  return prefisso ? { fonte: prefisso, resto: valore.slice(prefisso.length + 1) } : { fonte: valore.includes('/') ? 'openrouter' : '', resto: valore };
+}
+/** «prima → dopo» a parole. Un modello dice anche il fornitore quando cambia o quando i due nomi sono uguali («X → X» non direbbe niente). */
+function primaDopoInParole(c) {
+  const [prima, dopo] = [c.prima, c.dopo].map((v) => ({ nome: valoreInParole(c.chiave, v, c.nome), ...fonteDelModello(v) }));
+  const stessa = prima.fonte === dopo.fonte;
+  const lato = ({ nome, fonte, resto }) => {
+    if (!VOCI_MODELLO.has(c.chiave) || !fonte || (stessa && prima.nome !== dopo.nome)) return nome;
+    return `${fonte === 'chatgpt' ? t('chat.chatgptPlan.pill') : nomeFornitore(fonte) ?? fonte} · ${stessa && fonte !== 'local' ? resto : nome}`;
+  };
+  return `${lato(prima)} → ${lato(dopo)}`;
 }
 
 /** «$in» e «$out» al milione, nella forma del selettore dei modelli (`formattaPrezzo`); `null` senza i due numeri. */
@@ -144,8 +166,6 @@ export function frasiDiSicurezza(cambi) {
   }
   return frasi.map((k) => t(k));
 }
-/** La carta esce anche in Accesso pieno per i gruppi sicurezza e aggiornamenti (`GRUPPI_CARTA_SEMPRE`, kernel/impostazioni-app.mjs). */
-export const cartaAncheInAccessoPieno = (cambi) => cambiDi(cambi).some((c) => c.gruppo === 'sicurezza' || c.gruppo === 'aggiornamenti');
 
 function nodoPrezzo(doc, p) {
   const s = el(doc, 'span', 'talos-impostazione__prezzo');
@@ -155,32 +175,34 @@ function nodoPrezzo(doc, p) {
 
 /**
  * Le righe dei cambi, `talos-kv` come la carta dei fornitori: il nome e, sotto, dove vale; «prima → dopo». Sotto un modello che cambia, la
- * riga del prezzo (variante A, decisione 4: riga sua; solo coi due prezzi: un modello locale non ne ha). Sotto lo sforzo, la riga senza
- * numeri (decisione 3). Un cambio senza nome non si scrive.
+ * riga del prezzo (variante A, decisione 4: riga sua), dove un prezzo che non si sa è «sconosciuto»; senza un modello prima, solo il
+ * prezzo nuovo. Sotto lo sforzo, la riga senza numeri (decisione 3). Un cambio senza nome si dice con la frase neutra, senza valori.
  */
 export function righeDeiCambi(doc, cambi) {
   const fuori = [];
-  for (const c of cambiDi(cambi)) {
-    const nome = nomeImpostazione(c.chiave, c.nome);
-    if (!nome) continue;
+  for (const c of Array.isArray(cambi) ? cambi : []) {
+    const nome = nomeImpostazione(c?.chiave, c?.nome);
     const riga = el(doc, 'div', 'talos-kv');
-    riga.dataset.cambio = c.chiave;
+    riga.dataset.cambio = nome ? c.chiave : '';
     const k = el(doc, 'span', 'talos-kv__k');
-    k.append(el(doc, 'span', 'talos-impostazione__nome', nome));
+    k.append(el(doc, 'span', 'talos-impostazione__nome', nome || t('appSettings.card.cannotDescribe')));
+    if (!nome) { riga.append(k); fuori.push(riga); continue; }
     const ambito = parolaAmbito(c.ambito);
     if (ambito) k.append(el(doc, 'small', 'talos-impostazione__ambito', ambito));
-    riga.append(k, el(doc, 'span', 'talos-kv__v', `${valoreInParole(c.chiave, c.prima, c.nome)} → ${valoreInParole(c.chiave, c.dopo, c.nome)}`));
+    riga.append(k, el(doc, 'span', 'talos-kv__v', primaDopoInParole(c)));
     fuori.push(riga);
-    const pp = prezzoInParole(c.prezzo?.prima);
-    const pd = prezzoInParole(c.prezzo?.dopo);
-    if (pp && pd) {
+    if (c.prezzo && typeof c.prezzo === 'object' && (c.dopo ?? null) !== null) {
+      const pp = prezzoInParole(c.prezzo.prima);
+      const pd = prezzoInParole(c.prezzo.dopo);
+      const nodo = (p) => (p ? nodoPrezzo(doc, p) : doc.createTextNode(t('appSettings.price.unknown')));
       const r = el(doc, 'div', 'talos-kv talos-impostazione__nota');
       r.dataset.prezzo = c.chiave;
       const pk = el(doc, 'span', 'talos-kv__k', t('appSettings.price.row'));
       pk.title = t('modello.modelPicker.priceTitle');
       const pv = el(doc, 'span', 'talos-kv__v');
       const [prima, mezzo, dopo] = t('appSettings.price.change', { before: '\u0001', after: '\u0002' }).split(/[\u0001\u0002]/u);
-      pv.append(doc.createTextNode(prima ?? ''), nodoPrezzo(doc, pp), doc.createTextNode(mezzo ?? ''), nodoPrezzo(doc, pd), doc.createTextNode(dopo ?? ''));
+      if ((c.prima ?? null) === null || (!pp && !pd)) pv.append(nodo(pd));
+      else pv.append(doc.createTextNode(prima ?? ''), nodo(pp), doc.createTextNode(mezzo ?? ''), nodo(pd), doc.createTextNode(dopo ?? ''));
       r.append(pk, pv);
       fuori.push(r);
     }
@@ -242,7 +264,7 @@ export function testiCartaImpostazioni(azione) {
     bersaglio: '',
     perche: ragione,
     motivo: '',
-    nota: cartaAncheInAccessoPieno(azione?.cambi) ? t('appSettings.card.alsoInFullAccess') : '',
+    nota: '', // owner 20/12/2026: in Accesso pieno le impostazioni non chiedono più
   };
 }
 
@@ -388,9 +410,9 @@ const quantiCambiati = (n) => tn('appSettings.row.changedOne', 'appSettings.row.
 const quantiAnnullati = (n) => tn('appSettings.row.undoneOne', 'appSettings.row.undoneMany', n);
 const rigaDiTesto = (c) => {
   const nome = nomeImpostazione(c.chiave);
-  if (!nome) return null;
+  if (!nome) return t('appSettings.card.cannotDescribe');
   const ambito = parolaAmbito(c.ambito);
-  return `${nome}: ${valoreInParole(c.chiave, c.prima)} → ${valoreInParole(c.chiave, c.dopo)}${ambito ? ` (${ambito})` : ''}`;
+  return `${nome}: ${primaDopoInParole(c)}${ambito ? ` (${ambito})` : ''}`;
 };
 
 /**
@@ -695,7 +717,7 @@ export function creaNotaImpostazioniDellaPersona(doc, { cambi } = {}, { onAnnull
     const nome = nomeImpostazione(c.chiave);
     const ambito = parolaAmbito(c.ambito);
     const trattenuto = rigaDelTrattenuto(c);
-    return nome ? [`${nome}: ${valoreInParole(c.chiave, c.prima)} → ${valoreInParole(c.chiave, c.dopo)}${ambito ? ` · ${ambito}` : ''}`, ...(trattenuto ? [trattenuto] : [])] : [];
+    return nome ? [`${nome}: ${primaDopoInParole(c)}${ambito ? ` · ${ambito}` : ''}`, ...(trattenuto ? [trattenuto] : [])] : [];
   }).filter(Boolean);
   if (!righe.length) return null;
   const n = cambiDi(cambi).length;

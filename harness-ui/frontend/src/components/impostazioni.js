@@ -79,9 +79,65 @@ export function creaSettingRow(field, value, { controllo, output, prefisso = 'se
   rowListeners.set(input, () => { input.removeEventListener('input', changed); input.removeEventListener('change', changed); });
   update(); controls.append(reset); row.append(info, controls); return row;
 }
+// L'estensione segue la disponibilità fornita dal PC. Le undici sezioni
+// statiche e le chiavi del catalogo per il modello restano immutate.
+const estensioni = new WeakMap()
+export function registraSezioneCreazioni(screen, opzioni) {
+  if (!screen) return
+  const view = views.get(screen)
+  if (!opzioni) {
+    estensioni.delete(screen)
+    delete screen.dataset.creazioniDisponibili
+    view?.estensioneCreazioni()
+    return
+  }
+  estensioni.set(screen, opzioni)
+  screen.dataset.creazioniDisponibili = 'true'
+  if (!view) return
+  const tab = node('button','talos-nav-item settings-nav__item')
+  tab.id = 'setting-tab-creazioni'
+  tab.dataset.settingsTab = 'creazioni'
+  tab.type = 'button'
+  tab.tabIndex = -1
+  tab.setAttribute('role','tab')
+  tab.setAttribute('aria-selected','false')
+  const titolo = t('evoluzione.manage.title')
+  tab.append(opzioni.icona(),node('span','talos-nav-item__label',titolo))
+  const option = node('option','',titolo)
+  option.value = 'creazioni'
+  const panel = node('section','evo-sezione')
+  panel.hidden = true
+  panel.id = 'setting-panel-creazioni'
+  tab.setAttribute('aria-controls',panel.id)
+  panel.setAttribute('aria-label',titolo)
+  const risultato = node('button','talos-button talos-button--secondary',titolo)
+  risultato.type = 'button'
+  risultato.hidden = true
+  risultato.onclick = () => tab.click()
+  let ui
+  const chiudi = () => {
+    ui?.smontaImpostazioni()
+    ui = null
+    risultato.remove()
+  }
+  view.estensioneCreazioni({tab,option,panel,chiudi,
+    apri() {
+      risultato.remove()
+      ui ??= opzioni.crea(panel)
+      void ui.aggiornaImpostazioni()
+    },
+    cerca(testo) {
+      const chiavi = [titolo,...opzioni.parole()].join(' ').toLocaleLowerCase()
+      const trova = testo.trim().toLocaleLowerCase().split(/\s+/u)
+      risultato.hidden = !testo.trim() || !trova.every(parola=>chiavi.includes(parola))
+      if (risultato.hidden) risultato.remove()
+      else screen.querySelector('.settings-search')?.after(risultato)
+    },
+  })
+}
 export function mostraSezioneImpostazioni(screen, section) {
   if (!screen) return;
-  const selected = SEZIONI_IMPOSTAZIONI.some(item => item.id === section) ? section : 'appearance';
+  const selected = (section === 'creazioni' && estensioni.has(screen)) || SEZIONI_IMPOSTAZIONI.some(item => item.id === section) ? section : 'appearance';
   // A repeated render/restoration of the same section must not erase a query typed meanwhile.
   // Explicit tabs/results already clear the query in SettingsView.choose(). A new section still clears it.
   const preserveSearch = screen.dataset.settingsSection === selected;
@@ -116,6 +172,7 @@ export function montaImpostazioni(screen, values, { recupera, cambiaSezione, def
     },
   });
   views.set(screen, view);
+  if (estensioni.has(screen)) registraSezioneCreazioni(screen, estensioni.get(screen));
   localizeSettingsCopy(screen, linguaCorrenteDiT());
 }
 /** Retranslate in place; never replace a field containing unsaved text. */
@@ -126,6 +183,11 @@ export function ritraduciImpostazioni(screen) {
   for (const option of screen.querySelectorAll('.talos-setting select option[data-testo-it]')) { option.textContent = t(option.dataset.testoIt); count++; }
   for (const reset of screen.querySelectorAll('[data-reset-label]')) {
     const name = (linguaCorrenteDiT() === 'en' ? 'Reset: ' : 'Ripristina: ') + t(reset.dataset.resetLabel); reset.setAttribute('aria-label', name); reset.title = name;
+  }
+  if (estensioni.has(screen)) {
+    const attiva = screen.dataset.settingsSection === 'creazioni';
+    registraSezioneCreazioni(screen, estensioni.get(screen));
+    if (attiva) mostraSezioneImpostazioni(screen, 'creazioni');
   }
   views.get(screen)?.refresh(); localizeSettingsCopy(screen, linguaCorrenteDiT()); return count;
 }

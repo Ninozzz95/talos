@@ -91,23 +91,28 @@ export function righeAmbienteR4(contesto: Record<string, unknown> | null, lingua
     ]
 }
 
-export interface LimiteR4 { soglia: number; finestra: number | null; fonte: string; finestraIgnota?: true; scritta?: true; sopraIlCatalogo?: number; lavoro?: number }
+/** `lavoro`: la finestra di lavoro che decide la soglia; `lavoroScelto` solo se il nucleo dice che l'ha scelta la persona (0.2.10). */
+export interface LimiteR4 { soglia: number; finestra: number | null; fonte: string; finestraIgnota?: true; scritta?: true; sopraIlCatalogo?: number; lavoro?: number; lavoroScelto?: true }
 
 /** Il limite su cui la conversazione si compatta davvero: il motore del contesto, o la politica di r4 (`/:id/compaction-policy`). */
 export function limiteCheAgisceR4({ budget = null, politica = null }: { budget?: any; politica?: any } = {}): LimiteR4 | null {
     /* Riga 85, seguito: da dove viene la finestra, come `limiteCheAgisce` in `contesto-scheda.js` del PC 0.2.9 (la memoria scritta dalla
        persona, `windowWritten`; sopra quella letta, `windowWrittenAboveCatalog` col numero del catalogo; la finestra di lavoro,
        `working-window` coi suoi `workingWindowTokens`). Il tetto del motore non c'è più: nessun server lo manda. */
-    const fonte: Pick<LimiteR4, 'finestraIgnota' | 'scritta' | 'sopraIlCatalogo' | 'lavoro'> = {}
+    const fonte: Pick<LimiteR4, 'finestraIgnota' | 'scritta' | 'sopraIlCatalogo' | 'lavoro' | 'lavoroScelto'> = {}
     if (politica?.windowUnknown === true) fonte.finestraIgnota = true // la memoria del modello non è nota: misura prudente (:22)
     if (Number.isSafeInteger(politica?.windowWrittenAboveCatalog) && politica.windowWrittenAboveCatalog > 0) fonte.sopraIlCatalogo = politica.windowWrittenAboveCatalog
     if (politica?.windowWritten === true) fonte.scritta = true
-    if (politica?.windowSource === 'working-window' && Number.isSafeInteger(politica.workingWindowTokens) && politica.workingWindowTokens > 0) fonte.lavoro = politica.workingWindowTokens
+    if (politica?.windowSource === 'working-window' && Number.isSafeInteger(politica.workingWindowTokens) && politica.workingWindowTokens > 0) {
+        fonte.lavoro = politica.workingWindowTokens
+        if (politica.workingWindowChosen === true) fonte.lavoroScelto = true // 0.2.10: lo dice il nucleo; senza, non si afferma una scelta
+    }
     if (budget && Number.isSafeInteger(budget.triggerTokens) && budget.triggerTokens > 0) {
         return { soglia: budget.triggerTokens, finestra: Number.isSafeInteger(budget.windowTokens) ? budget.windowTokens : null, fonte: 'motore', ...fonte }
     }
     if (politica && Number.isSafeInteger(politica.triggerTokens) && politica.triggerTokens > 0
         && ['route-minimum', 'explicit-cap', 'fallback'].includes(politica.source)) {
+        /* `source` resta `explicit-cap` per i telefoni fino alla 0.1.53; chi decide davvero lo dice `windowSource`, come sul PC (`contesto-scheda.js`) */
         return { soglia: politica.triggerTokens, finestra: Number.isSafeInteger(politica.windowTokens) ? politica.windowTokens : null, fonte: politica.source, ...fonte }
     }
     return null
@@ -117,7 +122,7 @@ export function percheDelLimiteR4(limite: LimiteR4 | null): { chiave: string; so
     if (!limite) return null
     /* `percheDelLimite` del PC 0.2.9, nello stesso ordine: la finestra di lavoro dice il suo perché prima del catalogo, del motore e del tetto */
     if (limite.finestraIgnota === true && limite.fonte !== 'explicit-cap') return { chiave: 'processi.inspector.limitWhyPrudent', soglia: limite.soglia, finestra: limite.finestra }
-    if (Number.isSafeInteger(limite.lavoro)) return { chiave: 'processi.inspector.limitWhyWorking', soglia: limite.soglia, finestra: limite.finestra, lavoro: limite.lavoro }
+    if (Number.isSafeInteger(limite.lavoro)) return { chiave: `processi.inspector.${limite.lavoroScelto === true ? 'limitWhyWorking' : 'limitWhyWorkingAuto'}`, soglia: limite.soglia, finestra: limite.finestra, lavoro: limite.lavoro }
     if (Number.isSafeInteger(limite.sopraIlCatalogo) && limite.fonte !== 'explicit-cap') return { chiave: 'processi.inspector.limitWhyWrittenAbove', soglia: limite.soglia, finestra: limite.finestra, catalogo: limite.sopraIlCatalogo }
     if (limite.fonte === 'motore') return { chiave: 'processi.inspector.limitWhyEngine', soglia: limite.soglia, finestra: limite.finestra }
     if (limite.scritta === true && limite.fonte === 'route-minimum') return { chiave: 'processi.inspector.limitWhyWritten', soglia: limite.soglia, finestra: limite.finestra }

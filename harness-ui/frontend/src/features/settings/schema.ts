@@ -136,8 +136,23 @@ export function normalizeSearch(value: unknown): string {
  *   lingua del campo: «inglese» trova la Lingua dei menu, «french» la Lingua delle risposte.
  */
 const LINGUE_DEI_CAMPI: Readonly<Record<string, readonly string[]>> = { uiLanguageSelect: ['it', 'en'], replyLanguageSelect: LINGUE_DELLE_RISPOSTE as readonly string[] };
-const nomeDellaLingua = (codice: string, lingua: string): string => { try { return new Intl.DisplayNames([lingua], { type: 'language' }).of(codice) ?? ''; } catch { return ''; } };
-const nomiDelleLingue = (id: string): string[] => (LINGUE_DEI_CAMPI[id] ?? []).flatMap((codice) => [nomeDellaLingua(codice, 'it'), nomeDellaLingua(codice, 'en')]);
+// Solo i nomi dei codici fissi sono indipendenti dalla lingua corrente e dai dizionari caricati a richiesta.
+function nomiPerLingua(lingua: SettingsLanguage) {
+  const nomi = new Map<string, string>();
+  let formato: Intl.DisplayNames | undefined;
+  return (codice: string): string => {
+    const noto = nomi.get(codice);
+    if (noto !== undefined) return noto;
+    try {
+      formato ??= new Intl.DisplayNames([lingua], { type: 'language' });
+      const nome = formato.of(codice) ?? '';
+      nomi.set(codice, nome);
+      return nome;
+    } catch { return ''; }
+  };
+}
+const nomeItaliano = nomiPerLingua('it'), nomeInglese = nomiPerLingua('en');
+const nomiDelleLingue = (id: string): string[] => LINGUE_DEI_CAMPI[id]?.flatMap(codice => [nomeItaliano(codice), nomeInglese(codice)]) ?? [];
 /** Le due voci di una chiave del dizionario, per la ricerca nelle due lingue (vuoto se la chiave non c'è). */
 const bilingue = (chiave: string): string[] => [TESTI.it[chiave], TESTI.en[chiave]].filter((v): v is string => typeof v === 'string');
 export function buildSettingsIndex(fields: readonly LegacySettingField[], studioIds: readonly string[], language: SettingsLanguage, translate: (value: string) => string): SettingSearchEntry[] {

@@ -1,10 +1,10 @@
 import {existsSync} from 'node:fs';
 import {CLI_VERSION} from '../version.ts';
 import {providerLabelText} from '../provider/provider-text.ts';
-import {importTalosModule} from './repo.ts';
+import {importTalosModule} from './repo.ts';import {messageDuringRunOption} from './message-during-run.ts';
 import {fullAccessForSession,permissionForModel,permissionForModelWithNobody,withStartingMode} from './model-permission.ts';
 import {ZAI_PROVIDER,zaiAddressChosen,zaiRequestAllowed} from '../provider/zai-addresses.ts';
-import {capWithinWorkingWindow,COMPACT_AT_RANGE,compactionRatios,DEFAULT_COMPACT_AT_TOKENS,inputLimitOf} from './compaction-cap.ts';
+import {capWithinWorkingWindow,compactionRatios,configuredCompactAt,inputLimitOf,kernelCapFor} from './compaction-cap.ts';
 import {WORKING_WINDOW_MAX,WORKING_WINDOW_MIN} from '../config/types.ts';
 import {auxiliaryModelFor,auxiliaryModelId} from './auxiliary-model.ts';
 import {CHATGPT_PROVIDER,chatgptPlanHandle,keepLeftBehind,sayIfSlow,settleLeftBehind,TOKEN_WORK_NOTICE_MS,TOKEN_WORK_REPLACE_LIMIT_MS,writeExitNotice,type ChatgptPlanHandle} from '../provider/chatgpt-plan.ts';
@@ -82,8 +82,12 @@ export function createCliContextBridge({repoRoot,paths,registry,providerRegistry
   if(!selected?.fonte||!selected?.modelloRemoto)return;
   try{await prepareProfile(selected.fonte,selected.modelloRemoto);}catch{/* a source that fails is no source */}
  };
- let loaded:Promise<any>|null=null;
+ /* row 126: `closed` is asked again after every wait. A request still waiting for its session's model when the bridge closed used to
+    open a SQLite nobody closed; and an engine that fails to compose closes the store it had opened. */
+ let loaded:Promise<any>|null=null,closed=false;
+ const whenOpen=()=>{if(closed)throw Object.assign(new Error('The context engine is closed.'),{code:'CTX_STORE_CLOSED'});};
  const load=()=>loaded??=(async()=>{
+  whenOpen();
   const contextRoot=join(repoRoot,'context-engine','src'),harnessRoot=join(repoRoot,'harness-ui','src');
   const [engineModule,storeModule,adapterModule,serviceModule,counterModule,contextRuntimeModule,compactionModule]=await Promise.all([
    import(pathToFileURL(join(contextRoot,'engine.mjs')).href),
@@ -95,7 +99,8 @@ export function createCliContextBridge({repoRoot,paths,registry,providerRegistry
    import(pathToFileURL(join(harnessRoot,'context-runtime.mjs')).href),
    import(pathToFileURL(join(harnessRoot,'kernel','compattazione-desktop.mjs')).href),
   ]);
-  const store=storeModule.createSqliteContextStore({databasePath:join(paths.dataRoot,'context','context.sqlite')});
+  whenOpen();
+  const store=storeModule.createSqliteContextStore({databasePath:join(paths.dataRoot,'context','context.sqlite')});try{
   const tokenCounter=counterModule.createContextTokenCounter({
    resolveProfile:async(model:any)=>{
     let runtime:any={};try{runtime=providerStore.getRuntime?.(model.provider)??{};}catch{runtime={};}
@@ -135,11 +140,12 @@ export function createCliContextBridge({repoRoot,paths,registry,providerRegistry
       request being prepared, so /context can say what it was sent without */
    onPrepared:(input:any)=>{try{onPrepared?.(input);}catch{/* a count is an extra: never the turn */}try{registry.annotaPreparazioneContesto?.(input);}catch{/* the same */}},
   });
-  await store.health();
+  await store.health();whenOpen();
   return{store,service,raffreddamentoCompattazione:engineModule.raffreddamentoCompattazione};
+  }catch(error){await store.close().catch(()=>{});throw error;}
  })();
  /* 14/10/2026 (owner, «Tetto di serie, regolabile»): the trigger is the lower of half the input limit and `context.compactAtTokens`
-    (200,000 by default, null for none), read at each turn as the model overrides are (runtime/compaction-cap.ts) */
+    (none unless written, since row 31 Q2), read at each turn as the model overrides are (runtime/compaction-cap.ts) */
  /* row 31: the working window lowers the cap to half of ITS input limit; the person's cap only lowers it further (compaction-cap.ts) */
  const workingCap=(cap:number|null,profile:any)=>{
   let workingWindow:number|null=null;
@@ -147,7 +153,7 @@ export function createCliContextBridge({repoRoot,paths,registry,providerRegistry
   return capWithinWorkingWindow({profile,workingWindow,cap});
  };
  const ensureSettings=async(service:any,sessionId:string,profile?:any)=>{
-  let cap:number|null=DEFAULT_COMPACT_AT_TOKENS;try{if(compactAtTokens)cap=await compactAtTokens();}catch{cap=DEFAULT_COMPACT_AT_TOKENS;}
+  let cap:number|null=null;try{if(compactAtTokens)cap=await compactAtTokens();}catch{cap=null;}
   cap=workingCap(cap,profile);
   for(let attempt=0;attempt<2;attempt++){
    const snapshot=await service.request({sessionId,method:'GET',path:'/'});
@@ -193,13 +199,13 @@ export function createCliContextBridge({repoRoot,paths,registry,providerRegistry
    const {store,raffreddamentoCompattazione}=await load();const snapshot=await store.readContextSnapshot({sessionId});
    const currentTarget=typeof snapshot?.settings?.targetRatio==='number'?snapshot.settings.targetRatio:null;
    /* 14/10/2026: the same rule the turn's hooks give the engine (half the input limit, at most the configured cap); read only */
-   let cap:number|null=DEFAULT_COMPACT_AT_TOKENS;try{if(compactAtTokens)cap=await compactAtTokens();}catch{cap=DEFAULT_COMPACT_AT_TOKENS;}
+   let cap:number|null=null;try{if(compactAtTokens)cap=await compactAtTokens();}catch{cap=null;}
    const {triggerRatio,targetRatio}=compactionRatios({inputLimit:inputLimitOf(profile),compactAtTokens:workingCap(cap,profile),currentTarget});
    const effective=snapshot??{revision:0,measurement:null,activeVersion:null};
    const compactionCooling=snapshot?raffreddamentoCompattazione(Array.isArray(snapshot.jobs)?snapshot.jobs:[],new Date().toISOString()):null;
    return{...effective,settings:{...(snapshot?.settings??{}),auto:true,triggerRatio,targetRatio},cliProfileEvidence:profile.profileEvidence??null,cliReserveEvidence:profile.reserveEvidence??null,compactionCooling};
   },
-  async close(){if(!loaded)return;const {service,store}=await loaded;try{await service.close();}finally{await store.close();}},
+  async close(){closed=true;const open=await loaded?.catch(()=>null);if(!open)return;const {service,store}=open;try{await service.close();}finally{await store.close();}},
  };
 }
 
@@ -416,8 +422,8 @@ export async function composeTalosRuntime({repoRoot,projectRoot,paths,model,env=
   return{fidato:false,motivo:changed?'contenuto-cambiato':'mai-approvato',frase:changed?'The plugin content no longer matches the TALOS project trust record.':'This plugin is not trusted by the TALOS project authority.'};
  };
  /* R4 Q-R4-17: a folder trusted for this session only keeps nothing on disk — no mirror outside a run's own folder. */
- async function writeMcpMirror(serverId:string,hash:string){if(await trustAuthority.sessionGrant())return;const roots=await trustAuthority.compatibilityRoots();await rm(join(roots.mcp,`${serverId}.json`),{force:true});if(typeof trustM.fidaServerMcp==='function')await trustM.fidaServerMcp({cartellaTrust:roots.mcp,serverId,hash});}
- async function writePluginMirror(pluginId:string,hash:string){if(await trustAuthority.sessionGrant())return;const roots=await trustAuthority.compatibilityRoots();await rm(join(roots.plugins,`${pluginId}.json`),{force:true});if(typeof trustM.fidaPlugin==='function')await trustM.fidaPlugin({cartellaTrust:roots.plugins,pluginId,hash});}
+ async function writeMcpMirror(serverId:string,hash:string){if(await trustAuthority.sessionGrant())return;const roots=await trustAuthority.compatibilityRoots();await rm(join(roots.mcp,`${serverId}.json`),{force:true});if(typeof trustM.fidaServerMcp==='function')await trustM.fidaServerMcp({cartellaTrust:roots.mcp,serverId,hash,cartella:projectRoot});}
+ async function writePluginMirror(pluginId:string,hash:string){if(await trustAuthority.sessionGrant())return;const roots=await trustAuthority.compatibilityRoots();await rm(join(roots.plugins,`${pluginId}.json`),{force:true});if(typeof trustM.fidaPlugin==='function')await trustM.fidaPlugin({cartellaTrust:roots.plugins,pluginId,hash,cartella:projectRoot});}
  const fidaHookFn=async({hookId}:{hookId:string})=>{await trustAuthority.trustScope({kind:'hook',id:hookId});return{fidato:true};};
  const fidaServerMcpFn=async({serverId,hash}:{serverId:string;hash:string})=>{await trustAuthority.trustScope({kind:'mcp',id:serverId});await writeMcpMirror(serverId,hash);return{fidato:true};};
  const fidaPluginFn=async({pluginId,hash}:{pluginId:string;hash:string})=>{const review=await assertPluginAllowed(pluginId);await trustAuthority.trustScope({kind:'plugin',id:pluginId},{expected:review.reviewed});await writePluginMirror(pluginId,hash);return{fidato:true};};
@@ -425,10 +431,10 @@ export async function composeTalosRuntime({repoRoot,projectRoot,paths,model,env=
   const base=await trustAuthority.compatibilityRoots();const launchId=randomUUID();
   const roots={hooks:base.hooks,mcp:join(base.mcp,'runs',launchId),plugins:join(base.plugins,'runs',launchId)};
   if(typeof trustM.caricaServerMcp==='function'&&typeof trustM.fidaServerMcp==='function'){
-   const loaded=await trustM.caricaServerMcp({cartella:projectRoot});for(const server of loaded.server??[])if(await trustAuthority.verifyScope({kind:'mcp',id:server.id}))await trustM.fidaServerMcp({cartellaTrust:roots.mcp,serverId:server.id,hash:server.hash});
+   const loaded=await trustM.caricaServerMcp({cartella:projectRoot});for(const server of loaded.server??[])if(await trustAuthority.verifyScope({kind:'mcp',id:server.id}))await trustM.fidaServerMcp({cartellaTrust:roots.mcp,serverId:server.id,hash:server.hash,cartella:projectRoot});
   }
   if(typeof trustM.caricaPlugin==='function'&&typeof trustM.fidaPlugin==='function'){
-   const reviewed=await trustAuthority.inspect();const loaded=await trustM.caricaPlugin({cartella:projectRoot});for(const plugin of loaded.plugin??[]){const expectedReview=pluginReviewFromSnapshot(reviewed,plugin.id);const guard=await scanPluginPackage({projectRoot,plugin:{id:plugin.id,tools:plugin.tools??[],hooks:plugin.hooks??[]},expectedReview});if(guard.verdict!=='dangerous'&&await trustAuthority.verifyScope({kind:'plugin',id:plugin.id}))await trustM.fidaPlugin({cartellaTrust:roots.plugins,pluginId:plugin.id,hash:plugin.hash});}
+   const reviewed=await trustAuthority.inspect();const loaded=await trustM.caricaPlugin({cartella:projectRoot});for(const plugin of loaded.plugin??[]){const expectedReview=pluginReviewFromSnapshot(reviewed,plugin.id);const guard=await scanPluginPackage({projectRoot,plugin:{id:plugin.id,tools:plugin.tools??[],hooks:plugin.hooks??[]},expectedReview});if(guard.verdict!=='dangerous'&&await trustAuthority.verifyScope({kind:'plugin',id:plugin.id}))await trustM.fidaPlugin({cartellaTrust:roots.plugins,pluginId:plugin.id,hash:plugin.hash,cartella:projectRoot});}
   }
   /* After a session-only run the folders this run created go too, emptiest first; a folder another run still uses is not empty and stays. */
   const leftovers=[join(base.mcp,'runs'),join(base.plugins,'runs'),base.mcp,base.plugins,base.hooks,dirname(base.hooks),dirname(dirname(base.hooks))];
@@ -513,7 +519,7 @@ export async function composeTalosRuntime({repoRoot,projectRoot,paths,model,env=
   *    their configured limit. The output limit is the person's `maxOutputTokens`, else the model's own maximum.
   *  - The person's `context.compactAtTokens` as the adapter's cap (`tettoCompattazioneToken`, r4 75b8b2357), as Hermes hands its
   *    configured cap to the compressor (agent/context_compressor.py threshold_tokens_cap) and Codex reads auto_compact_token_limit
-  *    (codex-rs/protocol/src/openai_models.rs:525). «No cap» (null) is the top of the range when the window is known, so 0.75 of
+  *    (codex-rs/protocol/src/openai_models.rs:525). «No cap» (null, or unset since row 31 Q2) is the top of the range when the window is known, so 0.75 of
   *    the window decides; with no window the adapter's own 200,000 stays, never a conversation that is never compacted.
   */
  const networkModelRoute=(modelloPerRete:unknown)=>{
@@ -529,7 +535,7 @@ export async function composeTalosRuntime({repoRoot,projectRoot,paths,model,env=
  };
  /* the last value read, for the registry's synchronous `tettoCompattazioneFn`: read at start, then again at every turn and every
     Context Engine decision, as the model overrides are; a configuration that cannot be read keeps the value of before */
- let compactAtTokensRead:number|null=DEFAULT_COMPACT_AT_TOKENS;
+ let compactAtTokensRead:number|null=null;
  /* the sessions this process ran a turn of: on the screen's exit their end-of-turn summary still on its way is waited for (close) */
  const sessionsRun=new Set<string>();const END_OF_TURN_SUMMARY_EXIT_LIMIT_MS=5_000;
  /* r4 06b9ed101 (asked by the CLI): the registry's end-of-turn summary and the adapter's own summaries on the provider's light model,
@@ -545,7 +551,7 @@ export async function composeTalosRuntime({repoRoot,projectRoot,paths,model,env=
   return light!==modelloPerRete&&finestraTokenFn(light)!==null?light:null;
  };
  const compactAtTokensSetting=async():Promise<number|null>=>{
-  try{const cap=(await loadEffectiveConfig({paths,projectRoot,projectTrusted:!projectUntrusted})).value.context?.compactAtTokens;compactAtTokensRead=cap===undefined?DEFAULT_COMPACT_AT_TOKENS:cap;}
+  try{const cap=(await loadEffectiveConfig({paths,projectRoot,projectTrusted:!projectUntrusted})).value.context?.compactAtTokens;compactAtTokensRead=configuredCompactAt(cap);}
   catch{/* the value of before stays */}
   return compactAtTokensRead;
  };
@@ -600,15 +606,15 @@ export async function composeTalosRuntime({repoRoot,projectRoot,paths,model,env=
   }
   return workingWindowView(model);
  };
- const capFor=(cap:number|null,finestraToken:number|null)=>cap??(finestraToken!==null?COMPACT_AT_RANGE[1]:null);
+ /* row 31, Q2: no written cap on a known window ⇒ the core's `calcolaSoglie` decides from the window, as on the PC (compaction-cap.ts) */
  /* r4 ac98c6588: the registry's own threshold (the end-of-turn summary) with the same cap as the turn, so the two cannot differ */
- const tettoCompattazioneFn=(modelloPerRete:unknown):number|null=>capFor(compactAtTokensRead,finestraTokenFn(modelloPerRete));
+ const tettoCompattazioneFn=(modelloPerRete:unknown):number|null=>kernelCapFor(compactAtTokensRead,finestraTokenFn(modelloPerRete));
  const compactionInputFor=async(kernelInput:any)=>{
   /* the registry reads the window before the turn's Context Engine hooks bring the model's sources up to date (a local Ollama's
      window, models.dev): a window it did not know is read again here, after them */
   const finestraToken=contextProfileValue(kernelInput?.finestraToken)??finestraTokenFn(kernelInput?.modello);
   const limiteUscitaToken=contextProfileValue(kernelInput?.limiteUscitaToken)??limiteUscitaFn(kernelInput?.modello);
-  const tettoCompattazioneToken=capFor(await compactAtTokensSetting(),finestraToken);
+  const tettoCompattazioneToken=kernelCapFor(await compactAtTokensSetting(),finestraToken);
   const finestraDiLavoroToken=contextProfileValue(kernelInput?.finestraDiLavoroToken)??finestraDiLavoroFn(kernelInput?.modello);
   return{...(finestraToken!==null?{finestraToken}:{}),...(finestraDiLavoroToken!==null?{finestraDiLavoroToken}:{}),...(limiteUscitaToken!==null?{limiteUscitaToken}:{}),...(tettoCompattazioneToken!==null?{tettoCompattazioneToken}:{})};
  };
@@ -965,7 +971,7 @@ export async function composeTalosRuntime({repoRoot,projectRoot,paths,model,env=
   ...(projectUntrusted?{senzaIstruzioniDelProgettoFn:()=>true}:{}),
   /* R2-F1 (cure 208 bis): read by the registry where the mode is chosen, at every turn and tool call; synchronous, no disk */
   fiduciaDellaCartellaFn:(cartella:string)=>folderTrust.forFolder(cartella),
-  ...(blockedReader?{bloccateDelDispositivoFn:blockedReader}:{}),
+  ...(blockedReader?{bloccateDelDispositivoFn:blockedReader}:{}),...(await messageDuringRunOption({repoRoot,paths})),
   /* 0.6.6: the words the model reads for the turn's permission are the CLI's real mode, not the «On request» the gates get (runtime/model-permission.ts) */
   /* with nobody in front (`-p`, a command, the automations' host) what would be asked is refused: the words say so (F3) */
   permessoPerIlModello:askPerson?(voce:unknown)=>permissionForModel(voce):permissionForModelWithNobody,

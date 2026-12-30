@@ -22,6 +22,7 @@ import { bollaDaInviare } from '../../src/components/bolla-della-persona.js';
 import { vistaCartaRifiuto } from '../../src/components/carta-rifiuto.js';
 import { bollaPerLaConsegna } from '../../../src/bolla-della-persona.mjs';
 import { destinoInvioFallito } from '../../src/components/invio-fallito.js';
+import { eRispostaTardiva } from '../../src/components/carte-aperte-durante-il-lavoro.js';
 import * as imps from '../../src/components/impostazioni-dalla-chat.js';
 import { catalogoPubblico } from '../../../src/impostazioni/catalogo-impostazioni.mjs';
 
@@ -108,6 +109,7 @@ function app({ stato = 'turn running', chiaveDelMessaggio = 'vecchia', upload = 
       return { posizione: 1 };
     },
     paginaBrowserDelMessaggio: () => null, payloadImmagini: (x) => x, applicaStatoCoda: () => {}, renderizzaBannerCoda: () => {},
+    messaggiInAttesa: { mostra: () => {}, disegna: () => {}, parte: () => {}, consegna: (v) => v, segnaLetto: () => {} }, annunciaNellaRegioneViva: () => {}, // riga 316
     syncRunComposerState: () => {}, autoGrowTextarea: () => {}, ripristinaImmagini: () => {},
     destinoInvioFallito, chiaveBozzaAllegati: () => `sessione:${state.realSession.id}`,
     bozzaDi: (k) => { if (!n.bozze.has(k)) n.bozze.set(k, { allegati: [], testo: '' }); return n.bozze.get(k); }, salvaBozze: () => {},
@@ -125,7 +127,7 @@ function app({ stato = 'turn running', chiaveDelMessaggio = 'vecchia', upload = 
     return nodo;
   };
   /* the turn's events as legacy/app.js runs them: RunStarted (the question it remembers), then the failure REQUEST_TOO_LARGE */
-  const giroIniziato = (input) => new Function('evento', 'state', 'eDialogoAgente', RUN_STARTED)({ type: 'RunStarted', input }, state, () => false);
+  const giroIniziato = (input) => new Function('evento', 'state', 'eDialogoAgente', 'eRispostaTardiva', RUN_STARTED)({ type: 'RunStarted', input }, state, () => false, eRispostaTardiva);
   const troppoGrande = () => {
     const spiegazione = {};
     new Function('evento', 'delGiroDellaPersona', 'state', 'composerInput', 'spiegazione', 'segnaUltimaBollaNonInviata', 'aggancioBlocchi', TROPPO_GRANDE)(

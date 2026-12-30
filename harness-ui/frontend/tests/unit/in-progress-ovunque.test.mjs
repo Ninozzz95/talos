@@ -44,6 +44,8 @@ const VERBI = [
   ['segnala.diag.leftRunningOnNoSafety', 'Programs a command leaves running: followed, and stopped with it; a command stopped in its very first instant may stay paused (Windows refused the safety net)'],
   ['segnala.diag.leftRunningOnTied', 'Programs a command leaves running: followed, and stopped with it; they also stop when TALOS closes or is updated (Windows did not let them go)'],
   ['segnala.diag.leftRunningOff', 'Programs a command leaves running: not followed ({motivo})'],
+  // 22/12/2026: «a program running with your account» is the verb (a program that executes), not the state of a run
+  ['evoluzione.settings.signatureSoftwareHint', 'The key is in a file protected by your Windows account, not in the security chip. It is weaker: a program running with your account could use it. It applies until you close TALOS.'],
 ];
 
 /* «acceso»: un servizio, un motore, TALOS stesso che è avviato. */
@@ -60,18 +62,17 @@ const ACCESO = [
   ['modelli.fonti.nonAcceso', '{nome} is not running on this computer'],
   // 023 cura 1 (owner 11/11/2026, O2): la frase approvata parola per parola, inglese compreso; «running» = un motore locale acceso
   ['varie.doctor.check.access.noneReady', 'No provider is ready. If you use a local engine that is already running, TALOS can answer through it: this check does not measure it.'],
+  // 22/12/2026: «the server is running» = the remote MCP server is on, not the state of a run
+  ['server.mcp.remote.unreachable', 'TALOS cannot reach {host}. Check that the server is running and that you are online.'],
 ];
 
 /* Frasi intere: «running» è il predicato o l'attributo del giro in una frase (il brief della decisione 97 le esclude). */
 const FRASI = [
-  ['app.composer.redirectOrQueue', '“{testo}” — the turn is running: redirect now or queue it?'],
-  ['app.queue.noActiveSessionBody', 'A follow-up can only be queued during a running session — open “New” first.'],
   ['app.sessions.deleteBlockedOne', 'A Workflow for this conversation is still running: cancel it before deleting the conversation.'],
   ['app.sessions.deleteBlockedMany', '{n} Workflows for this conversation are still running: cancel them before deleting it.'],
   ['chat.message.stopAndRetryHint', 'The running turn stops'],
   ['chat.message.branchStopFailed', 'The running turn did not stop, so no branch was opened. Try again, or wait for it to finish.'],
   ['chat.foot.status.unknownRunning', 'cannot tell whether the turn is still running'],
-  ['chat.queue.steerNowTitle', 'Brings it into the running turn, as a correction'],
   ['processi.output.stateBackground', 'Moved to the background: this is what it printed until then. What it prints next goes to its output file; the Processes tab shows whether it is still running.'],
   ['processi.output.stateBackgroundLimited', 'Moved to the background after the storage limit was reached: part of what it printed until then was not kept. What it prints next goes to its output file; the Processes tab shows whether it is still running.'],
   ['sezioni.research.action.pause.conflict', 'It is not running right now: only a running research can be paused.'],
@@ -97,10 +98,6 @@ const FRASI = [
   ['errori.SESSION_NOT_READY.not_running_cannot_redirect', 'The session is not running and cannot be redirected'],
   ['errori.SESSION_STILL_RUNNING.running_stop_before_delete', 'Session still running — stop it before deleting it'],
   ['errori.SESSION_NOT_READY.running_wait_cancel_compaction', 'The session is still running: a compaction is cancelled between turns'],
-  ['modello.chat.bringsItIntoThe', 'Brings it into the running turn, as a correction'],
-  ['modello.chat.writeEnterSteersThe', 'Write… Enter steers the running turn, Ctrl+Enter queues'],
-  ['modello.chat.theTurnIsRunning', 'The turn is running: choose what to do with the message'],
-  ['modello.chat.theTurnIsRunning2', 'The turn is running. Should I steer it with this message now or queue it?'],
   ['modello.deleteSession.theSessionIsStill', 'The session is still running. Stop it from the chat before deleting it.'],
   ['modello.stopTurn.theStopDidNot', 'The stop did not succeed. The turn is still running.'],
   ['server.metrics.closeOpen', 'the turn is still running: it has no closing reason yet, and giving one now would be a prediction'],
@@ -155,7 +152,6 @@ const STATI = [
   ['en.js › github › 1 in corso', '1 in progress'],
   ['en.js › github › {n} in corso', '{n} in progress'],
   ['en.js › github › in corso', 'in progress'],
-  ['app.queue.followUpQueuedBody', 'Write normally in the composer: a message during a run in progress is queued automatically, without this switch.'], // decisione 98 (owner 03/11 sera)
   ['app.automations.v2.runStartedBody', '«{nome}» is in progress. Its result lands in the history.'], // decisione 98 (owner 03/11 sera)
   ['chat.run.note.cancelling', 'Cancelling: the steps in progress are stopping.'], // decisione 98 (owner 03/11 sera)
   ['chat.run.note.pausing', 'Pause requested: the steps in progress finish, no new steps start.'], // decisione 98 (owner 03/11 sera)

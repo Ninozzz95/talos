@@ -8,8 +8,10 @@
 # - `/Brepro`: il collegatore di Microsoft non scrive la data nel file, così due costruzioni dello stesso commit danno lo stesso
 #   exe e la stessa impronta. ⛔ Non ancora verificato su msvc (qui si costruisce solo con la toolchain gnu): lo dice la prima
 #   corsa del workflow, rifatta due volte.
+# - Control Flow Guard (revisione d'attacco del 19/12/2026): i salti indiretti passano dal controllo di Windows. Vale solo col
+#   collegatore di Microsoft (msvc); la toolchain gnu qui sotto non lo supporta.
 [target.x86_64-pc-windows-msvc]
-rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/Brepro"]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/Brepro", "-C", "control-flow-guard"]
 
 # La costruzione locale di chi sviluppa (toolchain gnu, non va in nessuna release): la stessa cosa per il collegatore GNU.
 # Misurato il 12/11/2026: due costruzioni da zero dello stesso commit, la stessa impronta.

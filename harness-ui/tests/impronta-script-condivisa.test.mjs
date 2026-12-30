@@ -51,8 +51,8 @@ test('IMP-02 — un hook che esegue uno script in una cartella sua: la fiducia v
   assert.equal(stato.motivo, 'regola-precedente');
   assert.equal(stato.fraseChiave, 'server.hook.trust.scriptsNowCovered');
   assert.match(stato.frase, /now also covers the project scripts it runs/u);
-  await fidaHook({ cartellaTrust, hookId: hook.id, hash: hook.hash });
-  assert.equal(await verificaTrust({ cartellaTrust, hookId: hook.id, hash: hook.hash }), true, 'riapprovato: fidato');
+  await fidaHook({ cartellaTrust, hookId: hook.id, hash: hook.hash, cartella });
+  assert.equal(await verificaTrust({ cartellaTrust, hookId: hook.id, hash: hook.hash, cartella }), true, 'riapprovato: fidato');
   scrivi('tools/guardia/aiuto.mjs', 'export const sostituito = 1\n');
   const [dopo] = (await caricaHooks({ cartella })).hooks;
   assert.notEqual(dopo.hash, hook.hash, '⛔ un file IMPORTATO cambiato deve cambiare l’impronta');
@@ -139,11 +139,11 @@ test('IMP-07 — elencaHooks/elencaServerMcp: una fiducia caduta porta la frase 
   for (let i = 0; i < 20 && !registro.elencaHooks; i += 1) await new Promise((r) => setTimeout(r, 10));
   const h = await registro.elencaHooks(sessionId);
   assert.deepEqual(h.hooks, [
-    { id: 'a', eventi: ['pre_tool_call'], fidato: false, motivo: 'regola-precedente', frase: 'F', fraseChiave: 'server.hook.trust.scriptsNowCovered' },
-    { id: 'b', eventi: ['pre_tool_call'], fidato: false },
+    { id: 'a', eventi: ['pre_tool_call'], comando: 'node a.mjs', impronta: 'h1', fidato: false, motivo: 'regola-precedente', frase: 'F', fraseChiave: 'server.hook.trust.scriptsNowCovered' },
+    { id: 'b', eventi: ['pre_tool_call'], comando: 'echo b', impronta: 'h2', fidato: false },
   ]);
   const m = await registro.elencaServerMcp(sessionId);
-  assert.deepEqual(m.server, [{ id: 's', comando: 'node', argomenti: ['s.mjs'], allowlist: ['x'], fidato: false, motivo: 'contenuto-cambiato', frase: 'G', fraseChiave: 'server.mcp.trust.contentChanged', connessione: null }]); // 0.1.33: `connessione` di r4 (mai avviato = null)
+  assert.deepEqual(m.server, [{ id: 's', comando: 'node', argomenti: ['s.mjs'], allowlist: ['x'], impronta: 'h3', fidato: false, motivo: 'contenuto-cambiato', frase: 'G', fraseChiave: 'server.mcp.trust.contentChanged', connessione: null }]); // 0.1.33: `connessione` di r4 (mai avviato = null)
   await registro.chiudi?.({ attesaMassimaMs: 200 }).catch?.(() => {});
 });
 

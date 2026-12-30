@@ -35,7 +35,7 @@
  *   `registraEsecuzione` leggevano e riscrivevano la voce intera, e una delle due poteva perdersi) e la scrittura su un
  *   temporaneo poi rinominato, perché una scrittura che fallisce a metà non lasci un JSON troncato.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { appendFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, win32 } from 'node:path';
 
@@ -52,6 +52,33 @@ const ORIGINI = new Set(['interfaccia', 'chat', 'automazione']);
 const CAMPI_CREA_V2 = new Set(['nome', 'istruzioni', 'cartella', 'modello', 'permessi', 'coordinazione', 'pianificazione', 'fusoOrario', 'ripeti', 'origine']);
 const CAMPI_MODIFICA_V2 = new Set(['nome', 'istruzioni', 'cartella', 'modello', 'permessi', 'coordinazione', 'pianificazione', 'fusoOrario', 'ripeti']);
 const ESITI_DI_FINE = new Set(['finita', 'fallita', 'fermata']);
+/** Who wrote an automation: a device's id, `true` when it is not known which, `false` the person at the computer. Unsaid stays unsaid. */
+const segnoDelDispositivo = (d) => (typeof d === 'boolean' || (typeof d === 'string' && d !== '') ? { daDispositivo: d } : {});
+/** Consistency, not a signature: who can write the file can write mark and digest together. The mark `false` holds only while the digest matches:
+ * 0.2.9 rewrites the file and keeps fields it does not know, and an approved proposal changes the instructions (`risolviProposta`). Who changes
+ * one of these fields renews it (`segnoDellaModifica`). A digest of an older form does not match: unknown, until the edit form is saved. */
+const improntaDi = (voce) => createHash('sha256')
+  .update(JSON.stringify(['istruzioni', 'cartella', 'permessi', 'coordinazione', 'nome', 'modello'].map((k) => voce[k]))).digest('hex');
+const conImpronta = (voce) => (voce.origine?.daDispositivo === false ? { ...voce, impronta: improntaDi(voce) } : voce);
+/** Who wrote an automation as it is now: the last change wins over the birth; `false` without its digest is unknown (`undefined`). */
+export const segnoDi = (voce) => {
+  const segno = voce.daDispositivo ?? voce.origine?.daDispositivo;
+  return segno === false && voce.impronta !== improntaDi(voce) ? undefined : segno;
+};
+/** The mark after a change; `daDispositivo` is who writes now. A device's stays: the text is no longer only the person's here; another device
+ * becomes the author only when it changes instructions, folder or permissions (`DELL_AUTORE`), so a rename does not take it away. A change on the
+ * computer writes none, so it frees neither a device's entry nor an unmarked one (it renews the digest only of a mark that held), except
+ * `dalModulo`: the page's edit form shows and saves instructions, folder and permissions whole, so all of it is the person's. */
+const DELL_AUTORE = ['istruzioni', 'cartella', 'permessi'];
+const segnoDellaModifica = (voce, nuovi, { daDispositivo, dalModulo }) => {
+  const autore = voce.daDispositivo ?? voce.origine?.daDispositivo;
+  if (daDispositivo === true) return segnoDelDispositivo(autore || true);
+  const resta = typeof autore === 'string' && DELL_AUTORE.every((k) => !(k in nuovi) || nuovi[k] === voce[k]);
+  if (daDispositivo) return segnoDelDispositivo((resta && autore) || daDispositivo);
+  const impronta = improntaDi({ ...voce, ...nuovi });
+  if (dalModulo && DELL_AUTORE.every((k) => k in nuovi)) return { daDispositivo: false, impronta };
+  return segnoDi(voce) === false ? { impronta } : {};
+};
 
 export class AutomationStoreError extends Error {
   constructor(message, code = 'AUTOMATION_INVALID') {
@@ -334,7 +361,7 @@ export function createAutomationStore({
       if (!o || typeof o !== 'object' || !ORIGINI.has(o.tipo) || (o.sessionId !== undefined && typeof o.sessionId !== 'string')) {
         throw new AutomationStoreError('"origine" must be {tipo: interfaccia|chat|automazione, sessionId?}');
       }
-      origine = { tipo: o.tipo, ...(typeof o.sessionId === 'string' ? { sessionId: o.sessionId } : {}) };
+      origine = { tipo: o.tipo, ...(typeof o.sessionId === 'string' ? { sessionId: o.sessionId } : {}), ...segnoDelDispositivo(o.daDispositivo) };
     }
     const ora = clock();
     const voce = {
@@ -363,11 +390,11 @@ export function createAutomationStore({
     if (voce.pianificazione.tipo === 'una-volta' && !voce.prossimaEsecuzione) {
       throw new AutomationStoreError('"quando" is in the past', 'AUTOMATION_SCHEDULE_PAST');
     }
-    return voce;
+    return conImpronta(voce);
   }
 
   /** v2: cambia i campi ammessi; accendere e spegnere passano da `imposta`, i contatori dai giri. */
-  function modifica(id, campi) {
+  function modifica(id, campi, { daDispositivo = false, dalModulo = false } = {}) {
     return inCoda(id, async () => {
       const voce = await leggi(id);
       if (!voce) return null;
@@ -376,7 +403,7 @@ export function createAutomationStore({
       const estranei = Object.keys(campi).filter((k) => !CAMPI_MODIFICA_V2.has(k));
       if (estranei.length) throw new AutomationStoreError(`these fields cannot be changed here: ${estranei.join(', ')}`);
       const nuovi = validaCampiV2(campi, { parziale: true });
-      Object.assign(voce, nuovi);
+      Object.assign(voce, nuovi, segnoDellaModifica(voce, nuovi, { daDispositivo, dalModulo }));
       if (nuovi.pianificazione?.tipo === 'una-volta') voce.ripeti = 1;
       voce.modificataAlle = clock().toISOString();
       if ('pianificazione' in nuovi || 'fusoOrario' in nuovi) voce.prossimaEsecuzione = prossimaDi(voce);
@@ -402,13 +429,12 @@ export function createAutomationStore({
   }
 
   /** C2b: accende o spegne Coordinazione per le PROSSIME esecuzioni (un'esecuzione già partita resta com'è). */
-  function impostaCoordinazione(id, accesa) {
+  function impostaCoordinazione(id, accesa, { daDispositivo = false } = {}) {
     if (typeof accesa !== 'boolean') return Promise.reject(new AutomationStoreError('coordinazione must be true or false'));
     return inCoda(id, async () => {
       const voce = await leggi(id);
       if (!voce) return null;
-      voce.coordinazione = accesa;
-      return scrivi(voce);
+      return scrivi({ ...voce, coordinazione: accesa, ...segnoDellaModifica(voce, { coordinazione: accesa }, { daDispositivo }) });
     });
   }
 
@@ -588,7 +614,7 @@ export function createAutomationStore({
    * v2: sposta SOLO il prossimo giro (owner D5: un giro può anticipare o rimandare il successivo), senza toccare la
    * pianificazione. Mai prima di 5 minuti da adesso: è lo stesso minimo di ogni altra forma.
    */
-  function spostaProssimo(id, quandoIso) {
+  function spostaProssimo(id, quandoIso, { daDispositivo = false } = {}) {
     return inCoda(id, async () => {
       const voce = await leggi(id);
       if (!voce || voce.versione !== 2) return null;
@@ -599,6 +625,7 @@ export function createAutomationStore({
       }
       if (!voce.attiva) throw new AutomationStoreError('this automation is off: turn it on first', 'AUTOMATION_INVALID');
       voce.prossimaEsecuzione = quando.toISOString();
+      voce.spostatoDa = daDispositivo ? { alle: voce.prossimaEsecuzione, daDispositivo } : undefined; // only for the run at that time; a move on the computer removes it
       voce.modificataAlle = clock().toISOString();
       return scrivi(voce);
     });

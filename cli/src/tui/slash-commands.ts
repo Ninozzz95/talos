@@ -15,7 +15,7 @@ const SLASH_COMMAND_META=[
   {name:'finestra',usage:'[tokens|auto]'},
   {name:'queue',usage:'[show|clear|run]'},
   /* R5a (Q-R5-7, Q-R5-19): what Enter does while TALOS works. */
-  {name:'busy',usage:'[queue|steer|interrupt]'},
+  {name:'busy',usage:'[step|end|interrupt]'},
   {name:'permissions',usage:t('screen.slash.permissionsUsage')},
   {name:'plan',usage:''},
   {name:'zen',usage:''},

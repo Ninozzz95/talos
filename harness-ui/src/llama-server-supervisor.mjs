@@ -4,7 +4,9 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { createLlamaBinaryProbe } from './llama-binary-probe.mjs';
 import { argomentiAnticipo, templateConRagionamento } from './compito-locale.mjs';
 import { createServer } from 'node:net';
+import { freemem } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
+import { RAM_MINIMA, tettoDellaRam } from './scheda-in-ram.mjs';
 import { createProcessPolicy, DEFAULT_ENV_ALLOWLIST } from './process-policy.mjs';
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { leggiArchitetturaGguf, readGgufHeader } from './gguf-header.mjs';
@@ -258,6 +260,7 @@ export function stratiSullaScheda(riga) {
  *   binario vecchio la ignora. Passa dall'elenco dell'ambiente della politica dei processi, che senza la toglierebbe.
  */
 export const AMBIENTE_OFFLINE = Object.freeze({ LLAMA_ARG_OFFLINE: '1' });
+const VARIABILE_RAM = 'LLAMA_ARG_CACHE_RAM'; // MiB; `--cache-ram` by environment, because an older engine dies on an unknown flag
 
 /**
  * 12/11/2026 (owner 11/11 23:51, judge v1591): the engine's key goes in its ENVIRONMENT, never on its command line, which every process
@@ -431,7 +434,7 @@ export function createLlamaServerSupervisor({
    * percorso non è una cartella (Jan, `slots.rs:283-286`, `common/arg.cpp`) e l'avvio intero cadrebbe per una funzione sola.
    * null = nessuna foto, l'avvio di sempre.
    */
-  cartellaFoto = null,
+  cartellaFoto = null, ramLiberaFn = freemem, // 21/12/2026: the cap of the engine RAM cache follows the free RAM at every opening (`tettoDellaRam`)
   /* F8 L1: the GPU-layers warning and the idle sleep, both off until the live measure (`stratiSullaScheda`, `SONNO_A_RIPOSO_S`) */
   avvisoStrati = process.env.TALOS_MOTORE_STRATI === '1',
   sonnoARiposoSecondi = process.env.TALOS_MOTORE_SONNO === '1' ? SONNO_A_RIPOSO_S : 0,
@@ -441,7 +444,7 @@ export function createLlamaServerSupervisor({
   if (typeof binaryPath !== 'string' || binaryPath.trim() === '') throw new LlamaServerSupervisorError('binaryPath is required', 'RUNTIME_MISCONFIGURED');
   if (fallbackBinaryPath !== null && (typeof fallbackBinaryPath !== 'string' || fallbackBinaryPath.trim() === '')) throw new LlamaServerSupervisorError('fallbackBinaryPath must be a non-empty string', 'RUNTIME_MISCONFIGURED');
   const processPolicy = createProcessPolicy({ allowedExecutables: [binaryPath, ...(fallbackBinaryPath ? [fallbackBinaryPath] : [])], spawnFn: spawnImpl,
-    envAllowlist: [...DEFAULT_ENV_ALLOWLIST, ...Object.keys(AMBIENTE_OFFLINE), VARIABILE_CHIAVE] }); // A2-4, A-5: l'offline; la chiave (12/11)
+    envAllowlist: [...DEFAULT_ENV_ALLOWLIST, ...Object.keys(AMBIENTE_OFFLINE), VARIABILE_CHIAVE, VARIABILE_RAM] }); // A2-4, A-5: l'offline; la chiave (12/11)
   const probeBinary = sondaBinario ?? createLlamaBinaryProbe({ onObservation: onProbe });
   if (typeof probeBinary !== 'function') throw new LlamaServerSupervisorError('sondaBinario must be a function', 'RUNTIME_MISCONFIGURED');
   let pendingStart = null;
@@ -644,7 +647,7 @@ export function createLlamaServerSupervisor({
       ...(current.state === 'loading' ? { startedAt: current.startedAt } : {}), // 01/11/2026: the seconds of a load survive a page reload
       ...(Number.isSafeInteger(current.windowTokens) ? { windowTokens: current.windowTokens } : {}), // L1-c: la finestra vera, se letta
       /* 01/11/2026, «Memoria delle conversazioni»: se questo processo salva foto, e quale processo è (ogni avvio ha una scheda vuota) */
-      fotoAttive: Boolean(current.cartellaFoto),
+      fotoAttive: Boolean(current.cartellaFoto), ramDellaCache: current.ramDellaCache ?? null, // bytes: the cap this process was opened with
       processo: current.numeroProcesso ?? null,
       firmaScheda: current.firmaScheda ?? null, // l'impronta di come questo processo tiene la scheda (identità delle foto)
       ...(current.parametriLocali ? { parametriLocali: { ...current.parametriLocali } } : {}),
@@ -765,7 +768,7 @@ export function createLlamaServerSupervisor({
         // 25/09/2026 sera: la memoria della scheda come la misura il motore all'avvio, per dirla se il modello non ci sta
         if (!entry.memoriaDispositivo) entry.memoriaDispositivo = memoriaDelDispositivo(riga);
         if (avvisoStrati) leggiStrati(entry, riga);
-        tempiDiRiga(riga);
+        tempiDiRiga(riga); if (riga.includes('cache size limit reduced')) entry.ramDellaCache = 0; // no memory left on the PC: this process keeps no more states (`server-slot-sched.cpp:142`)
         entry.ultimeRighe.push(riga.trim());
         if (entry.ultimeRighe.length > 12) entry.ultimeRighe.shift();
       }
@@ -1071,7 +1074,7 @@ export function createLlamaServerSupervisor({
     if (typeof cartellaFoto === 'string' && cartellaFoto) {
       try { mkdirSync(cartellaFoto, { recursive: true }); fotoQui = cartellaFoto; } catch (e) { registro(`[llama-server] snapshots off for this opening: ${cartellaFoto} cannot be created (${e?.code ?? e?.message})\n`); }
     }
-    entry.cartellaFoto = fotoQui;
+    entry.cartellaFoto = fotoQui; try { entry.ramDellaCache = tettoDellaRam(ramLiberaFn()); } catch { entry.ramDellaCache = RAM_MINIMA; }
     processiAvviati += 1;
     entry.numeroProcesso = processiAvviati;
     const argomentiScelti = argomentiDelModello(scelte, ngl);
@@ -1115,7 +1118,7 @@ export function createLlamaServerSupervisor({
       '--props',
       ...(fotoQui ? ['--slot-save-path', fotoQui] : []),
     ], { cwd: isAbsolute(binario) ? dirname(binario) : process.cwd(), shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...AMBIENTE_OFFLINE, [VARIABILE_CHIAVE]: apiKey } }); // 12/11: the key in the environment, never in the arguments
+      env: { ...AMBIENTE_OFFLINE, [VARIABILE_CHIAVE]: apiKey, [VARIABILE_RAM]: String(entry.ramDellaCache / 1024 ** 2) } }); // 12/11: the key in the environment, never in the arguments
     if (!entry.child || typeof entry.child.once !== 'function') throw new LlamaServerSupervisorError('spawn did not return a child process', 'RUNTIME_PROCESS_FAILED');
     attachProcess(entry);
     /*

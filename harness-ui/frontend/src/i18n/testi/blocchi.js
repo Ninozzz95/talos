@@ -117,8 +117,13 @@ export default {
     'edit.undone': '✓ Back as it was · v{n} stays in “Versions”',
     'edit.request': 'Edit “{titolo}”: {istruzione}',
     'edit.requestUntitled': 'Edit block: {istruzione}',
+    // row 249: when the model updated the block on screen
+    'versions.updatedNow': 'updated just now',
+    'versions.updatedAgo': 'updated {when}',
   },
   it: {
+    'versions.updatedNow': 'aggiornato ora',
+    'versions.updatedAgo': 'aggiornato {when}',
     'arriving.tabella': 'Preparo la tabella…',
     'arriving.grafico': 'Disegno il grafico…',
     'arriving.scelte': 'Preparo le scelte…',

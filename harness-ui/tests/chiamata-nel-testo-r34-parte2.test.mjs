@@ -246,7 +246,20 @@ test('P2-16 (Desktop, guardia) ogni chiave non ordinaria delle azioni di approva
   /* E1: anche le carte del testo, che arrivano all'ospite attraverso `verificaChiamataDalTesto` (prima la guardia non le leggeva) */
   const carteDelTesto = [...sorgente.matchAll(/verificaChiamataDalTesto\(\{/gu)]
   assert.ok(carteDelTesto.length >= 2, 'premessa: la carta del testo e quella degli emulati ci sono ancora')
-  for (const m of carteDelTesto) for (const k of chiaviDiPrimoLivello(sorgente, m.index + 'verificaChiamataDalTesto('.length)) trovate.add(k)
+  // F2: origine e frase descrivono la richiesta. Solo su questa carta del testo già
+  // forzata dal simbolo sono metadati. Non esentarle su un'altra azione del nucleo.
+  for (const m of carteDelTesto) {
+    const inizio = m.index + 'verificaChiamataDalTesto('.length
+    const creazione = /^\{\s*tipo:\s*'chiamata-dal-testo',\s*origine:\s*'creazione',/u.test(sorgente.slice(inizio))
+    if (creazione) {
+      assert.match(sorgente.slice(inizio).split('}')[0], /\[CARTA_SEMPRE\]:\s*true/u)
+      assert.ok(nucleo.SEGNI_DI_CARTA_FORZATA.includes(nucleo.CARTA_SEMPRE))
+    }
+    for (const k of chiaviDiPrimoLivello(sorgente, inizio)) {
+      if (creazione && (k === 'origine' || k === 'frase')) continue
+      trovate.add(k)
+    }
+  }
   assert.ok(trovate.has('emulata'), 'premessa: la lettura trova la chiave della carta degli emulati')
   const forzata = sorgente.indexOf('const azioneDaChiedere = (segretoForzaConferma')
   assert.ok(forzata > 0, 'premessa: la costruzione della carta forzata c\'è ancora')

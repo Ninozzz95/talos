@@ -61,8 +61,8 @@ async function apri(page, b, { tema = 'light', lingua = 'en' } = {}) {
 const carta = (page) => page.locator('.real-approval-card');
 
 for (const [tema, lingua, avvia, annulla, frase, nota] of [
-  ['light', 'en', 'Start', 'Cancel', /Depth: quick\. Estimated cost: searches ~2, pages ~10, tokens ~\d+k, time ~\d+ min\./u, 'This card shows up even with Full access.'],
-  ['dark', 'it', 'Avvia', 'Annulla', /Profondità: rapida\. Costo stimato: ricerche ~2, pagine ~10, token ~\d+k, tempo ~\d+ min\./u, 'Questa carta esce anche con l’Accesso pieno.'],
+  ['light', 'en', 'Start', 'Cancel', /Depth: quick\. Estimated cost: searches ~2, pages ~10, tokens ~\d+k, time ~\d+ min\./u, 'Applies only to this request'],
+  ['dark', 'it', 'Avvia', 'Annulla', /Profondità: rapida\. Costo stimato: ricerche ~2, pagine ~10, token ~\d+k, tempo ~\d+ min\./u, 'Vale solo per questa richiesta'],
 ]) {
   test(`D4-CARTA-${tema}: in Accesso pieno domanda modificabile, profondità e costo, Avvia e Annulla; la domanda corretta è quella che parte`, async ({ page }) => {
     test.setTimeout(45_000);

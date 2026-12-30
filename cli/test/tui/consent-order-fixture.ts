@@ -33,7 +33,7 @@ export function fakeRemote(){
 
 /* Desktop review block 11 (E-R1): `runtimeExtra`/`catalogExtra` hold a request of this window in flight; `readinessModels` is the model
    the next send really checks */
-export async function mountApp({cols,rows,root,paths,clock,remote,permissionMode='default',runtimeExtra={},catalogExtra={}}:{cols:number;rows:number;root:string;paths:any;clock:()=>number;remote:any;permissionMode?:string;runtimeExtra?:any;catalogExtra?:any}){
+export async function mountApp({cols,rows,root,paths,clock,remote,permissionMode='default',runtimeExtra={},catalogExtra={},props={}}:{/* row 316, T8: more props of the app, the pointer's among them */props?:any;cols:number;rows:number;root:string;paths:any;clock:()=>number;remote:any;permissionMode?:string;runtimeExtra?:any;catalogExtra?:any}){
   const React=(await import('react')).default;const Ink:any=await import('ink');
   const {createTuiAppComponent}=await import('../../src/tui/app.ts');
   const shell:any=await import('../../src/tui/components/terminal-shell.ts');
@@ -60,7 +60,7 @@ export async function mountApp({cols,rows,root,paths,clock,remote,permissionMode
   const session={mode:'mono',alternateScreen:true,paintBackground:false,fallbackReason:null};
   const Root=()=>{
     const frame=shell.terminalFrameProps({session,rows,columns:cols});
-    return React.createElement(Ink.Box,frame,React.createElement(TuiApp,{runtime,catalog,invocation:{model:'openai:gpt-5-mini',permissionMode,resume:'s1'},projectRoot:root,paths,permissionRules:{allow:[],ask:[],deny:[]},terminalSize:{rows,columns:cols},clock,remote}));
+    return React.createElement(Ink.Box,frame,React.createElement(TuiApp,{runtime,catalog,invocation:{model:'openai:gpt-5-mini',permissionMode,resume:'s1'},projectRoot:root,paths,permissionRules:{allow:[],ask:[],deny:[]},terminalSize:{rows,columns:cols},clock,remote,...props}));
   };
   const app=Ink.render(React.createElement(Root),{stdout,stdin,stderr:stdout,exitOnCtrlC:false,patchConsole:false,interactive:true,isScreenReaderEnabled:false,alternateScreen:true});
   const screen=async():Promise<Screen>=>{

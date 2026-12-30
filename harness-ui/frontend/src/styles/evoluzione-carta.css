@@ -1,0 +1,116 @@
+/* Carta B, 14/12. La barra e i controlli comuni restano quelli di Creazioni. */
+.evo-revisione {
+  grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1fr) clamp(320px,24vw,392px);
+  grid-template-rows:minmax(0,1fr); min-width:0; min-height:0;
+}
+.evo-revisione .evo-cornice { margin:0; border:1px dashed var(--talos-info); border-radius:12px; overflow:hidden; background:var(--talos-background); }
+.evo-revisione .evo-striscia {
+  display:flex; align-items:center; gap:8px; padding:6px 10px; background:var(--talos-info-soft);
+  border-bottom:1px solid color-mix(in srgb,var(--talos-info) 40%,transparent);
+  font-size:12px; min-width:0; letter-spacing:normal; text-transform:none;
+}
+.evo-striscia .evo-nome { font-weight:600; color:var(--talos-text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.evo-revisione .evo-dentro { padding:14px; overflow-x:auto; isolation:isolate; contain:paint; }
+.evo-revisione .evo-pagina__titolo { display:none; }
+.evo-revisione .evo-pagina > .evo-griglia:has(> .evo-tile) { grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-bottom:12px; }
+.evo-revisione .evo-tile { background:var(--talos-panel-soft); border-radius:10px; padding:10px 12px; }
+.evo-revisione .evo-tile small { display:block; color:var(--talos-muted); font-size:11.5px; }
+.evo-revisione .evo-tile b { font-size:18px; }
+.evo-revisione .evo-tabella { font-size:12.5px; }
+.evo-revisione .evo-tabella th { color:var(--talos-muted); font-weight:500; padding:5px 8px; }
+.evo-revisione .evo-tabella td { padding:6px 8px; border-bottom:1px solid var(--talos-border-subtle); white-space:nowrap; }
+.evo-revisione .evo-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--talos-success); margin-right:6px; }
+.evo-revisione .evo-dot.ko { background:var(--talos-danger); }
+.evo-avviso-prova:not(:empty) { margin-top:10px; padding:8px 10px; border-radius:10px; background:var(--talos-info-soft); border:1px dashed var(--talos-info); font-size:12.5px; }
+
+.evo-revisione .evo-carta {
+  display:flex; flex-direction:column; min-height:0; min-width:0; margin:0; padding:0;
+  border:0; border-left:1px solid var(--talos-border); border-radius:0; background:var(--talos-panel); overflow-wrap:anywhere;
+}
+.evo-carta__testa { padding:12px 14px 10px; border-bottom:1px solid var(--talos-border-subtle); }
+.evo-carta__testa .evo-eyebrow:first-child { margin:0 0 4px; }
+.evo-carta__testa h3 { font-weight:650; line-height:1.3; white-space:normal; }
+.evo-carta__corpo { flex:1; min-height:0; overflow:auto; padding:10px 14px 14px; }
+.evo-dichiarazioni { display:flex; flex-direction:column; }
+.evo-dichiarazioni > div {
+  display:grid; grid-template-columns:104px minmax(0,1fr); gap:8px; padding:6px 0;
+  border-bottom:1px solid var(--talos-border-subtle); font-size:12.5px;
+}
+.evo-dichiarazioni > div:last-child { border-bottom:0; }
+.evo-dichiarazioni > div > span { color:var(--talos-muted); }
+.evo-dichiarazioni [data-riga=mai] p { color:var(--talos-assistant-text); }
+.evo-revisione .evo-link { color:var(--talos-accent-text); text-decoration:underline; cursor:pointer; background:none; border:0; padding:0; border-radius:0; font-size:inherit; }
+.evo-carta__piede { flex:none; display:flex; flex-direction:column; gap:6px; border-top:1px solid var(--talos-border-subtle); padding:10px 14px; }
+.evo-carta__piede .evo-errore:empty { display:none; }
+.evo-carta__tasti { display:flex; gap:8px; align-items:center; }
+.evo-revisione .evo-carta__attiva { position:relative; overflow:hidden; min-width:96px; justify-content:center; }
+.evo-revisione .evo-carta__attiva[hidden], .evo-revisione .evo-riepilogo[hidden] { display:none; }
+.evo-carta__attiva .evo-riemp { position:absolute; left:0; bottom:0; height:3px; width:0; background:var(--talos-text-on-accent); opacity:.55; }
+.evo-carta__attiva.conta .evo-riemp { animation:evo-riempi 1s linear forwards; }
+@keyframes evo-riempi { to { width:100%; } }
+.evo-foglio-carta {
+  width:min(440px,100%); max-width:none; max-height:94%; padding:0; border:1px solid var(--talos-border-strong);
+  border-radius:18px; color:var(--talos-text); background:var(--talos-panel); box-shadow:var(--talos-shadow-floating);
+}
+.evo-foglio-carta[open] { display:flex; flex-direction:column; }
+.evo-foglio-carta::backdrop { background:rgb(10 10 12 / 57%); }
+.evo-foglio-carta .evo-bp h2 { flex:1; }
+.evo-foglio-carta .evo-prove { margin-top:10px; }
+.evo-foglio-carta .evo-prove summary { cursor:pointer; }
+@media (min-width:861px) {
+  .evo-revisione .evo-bp { flex-wrap:nowrap; }
+  .evo-revisione .evo-bp p { display:block; }
+  .evo-revisione .evo-pill { white-space:nowrap; }
+}
+@media (max-width:860px) {
+  .evo-revisione { display:flex; flex:1; }
+  .evo-revisione--corta { position:absolute; flex:none; }
+  .evo-revisione .evo-corpo { padding:14px; }
+  .evo-gestione .evo-revisione .evo-linea-prova .evo-sotto { margin:0; }
+  .evo-revisione .evo-bp .evo-tb.evo-indietro:not(.evo-ico) { gap:3px; padding-left:0; color:var(--talos-accent-text); }
+  .evo-linea-prova { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+  .evo-revisione .evo-linea-prova .evo-sotto { margin:0; }
+  .evo-revisione .evo-striscia { flex-wrap:wrap; gap:5px 7px; padding:8px 10px; }
+  .evo-revisione .evo-striscia .evo-piccolo { margin-left:auto; }
+  .evo-revisione .evo-dentro { padding:10px; }
+  .evo-revisione .evo-pagina > .evo-griglia:has(> .evo-tile) { gap:6px; margin-bottom:8px; }
+  .evo-revisione .evo-tile { padding:9px 7px; }
+  .evo-revisione .evo-tile small { font-size:11px; }
+  .evo-revisione .evo-tile b { font-size:17px; font-variant-numeric:tabular-nums; position:relative; top:1px; }
+  .evo-revisione .evo-tabella { font-size:12px; }
+  .evo-revisione .evo-tabella :is(th,td) { padding:6px 4px; white-space:normal; }
+  .evo-revisione .evo-tabella :is(td,th):last-child { text-align:right; }
+  .evo-revisione .evo-tabella .evo-tb { padding-inline:7px; }
+  .evo-revisione .evo-tabella td:has(.evo-dot) { white-space:nowrap; }
+  .evo-revisione .evo-dot { margin-right:4px; }
+  .evo-revisione .evo-carta { min-height:100%; margin-top:14px; border:1px solid var(--talos-border); border-radius:14px; overflow:hidden; }
+  .evo-carta__testa { padding:10px 12px; }
+  .evo-carta__testa .evo-eyebrow:first-child { margin:0; color:var(--talos-accent-text); letter-spacing:.08em; }
+  .evo-carta__testa h3 { margin-top:5px; }
+  .evo-carta__corpo { display:flex; flex-direction:column; padding:0; flex:auto; overflow:visible; }
+  .evo-dichiarazioni { flex:1; justify-content:space-evenly; padding:3px 12px; }
+  .evo-dichiarazioni > div { grid-template-columns:98px minmax(0,1fr); gap:7px; line-height:1.35; }
+  .evo-dichiarazioni > div > span { font-size:12px; }
+  .evo-carta__piede { padding:0; border-top:0; }
+  .evo-carta__tasti { padding:9px 12px; border-top:1px solid var(--talos-border-subtle); flex-wrap:wrap; }
+  .evo-carta__piede > :is(.evo-riepilogo,.evo-carta__messaggio,.evo-errore:not(:empty)) { padding:0 12px 9px; }
+  .evo-foglio-carta { width:100%; margin:auto 0 0; border:0; border-top:1px solid var(--talos-border-strong); border-radius:18px 18px 0 0; }
+  .evo-foglio-carta .evo-bp { padding-left:16px; }
+  .evo-foglio-carta .evo-corpo > h3 { font-weight:700; }
+  /* La composizione della griglia arrotonda l'origine del livello al pixel.
+     Mantieni lo stesso punto di partenza del messaggio su tre righe. */
+  .evo-revisione .evo-avviso-prova:not(:empty) { position:relative; top:.25px; }
+  .evo-foglio-carta .evo-corpo { flex:auto; padding-bottom:18px; }
+  .evo-revisione .evo-foglio-carta,
+  .evo-revisione .evo-foglio-carta::backdrop { position:absolute; }
+  .evo-revisione .evo-carta-corta > .evo-eyebrow { margin:14px 0 6px; }
+  .evo-foglio-carta .evo-carta__piede { margin-top:10px; }
+  .evo-foglio-carta .evo-prove { margin:0; }
+  .evo-foglio-carta .evo-prove summary { width:fit-content; list-style:none; }
+  .evo-foglio-carta .evo-prove summary:hover { text-decoration:underline; }
+  .evo-foglio-carta .evo-prove summary:focus-visible { outline:2px solid var(--talos-ring); outline-offset:2px; }
+  .evo-foglio-carta .evo-dl { grid-template-columns:76px minmax(0,1fr); }
+}
+@media (max-width:860px) and (prefers-reduced-motion:reduce) {
+  .evo-carta__attiva.conta .evo-riemp { animation:none; }
+}

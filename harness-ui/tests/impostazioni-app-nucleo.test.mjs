@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { talosLavora, SENZA_CARTA_IN_ACCESSO_PIENO, ATTREZZI_AUTOMAZIONI } from '../src/kernel/talosHarness.mjs'
 import { ATTREZZI_DIFFERIBILI } from '../src/kernel/ponte-attrezzi.mjs'
-import { NOME_IMPOSTAZIONI, cartaAncheInAccessoPieno } from '../src/kernel/impostazioni-app.mjs'
+import { NOME_IMPOSTAZIONI, cartaSoloDellaPersona } from '../src/kernel/impostazioni-app.mjs'
 import { STRUMENTI_ESTESI_PREDEFINITI } from '../src/session-registry.mjs'
 import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs'
 
@@ -131,20 +131,19 @@ test('IMP-K-04 (D5): fuori da Accesso pieno la carta c\'è, e un no non scrive',
     assert.deepEqual(o.chiamate.map((x) => x.fase), ['anteprima'], 'niente esegui dopo il no')
 })
 
-test('IMP-K-05 (D3, D5, D7): in Accesso pieno niente carta, tranne sicurezza e aggiornamenti; l\'esito dice che non si è chiesto', async (t) => {
+test('IMP-K-05 (D5; owner 20/12/2026, che cambia D3 e D7): in Accesso pieno niente carta per nessun gruppo; l\'esito dice che non si è chiesto', async (t) => {
     const c = cartella(t)
-    for (const [gruppo, attesa] of [[null, 0], ['costo', 0], ['sicurezza', 1], ['aggiornamenti', 1]]) {
+    for (const gruppo of [null, 'costo', 'sicurezza', 'aggiornamenti']) {
         const o = ospite({ gruppo })
         const carte = []
         const r = await giro(c, [chiama('s1', NOME_IMPOSTAZIONI, { action: 'set', changes: [{ key: 'k', value: 'v' }], expected_revision: 5 })],
             { onImpostazioniFn: o.fn, livelloAccesso: 'accesso-pieno', chiediApprovazioneFn: async (azione) => { carte.push(azione); return true } })
-        assert.equal(carte.length, attesa, `gruppo ${gruppo}`)
+        assert.equal(carte.length, 0, `gruppo ${gruppo}`)
         assert.match(r.esito('s1'), /Receipt set-1/u)
-        if (attesa === 0) assert.match(r.esito('s1'), /Full access: done without asking the person\./u)
-        else assert.doesNotMatch(r.esito('s1'), /Full access: done without asking/u)
+        assert.match(r.esito('s1'), /Full access: done without asking the person\./u)
     }
-    assert.equal(cartaAncheInAccessoPieno({ cambi: [{ gruppo: 'costo' }, { gruppo: 'sicurezza' }] }), true, 'un cambio solo basta')
-    assert.equal(cartaAncheInAccessoPieno({ cambi: [] }), false)
+    assert.equal(cartaSoloDellaPersona({ cambi: [{ gruppo: 'costo' }, { gruppo: 'sicurezza' }] }), true, 'un cambio solo basta')
+    assert.equal(cartaSoloDellaPersona({ cambi: [] }), false)
 })
 
 test('IMP-K-06 (CLI 2): SENZA_CARTA_IN_ACCESSO_PIENO cambia solo per app_settings', () => {

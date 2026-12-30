@@ -75,7 +75,7 @@ for (const modo of ['dark', 'light']) {
       await expect(finestra.locator('h2')).toHaveText('Annulla le modifiche ai file');
       await expect(finestra.locator('.talos-annulla__lead')).toContainText('«aggiungi la cache alle rotte degli utenti»');
       await expect(finestra.locator('.talos-github-gruppo__titolo')).toHaveText(['Tornano com’erano', 'Restano come sono']);
-      await expect(finestra.locator('[data-percorso="README.md"] .talos-github-riga__cartella')).toHaveText('L’hai modificato tu dopo TALOS');
+      await expect(finestra.locator('[data-percorso="README.md"] .talos-github-riga__cartella')).toHaveText('Cambiato da te o da un comando dopo TALOS');
       await expect(finestra.locator('.talos-annulla__elenco')).toContainText('1 file fuori da questa cartella è stato scritto');
       await expect(finestra.locator('.talos-annulla__diff summary')).toHaveText('Modifiche che si annullano in rotte.mjs');
       await expect(finestra.locator('.talos-annulla__diff .talos-diff__line--add')).toContainText('conCache');

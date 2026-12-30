@@ -207,7 +207,8 @@ body.reduce-motion .gr__barra{transition:none}
 
 /* G-B3 (FE-081, scenes 1+4): the version label, the «Versions» list and the source text open under the block. Same tokens as the shared
    block menu (`.talos-context-menu`): panel, subtle border, small type, accent for the version on screen; both themes come from tokens */
-.gu__versione{margin:var(--talos-space-xs) 0 0;font-size:var(--talos-font-size-xs);color:var(--talos-muted)}
+/* (0,2,1): inside a message `.talos-message p` (0,1,1) gave the label the size and the color of the answer, 17 px instead of small type */
+.gu__versione,.talos-message p.gu__versione{margin:var(--talos-space-xs) 0 0;font-size:var(--talos-font-size-xs);color:var(--talos-muted)}
 .gu__versioni{list-style:none;margin:var(--talos-space-sm) 0 0;padding:var(--talos-space-xs);display:flex;flex-direction:column;gap:2px;background:var(--talos-panel);border:1px solid var(--talos-border-subtle);border-radius:var(--talos-radius-control)}
 .gu__versione-tasto{display:block;width:100%;text-align:left;padding:var(--talos-space-xs) var(--talos-space-sm);border:0;border-radius:calc(var(--talos-radius-control) - 4px);background:transparent;color:inherit;font:inherit;font-size:var(--talos-font-size-sm);cursor:pointer}
 .gu__versione-tasto:hover{background:var(--talos-panel-soft)}

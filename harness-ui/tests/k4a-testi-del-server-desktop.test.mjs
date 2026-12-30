@@ -24,7 +24,7 @@ import { REGISTRO_FORNITORI } from '../src/provider-registry.mjs';
 import { createSearchSourceStore } from '../src/search-source-store.mjs';
 
 /* K4b (03/10/2026): anche il registro (Capability, motivi delle metriche) e `server.mjs` (Doctor) nominano chiavi `server.…`. */
-const FILE_DEL_SERVER = ['kernel/talosHarness', 'doctor', 'frasi-runtime-owner', 'provider-registry', 'provider-probe', 'search-source-store', 'gh-service', 'session-registry', '../server', 'path-policy', 'skill-registry', 'provider-auth-cloud', 'acp-agent', 'research-orchestrator', 'research-store', 'session-store', 'research/verification', 'runtime-owner-adapter', 'provider-retry', 'generation-idle', 'openai-compatible-runtime', 'plugin-registry', 'browser-vivo', 'native-provider-adapter', 'workspace-search', 'zai-indirizzo', 'difesa-ricerca-programmi', 'mcp-session', 'hook-registry', 'mcp-registry', 'kernel/richiesta-troppo-grande', 'computer-use/file-approvati', 'kernel/revisione-sicurezza', 'git-service']; // 16/12/2026: A2 di TALOS Cyber, gli avvisi della revisione di sicurezza al commit · 17/10/2026: le frasi della fiducia caduta per gli script · 12/11/2026 (decisione 374): il custode dei file del computer use nomina `server.computerUseFiles.notSetAside`
+const FILE_DEL_SERVER = ['kernel/talosHarness', 'doctor', 'frasi-runtime-owner', 'provider-registry', 'provider-probe', 'search-source-store', 'gh-service', 'session-registry', 'session-registry-coda', 'session-registry-invia-ora', '../server', 'path-policy', 'skill-registry', 'provider-auth-cloud', 'acp-agent', 'remoto/si-solo-dal-pc', 'research-orchestrator', 'research-store', 'session-store', 'research/verification', 'runtime-owner-adapter', 'provider-retry', 'generation-idle', 'openai-compatible-runtime', 'plugin-registry', 'browser-vivo', 'native-provider-adapter', 'workspace-search', 'zai-indirizzo', 'difesa-ricerca-programmi', 'mcp-session', 'hook-registry', 'mcp-registry', 'kernel/richiesta-troppo-grande', 'computer-use/file-approvati', 'kernel/revisione-sicurezza', 'git-service', 'lanciatore-connettore']; // 16/12/2026: A2 di TALOS Cyber, gli avvisi della revisione di sicurezza al commit · 17/10/2026: le frasi della fiducia caduta per gli script · 12/11/2026 (decisione 374): il custode dei file del computer use nomina `server.computerUseFiles.notSetAside`
 const sorgente = (nome) => readFileSync(new URL(`../src/${nome}.mjs`, import.meta.url), 'utf8');
 
 const en = (chiave) => server.en[chiave.replace(/^server\./u, '')];
@@ -59,6 +59,10 @@ test('K4A-S02 — ogni chiave `server.…` che i file del server nominano esiste
   /* le chiavi che il frontend legge da sé: il nome dei quattro fornitori e lo stato di esecuzione */
   const delFrontend = readFileSync(new URL('../frontend/src/components/testo-server.js', import.meta.url), 'utf8');
   for (const m of delFrontend.matchAll(/'(server\.[A-Za-z][A-Za-z0-9.]*)'/gu)) nominate.add(m[1]);
+  /* the network of the remote connectors builds its keys from the names of its own list of sentences (22/12/2026) */
+  const frasiRemote = [...sorgente('mcp-trasporto-remoto').match(/^const FRASI = Object\.freeze\(\{([\s\S]*?)^\}\);/mu)[1].matchAll(/^ {2}(\w+):/gmu)];
+  assert.ok(frasiRemote.length > 0);
+  for (const m of frasiRemote) nominate.add(`server.mcp.remote.${m[1]}`);
   /* K4b (03/10/2026): le quattro frasi di `server.mjs` (Doctor) passano `dettaglioChiave`, e il file è nell'elenco qui sopra:
      l'eccezione «pronte solo per server.mjs» non serve più. */
   const nelDizionario = new Set(Object.keys(server.en).map((k) => `server.${k}`));

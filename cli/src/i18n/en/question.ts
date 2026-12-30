@@ -16,6 +16,10 @@ export const question={
   'screen.question.change':'Change',
   'screen.question.reviewHint':'enter send · ←/→ change · esc cancel',
   'screen.question.hint':'{toggle}enter {next} · tab note · ←/→ questions · ctrl+] skip · esc cancel',
+  /* row 316 (owner 24/12): a message while the question is open; the last two in the page's words (messaggi-in-attesa.js) */
+  'screen.question.aside':'Ctrl+X: write a message, answer later',
+  'screen.question.readNote':'TALOS read your message. You can still answer the question.',
+  'screen.question.answerFirst':'Answer the question first: TALOS reads the message as soon as the current step ends.',
   'screen.question.hint.toggle':'space toggle · ',
   'screen.question.hint.next':'next',
   'screen.question.hint.toReview':'review',

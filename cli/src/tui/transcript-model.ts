@@ -14,6 +14,7 @@ import {tabTitle} from './question-card.ts';
 import {compactTokens} from './status-bar.ts';
 import {lineCount,sanitizeDisplayText,truncatedMarker,visibleEscape,withoutKernelExitLine} from './tools/shared.ts';
 import {isRequestTooLarge} from '../runtime/request-too-large.ts';
+import {WAITING_LINE_ROW} from '../runtime/waiting-line.ts';
 import {readHeadLength,readPageOf} from '../runtime/output-store.ts';
 import {textForScreen} from './data-boundary.ts';
 
@@ -49,7 +50,7 @@ export type TranscriptToolItem={kind:'tool';id:string;name:string;status:Transcr
    `outcome` (R3 Q-R3-8/9): the one line a turn leaves when it did not end normally — `Interrupted · <stop point>` or the
    three-part error — drawn as a dim notice (the Run rows are gone). */
 /** `alert` (0.6.6): a failure the person must notice and act on (a plan's usage limit), drawn in the warning colour, not dim. */
-export type TranscriptWarningItem={kind:'warning';id:string;text:string;detail?:string|null;outcome?:'interrupted'|'failed';alert?:true};
+export type TranscriptWarningItem={kind:'warning';id:string;text:string;detail?:string|null;outcome?:'interrupted'|'failed';alert?:true;settled?:true};
 /* No longer produced (Q-R3-9: the `Run · …` rows are removed); kept in the union so app.ts, which still has a branch for
    it, type-checks until lane SP drops that branch. */
 export type TranscriptRunItem={kind:'run';id:string;status:'running'|'completed'|'failed'|'cancelled'|'interrupted';sessionId:string|null;runId:string|null;message:string;detail?:string|null};
@@ -394,6 +395,13 @@ function cloudAgentItem(model:TranscriptModel,text:string,eventId:string|undefin
   if(match[1]==='start'&&model.items.some(row=>row.id===id))return model;
   return put(model,{kind:'warning',id,text:tail(text,MAX_WARNING_CHARS)});
 }
+/** Row 316: a waiting message that is not on the disk is ONE row; once it is saved the row says so, and a late «waiting» changes nothing. */
+function waitingLineItem(model:TranscriptModel,text:string,eventId:string|undefined):TranscriptModel|null{
+  const match=/^waitingline:(waiting|saved):(.+)$/u.exec(eventId??'');if(!match)return null;
+  const id='warning:'+WAITING_LINE_ROW+match[2];const saved=match[1]==='saved';
+  if(!saved&&model.items.some(row=>row.id===id&&row.kind==='warning'&&row.settled))return model;
+  return put(model,{kind:'warning',id,text:tail(text,MAX_WARNING_CHARS),...(saved?{settled:true as const}:{})});
+}
 export function appendTranscriptWarning(model:TranscriptModel,text:string,id?:string,detail?:string):TranscriptModel{
   let base=model,itemId=id?'warning:'+id:'';
   if(!itemId){const next=localId(model,'warning');itemId=next.id;base=next.model;}
@@ -564,7 +572,7 @@ export function reduceTranscriptEvent(model:TranscriptModel,event:TuiEvent):Tran
     }
     return{...next,pendingApproval:null};
   }
-  if(event.type==='warning'){const cloud=cloudAgentItem(model,event.message,event.eventId);if(cloud)return cloud;}
+  if(event.type==='warning'){const kept=cloudAgentItem(model,event.message,event.eventId)??waitingLineItem(model,event.message,event.eventId);if(kept)return kept;}
   if(event.type==='warning')return appendTranscriptWarning(model,event.message,event.eventId,event.raw);
   /* F-Q1 (owner 03/10, «Come Claude Code, completo»): a queued item enters the conversation where the kernel delivered it — a
      person's message as their own message, a sub-agent's result as its agent row. While it waits it is not a transcript item. */

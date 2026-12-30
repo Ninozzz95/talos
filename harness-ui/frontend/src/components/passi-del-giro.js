@@ -23,7 +23,8 @@ export function finestraPassi(voci) {
   return { visibili, resto: voci.length - da - visibili.length };
 }
 
-const aperteDi = (voci) => voci.filter((v) => v.stato === 'pending' || v.stato === 'in_progress');
+const apertaLaVoce = (v) => v.stato === 'pending' || v.stato === 'in_progress';
+const aperteDi = (voci) => voci.filter(apertaLaVoce);
 
 /**
  * @param {{ document: Document, durata?: (ms: number) => string, quandoCorre?: () => void }} o
@@ -48,22 +49,36 @@ export function creaPassiDelGiro(o) {
   let aperta = true;
   let chiusaDallaPersona = false;
   let sessione = null; // di chi è la lista
+  /* Riga 63 (d): il giro è finito con voci aperte. Restano «non finito», MAI «fatto» né «ora»: niente punto vivo, niente secondi che corrono.
+     Il giornale ha già la verità (il `RunFinished` dopo l'ultima lista) e la rigiocata passa da `fineGiro`: anche dopo la ricarica. */
+  let finito = false;
+  let tutti = false; // «altri N» aperto dalla persona
 
   function riga(voce) {
-    const passo = COME_A_SCHERMO[voce.stato] ?? 'no';
+    const passo = finito && apertaLaVoce(voce) ? 'nonfinito' : (COME_A_SCHERMO[voce.stato] ?? 'no');
     const fila = crea('div', 'talos-tool-row');
     fila.dataset.c = 'ToolRow'; fila.dataset.passo = passo;
     const icona = crea('span', 'talos-tool-row__icon');
     if (passo === 'fatto') icona.append(simbolo('i-check', 'i'));
     else if (passo === 'annullato') icona.append(simbolo('i-x', 'i'));
     else if (passo === 'ora') icona.append(crea('span', 'talos-dot talos-dot--live'));
-    else icona.append(crea('span', 'passo-vuoto'));
+    else icona.append(crea('span', passo === 'nonfinito' ? 'passo-vuoto passo-non-finito' : 'passo-vuoto'));
     const nome = crea('span', `talos-tool-row__name${passo === 'ora' ? ' talos-waiting__label' : ''}`, voce.testo);
     const dettaglio = crea('span', 'talos-tool-row__detail');
-    if (passo === 'ora' && Number.isFinite(voce.iniziatoAl)) dettaglio.dataset.attivitaDa = String(voce.iniziatoAl);
+    if (passo === 'nonfinito') dettaglio.textContent = traduci('passi.unfinished');
+    else if (passo === 'ora' && Number.isFinite(voce.iniziatoAl)) dettaglio.dataset.attivitaDa = String(voce.iniziatoAl);
     else if (Number.isFinite(voce.iniziatoAl) && Number.isFinite(voce.finitoAl)) dettaglio.textContent = o.durata?.(Math.max(0, voce.finitoAl - voce.iniziatoAl)) ?? '';
     fila.append(icona, nome, dettaglio);
     return fila;
+  }
+
+  function altri(resto) {
+    const b = crea('button', 'passi-altri', traduci(tutti ? 'passi.less' : 'passi.more', { n: resto }));
+    b.type = 'button';
+    b.setAttribute('aria-expanded', String(tutti));
+    b.setAttribute('aria-label', traduci(tutti ? 'passi.lessLabel' : 'passi.moreLabel', { n: resto }));
+    b.addEventListener('click', () => { tutti = !tutti; disegna(); nodo.querySelector('.passi-altri')?.focus(); });
+    return b;
   }
 
   function disegna() {
@@ -73,18 +88,18 @@ export function creaPassiDelGiro(o) {
     const testa = crea('button', 'talos-activity__head');
     testa.type = 'button';
     testa.setAttribute('aria-expanded', String(aperta));
-    testa.append(simbolo('i-chev', 'i talos-activity__chev'), crea('span', 'talos-grow', traduci('sezioni.passi.head', { fatti: contate.filter((v) => v.stato === 'completed').length, totale: contate.length })));
+    testa.append(simbolo('i-chev', 'i talos-activity__chev'), crea('span', 'talos-grow', traduci('passi.head', { fatti: contate.filter((v) => v.stato === 'completed').length, totale: contate.length })));
     testa.addEventListener('click', () => { aperta = !aperta; chiusaDallaPersona = !aperta; disegna(); });
     const corpo = crea('div', 'talos-activity__body');
     corpo.hidden = !aperta;
     const { visibili, resto } = finestraPassi(voci);
-    corpo.append(...visibili.map(riga));
-    if (resto > 0) corpo.append(crea('div', 'passi-altri', traduci('sezioni.passi.more', { n: resto })));
+    corpo.append(...(tutti ? voci : visibili).map(riga));
+    if (resto > 0) corpo.append(altri(resto));
     nodo.replaceChildren(testa, corpo);
-    if (aperta && voci.some((v) => v.stato === 'in_progress')) o.quandoCorre?.();
+    if (aperta && !finito && voci.some((v) => v.stato === 'in_progress')) o.quandoCorre?.();
   }
 
-  function azzera() { stato = null; sessione = null; aperta = true; chiusaDallaPersona = false; disegna(); }
+  function azzera() { stato = null; sessione = null; aperta = true; chiusaDallaPersona = false; finito = false; tutti = false; disegna(); }
 
   return {
     nodo,
@@ -92,25 +107,28 @@ export function creaPassiDelGiro(o) {
     aggiorna(nuovo, diSessione = null) {
       if (!nuovo || !Array.isArray(nuovo.voci) || !Number.isSafeInteger(nuovo.revisione)) return false;
       if (stato && diSessione === sessione && nuovo.revisione <= stato.revisione) return false;
-      if (diSessione !== sessione) chiusaDallaPersona = false;
+      if (diSessione !== sessione) { chiusaDallaPersona = false; tutti = false; }
       sessione = diSessione;
       stato = nuovo;
+      finito = false;
       if (aperteDi(nuovo.voci).length && !chiusaDallaPersona) aperta = true;
       disegna();
       return true;
     },
-    /** A lista finita si chiude da sola; la prossima lista la riapre. */
+    /** A lista finita si chiude da sola; la prossima lista la riapre. Con voci aperte resta aperta, e quelle voci dicono «non finito». */
     fineGiro() {
-      if (!stato?.voci.length || aperteDi(stato.voci).length) return;
+      if (!stato?.voci.length) return;
+      if (aperteDi(stato.voci).length) { finito = true; disegna(); return; }
       aperta = false; chiusaDallaPersona = false;
       disegna();
     },
     azzera,
     /** Per le chat tenute pronte: la lista parte con la chat e torna con lei, senza rigiocata. */
-    istantanea: () => (stato ? { sessione, stato, aperta, chiusaDallaPersona } : null),
+    istantanea: () => (stato ? { sessione, stato, aperta, chiusaDallaPersona, finito, tutti } : null),
     ripristina(presa) {
       if (!presa?.stato) { azzera(); return; }
       ({ sessione, stato, aperta, chiusaDallaPersona } = presa);
+      finito = presa.finito === true; tutti = presa.tutti === true;
       disegna();
     },
   };

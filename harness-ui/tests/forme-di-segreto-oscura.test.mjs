@@ -10,7 +10,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { FORME_DI_SEGRETO, oscuraFormeDiSegreto, formaDiSegretoNelTesto } from '../src/forme-di-segreto.mjs'
+import { FORME_DI_SEGRETO, oscuraFormeDiSegreto, formaDiSegretoNelTesto, oscuraFormeDiSegretoNellaProsa } from '../src/forme-di-segreto.mjs'
 
 const a = (...pezzi) => pezzi.join('') // i campioni si compongono: un segreto finto intero nel sorgente farebbe chiedere chi lo legge
 /* Un campione per OGNI forma, nell'ordine dell'elenco: una forma nuova senza campione fa diventare rossa la prova */
@@ -90,4 +90,12 @@ test('OSCURA-04 — il valore dopo un NOME di segreto (anche con un prefisso, co
   for (const prosa of ['press the key to continue', 'the key: Enter', 'token budget is 4000', 'the bearer of bad news', 'sk-your-key-here']) {
     assert.equal(oscuraFormeDiSegreto(prosa), prosa)
   }
+})
+
+test('0.2.10: Authorization: Basic <base64> si copre anche nella prosa (un file letto); «Basic authentication» resta', () => {
+  const finto = 'dXNlcjpwYXNzd29yZDEyMw=='
+  for (const t of [`Authorization: Basic ${finto}`, `curl -H "Authorization: Basic ${finto}" x`, `{"Authorization": "Basic ${finto}"}`]) {
+    assert.ok(!oscuraFormeDiSegretoNellaProsa(t).includes('dXNlcjpw'), t)
+  }
+  for (const prosa of ['Authorization: Basic authentication is weak', 'Authorization: Basic auth']) assert.equal(oscuraFormeDiSegretoNellaProsa(prosa), prosa)
 })

@@ -33,11 +33,12 @@
 import { spawn as spawnReale } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { percorsoTaskkill } from '../taskkill-di-sistema.mjs'
+import { oscuraFormeDiSegreto } from '../forme-di-segreto.mjs'
 
 export const NOME_LANCIATORE = 'talos-lanciatore.exe'
 const QUI = dirname(fileURLToPath(import.meta.url))
@@ -46,6 +47,9 @@ const CANDIDATI = [join(QUI, '..', '..', 'native', 'lanciatore-bin', NOME_LANCIA
 const RIFERIMENTI = [join(QUI, '..', '..', 'native', 'lanciatore-binding.json'), join(QUI, '..', '..', '..', 'native', 'lanciatore-binding.json')]
 /** Quanto si aspetta, dopo «ferma», che l'albero si svuoti prima di chiudere il lanciatore dalla sua maniglia. */
 const ATTESA_FERMA_MS = 2_000
+/* Medio 2 (rilettura avversaria, 19/12/2026): lo Stop che risparmia le finestre risponde dopo ~3,5 s (la finestra si guarda due volte,
+   a 3 s di distanza). Ai 2 s, senza risposta, il lanciatore NON si chiude subito: si aspetta la risposta al massimo fino a qui. */
+const TETTO_RISPOSTA_FERMA_MS = 5_000
 /**
  * ⛔ Il guardiano su «avvio» (cure dopo il ripasso, revisore C, 12/11/2026): un lanciatore che parte, non scrive «avvio» e non esce
  *   teneva il comando in attesa fino allo scadere del suo tempo (124), mai girato e senza un avviso. Se «avvio» non arriva entro questa
@@ -117,6 +121,55 @@ function segnaSgancio(rifiutato, log = console.warn) {
     try { log('[launcher] Windows did not let go the programs a command leaves running: they stop when TALOS closes or is updated (sgancio)') } catch { /* il log non ferma il comando */ }
 }
 
+const RIGA_SACRIFICATE = '[TALOS] Stop: the windows this command opened had to be closed too\n'
+/** Giro 3 (B5): Windows ha rifiutato di legare il gruppo al lanciatore all'inizio dello Stop: si è chiuso tutto, e si dice perché. */
+const RIGA_SACRIFICATE_APPOGGIO = '[TALOS] Stop: Windows refused to tie the command programs to TALOS, so every program it started was closed, windows included\n'
+
+/** Le cartelle dove un programma qualunque può scrivere (M2, giro 3): un exe da lì con una finestra è da guardare due volte. */
+function radiciScrivibili(ambiente) {
+    const forma = (p) => p.toLowerCase().replace(/\//g, '\\').replace(/\\+$/, '')
+    const radici = new Set()
+    for (const r of [ambiente?.TEMP, ambiente?.TMP, ambiente?.APPDATA, ambiente?.LOCALAPPDATA, ambiente?.USERPROFILE ? `${ambiente.USERPROFILE}\\downloads` : '']) { // la cartella dei download: Windows non guarda le maiuscole, il confronto è in minuscolo
+        if (typeof r !== 'string' || !r) continue
+        radici.add(forma(r))
+        try { radici.add(forma(realpathSync.native(r))) } catch { /* la cartella non c'è: vale la forma scritta */ }
+    }
+    return [...radici]
+}
+
+/**
+ * Medio 3 (rilettura avversaria, 19/12/2026): la riga leggibile dello Stop che risparmia le finestre, dalla risposta del lanciatore
+ * (`risparmiate`: pid, exe, cartella, titolo). Giro 3 (rilettura 2): per ogni app il nome dell'exe e la sua cartella, con «(user-writable
+ * folder)» sotto %TEMP%, %APPDATA%, %LOCALAPPDATA% o la cartella dei download (M2); «+N background processes» per i figli risparmiati senza finestra;
+ * le app chiuse con una finestra minimizzata (M1). I titoli si coprono INTERI dalle forme dei segreti e si tagliano a 80 solo dopo (B2),
+ * perdono i caratteri di controllo, di direzione e invisibili (B3), e stanno dietro un'etichetta che non sembra un'istruzione di TALOS.
+ * Stringa vuota se non c'è niente da dire. Testo in inglese: il nucleo non ha i18n (la versione italiana è in lista).
+ */
+export function rigaRestanoAperte(risparmiate, { sfondo = 0, minimizzate = [], ambiente = process.env } = {}) {
+    const pulito = (t) => t.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, ' ').trim()
+    const radici = radiciScrivibili(ambiente)
+    const voci = []
+    for (const r of (Array.isArray(risparmiate) ? risparmiate : []).slice(0, 20)) {
+        if (!r || typeof r !== 'object' || typeof r.exe !== 'string' || r.exe === '') continue
+        const nome = pulito(r.exe).slice(0, 60)
+        const cartella = typeof r.cartella === 'string' ? pulito(r.cartella) : ''
+        const forma = cartella.toLowerCase().replace(/\//g, '\\').replace(/\\+$/, '')
+        const scrivibile = radici.some((x) => forma === x || forma.startsWith(`${x}\\`))
+        let voce = cartella ? `${nome} in ${cartella.length > 160 ? `${cartella.slice(0, 160)}...` : cartella}${scrivibile ? ' (user-writable folder)' : ''}` : nome
+        let titolo = ''
+        try { titolo = typeof r.titolo === 'string' ? pulito(String(oscuraFormeDiSegreto(r.titolo) ?? '')).slice(0, 80) : '' } catch { titolo = '' }
+        if (titolo) voce += `, window title: "${titolo.replace(/"/g, "'")}"`
+        voci.push(voce)
+    }
+    const n = Number.isSafeInteger(sfondo) && sfondo > 0 ? sfondo : 0
+    if (voci.length && n) voci.push(`+${n} background process${n === 1 ? '' : 'es'}`)
+    const chiuse = (Array.isArray(minimizzate) ? minimizzate : []).filter((e) => typeof e === 'string' && e).slice(0, 20).map((e) => pulito(e).slice(0, 60)).filter(Boolean)
+    const parti = []
+    if (voci.length) parti.push(`still open: ${voci.join('; ')}`)
+    if (chiuse.length) parti.push(`${voci.length ? 'C' : 'c'}losed with a minimized window (a minimized window does not count as open): ${chiuse.join(', ')}`)
+    return parti.length ? `[TALOS] Stop: ${parti.join('. ')}\n` : ''
+}
+
 /** ⛔ Giro 3: uno Stop che non ha potuto chiudere il gruppo di un comando (senza Job, exe cambiato, «ferma» non riuscito) si dice, una volta. */
 function diciFermo(log = console.warn) {
     if (motiviDetti.has('fermo')) return
@@ -158,7 +211,11 @@ const impronta = (percorso) => createHash('sha256').update(readFileSync(percorso
  * - `TALOS_LANCIATORE` (prove e sviluppo: l'exe costruito in locale) vince e non si confronta con l'impronta, ma SOLO fuori dall'app
  *   installata: il guscio imposta sempre `TALOS_DESKTOP_DATA_DIR`, e lì una variabile ereditata dall'ambiente della persona (o messa
  *   da un altro programma) non deve far eseguire un exe non verificato. La stessa regola di iroh (`src/remoto/binding.mjs:35-36`).
- * - senza, l'exe accanto al pacchetto vale solo se la sua impronta è quella del riferimento firmato dalla costruzione. ⛔ Riferimento
+ * - senza, l'exe accanto al pacchetto vale solo se la sua impronta è quella del riferimento scritto nel pacchetto
+ *   (`native/lanciatore-binding.json`). ⛔ Revisione d'attacco del 19/12/2026: il riferimento NON è firmato qui, è un file accanto
+ *   all'exe; l'attestazione della costruzione si verifica solo allo scarico (`scripts/scarica-lanciatore.mjs`). Chi può riscrivere
+ *   la cartella del pacchetto può cambiare exe e riferimento insieme. ⛔ TOCTOU: l'impronta si legge qui e l'exe parte dopo, da
+ *   percorso: un exe sostituito fra i due passi parte senza controllo. Riferimento
  *   e impronta si rileggono a OGNI chiamata (revisore B, 12/11): tenuti in memoria dopo il primo controllo, un exe sostituito a
  *   server acceso sarebbe partito a ogni comando. Costo misurato il 12/11/2026 su un exe di 276.992 byte: mediana 1,13 ms, p95
  *   1,34 ms a controllo (1000 giri, CPU attorno al 32%). Per fermare l'exe non si rilancia più (giro g4): «ferma» va al lanciatore già
@@ -354,7 +411,15 @@ export class ProcessoLanciato extends EventEmitter {
                 // giro 3: Windows non ha tolto l'appoggio dopo la ripartenza (solo col Job, dopo «avvio», col valore esatto `false`)
                 if (m.sgancio === false && this.pidShell !== null && !this.senzaJob) segnaSgancio(true, log)
                 // giro g4: la risposta a «ferma». Senza Job il lanciatore ha chiuso solo la shell: i suoi figli possono restare, si dice
-                if (typeof m.ferma === 'boolean' && this.killed) { if (m.ferma && !this.senzaJob) this.gruppoChiuso = true; else this.fermaNonRiuscito() }
+                if (typeof m.ferma === 'boolean' && this.killed) {
+                    if (m.ferma && !this.senzaJob) this.gruppoChiuso = true; else this.fermaNonRiuscito()
+                    // medio 3 (19/12/2026): UNA riga nell'uscita del comando dice che cosa resta aperto, o che le finestre sono state chiuse
+                    const detto = m.sacrificate === true ? (m.motivo === 'appoggio' ? RIGA_SACRIFICATE_APPOGGIO : RIGA_SACRIFICATE) : rigaRestanoAperte(m.risparmiate, { sfondo: m.sfondo, minimizzate: m.minimizzate })
+                    if (detto && !this.rigaDelloStop && !this.stdout.writableEnded) { this.rigaDelloStop = true; try { this.stdout.write(detto) } catch { /* l uscita è chiusa */ } }
+                    const dopo = this.dopoLaRisposta
+                    this.dopoLaRisposta = null
+                    dopo?.()
+                }
                 if (Number.isSafeInteger(m.uscita) && m.uscita >= 0) { collegaIlLanciatore(); esci(m.uscita, null) }
                 if (m.albero === 'vuoto') finisciAlbero()
                 if (typeof m.errore === 'string' && !usciti && typeof ripiego !== 'function') {
@@ -557,9 +622,17 @@ export class ProcessoLanciato extends EventEmitter {
         /* Il ripiego dei 2 s: un «ferma» che risponde `true` senza che l'albero si svuoti (o che non risponde) non lascia il comando
            «in corso». Uno solo per comando, anche quando «Ferma» si ridà all'arrivo di «avvio». ⛔ Giro 3: mai per PID. Col gruppo
            chiuso il lanciatore si chiude dalla sua maniglia; col gruppo non chiuso anche, e lo Stop che non l'ha raggiunto si dice. */
-        const tardi = setTimeout(() => {
+        const decidi = () => {
             if (this.alberoFinito) return
             if (this.gruppoChiuso) this.chiudiDallaManiglia(); else this.fermaNonRiuscito()
+        }
+        const tardi = setTimeout(() => {
+            if (this.alberoFinito || this.gruppoChiuso || this.pidShell === null) return decidi()
+            /* medio 2: nessuna risposta ancora. Chiudere ora il lanciatore spezzerebbe lo Stop a metà; si decide alla risposta, o al tetto */
+            this.dopoLaRisposta = decidi
+            const tetto = setTimeout(() => { if (this.dopoLaRisposta) { this.dopoLaRisposta = null; decidi() } }, TETTO_RISPOSTA_FERMA_MS - ATTESA_FERMA_MS)
+            tetto.unref?.()
+            this.alberoVuoto.then(() => clearTimeout(tetto))
         }, ATTESA_FERMA_MS)
         tardi.unref?.()
         this.alberoVuoto.then(() => clearTimeout(tardi))

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { impostaLingua } from '../../src/components/lingua.js';
 import { VIE_ALLEGATO, frasiTetti } from '../../src/components/allegati.js';
-import { descriviCoda } from '../../src/components/coda-messaggi.js';
+import { testataAttesa } from '../../src/components/messaggi-in-attesa.js';
 import { capoFumetto } from '../../src/components/cronologia.js';
 import { testoRetry } from '../../src/components/provider-retry.js';
 
@@ -26,11 +26,10 @@ test('LINGUA-IO1-EN: il menu «+» e i suoi tetti seguono la lingua', () => {
 });
 
 test('LINGUA-IO1-EN: coda dei messaggi e fumetto della navigazione', () => {
-  const stato = { voci: [{ id: 'a', testo: 'ciao' }, { id: 'b', testo: 'poi' }] };
-  assert.equal(descriviCoda(stato).conteggio, '2 in coda');
+  assert.equal(testataAttesa(2, false).titolo, '2 in attesa');
   assert.equal(capoFumetto({ numero: 3, numeroUltimo: 3, attrezzi: 2 }).startsWith('TALOS · giro 3'), true);
   inInglese(() => {
-    assert.equal(descriviCoda(stato).conteggio, '2 queued');
+    assert.equal(testataAttesa(2, false).titolo, '2 waiting');
     assert.equal(capoFumetto({ diUtente: true }), 'You');
     assert.equal(capoFumetto({ numero: 3, numeroUltimo: 3 }), 'TALOS · turn 3');
   });

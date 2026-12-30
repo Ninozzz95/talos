@@ -71,13 +71,17 @@ export function controllaPaginaServita(script) {
    `$ ESC]0;UCRT64:/c/Users/runneradmin BEL echo TALOS-R01`, e quando il fotogramma comincia proprio prima della riga d'uscita
    la riga non comincia più dopo un `\n`. Si legge ciò che il terminale MOSTRA: il buffer di xterm (API `buffer.active`,
    `getLine(i).translateToString(true)`, xtermjs.org/docs/api/terminal/interfaces/ibuffer). Le istanze si tengono avvolgendo il
-   globale `window.Terminal`, che `legacy/app.js` legge solo quando crea la scheda: va chiamata PRIMA di aprire il Terminale. */
+   globale `window.Terminal`, che `legacy/app.js` legge solo quando crea la scheda: va chiamata PRIMA di aprire il Terminale.
+   27/12/2026: the page loads xterm at the first opening (`avvio-xterm.js`), so the global is not there yet. The wrapper waits on the name and
+   takes the class when the script sets it: the test still opens a cold terminal, as a person does. */
 export function osservaTerminali(pagina) {
   return pagina.evaluate(() => {
-    const Originale = window.Terminal;
-    if (!Originale || window.__terminaliProva) return Boolean(Originale);
+    if (window.__terminaliProva) return true;
     window.__terminaliProva = [];
-    window.Terminal = class extends Originale { constructor(...argomenti) { super(...argomenti); window.__terminaliProva.push(this); } };
+    const avvolgi = Originale => class extends Originale { constructor(...argomenti) { super(...argomenti); window.__terminaliProva.push(this); } };
+    if (window.Terminal) { window.Terminal = avvolgi(window.Terminal); return true; }
+    let osservata;
+    Object.defineProperty(window, 'Terminal', { configurable: true, enumerable: true, get: () => osservata, set: Originale => { osservata = avvolgi(Originale); } });
     return true;
   });
 }

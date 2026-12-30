@@ -9,6 +9,7 @@ export const plan={
   'screen.plan.hint':'enter approve · e edit · esc keep planning',
   'screen.plan.editTooLong':'The edited plan is too long to send back as a correction (at most {max} characters). Shorten it, or press Esc and say what to change.',
   'screen.plan.moreKeys':'a approve and accept edits · c approve in a clean conversation',
+  'screen.plan.readNote':'TALOS read your message. You can still choose what to do with this plan.',
   'screen.plan.more.one':'… +{count} more step · e opens the whole plan',
   'screen.plan.more.other':'… +{count} more steps · e opens the whole plan',
   /* the approved plan in the transcript (mockup «▣ Plan proposed · 4 steps») */

@@ -194,6 +194,23 @@ test('ART-GUSCIO-07 chiudiTutte chiude le finestre aperte; il titolo è quello d
   assert.ok(f.finestre.every((w) => w.distrutta));
 });
 
+/* Evolution (17/12, sì del giudice): Electron tiene UN solo ascolto PER EVENTO e per sessione («Only the last attached listener will be
+   used», docs/api/web-request.md; i listener stanno in una mappa con chiave l'evento, shell/browser/api/electron_api_web_request.cc).
+   Due moduli del guscio usano `webRequest`, ognuno col SUO evento: finestra-artefatto.mjs `onHeadersReceived` (la rete delle pagine rese),
+   finestra-pc.mjs `onBeforeSendHeaders` sulla sessione di serie, solo con EVOLUZIONE_NEL_GUSCIO (main.mjs). Come Hermes, che sulla stessa
+   sessione posa `onBeforeSendHeaders` più `onCompleted`/`onErrorOccurred` (apps/desktop/electron/main.ts:8123-8142). */
+const AMMESSI_WEBREQUEST = ['finestra-artefatto.mjs', 'finestra-pc.mjs'];
+const EVENTI_WEBREQUEST = /\bon(?:BeforeRequest|BeforeSendHeaders|SendHeaders|HeadersReceived|ResponseStarted|BeforeRedirect|Completed|ErrorOccurred)\b/gu;
+function moduliConWebRequest() {
+  const moduli = (cartella, prefisso) => readdirSync(new URL(cartella, import.meta.url), { recursive: true, withFileTypes: true })
+    .filter((voce) => voce.isFile() && /\.m?js$/u.test(voce.name) && !/node_modules|[\\/]tests?[\\/]|^tests?$/u.test(relative(fileURLToPath(new URL(cartella, import.meta.url)), voce.parentPath)))
+    .map((voce) => `${prefisso}${relative(fileURLToPath(new URL(cartella, import.meta.url)), join(voce.parentPath, voce.name)).replaceAll('\\', '/')}`);
+  const guscio = readdirSync(new URL('../', import.meta.url)).filter((nome) => nome.endsWith('.mjs'));
+  const servizio = moduli('../../src/', '../src/');
+  const conAscolto = [...guscio, ...servizio].filter((nome) => /webRequest|onHeadersReceived/u.test(readFileSync(new URL(`../${nome}`, import.meta.url), 'utf8')));
+  return { guscio, servizio, conAscolto };
+}
+
 test('ART-GUSCIO-08 main.mjs: la richiesta dell artefatto si legge PRIMA del resto nel gestore della principale; gettone consegnato a ogni caricamento; finestre chiuse all uscita; modulo nel pacchetto', () => {
   const main = readFileSync(new URL('../main.mjs', import.meta.url), 'utf8');
   assert.match(main, /setWindowOpenHandler\(\(\{ url \}\) => \{\s*(?:\/\*[\s\S]*?\*\/\s*)?const sceltaArtefatto = gestisciRichiestaArtefatto\(url, \{ gettone: gettoneArtefatti, base,/u);
@@ -217,15 +234,12 @@ test('ART-GUSCIO-08 main.mjs: la richiesta dell artefatto si legge PRIMA del res
      delle connessioni alle pagine rese. Finché serve un altro ascolto, passa da `finestra-artefatto.mjs`. */
   /* Giro 3 (F4, mutanti K12 e K14 del controllore: `webRequest['onHeaders' + 'Received']` in main.mjs o bolla-finestra.mjs): si cerca la
      parola `webRequest`, non il nome del metodo, in OGNI modulo del guscio (non solo quelli del pacchetto) e in quelli del servizio che il
-     guscio può importare; a caldo il sigillo di `posaAscolto` fa lanciare un secondo ascolto (ART-GUSCIO-20, ART-RETE-11). */
-  const moduli = (cartella, prefisso) => readdirSync(new URL(cartella, import.meta.url), { recursive: true, withFileTypes: true })
-    .filter((voce) => voce.isFile() && /\.m?js$/u.test(voce.name) && !/node_modules|[\\/]tests?[\\/]|^tests?$/u.test(relative(fileURLToPath(new URL(cartella, import.meta.url)), voce.parentPath)))
-    .map((voce) => `${prefisso}${relative(fileURLToPath(new URL(cartella, import.meta.url)), join(voce.parentPath, voce.name)).replaceAll('\\', '/')}`);
-  const guscio = readdirSync(new URL('../', import.meta.url)).filter((nome) => nome.endsWith('.mjs'));
-  const servizio = moduli('../../src/', '../src/');
+     guscio può importare; a caldo il sigillo di `posaAscolto` fa lanciare un secondo ascolto (ART-GUSCIO-20, ART-RETE-11).
+     Evolution (17/12): ammessi due moduli, `finestra-artefatto.mjs` (onHeadersReceived) e `finestra-pc.mjs` (onBeforeSendHeaders): eventi
+     diversi, che sulla stessa sessione non si tolgono il posto; le due guardie qui sotto (08b, 08c) tengono il resto chiuso. */
+  const { guscio, servizio, conAscolto } = moduliConWebRequest();
   assert.ok(guscio.includes('main.mjs') && guscio.includes('bolla-finestra.mjs') && servizio.length > 20, `${guscio.length} moduli del guscio, ${servizio.length} del servizio`);
-  const conAscolto = [...guscio, ...servizio].filter((nome) => /webRequest|onHeadersReceived/u.test(readFileSync(new URL(`../${nome}`, import.meta.url), 'utf8')));
-  assert.deepEqual(conAscolto, ['finestra-artefatto.mjs']);
+  assert.deepEqual(conAscolto.toSorted(), AMMESSI_WEBREQUEST);
   for (const nome of pacchetto.build.files.filter((n) => n.endsWith('.mjs'))) assert.ok(guscio.includes(nome), `${nome} del pacchetto è fra i moduli cercati`);
   /* giro 3 (N1): un processo per pagina resa PRIMA di «ready», e la sorveglianza delle anteprime sulla principale, una volta per finestra */
   const prima = main.indexOf('isolaPagineRese(app.commandLine);');
@@ -234,6 +248,24 @@ test('ART-GUSCIO-08 main.mjs: la richiesta dell artefatto si legge PRIMA del res
   assert.match(main, /sorvegliaAnteprime\(questa\.webContents, \(\) => base, \{ registro: riga => registro\.scrivi\(riga\) \}\);/u);
   assert.equal((main.match(/sorvegliaAnteprime\(/gu) ?? []).length, 1);
   assert.ok(pacchetto.scripts['test:guscio'].includes('tests/finestra-artefatto-rete.spec.mjs'), 'la prova con Electron vero della rete sta nel cancello del guscio');
+});
+
+test('ART-GUSCIO-08b finestra-pc.mjs ascolta SOLO onBeforeSendHeaders: mai onHeadersReceived né un altro evento di webRequest, nemmeno per nome composto', () => {
+  const pc = readFileSync(new URL('../finestra-pc.mjs', import.meta.url), 'utf8');
+  const artefatto = readFileSync(new URL('../finestra-artefatto.mjs', import.meta.url), 'utf8');
+  const eventiPc = [...new Set(pc.match(EVENTI_WEBREQUEST) ?? [])];
+  assert.deepEqual(eventiPc, ['onBeforeSendHeaders']);
+  const resto = pc.replaceAll('onBeforeSendHeaders', '');
+  assert.doesNotMatch(resto, /HeadersReceived|Received|BeforeRequest|SendHeaders|ResponseStarted|BeforeRedirect|Completed|ErrorOccurred/u, 'nessun altro evento, nemmeno a pezzi');
+  assert.doesNotMatch(pc, /(?:webRequest|richieste)\s*(?:\?\.)?\[/u, 'nessun accesso per nome calcolato a webRequest');
+  const eventiArtefatto = new Set(artefatto.match(EVENTI_WEBREQUEST) ?? []);
+  assert.deepEqual([...eventiArtefatto], ['onHeadersReceived'], 'finestra-artefatto.mjs resta sul suo evento');
+  assert.ok(eventiPc.every((evento) => !eventiArtefatto.has(evento)), 'i due moduli non si tolgono il posto: eventi diversi');
+});
+
+test('ART-GUSCIO-08c nessun TERZO modulo del guscio o del servizio usa webRequest', () => {
+  const { conAscolto } = moduliConWebRequest();
+  assert.deepEqual(conAscolto.filter((nome) => !AMMESSI_WEBREQUEST.includes(nome)), []);
 });
 
 /* ───── Cure dei revisori di sicurezza 1 e 3 (09/11/2026 sera), commit a parte sopra D1 ───── */

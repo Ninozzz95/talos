@@ -21,12 +21,14 @@ export function motiviDellInvio(sorgente = sorgenteDelServizioGit()) {
   return motivi;
 }
 
+/** A reason with two sentences has a second entry, `<reason>_vcs` (`push-transport-helper`: the address, or remote.<name>.vcs). */
+export const chiaviDelMotivo = (motivo) => [motivo, `${motivo}-vcs`].map((m) => `${CODICE}.${m.replace(/-/gu, '_')}`);
+
 /** The dictionary keys (without `errori.`) that repeat a refusal git-service still gives. */
 export function vociDellInvio(dizionarioEn, sorgente = sorgenteDelServizioGit()) {
   const frasi = sorgente.replace(/\\'/gu, "'");
   const voci = new Set();
-  for (const motivo of motiviDellInvio(sorgente)) {
-    const chiave = `${CODICE}.${motivo.replace(/-/gu, '_')}`;
+  for (const chiave of [...motiviDellInvio(sorgente)].flatMap(chiaviDelMotivo)) {
     const inglese = dizionarioEn[chiave];
     if (typeof inglese !== 'string') continue;
     const pezzi = inglese.split(/\{[a-zA-Z]+\}/u);

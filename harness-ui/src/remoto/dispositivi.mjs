@@ -21,6 +21,7 @@ import { pulisciNomeDispositivo } from './nome-dispositivo.mjs';
 import { creaLucchettoFraProcessi } from '../lucchetto-fra-processi.mjs';
 
 export const TELEFONI_MASSIMI = 16; // contratto §13
+export const ID_TELEFONO = /^[A-Za-z0-9_-]{8,64}$/; // la forma che le rotte accettano: un telefono con un altro id non si potrebbe revocare (riga 132)
 const VERSIONE = 1;
 
 function errore(code, message) {
@@ -73,7 +74,7 @@ export function svegliaValida(sveglia) {
   return { endpoint: sveglia.endpoint, keys: { p256dh: sveglia.keys.p256dh, auth: sveglia.keys.auth } };
 }
 
-function normalizza(voce) {
+export function normalizza(voce) {
   if (!voce || typeof voce.id !== 'string' || typeof voce.endpointId !== 'string') return null;
   const sveglia = svegliaValida(voce.sveglia);
   return {
@@ -90,6 +91,10 @@ function normalizza(voce) {
   };
 }
 
+/** Riga 132: un passo prima è già sul disco ⇒ un altro codice, perché la frase di REMOTE_FILE_UNREADABLE dice «niente è stato salvato». */
+export const inParte = (e) => (e?.code === 'REMOTE_FILE_UNREADABLE' ? Object.assign(e, { code: 'REMOTE_FILE_PARTLY_SAVED' }) : e);
+export const nonProtetto =(e) => { if (e?.code !== 'REMOTE_FILES_NOT_PROTECTED') throw e; return e; }; // riga 132: scritto ma non protetto ⇒ chi ha altri passi li fa lo stesso, e lo dice alla fine
+
 /** Ciò che l'interfaccia può vedere: mai le chiavi dell'iscrizione Web Push. */
 export function vocePubblica(v) {
   return { id: v.id, endpointId: v.endpointId, nome: v.nome, piattaforma: v.piattaforma, collegatoAlle: v.collegatoAlle, ultimaVoltaAlle: v.ultimaVoltaAlle,
@@ -101,7 +106,7 @@ export function creaElencoDispositivi({ file, fs = fsp, clock = () => Date.now()
   /* Revisione blocco 9 (E-R1, 27/10/2026): la CLI revocava un telefono mentre la finestra segnava «visto», e il telefono tornava ammesso
      20 volte su 20. Un lavoro alla volta fra i processi, come Hermes (`gateway/pairing.py:376-388`); con un fs finto nessun lucchetto. */
   const conLucchetto = typeof lucchetto === 'function' ? lucchetto
-    : fs === fsp ? creaLucchettoFraProcessi({ file: `${file}.lock`, attesaMs: 10_000, scadenzaMs: 30_000,
+    : fs === fsp || fs.fraProcessi ? creaLucchettoFraProcessi({ file: `${file}.lock`, attesaMs: 10_000, scadenzaMs: 30_000,
       codice: 'REMOTE_STORE_BUSY', messaggio: 'Another TALOS window is changing the paired devices: try again in a moment.' })
       : (lavoro) => lavoro();
   let voci = null;
@@ -143,9 +148,10 @@ export function creaElencoDispositivi({ file, fs = fsp, clock = () => Date.now()
   /* Una scrittura alla volta: due conferme ravvicinate non si pestano. Prima di ogni lavoro, l'elenco com'è ADESSO sul disco. */
   const inFila = (lavoro) => {
     const esegui = () => conLucchetto(async () => {
-      if (typeof fs.stat === 'function') await leggi();
+      if (!voci || typeof fs.stat === 'function') await leggi();
+      const prima = structuredClone(voci);
       inScrittura += 1;
-      try { return await lavoro(); } finally { inScrittura -= 1; }
+      try { return await lavoro(); } catch (e) { if (e?.code !== 'REMOTE_FILES_NOT_PROTECTED') voci = prima; firmaLetta = null; throw e; } finally { inScrittura -= 1; } // non salvato ⇒ mai successo; scritto ma non protetto ⇒ vale il disco
     });
     const prossimo = coda.then(esegui, esegui);
     coda = prossimo.catch(() => {});
@@ -223,10 +229,11 @@ export function creaElencoDispositivi({ file, fs = fsp, clock = () => Date.now()
     revoca(id, da = 'pc') {
       return inFila(async () => {
         await carica();
-        const v = voci.find((x) => x.id === id);
-        if (!v) throw errore('REMOTE_DEVICE_UNKNOWN', 'This device is not paired.');
-        if (!v.revocatoAlle) { v.revocatoAlle = clock(); v.revocatoDa = da === 'telefono' ? 'telefono' : 'pc'; v.sveglia = null; await salva(); }
-        return vocePubblica(v);
+        const tutte = voci.filter((x) => x.id === id); // riga 132: un file cambiato da fuori può avere lo stesso id due volte
+        if (!tutte.length) throw errore('REMOTE_DEVICE_UNKNOWN', 'This device is not paired.');
+        for (const v of tutte) if (!v.revocatoAlle) { v.revocatoAlle = clock(); v.revocatoDa = da === 'telefono' ? 'telefono' : 'pc'; v.sveglia = null; }
+        await salva(); // anche se era già revocato: chi riprova dopo REMOTE_FILES_NOT_PROTECTED non legge «riuscito» finché non è protetto
+        return vocePubblica(tutte[0]);
       });
     },
   };

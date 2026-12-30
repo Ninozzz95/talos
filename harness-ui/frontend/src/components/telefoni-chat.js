@@ -1,6 +1,6 @@
 /*
  * R5.12 — I TELEFONI COLLEGATI DALLA CHAT (owner 18/10/2026: «Elenca, apre il QR, revoca»; mockup approvato «Sì, costruiscilo
- * così», foto `mockup-telefoni-{1-elenco,2-qr,3-spento,4-revoca,5-accesso-pieno}`; «Carta sempre, anche in Accesso pieno» per il QR).
+ * così», foto `mockup-telefoni-{1-elenco,2-qr,3-spento,4-revoca,5-accesso-pieno}`; «Carta sempre» per il QR, dal 20/12/2026 tranne in Accesso pieno).
  * I blocchi che stanno sotto la riga dell'attrezzo del modello, coi pezzi del prodotto e nessuna veste nuova:
  *   1. l'elenco (`remote_phones`): le righe di «Telefoni collegati» (`talos-remoto-riga`, `dettaglioTelefono`), senza «Revoca» — in
  *      chat si guarda e basta — e «Apri Telefoni collegati»;
@@ -139,7 +139,7 @@ export function testiCartaRevoca(azione) {
   };
 }
 
-/** La carta del QR (owner 18/10: sempre, anche in Accesso pieno): niente blocco, la domanda dice tutto. */
+/** La carta del QR (owner 18/10: sempre; dal 20/12/2026 tranne in Accesso pieno): niente blocco, la domanda dice tutto. */
 export function creaBloccoCartaQr(doc) {
   const blocco = nodo(doc, 'div', 'talos-approval__automazione talos-telefoni-chat');
   blocco.dataset.telefoniCartaQr = '';
@@ -184,8 +184,8 @@ export function nomeDallEsitoRevoca(testo) {
 }
 
 /*
- * 6 — R5.12 (owner 23/10/2026): le CARTELLE dei dispositivi dalla chat. Consentire chiede sempre (anche in Accesso pieno), togliere
- *   chiede tranne in Accesso pieno (come la revoca del dispositivo). La carta è la stessa delle altre: il dispositivo come nell'elenco
+ * 6 — R5.12 (owner 23/10/2026): le CARTELLE dei dispositivi dalla chat. Sbloccare chiede sempre; consentire e togliere tranne
+ *   in Accesso pieno (owner 20/12/2026, prima solo togliere); lì c'è l'avviso di `senza-carta-pieno.js`. La carta è la stessa delle altre: il dispositivo come nell'elenco
  *   (`rigaTelefonoInChat`) e la cartella come nella carta del consenso (`rigaCartellaInCarta`), così chi ha già visto la carta sotto
  *   l'icona «Dispositivi collegati» riconosce questa.
  */
@@ -342,7 +342,7 @@ export function testiCartaAccendi(azione = {}) {
     bersaglio: t('remoto.chat.onCard.target'),
     perche: '',
     motivo: '',
-    nota: t('remoto.chat.onCard.note'),
+    nota: t(azione.soloScelta ? 'remoto.chat.onCard.noteChoice' : 'remoto.chat.onCard.note'),
   };
 }
 

@@ -29,6 +29,7 @@ import { creaRegistroLuoghi } from './luoghi-ricordati.mjs';
 import { creaOspiteLuoghi } from './luoghi-ospite.mjs';
 import { creaOspiteComputerUse, pidDelGuscioDi } from './attrezzo.mjs';
 import { creaSessioneAttiva } from './sessione-attiva.mjs';
+import { creaDisegniGuscio } from './disegni-guscio.mjs';
 import { creaSupervisione } from './supervisione.mjs';
 import { richiediHud } from './preparazione-guscio.mjs';
 import { leggiPreparazione } from './esperienza.mjs';
@@ -92,10 +93,11 @@ function ospiteCheRilegge(ospite, accesoOra) {
  * attrezzi, così il modello non vede `computer_use` e non può dire alla persona di «attivarlo». Restano la pagina e le rotte dei luoghi
  * ricordati, che si possono rivedere e togliere anche su un computer dove l'aiutante non c'è.
  * `custode` (decisione 374): il custode dei file del computer use del server; i luoghi si leggono dalla sua versione approvata.
- * @param {{ fileLuoghi: string, acceso?: boolean|(() => boolean), aiutante?: object, exe?: string, impronta?: string|null, custode?: object|null }} p
+ * `disegni` (owner 28/12/2026): l'impostazione dei disegni sullo schermo; il guscio li mostra solo durante un compito (`disegni-guscio.mjs`).
+ * @param {{ fileLuoghi: string, acceso?: boolean|(() => boolean), aiutante?: object, exe?: string, impronta?: string|null, custode?: object|null, disegni?: object|null, guscio?: any }} p
  */
 export function porteDelComputerUse({ fileLuoghi, acceso = COMPUTER_USE_DI_SERIE, aiutante, exe = percorsoAiutantePredefinito(),
-  impronta = IMPRONTA_AIUTANTE_PC, custode = null, ambiente = undefined, registro = undefined, chrome = null, sensoreInput = null }) {
+  impronta = IMPRONTA_AIUTANTE_PC, custode = null, ambiente = undefined, registro = undefined, chrome = null, sensoreInput = null, disegni = null, guscio = process }) {
   const dalVivo = typeof acceso === 'function';
   if (COMPUTER_USE_ACCESO !== true || (!dalVivo && acceso !== true)) return { registroLuoghi: null, perHttp: {}, perRemoto: {}, perNucleo: {} };
   /* dal vivo: tutto si monta, e ogni porta chiede `accesoOra()` prima di servire. Il valore fisso `true` (solo le prove) resta senza involucri */
@@ -108,6 +110,7 @@ export function porteDelComputerUse({ fileLuoghi, acceso = COMPUTER_USE_DI_SERIE
   /* contratto del segno, riga 35 (forma del Desktop 05/11 17:45): quale sessione sta usando il computer, uno per server; senza attrezzi nessun
      compito può partire, quindi nessun segnale e il flusso del PC resta com'era */
   const sessioneAttiva = conAttrezzi || chrome ? creaSessioneAttiva() : null;
+  const suSchermo = disegni && sessioneAttiva ? creaDisegniGuscio({ impostazione: disegni, sessioneAttiva, processo: guscio }) : null;
   chrome?.collega({ places: registroLuoghi, enabled: accesoOra ?? (() => acceso === true), sessioneAttiva });
   const conChrome = ospite => avvolgi(chrome ? chrome.instrada(ospite) : ospite);
   /* il server non passa mai `sensoreInput`: solo le prove, con un aiutante finto o (giudice, 029) col solo Chrome finto */
@@ -124,7 +127,7 @@ export function porteDelComputerUse({ fileLuoghi, acceso = COMPUTER_USE_DI_SERIE
       /* terzo giro (giudice v2830, V1-V2, R8): sul PC il compito lavora solo nella finestra NUOVA che apre lui (o in quella data con la carta) */
       /* quarto giro (giudice v2835): gli interruttori SOLO DI PROVA (catture salvate, Chrome a profilo temporaneo), spenti di serie e
          accesi solo con cartelle sotto C:\T\ e la cartella dati di prova (`prove-dal-vivo.mjs`) */
-      ospiteComputerUseFn: conChrome(creaOspiteComputerUse({ aiutante: cliente, registroLuoghi, sessioneAttiva,
+      ospiteComputerUseFn: conChrome(creaOspiteComputerUse({ aiutante: cliente && suSchermo ? suSchermo.avvolgi(cliente) : cliente, registroLuoghi, sessioneAttiva,
         fileConsegna: fileLuoghi ? fileLuoghi + '.consegna' : null,
         sensoreInput: sensore, finestraNuova: true,
         // RS-02: l'ora di nascita dei processi solo con l'aiutante vero del PC; con l'aiutante finto delle prove nessuna (nessuna proposta)

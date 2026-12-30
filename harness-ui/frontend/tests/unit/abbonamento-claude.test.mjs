@@ -319,7 +319,7 @@ test('UI92 immagine allegata con l\'Agente sul PC: avviso subito in lingua e inv
   const corpo = (nome) => app.slice(app.indexOf(`function ${nome}(`), app.indexOf('\n  }\n', app.indexOf(`function ${nome}(`)));
   // il compositore: avviso nella riga degli allegati e Invia spento; ogni via d'invio si ferma prima di partire
   assert.match(corpo('syncRunComposerState'), /avvisoImmaginiEsterno\(state\.model, state\.immaginiNelComposer === true\)/u);
-  assert.match(corpo('syncRunComposerState'), /sendButton\.disabled = !attivo && \(uploadAllegatiInCorso\(\) \|\| Boolean\(avvisoImmagini\)\)/u);
+  assert.match(corpo('syncRunComposerState'), /sendButton\.disabled = uploadAllegatiInCorso\(\) \|\| Boolean\(avvisoImmagini\);/u);
   assert.match(corpo('disegnaAllegati'), /state\.immaginiNelComposer = allegatiComposer\.some\(a => a\?\.tipo === 'immagine'\)/u);
   for (const via of ['submitPrompt', 'accodaDalComposer']) assert.match(corpo(via), /if \(immaginiFermate\(/u, via);
   assert.match(corpo('immaginiFermate'), /avvisoImmaginiEsterno\(state\.model, allegati\)[\s\S]*return true/u);

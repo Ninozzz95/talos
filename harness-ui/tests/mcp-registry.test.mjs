@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, promises as fsp, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -105,52 +105,72 @@ test('⛔⛔ AL CONTRARIO — caricaServerMcp: "server" mancante o non-array è 
   }
 });
 
-test('⛔ AL CONTRARIO — caricaServerMcp: un server senza "comando" è rifiutato', async () => {
+/* 23/12/2026: a bad LOCAL entry is discarded alone, like a remote one: it used to throw and switch off every other connector */
+const BUONA = { id: 'buona', comando: 'npx', argomenti: ['a'], allowlist: ['read_file'] };
+const SBAGLIATE = [
+  ['no comando', { id: 'x', allowlist: ['read_file'] }, 'x', /"comando"/],
+  ['no allowlist: never a tool without a filter', { id: 'x', comando: 'npx' }, 'x', /allowlist/],
+  ['empty allowlist', { id: 'x', comando: 'npx', allowlist: [] }, 'x', /allowlist/],
+  ['argomenti not a list', { id: 'x', comando: 'npx', argomenti: 'non-un-array', allowlist: ['y'] }, 'x', /"argomenti"/],
+  ['an id that is a path', { ...BUONA, id: '../x' }, '../x', /not a path/],
+  ['no id', { comando: 'npx', allowlist: ['y'] }, 'server[1]', /missing "id"/],
+  ['id not a text', { ...BUONA, id: 7 }, 'server[1]', /missing "id"/],
+  ['not an object', null, 'server[1]', /missing "id"/],
+];
+
+test('⛔⛔⛔ caricaServerMcp: a bad local entry is discarded alone, with its reason and no fingerprint; the good ones stay and it is never trusted', async () => {
+  for (const [nome, voce, id, motivo] of SBAGLIATE) {
+    const cartella = cartellaVera(); const cartellaTrust = cartellaVera();
+    try {
+      writeFileSync(join(cartella, '.harness-ui-mcp.json'), JSON.stringify({ server: [BUONA] }));
+      const sola = await caricaServerMcp({ cartella });
+      writeFileSync(join(cartella, '.harness-ui-mcp.json'), JSON.stringify({ server: [BUONA, voce, { ...BUONA, id: 'altra' }] }));
+      const { server, scartate } = await caricaServerMcp({ cartella });
+      assert.deepEqual(server.map((s) => s.id), ['buona', 'altra'], nome);
+      assert.equal(server[0].hash, sola.server[0].hash, `${nome}: the trust of the good one stays`);
+      assert.deepEqual(scartate.map((s) => [s.id, s.scartata, 'hash' in s]), [[id, true, false]], nome);
+      assert.match(scartate[0].errore, motivo, nome);
+      for (const s of server) await fidaServerMcp({ cartellaTrust, serverId: s.id, hash: s.hash, cartella });
+      assert.deepEqual((await serverMcpFidati({ cartella, cartellaTrust })).fidati.map((s) => s.id), ['buona', 'altra'], nome);
+    } finally {
+      rimuoviCartellaDiProva(cartella); rimuoviCartellaDiProva(cartellaTrust);
+    }
+  }
+});
+
+test('⛔⛔ caricaServerMcp: a local entry whose script cannot be read is discarded alone, with no fingerprint', async (t) => {
   const cartella = cartellaVera();
   try {
-    writeFileSync(join(cartella, '.harness-ui-mcp.json'), JSON.stringify({
-      server: [{ id: 'x', allowlist: ['read_file'] }],
-    }));
-    await assert.rejects(caricaServerMcp({ cartella }), (e) => e.code === 'MCP_CONFIG_MALFORMED');
+    writeFileSync(join(cartella, 'srv.cjs'), 'console.log(1)\n');
+    writeFileSync(join(cartella, '.harness-ui-mcp.json'), JSON.stringify({ server: [{ ...BUONA, id: 'x', comando: 'node', argomenti: ['srv.cjs'] }, BUONA] }));
+    assert.deepEqual((await caricaServerMcp({ cartella })).server.map((s) => s.id), ['x', 'buona'], 'the script is readable');
+    writeFileSync(join(cartella, 'srv.cjs'), 'console.log("changed")\n');
+    const vera = fsp.readFile;
+    t.mock.method(fsp, 'readFile', async (file, ...altro) => {
+      if (String(file).endsWith('srv.cjs')) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+      return vera(file, ...altro);
+    });
+    const { server, scartate } = await caricaServerMcp({ cartella });
+    assert.deepEqual([server.map((s) => s.id), scartate.map((s) => [s.id, 'hash' in s])], [['buona'], [['x', false]]]);
+    assert.match(scartate[0].errore, /scripts it runs cannot be read \(EACCES\)/);
   } finally {
     rimuoviCartellaDiProva(cartella);
   }
 });
 
-test('⛔⛔⛔ AL CONTRARIO — caricaServerMcp: un server SENZA allowlist è rifiutato — mai un tool MCP esposto senza filtro', async () => {
+test('⛔⛔ caricaServerMcp: a repeated id belongs to the first entry, even a bad one; the second is discarded under the name of its place', async () => {
   const cartella = cartellaVera();
+  const leggi = async (server) => { writeFileSync(join(cartella, '.harness-ui-mcp.json'), JSON.stringify({ server })); return caricaServerMcp({ cartella }); };
   try {
-    writeFileSync(join(cartella, '.harness-ui-mcp.json'), JSON.stringify({
-      server: [{ id: 'x', comando: 'npx' }],
-    }));
-    await assert.rejects(
-      caricaServerMcp({ cartella }),
-      (e) => { assert.equal(e.code, 'MCP_CONFIG_MALFORMED'); assert.match(e.message, /allowlist/); return true; },
-    );
-  } finally {
-    rimuoviCartellaDiProva(cartella);
-  }
-});
-
-test('⛔⛔ AL CONTRARIO — caricaServerMcp: allowlist VUOTA è rifiutata quanto allowlist assente', async () => {
-  const cartella = cartellaVera();
-  try {
-    writeFileSync(join(cartella, '.harness-ui-mcp.json'), JSON.stringify({
-      server: [{ id: 'x', comando: 'npx', allowlist: [] }],
-    }));
-    await assert.rejects(caricaServerMcp({ cartella }), (e) => e.code === 'MCP_CONFIG_MALFORMED');
-  } finally {
-    rimuoviCartellaDiProva(cartella);
-  }
-});
-
-test('⛔ AL CONTRARIO — caricaServerMcp: "argomenti" non-array è rifiutato', async () => {
-  const cartella = cartellaVera();
-  try {
-    writeFileSync(join(cartella, '.harness-ui-mcp.json'), JSON.stringify({
-      server: [{ id: 'x', comando: 'npx', argomenti: 'non-un-array', allowlist: ['y'] }],
-    }));
-    await assert.rejects(caricaServerMcp({ cartella }), (e) => e.code === 'MCP_CONFIG_MALFORMED');
+    const due = await leggi([BUONA, { ...BUONA, comando: 'altro' }]);
+    assert.deepEqual(due.server.map((s) => [s.id, s.comando]), [['buona', 'npx']]);
+    assert.deepEqual(due.scartate.map((s) => [s.id, 'hash' in s]), [['server[1]', false]]);
+    assert.match(due.scartate[0].errore, /repeats the id/);
+    const primaRotta = await leggi([{ id: 'buona' }, BUONA]);
+    assert.deepEqual([primaRotta.server, primaRotta.scartate.map((s) => s.id)], [[], ['buona', 'server[1]']], 'the second never starts in place of the first');
+    /* the name of a place never covers a real id */
+    const omonima = await leggi([{ comando: 'npx' }, { ...BUONA, id: 'server[0]' }]);
+    assert.deepEqual([omonima.server.map((s) => s.id), omonima.scartate.map((s) => s.id)], [['server[0]'], ['server[0] (2)']]);
   } finally {
     rimuoviCartellaDiProva(cartella);
   }
@@ -212,7 +232,7 @@ test('⭐⭐⭐ serverMcpFidati: un server fidato finisce in "fidati", uno non f
       ],
     }));
     const { server } = await caricaServerMcp({ cartella });
-    await fidaServerMcp({ cartellaTrust, serverId: 'fidato', hash: server[0].hash });
+    await fidaServerMcp({ cartellaTrust, serverId: 'fidato', hash: server[0].hash, cartella });
 
     const { fidati, nonFidati } = await serverMcpFidati({ cartella, cartellaTrust });
     assert.deepEqual(fidati.map((s) => s.id), ['fidato']);

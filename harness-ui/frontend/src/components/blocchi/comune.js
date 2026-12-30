@@ -38,28 +38,56 @@ export function linguaDeiNumeri() {
 }
 
 const formati = new Map();
-function formato(chiave, opzioni) {
-  const k = `${linguaDeiNumeri()}|${chiave}`;
-  if (!formati.has(k)) formati.set(k, new Intl.NumberFormat(linguaDeiNumeri(), opzioni));
+function formato(lingua, chiave, opzioni) {
+  const k = `${lingua}|${chiave}`;
+  if (!formati.has(k)) formati.set(k, new Intl.NumberFormat(lingua, opzioni));
   return formati.get(k);
 }
 
-/**
- * Un numero nella lingua dell'interfaccia. `soldi`: sempre due decimali e « €» dopo, staccato da uno spazio NON separabile (U+00A0,
- * ledger G-C UIG-9.5): la cifra e il simbolo non vanno mai a capo separati (Unicode UAX #14, classe GL; il formato it-IT di Intl
- * per EUR mette lo stesso U+00A0 prima del simbolo).
- */
-export function numero(v, tipo = 'numero') {
-  if (typeof v !== 'number' || !Number.isFinite(v)) return String(v ?? '');
-  if (tipo === 'soldi') return `${formato('soldi', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)}\u00A0€`;
-  return formato('numero', { maximumFractionDigits: 6 }).format(v);
+const VALUTE = typeof Intl.supportedValuesOf === 'function' ? new Set(Intl.supportedValuesOf('currency')) : null;
+
+/** Il codice ISO 4217 in maiuscolo, o null se non è una valuta che esiste (riga 248): chi disegna scrive allora solo il numero. */
+export function valutaValida(codice) {
+  const c = typeof codice === 'string' ? codice.trim().toUpperCase() : '';
+  return /^[A-Z]{3}$/u.test(c) && (!VALUTE || VALUTE.has(c)) ? c : null;
 }
 
+/** La valuta portata dall'unità di un grafico: solo un codice già in maiuscolo («USD»), così «kg» o «min» restano unità. */
+export const valutaDellUnita = (unita) => (/^[A-Z]{3}$/u.test(unita ?? '') ? valutaValida(unita) : null);
+
+/**
+ * Un numero nella lingua dell'interfaccia. L'UNICO punto che scrive un importo (riga 248, decisione 276 dell'owner):
+ * - la valuta viene dai dati (`valuta`, codice ISO) e la forma dalla lingua: in italiano il simbolo sta dopo, in inglese davanti;
+ * - senza valuta, o con un codice che non esiste, solo il numero con due decimali: mai una valuta inventata;
+ * - i decimali sono SEMPRE quelli della valuta secondo Intl (due per euro e dollaro, zero per lo yen), anche per un importo intero:
+ *   in una colonna le cifre restano in fila;
+ * - `useGrouping: 'always'`: l'italiano di Intl di serie non separa le migliaia dei numeri di quattro cifre.
+ * Lo spazio prima del simbolo lo mette Intl ed è NON separabile (U+00A0, UIG-9.5): cifra e simbolo non vanno mai a capo separati.
+ */
+export function numero(v, tipo = 'numero', valuta = null, lingua = linguaDeiNumeri()) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return String(v ?? '');
+  if (tipo !== 'soldi') return formato(lingua, 'numero', { maximumFractionDigits: 6 }).format(v);
+  const currency = valutaValida(valuta);
+  if (currency) return formato(lingua, currency, { style: 'currency', currency, useGrouping: 'always' }).format(v);
+  return formato(lingua, 'soldi', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' }).format(v);
+}
+
+/** L'importo senza i separatori delle migliaia, com'è comodo scriverlo in un filtro («1234,50»): si cerca, non si mostra. */
+export const importoDaCercare = (v, lingua = linguaDeiNumeri()) => formato(lingua, 'cerca', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }).format(v);
+
 /** Il testo di una cella o di un valore: numeri nella lingua, `null` come trattino. */
-export function testoDelValore(v, tipo) {
+export function testoDelValore(v, tipo, valuta) {
   if (v === null || v === undefined) return '—';
-  if (typeof v === 'number') return numero(v, tipo);
+  if (typeof v === 'number') return numero(v, tipo, valuta);
   return String(v);
+}
+
+/** Un valore di grafico con la sua unità: un codice di valuta diventa un importo, `%` sta attaccato, il resto dopo uno spazio. */
+export function conUnita(y, unita, lingua) {
+  const valuta = valutaDellUnita(unita);
+  const n = numero(y, valuta ? 'soldi' : 'numero', valuta, lingua);
+  if (!unita || valuta) return n;
+  return unita === '%' ? `${n}%` : `${n} ${unita}`;
 }
 
 /** Le colonne che si allineano a destra (cifre). */

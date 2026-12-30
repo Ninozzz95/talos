@@ -101,7 +101,8 @@ test('S1 /usage: tokens, the window with its source and date, the cost with its 
   assert.match(unknown,/context {6}window unknown, so no percentage is shown/u);
   assert.match(unknown,/cost {9}unknown: no price source for this model/u);
   /* 0.6.13 (22/10/2026): the desktop adapter's simple compaction, no longer every 8 model calls */
-  assert.match(unknown,/compactions {2}0 · at context\.compactAtTokens, 200,000 tokens by default \(window unknown\)/u);
+  /* row 31, Q2: the 200,000 holds only on an unknown window, never as a default */
+  assert.match(unknown,/compactions {2}0 · at context\.compactAtTokens, 200,000 tokens only when the model window is unknown/u);assert.doesNotMatch(unknown,/by default/u);
   assert.match(usageViewText({model:MODEL,facts:{snapshot:{...NONE,local:true},profile:null}}),/cost {9}local engine, no cost/u);
   assert.match(usageViewText({model:MODEL,facts:{snapshot:{...FULL,estimated:true},profile:null}}),/tokens {7}3,100 in · 340 out · 800 cached \(estimated\)/u);
 });

@@ -140,8 +140,9 @@ test('output beyond the configured byte budget is bounded and kills execution',a
 });
 
 test('review of 0.6.4 (S3): what the command wrote before the limit travels with the error',async()=>{
-  const spawned=child(value=>{value.stderr.write('warn');setTimeout(()=>{value.stdout.write('abc');setTimeout(()=>value.stdout.write('123456789'),5);},5);});
-  const {sdk}=supportedSdk(()=>spawned);
+  /* the child is born inside the spawn: born before `await input()`, on a slow machine it had already written everything when the
+     backend began to listen, and the limit was met on stdout before stderr was read */
+  const {sdk}=supportedSdk(()=>child(value=>{value.stderr.write('warn');setTimeout(()=>{value.stdout.write('abc');setTimeout(()=>value.stdout.write('123456789'),5);},5);}));
   const backend=createMxcExecutionBackend({sdk,platform:'win32',maxOutputBytes:8,verifyProcessTreeKillOnClose:async()=>probe()});
   const failure:any=await backend.execute(await input()).then(()=>null,(error:unknown)=>error);
   assert.match(String(failure?.message),/MXC_OUTPUT_LIMIT_EXCEEDED/u);

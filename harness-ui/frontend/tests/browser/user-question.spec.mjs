@@ -397,7 +397,7 @@ test('R4-ASK-OVERLAP-DOCK — una seconda richiesta non cancella la prima; 409 r
   await expect(page.locator('#userQuestionDock')).toBeVisible();
 });
 
-test('R4-ASK-COMPOSER-REDIRECT: Enter indirizza Ask, Ctrl+Enter mantiene la coda', async ({ page }) => {
+test('R4-ASK-COMPOSER-CODA: Enter e Ctrl+Enter accodano, la domanda resta aperta', async ({ page }) => {
   const queue = [];
   const redirects = [];
   await page.route('**/api/v1/sessions/q-steer/events*', (route) => route.fulfill({ contentType: 'text/event-stream', body: '' }));
@@ -425,16 +425,17 @@ test('R4-ASK-COMPOSER-REDIRECT: Enter indirizza Ask, Ctrl+Enter mantiene la coda
   const card = page.locator('[data-c="UserQuestionCard"][data-request-id="req-steer"]');
   await expect(card).toBeVisible();
   const composer = page.locator('#composerInput');
-  await expect(composer).toHaveAttribute('placeholder', /Invio.*indirizza.*Ctrl\+Invio.*accoda/i);
+  await expect(composer).toHaveAttribute('placeholder', /Scrivi pure: TALOS legge e continua/u);
   await composer.fill('Da leggere dopo');
   await composer.press('Control+Enter');
   await expect.poll(() => queue.length).toBe(1);
   expect(redirects).toEqual([]);
   await composer.fill('Cambio di direzione');
   await composer.press('Enter');
-  await expect.poll(() => redirects.length).toBe(1);
-  expect(redirects[0].messaggio).toBe('Cambio di direzione');
-  expect(queue).toHaveLength(1);
+  await expect.poll(() => queue.length).toBe(2);
+  expect(queue[1].messaggio).toBe('Cambio di direzione');
+  expect(redirects).toEqual([]);
+  await expect(page.locator('.talos-attesa__testo')).toHaveText(['Da leggere dopo', 'Cambio di direzione']);
   await expect(card).toBeVisible();
   await page.evaluate(() => {
     const runtime = window.__talosHarnessUiRuntime;
@@ -442,7 +443,7 @@ test('R4-ASK-COMPOSER-REDIRECT: Enter indirizza Ask, Ctrl+Enter mantiene la coda
   });
   await expect(page.locator('#userQuestionDock')).toBeHidden();
   await expect(page.locator('#conversation [data-request-id="req-steer"]')).toContainText(/annull|scadut|interrott/i);
-  await expect(composer).toHaveAttribute('placeholder', /Invio.*scegli/i);
+  await expect(composer).toHaveAttribute('placeholder', /Scrivi pure: TALOS legge e continua/u);
 });
 
 /*

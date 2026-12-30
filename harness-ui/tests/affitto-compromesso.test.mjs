@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CARTELLA_AFFITTI, creaAffittiArchivio } from '../src/session-lease.mjs';
-import { attendiScritture, attivaAffittiArchivio, disattivaAffittiArchivio, registraRiga, registraRigaConfermata, registraRigaSync } from '../src/session-store.mjs';
+import { attendiScritture, attivaAffittiArchivio, disattivaAffittiArchivio, registraRiga, registraRigaConfermata, registraRigaSync, scrittureInVolo } from '../src/session-store.mjs';
 import { createSessionRegistry } from '../src/session-registry.mjs';
 import { createHttpApp } from '../src/http-app.mjs';
 import { createSseSession } from '../src/http-lifecycle.mjs';
@@ -16,6 +16,7 @@ import { creaChiamataInterna } from '../src/remoto/chiamata-interna.mjs';
 import { creaOperazioni } from '../src/remoto/operazioni.mjs';
 import { servizioDaEventi } from '../src/servizio-della-sessione.mjs';
 import { NOME_CONSUMO_DI_SERVIZIO } from '../src/kernel/consumo-di-servizio.mjs';
+import { aspettaCheAProgresso, TETTO_ATTESA_MS } from './aiuto/attesa-a-progresso.mjs';
 import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
 import { righeDellaVista } from './aiuto/vista-del-disco.mjs';
 
@@ -132,6 +133,28 @@ const ultimaSequenza = (eventi) => Math.max(0, ...eventi.map((e) => e?._sequenza
 
 const doppieDi = (sequenze) => sequenze.filter((n, i) => sequenze.indexOf(n) !== i);
 
+/* 22/12/2026 (riga 139): COMP-2-04 cadeva nella CI pubblica (Windows lento) perché contava le righe dopo 600 ms fissi, prima che fossero
+   sul disco. Si aspetta la CONDIZIONE, con la scadenza che si sposta finché il giornale cresce; poi, dove si conta «una volta sola» o
+   «nessun doppio», si lascia posare: niente scritture in coda e giornale fermo per `POSA_MS` DOPO l'arrivo, così un doppione tardivo si vede. */
+const POSA_MS = 600;
+const misuraDelGiornale = (store, id) => { try { const s = statSync(giornale(store, id)); return `${s.size}:${s.mtimeMs}`; } catch { return 'assente'; } };
+async function aspettaCol(store, id, condizione, cosa) {
+  assert.ok(await aspettaCheAProgresso(condizione, undefined, () => misuraDelGiornale(store, id)), `never happened: ${cosa}`);
+}
+const aspettaSulDisco = (store, id, trovate, cosa) => aspettaCol(store, id, () => existsSync(giornale(store, id)) && trovate(righe(store, id)), `${cosa} on the disk`);
+const fineDelGiro = (runId) => (disco) => disco.some((r) => r.type === 'RunFinished' && r.runId === runId);
+async function lasciaPosare(store, id) {
+  const inizio = Date.now();
+  let visto = misuraDelGiornale(store, id);
+  let fermoDa = Date.now();
+  while (Date.now() - fermoDa < POSA_MS) {
+    assert.ok(Date.now() - inizio < TETTO_ATTESA_MS, 'the journal never stopped changing');
+    await pausa(20);
+    const ora = misuraDelGiornale(store, id);
+    if (ora !== visto || scrittureInVolo(store, id)) { visto = ora; fermoDa = Date.now(); }
+  }
+}
+
 test('REV-A14 after a lease takeover on a chat CREATED here, the taker writes and releases: a phone write from here', async (t) => {
   const b = await banco(t);
   assert.equal(b.affitti.tiene(b.sessionId), true);
@@ -144,9 +167,10 @@ test('REV-A14 after a lease takeover on a chat CREATED here, the taker writes an
   const vistaLaCoda = testi(tel.ricevuti).includes('Scritto da chi ha preso l affitto');
   let scrittura = 'ok';
   try { await b.operazioni.esegui('session.send', { sessionId: b.sessionId, corpo: { messaggio: 'dal telefono' } }, tel.contesto); } catch (e) { scrittura = `rifiutata ${e?.code}`; }
-  await pausa(80);
+  await aspettaCol(b.store, b.sessionId, () => b.finto.avvii.length >= 2, `the second turn started (phone write: ${scrittura})`);
   b.finto.avvii[1]?.concludi('Risposta.');
-  await pausa(200);
+  await aspettaSulDisco(b.store, b.sessionId, fineDelGiro('r2'), 'the end of the second turn');
+  await lasciaPosare(b.store, b.sessionId);
   const sequenze = sequenzeSulDisco(b.store, b.sessionId);
   const doppie = sequenze.filter((n, i) => sequenze.indexOf(n) !== i);
   t.diagnostic(`A14: apertura dopo il rilascio vede la coda dell altro: ${vistaLaCoda} (ultima ${ultimaSequenza(tel.ricevuti)} su ${ultima}); scrittura dal telefono ${scrittura}; giri partiti qui ${b.finto.avvii.length}; sequenze sul disco ${JSON.stringify(sequenze)}; DOPPIE ${JSON.stringify(doppie)}; dimensione nota ${b.affitti.dimensioneNota(b.sessionId)}`);
@@ -172,9 +196,10 @@ test('REV-A14-bis the same takeover, opened through the HTTP door (the gate that
   await b.chiama({ metodo: 'GET', percorso: `/api/v1/sessions/${b.sessionId}` }).catch(() => null);
   assert.ok(testi(b.registro.esporta(b.sessionId).eventi).includes('Scritto da chi ha preso l affitto'), 'opening reloads the chat');
   await b.operazioni.esegui('session.send', { sessionId: b.sessionId, corpo: { messaggio: 'dal telefono' } }, telefono().contesto);
-  await pausa(80);
+  await aspettaCol(b.store, b.sessionId, () => b.finto.avvii.length >= 2, 'the second turn started');
   b.finto.avvii[1]?.concludi('Risposta.');
-  await pausa(200);
+  await aspettaSulDisco(b.store, b.sessionId, fineDelGiro('r2'), 'the end of the second turn');
+  await lasciaPosare(b.store, b.sessionId);
   assert.deepEqual(doppieDi(sequenzeSulDisco(b.store, b.sessionId)), []);
 });
 
@@ -383,7 +408,9 @@ test('COMP-2-04 (giudice v1656): a command result refused by the fence is re-app
       // il comando: un effetto contato nel profilo finto
       const n = Number(existsSync(stato.contatore) ? readFileSync(stato.contatore, 'utf8') : '0') + 1;
       writeFileSync(stato.contatore, String(n));
-      await pausa(60); // le scritture del giro arrivano sul disco
+      // le scritture del giro arrivano sul disco PRIMA che scriva l'altro (22/12: aspettate lì, non col tempo)
+      await aspettaSulDisco(stato.store, stato.sessionId, (d) => d.some((r) => r.type === 'ToolCallEnd' && r.toolCallId === 'c1'), 'the start of the command');
+      await attendiScritture({ cartellaStore: stato.store, sessionId: stato.sessionId });
       giroAltrove(stato.store, stato.sessionId, 'Scritto altrove mentre il comando girava'); // un altro processo, coi numeri che continuano dal disco
       input.onEvento({ type: 'ToolCallResult', toolCallId: 'c1', content: 'uscita del comando' });
       input.onEvento({ type: 'RunFinished', threadId: 't1', runId: 'r1', outcome: { type: 'success' }, result: { detto: 'Fatto.' } });
@@ -394,7 +421,8 @@ test('COMP-2-04 (giudice v1656): a command result refused by the fence is re-app
   stato.contatore = join(b.lavoro, 'contatore-comando.txt');
   b.registro.iscriviti(b.sessionId, (evento) => { stato.vistiDalVivo.push({ type: evento.type, n: evento._sequenza }); });
   stato.sessionId = b.sessionId;
-  await pausa(600);
+  await aspettaSulDisco(b.store, b.sessionId, (d) => d.some((r) => r.type === 'ToolCallResult') && fineDelGiro('r1')(d), 'the command result and the end of the turn');
+  await lasciaPosare(b.store, b.sessionId);
   const disco = righe(b.store, b.sessionId);
   const sequenze = disco.map((r) => r._sequenza).filter((n) => typeof n === 'number');
   const risultati = disco.filter((r) => r.type === 'ToolCallResult');
@@ -452,7 +480,7 @@ test('COMP-2-05: 10 typical tasks (text only, 1-4 commands, notes, several messa
     const segna = b.affitti.segnaCambiato; b.affitti.segnaCambiato = (...a) => { conti.cambiate += 1; return segna(...a); };
   }
   stato.pronto = true;
-  await pausa(150);
+  await aspettaSulDisco(b.store, b.sessionId, fineDelGiro('r1'), 'the end of turn 1');
   const tel = telefono();
   for (let giro = 2; giro <= 10; giro += 1) {
     /* 14/11/2026: con la macchina carica il giro di prima può non essere ancora chiuso (3 corse dei mutanti su 30, con mutanti che
@@ -466,13 +494,13 @@ test('COMP-2-05: 10 typical tasks (text only, 1-4 commands, notes, several messa
         await pausa(20);
       }
     }
-    for (let attesa = 0; attesa < 100 && stato.giri < giro; attesa += 1) await pausa(10);
-    await pausa(120);
+    await aspettaSulDisco(b.store, b.sessionId, fineDelGiro(`r${giro}`), `the end of turn ${giro}`);
   }
   /* 14/11/2026: l'ultimo giro si aspetta dal suo assestamento e dalla coda dello store, non dalla pausa (8-9 su 10 sul disco con la
      macchina carica, sulla base come sulla testa) */
   await b.registro.attendiAssestamento(b.sessionId);
   await attendiScritture({ cartellaStore: b.store, sessionId: b.sessionId });
+  await lasciaPosare(b.store, b.sessionId);
   const sequenze = sequenzeSulDisco(b.store, b.sessionId);
   const disco = righe(b.store, b.sessionId);
   t.diagnostic(`10 compiti: giri ${stato.giri}, eventi numerati ${sequenze.length}, adozioni ${conti.adozioni}, recinto per dimensione ${conti.cambiate}, da ricaricare ${b.affitti.daRicaricare?.(b.sessionId) ?? '-'}`);
@@ -526,7 +554,8 @@ test('COMP-2-08: a synchronous durable event (the plan proposal) refused by the 
     avviaSessioneFn: async (input) => {
       while (!stato.pronto) await pausa(5);
       input.onEvento({ type: 'RunStarted', threadId: 't1', runId: 'r1' });
-      await pausa(60);
+      await aspettaSulDisco(store, stato.sessionId, (d) => d.some((r) => r.type === 'RunStarted' && r.runId === 'r1'), 'the start of the turn');
+      await attendiScritture({ cartellaStore: store, sessionId: stato.sessionId });
       giroAltrove(store, stato.sessionId, 'Scritto altrove prima del piano');
       attesaPiano = input.presentaPianoFn?.({ plan: '## Piano\n1. Leggo `a.txt`.', toolCallId: 'call_piano', messaggi: [{ role: 'user', content: 'pianifica' }] }) ?? null;
       attesaPiano?.catch?.(() => {});
@@ -537,7 +566,8 @@ test('COMP-2-08: a synchronous durable event (the plan proposal) refused by the 
   const { sessionId } = registro.avviaLibero({ cartellaLibera: lavoro, consegna: 'pianifica', permessi: 'Full access', modalitaOperativa: 'piano' });
   stato.sessionId = sessionId;
   stato.pronto = true;
-  await pausa(500);
+  await aspettaSulDisco(store, sessionId, (d) => d.some((r) => r.name === 'talos.plan'), 'the plan proposal');
+  await lasciaPosare(store, sessionId);
   assert.ok(attesaPiano, 'the turn had the plan channel');
   const disco = righe(store, sessionId);
   const piani = disco.filter((r) => r.name === 'talos.plan');

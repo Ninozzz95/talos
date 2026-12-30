@@ -1,103 +1,26 @@
 /*
- * ⛔⛔⛔ IL BIVIO DELL'INVIO DURANTE UN GIRO — la DECISIONE, staccata dal DOM.
+ * L'INVIO DURANTE UN GIRO: la DECISIONE, staccata dal DOM, in funzioni PURE.
  *
- * Owner, due volte: 11/09 «funziona malissimo», 13/09 «adesso quasi inutilizzabile». Il difetto
- * che nomina è sempre lo stesso: scrive mentre il modello lavora, vuole ACCODARE, e parte un
- * REINDIRIZZAMENTO. Le due vie esistono entrambe e sono vive (POST .../queue e POST .../redirect):
- * il difetto non è che la coda manchi, è che parte l'altra.
+ * Riga 316 (owner 24/12/2026): il bivio «indirizza o accoda» e il pulsante «Reindirizza» non ci sono più. A giro vivo ciò che si
+ * scrive si accoda, subito e senza domande, anche con una domanda, un piano o un permesso aperti; TALOS lo legge al primo punto
+ * sicuro. Chi ha fretta usa «Invia ora» sulla riga in attesa (`components/messaggi-in-attesa.js`).
  *
- * ⛔ Misurato nel codice il 13/09, e non nel solo sorgente: le due cause stanno ANCHE nel pacchetto
- *   servito (`public/app.js`), quindi sono ciò che l'owner ha davvero sotto le dita.
- *
- *   1. `apriBivioInvio` apriva il bivio col fuoco su «Indirizza ora»
- *      (`[data-bivio="indirizza"]`, sorgente riga 9945 / bundle riga 26494). Chi preme Invio per
- *      mandare un messaggio trova il bivio aperto e preme Invio una seconda volta — il gesto più
- *      naturale del mondo — e quel secondo Invio attiva il pulsante che ha il fuoco. Un <button>
- *      si attiva con Invio e con Spazio: il reindirizzamento partiva da solo, senza che nessuno
- *      lo scegliesse davvero.
- *   2. Il pulsante «Reindirizza» si scopre da solo appena c'è del testo, DENTRO la barra del
- *      composer subito prima di microfono e invio (sorgente riga 9311): la fila si allarga sotto
- *      il cursore mentre si scrive, e il clic diretto fa partire il reindirizzamento senza
- *      chiedere niente.
- *
- * ⇒ Qui sta la regola, in funzioni PURE: nessun DOM, nessuna rete, nessuno stato globale. Il
- *   monolite (`legacy/app.js`, 20.638 righe e nessuna cucitura) resta il posto dove si tocca lo
- *   schermo; QUESTO è il posto dove si decide, ed è l'unico che una prova può interrogare senza
- *   un browser. Estratto il gruppo che governa questo momento e NIENT'ALTRO: bivio, coda,
- *   reindirizzo, cronologia del campo di scrittura.
- *
- * ⛔ L'invariante che questo file esiste per difendere: NESSUN ingresso di `decidiInvio` produce
- *   un reindirizzamento. Il reindirizzamento non è mai una conseguenza dell'Invio — è solo il
- *   frutto di una scelta esplicita, e `reindirizzoConsentito` è il cancello che lo pretende.
+ * ⛔ L'invariante che questo file difende dal 13/09: NESSUN ingresso di `decidiInvio` produce un reindirizzamento.
  */
 
-/** Le quattro uscite possibili dell'Invio. Fra queste NON c'è «indirizza», ed è il punto. */
+/** Le tre uscite possibili dell'Invio. Fra queste NON c'è «indirizza», ed è il punto. */
 export const AZIONE_COMANDO = 'comando';
 export const AZIONE_ACCODA = 'accoda';
-export const AZIONE_BIVIO = 'bivio';
 export const AZIONE_INVIA = 'invia';
 
 /**
- * Che cosa deve fare l'Invio, dato ciò che c'è nel campo e se un giro sta girando.
- *
- * ⛔ `!` non è né un indirizzo né una coda: un comando gira sulla macchina, subito, e chiedere
- *   «indirizzo o accodo?» sarebbe una domanda senza risposta giusta (D-10D).
- * ⛔ Ctrl/⌘+Invio salta il bivio e accoda diretto (B15): chi sa già cosa vuole non paga una
- *   domanda in più.
+ * Che cosa deve fare l'Invio, dato ciò che c'è nel campo e se un giro sta girando. Con Ctrl/⌘ è lo stesso.
+ * ⛔ `!` non si accoda: un comando gira sulla macchina, subito (D-10D).
  */
-export function decidiInvio({ testo = '', giroAttivo = false, conCtrl = false } = {}) {
+export function decidiInvio({ testo = '', giroAttivo = false } = {}) {
   const pulito = String(testo ?? '');
   if (pulito.startsWith('!')) return AZIONE_COMANDO;
-  const durante = Boolean(pulito) && Boolean(giroAttivo);
-  if (conCtrl) return durante ? AZIONE_ACCODA : AZIONE_INVIA;
-  if (durante) return AZIONE_BIVIO;
-  return AZIONE_INVIA;
-}
-
-/** Le tre scelte del bivio, nell'ordine in cui stanno nel markup. */
-export const SCELTE_BIVIO = Object.freeze(['indirizza', 'accoda', 'annulla']);
-
-/*
- * ⛔⛔ LA SCELTA PREDEFINITA È QUELLA CONSERVATIVA, e non è un dettaglio di stile.
- *
- * Delle due strade, «accoda» è quella che non toglie niente a nessuno: il messaggio arriva alla
- * fine del turno e il lavoro in corso non viene toccato. «Indirizza» interrompe il giro al
- * prossimo punto sicuro — è l'azione che costa. Quando un bivio si apre col fuoco addosso a una
- * delle due, quella diventa ciò che accade a chi preme Invio senza guardare: il fuoco È il
- * default, e il default deve essere il gesto che non fa danno.
- */
-export const SCELTA_PREDEFINITA_BIVIO = 'accoda';
-export const SELETTORE_SCELTA_PREDEFINITA = `[data-bivio="${SCELTA_PREDEFINITA_BIVIO}"]`;
-
-/*
- * ⛔ IL CANCELLO DEL REINDIRIZZAMENTO. Un reindirizzamento parte SOLO se chi lo chiede sa dire da
- *   dove viene, e l'unica provenienza buona è una scelta fatta apposta da una persona. Serve a
- *   rendere impossibile la classe di difetto — non a curarne un'istanza: qualunque strada futura
- *   che arrivi qui «per conseguenza» viene respinta invece di partire in silenzio.
- */
-export const ORIGINE_SCELTA_ESPLICITA = 'scelta-esplicita';
-export const ORIGINE_COMPOSER_DURANTE_ASK = 'composer-durante-ask';
-export function reindirizzoConsentito(origine, { askPendente = false } = {}) {
-  return origine === ORIGINE_SCELTA_ESPLICITA
-    || (origine === ORIGINE_COMPOSER_DURANTE_ASK && askPendente === true);
-}
-
-/*
- * ⛔ La scorciatoia «Reindirizza» nella barra del composer. Resta ACCESA come prima — spegnerla è
- *   una decisione di prodotto che non spetta a me, e la suite `frontend/tests/browser/
- *   baseline-shell.spec.mjs` (RUN-REDIRECT-05 e vicini) codifica oggi la comparsa del pulsante.
- *   Sta qui, con un nome, perché l'owner la spenga con UNA riga il giorno che vuole: la fila che
- *   si allarga sotto il cursore mentre si scrive è il secondo modo in cui parte un
- *   reindirizzamento non voluto, e va detto invece di essere cambiato di nascosto.
- */
-export const SCORCIATOIA_REINDIRIZZO_ABILITATA = true;
-export function mostraPulsanteReindirizzo({
-  giroAttivo = false,
-  haTesto = false,
-  scorciatoiaAbilitata = SCORCIATOIA_REINDIRIZZO_ABILITATA,
-} = {}) {
-  if (!scorciatoiaAbilitata) return false;
-  return Boolean(giroAttivo && haTesto);
+  return pulito && giroAttivo ? AZIONE_ACCODA : AZIONE_INVIA;
 }
 
 /*

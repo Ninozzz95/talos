@@ -14,8 +14,8 @@ const ATTESI = {
   'varie.tools.name.workflowRun': ['avvio di un workflow', 'starting a workflow'],
   'varie.tools.name.workflowGuide': ['guida ai workflow', 'workflow guide'],
   'varie.tools.description.workflowRun': [
-    'Fa lavorare più agenti insieme con un programma scritto dal modello: TALOS prima lo prova a vuoto, poi mostra una carta con le fasi, il numero di agenti e il costo previsto.',
-    'Puts several agents to work together with a program written by the model: TALOS first tries it without starting anything, then shows a card with the phases, the number of agents and the expected cost.',
+    'Fa lavorare più agenti insieme con un programma scritto dal modello: TALOS prima lo prova a vuoto, poi mostra una carta con le fasi, il numero di agenti e il costo previsto. Con l’Accesso pieno parte senza chiedere.',
+    'Puts several agents to work together with a program written by the model: TALOS first tries it without starting anything, then shows a card with the phases, the number of agents and the expected cost. With Full access it starts without asking.',
   ],
   'varie.tools.description.workflowGuide': [
     'Legge come si scrive il programma di un workflow: funzioni, esempi e limiti.',

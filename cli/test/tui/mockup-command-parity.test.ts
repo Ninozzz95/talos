@@ -16,9 +16,11 @@ const MOCK=JSON.parse(readFileSync(new URL('./fixtures/mockup-commands.json',imp
 const GROUP_LABEL=new Map<string,string>(MOCK.groups) as ReadonlyMap<string,string>;
 const MOCK_ONLY=new Set(['tui','whatsnew']);
 /* FE-048 (owner 01/11, pages of the redesign): /board, /models, /capability come from the CLI mockup's sections, after this menu's mockup */
-const PRODUCT_ONLY=new Set(['remote',/* row 86, lot L5: /bug (alias /feedback) is a product command the CLI mockup predates */'bug','zen','essential','full','sidebar','panel','shelf','home','new','board','models','capability','devices','processes','trust',/* C11b: the CLI mockup's palette, bozzetto-cli-retro/index.html:562 */'projects',/* row 31 (owner 11/12/2026): the PC's working window, after this menu's mockup */'finestra',/* 0.2.9, TALOS Cyber A2: /security is a product command the CLI mockup predates */'security']);
+const PRODUCT_ONLY=new Set(['remote',/* row 86, lot L5: /bug (alias /feedback) is a product command the CLI mockup predates */'bug',/* 95cbeef29 (16/12): /security, the review of the changes, is a product command the CLI mockup predates */'security','zen','essential','full','sidebar','panel','shelf','home','new','board','models','capability','devices','processes','trust',/* C11b: the CLI mockup's palette, bozzetto-cli-retro/index.html:562 */'projects',/* row 31 (owner 11/12/2026): the PC's working window, after this menu's mockup */'finestra']);
 /* FE-048 (01/11): /usage opens the CLI usage page (C5, form agreed with the sessions), so it says what that page holds */
 const NEW_WORDS:Record<string,string>={usage:'Tokens and cost by day and by model'};
+/* row 316 (owner 24/12, usage line approved 26/12): one choice with the PC for when waiting messages are read, after this menu's mockup */
+const NEW_USAGE:Record<string,string>={busy:'[step|end|interrupt]'};
 const USAGE_KEEPERS=['permissions','hooks','plugins'];
 
 test('C3: the catalogue matches the mockup — same commands, groups, order and words',()=>{
@@ -38,7 +40,7 @@ test('C3: usage strings match the mockup except the documented full-subcommand k
   const byName=new Map(helpCommands().map(row=>[row.name,row]));
   for(const command of MOCK.commands){
     if(MOCK_ONLY.has(command.name)||USAGE_KEEPERS.includes(command.name))continue;
-    assert.equal(byName.get(command.name)!.usage,command.usage,`/${command.name} usage`);
+    assert.equal(byName.get(command.name)!.usage,NEW_USAGE[command.name]??command.usage,`/${command.name} usage`);
   }
   assert.ok(byName.get('hooks')!.usage.includes('quarantine'),'the full hook subcommands stay documented');
 });

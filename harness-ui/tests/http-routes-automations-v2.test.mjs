@@ -47,7 +47,7 @@ test('HTTP2-01 — crea v2: 200 accesa con origine «interfaccia»; ogni rifiuto
   assert.equal(ok.status, 200)
   assert.equal(ok.corpo.data.versione, 2)
   assert.equal(ok.corpo.data.attiva, true)
-  assert.deepEqual(ok.corpo.data.origine, { tipo: 'interfaccia' })
+  assert.deepEqual(ok.corpo.data.origine, { tipo: 'interfaccia', daDispositivo: false })
   assert.equal(ok.corpo.data.prossimaEsecuzione, '2026-10-09T07:00:00.000Z')
   const casi = [
     [voce(join(lavoro, 'non-esiste')), 422, 'AUTOMATION_FOLDER_UNAVAILABLE'],
@@ -87,7 +87,7 @@ test('HTTP2-03 — esegui ora (col contesto) e ferma passano dallo scheduler; un
   const { corpo: { data: v } } = await post('/api/v1/automations', voce(lavoro))
   const e = await post(`/api/v1/automations/${v.id}/esegui`, { contesto: 'Solo main.' })
   assert.equal(e.status, 200)
-  assert.deepEqual(chiamate[0], ['esegui', v.id, { contesto: 'Solo main.' }])
+  assert.deepEqual(chiamate[0], ['esegui', v.id, { contesto: 'Solo main.', avviataDa: false }])
   scheduler.stato = 'occupato'
   const occupato = await post(`/api/v1/automations/${v.id}/esegui`, {})
   assert.equal(occupato.status, 409)

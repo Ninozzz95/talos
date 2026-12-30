@@ -2,13 +2,17 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const prefs = new Map<string, string>()
-vi.mock('@capacitor/preferences', () => ({
-    Preferences: {
+// One object, made once: under load vitest can register the mock twice and call the factory twice, and then
+// the spy sits on one `Preferences` while the store writes to the other.
+const { prefs, fakePreferences } = vi.hoisted(() => {
+    const prefs = new Map<string, string>()
+    const fakePreferences = {
         get: async ({ key }: { key: string }) => ({ value: prefs.get(key) ?? null }),
         set: async ({ key, value }: { key: string; value: string }) => { prefs.set(key, value) },
-    },
-}))
+    }
+    return { prefs, fakePreferences }
+})
+vi.mock('@capacitor/preferences', () => ({ Preferences: fakePreferences }))
 
 import { Preferences } from '@capacitor/preferences'
 import {

@@ -10,6 +10,18 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versions
 ### Security
 - **Other Windows spellings of a path get the same decision as in the PC app.** A path written with `\\?\`, `\\.\`, `Volume{GUID}`, an 8.3 short name, `::$DATA`, a trailing dot or `~` is now judged like its plain form; outside Full access the CLI still says no to every write outside the project, where the PC app shows a card.
 
+### Fixed
+- **A conversation on your ChatGPT plan never uses your OpenAI API key for its agents.** While it runs on the plan, TALOS
+  neither asks OpenAI for its model list with the key nor offers models the key would pay for, in workflow drafts too.
+  Choose the key yourself and everything works as before.
+- **A request is not sent twice when a new connection drops.** TALOS tries again on its own only when the connection had
+  already been used, so a request that may have arrived is not paid twice.
+- **More messages in plain English.** Errors of workflows, creations and problem reports that showed only a code now say
+  what happened and what to do, and two tools have a readable name.
+- **The card of a command TALOS cannot read to the end is clearer.** The warning is in English and the whole command stays
+  visible, with only its secrets hidden. When the command would run as root in Linux, the card no longer offers «for this
+  chat»: such a command is allowed one time only.
+
 ## talos-cli-v0.7.3 — 2026-12-12
 
 A point release on top of 0.7.2, with the core of the TALOS PC app 0.2.7: security fixes in the core that the PC app,

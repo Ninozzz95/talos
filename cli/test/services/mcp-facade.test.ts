@@ -124,7 +124,10 @@ test('M8-A RED — trust is review-bound and compatibility mirror follows unifie
     untrustCompatibility:async()=>{},
     fingerprintServer:async()=> 'fp-current'
   } as any);
-  const result=await facade.trust('alpha');
+  /* R5 (22/12/2026): the yes counts for the fingerprint that was shown; none, or another one, writes nothing */
+  for(const shown of [undefined,null,'','fp-before'])await assert.rejects(()=>facade.trust('alpha',shown),(error:any)=>error?.code==='MCP_CHANGED');
+  assert.equal(auth.calls.length,0);assert.deepEqual(order,[]);
+  const result=await facade.trust('alpha','fp-current');
   assert.equal(result.changed,true);
   assert.equal(auth.calls[0]?.[0],'trust');
   assert.equal(auth.calls[0]?.[2]?.resources?.[0]?.currentFingerprint,'fp-current');

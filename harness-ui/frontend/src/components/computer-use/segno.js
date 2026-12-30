@@ -9,19 +9,21 @@
  */
 
 import { leggiMessaggio } from './bolla-messaggi.js'; // FE-072: non dal protocollo della bolla, che importa la pillola e le traduzioni
+import { DURATA_VOLO_MS, PROPORZIONE_ANELLO } from '../../condivisi/volo-del-cursore.mjs'; // owner 19/12: volo corto, una durata sola
 import areaComputer from '../../i18n/testi/computer-segno.js'; // solo le frasi del segno, dall'area `computer` (FE-072)
 
-/* Decisione 252 dell'owner (Desktop 05/11 16:57): il viaggio dura secondo la distanza, da 250 a 850 ms, e l'annuncio porta `durata`; senza, o non numerica, 850 come
-   nel bozzetto. Fuori dall'intervallo si riporta dentro: il segno non disegna mai un viaggio che l'owner non ha approvato. */
-export const DURATA_CURSORE = 850;
-export const DURATA_MINIMA_CURSORE = 250;
+/* Owner 19/12: volo corto. Il viaggio dura DURATA_VOLO_MS (150 ms), lo stesso numero del ciclo, dalla copia generata di
+   `src/computer-use/volo-del-cursore.mjs` (prima: da 250 a 850, decisione 252 del 05/11). L'annuncio porta `durata`; ogni altro valore torna a 150:
+   il segno non disegna mai un viaggio che l'owner non ha approvato. */
+export const DURATA_CURSORE = DURATA_VOLO_MS;
+export const DURATA_MINIMA_CURSORE = DURATA_VOLO_MS;
 export const ANDAMENTO_CURSORE = 'cubic-bezier(.3,.7,.2,1)';
-export const RITARDO_ANELLO = 420;
+/** L'anello parte nella stessa proporzione del bozzetto: 420 su 850 della durata, arrotondato (74 ms sui 150 del volo corto). */
+export const inizioAnello = (durata) => Math.round(durata * PROPORZIONE_ANELLO);
+export const RITARDO_ANELLO = inizioAnello(DURATA_CURSORE);
 export const DURATA_ANELLO = 650;
 /** Chi arriva oltre durata+220 ms non disegna né curva né anello (a 850 è il vecchio 420+650). */
 export const TARDI_OLTRE = 220;
-/** L'anello parte nella stessa proporzione del bozzetto: 420 su 850. */
-export const inizioAnello = (durata) => (durata * RITARDO_ANELLO) / DURATA_CURSORE;
 const durataDa = (d) => (numero(d) ? Math.min(DURATA_CURSORE, Math.max(DURATA_MINIMA_CURSORE, d)) : DURATA_CURSORE);
 
 /** La punta della freccia di TALOS (24×24, punta in 4,2) e di quella della persona (viewBox 24 disegnato a 22). */

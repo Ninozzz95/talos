@@ -8,7 +8,10 @@
 import type {CliPaths} from '../paths.ts';
 import {loadEffectiveConfig,writeConfigScope} from '../config/load.ts';
 import type {UiBusyInput,UiReasoning,UiTheme} from '../config/types.ts';
-import {DEFAULT_BUSY_INPUT,parseBusyInput} from './busy-input.ts';
+import {t} from '../i18n/index.ts';
+import {openMessageDuringRun,type MessageDuringRun} from '../runtime/message-during-run.ts';
+import {findTalosRepoRoot} from '../runtime/repo.ts';
+import {DEFAULT_BUSY_INPUT,busyModeOf,parseBusyInput,type BusyEnter,type BusyMode} from './busy-input.ts';
 
 export type UiPreferences={busyInput:UiBusyInput;reasoning:UiReasoning};
 export const DEFAULT_UI_PREFERENCES:UiPreferences=Object.freeze({busyInput:DEFAULT_BUSY_INPUT,reasoning:'collapsed'});
@@ -45,6 +48,15 @@ export function useUiPreferences(React:any,{paths,projectRoot,given,applyReasoni
   const [busyInput,setBusyInputState]=React.useState(given.busyInput??DEFAULT_UI_PREFERENCES.busyInput) as [UiBusyInput,(mode:UiBusyInput)=>void];
   const ref:{current:{busyInput:UiBusyInput;touchedBusy:boolean;touchedReasoning:boolean;tipShown:boolean;onSaveError:(error:unknown)=>void}}=React.useRef({busyInput,touchedBusy:false,touchedReasoning:false,tipShown:false,onSaveError});
   ref.current.busyInput=busyInput;ref.current.onSaveError=onSaveError;
+  /* Row 316, T4: the choice shared with the PC, opened once at the first frame; until then the default holds. */
+  const shared:{current:{opening:Promise<MessageDuringRun>;setting:MessageDuringRun|null}}=React.useRef({opening:Promise.resolve(null as any),setting:null});
+  const [,setSharedOpen]=React.useState(false);
+  React.useEffect(()=>{
+    let alive=true;
+    shared.current.opening=Promise.resolve().then(()=>openMessageDuringRun({repoRoot:findTalosRepoRoot(projectRoot),paths}));
+    void shared.current.opening.then(setting=>{if(alive){shared.current.setting=setting;setSharedOpen(true);}},()=>{});
+    return()=>{alive=false;};
+  },[]);
   React.useEffect(()=>{
     if(given.busyInput&&given.reasoning)return;let alive=true;
     void loadUiPreferences({paths,projectRoot}).then(prefs=>{
@@ -58,10 +70,18 @@ export function useUiPreferences(React:any,{paths,projectRoot,given,applyReasoni
   React.useEffect(()=>{let alive=true;void loadBusyTipSeen({paths,projectRoot}).then(seen=>{if(alive&&seen)ref.current.tipShown=true;});return()=>{alive=false;};},[]);
   const remember=(patch:Partial<UiPreferences>&{busyTipSeen?:boolean})=>{void saveUiPreference({paths,projectRoot,patch}).catch(error=>ref.current.onSaveError(error));};
   return{
-    busyInput,
+    /** What Enter does while TALOS works, for the fixed lines. */
+    busyInput:(busyInput==='interrupt'?'interrupt':'queue') as BusyEnter,
     /** The mode now, for handlers that run outside a render (a key, a queued command). */
-    currentBusyInput:()=>ref.current.busyInput,
-    setBusyInput(mode:UiBusyInput){ref.current.touchedBusy=true;ref.current.busyInput=mode;setBusyInputState(mode);remember({busyInput:mode});},
+    currentBusyInput:()=>busyModeOf(ref.current.busyInput,shared.current.setting?.atEnd()??false),
+    /** Whether waiting messages are read when the work is done: the choice shared with the PC, looked at anew. */
+    readAtEnd:()=>shared.current.setting?.atEnd()??false,
+    /** Adopts a choice; the answer is the sentence to show when the shared one could not be saved (then nothing changed), else null. */
+    async setBusyInput(mode:BusyMode):Promise<string|null>{
+      if(mode!=='interrupt')try{await (await shared.current.opening).choose(mode==='end');}catch{return t('screen.busyInput.notSaved');}
+      const saved:UiBusyInput=mode==='interrupt'?'interrupt':DEFAULT_BUSY_INPUT;
+      ref.current.touchedBusy=true;ref.current.busyInput=saved;setBusyInputState(saved);remember({busyInput:saved});return null;
+    },
     /** Ctrl+T was pressed: `visible` is the state it leads to. */
     rememberReasoning(visible:boolean){ref.current.touchedReasoning=true;remember({reasoning:visible?'visible':'collapsed'});},
     /** True the first time only, per install (the one-time busy tip, Q-R5-7; owner 2026-09-24). */

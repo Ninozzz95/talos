@@ -59,7 +59,7 @@ test('P5-E2E malformed config is preserved; repair and retry recover without lea
 
 test('P5-E2E-RESTART-CHOICES panel settings cause real bell, mouse and exit behavior after restart',{timeout:60_000},async()=>{
   // The repair scenario created a new project-context file; acknowledge it in this synthetic profile.
-  const trust=await s.profile.talos(['project','trust','--include-nested']);assert.equal(trust.status,0,trust.stderr);
+  await s.profile.trustProject();
   const t=s.launch();
   try{
     await toComposer(t);await runCommand(t,'/config',isConfig);

@@ -24,7 +24,9 @@ const puntatore = (chiave) => String(chiave).replace(/~/gu, '~0').replace(/\//gu
 
 const MESSAGGI = Object.freeze({
   espressioneNonAmmessa: 'This expression is outside the TALOS pages profile.',
-  componenteFuoriCatalogo: 'This component is in no catalog of the creation: propose it as a new component.',
+  sintassi: 'Use one assignment per line, for example root = Pagina("My page", [Testo("Hello")]).',
+  riferimentoMancante: 'Define this name in a separate assignment or use an inline Testo("Hello").',
+  componenteFuoriCatalogo: 'Replace the unknown component with a catalog component such as Testo("Hello").',
   capacitaNonDichiarata: 'This capability is missing from the manifest.',
   azioneDaDato: 'An action name is written in the source, never taken from data.',
   datoLettoVersoFuori: 'A value read from a capability never goes outside.',
@@ -48,9 +50,11 @@ export function validaCreazione(p) {
   const surfaceId = surfaceIdDi({ idCreazione: s.idCreazione, superficie: s.id, versione: s.versione, posto: s.posto ?? 'pagina', istanza: s.istanza ?? 1 });
   const catalogoPersona = p.catalogoPersona ?? CATALOGO_PERSONA_VUOTO;
   const errori = [];
+  const esiti = [];
+  const concluso = (id, prima = 0) => esiti.push({ id, esito: errori.length === prima ? 'ok' : 'errore' });
   const avvisi = [...(p.avvisiDelManifesto ?? [])];
   const errore = (code, path, riga, message) => errori.push({ code, surfaceId, path, message: message ?? MESSAGGI[code] ?? `Gate check ${code} failed.`, riga: riga ?? null });
-  const fine = (extra = {}) => ({ ok: errori.length === 0, errori, avvisi, ...extra });
+  const fine = (extra = {}) => ({ ok: errori.length === 0, errori, avvisi, esiti, ...extra });
 
   // 1 sintassi (e 5 risorse del lettore)
   const lettore = crea({ tettoCaratteri: tetti.caratteriDiRisorsa });
@@ -62,6 +66,7 @@ export function validaCreazione(p) {
       m.codice === 'chiaveDoppia' ? `The key ${JSON.stringify(m.campo)} appears twice in one object: write each key once.` : undefined);
     return fine();
   }
+  concluso('sintassi');
   // 2 schema (e 5 risorse del compilatore)
   const compilato = compila(programma, { idCreazione: s.idCreazione, superficie: s.id, versione: s.versione, posto: s.posto ?? 'pagina', istanza: s.istanza ?? 1,
     catalogoPersona, tetti });
@@ -69,16 +74,22 @@ export function validaCreazione(p) {
     errore(compilato.codice, `/sorgente/${compilato.riga}${compilato.campo ? `/${compilato.campo}` : ''}`, compilato.riga);
     return fine();
   }
+  concluso('schema');
   const gradino = p.manifesto?.gradino ?? 'L0';
   if (gradino === 'L0' && compilato.gradini.includes('L1')) {
     errore('componenteFuoriCatalogo', '/components', null, 'A component of the free view (L1) sits in an L0 creation.');
     return fine({ compilato });
   }
+  concluso('gradino');
   // 3 legami e 3b provenienza
   for (const e of controllaCapacitaDichiarate(p.manifesto?.capacita ?? {})) errore(e.codice, e.percorso, null, e.messaggio);
+  concluso('capacita');
+  const primaAnalisi = errori.length;
   const analisi = analizzaProvenienza(programma, { capacita: p.manifesto?.capacita ?? {}, catalogoPersona });
   for (const e of analisi.errori) errore(e.codice, e.percorso, e.riga, e.messaggio);
   for (const a of analisi.avvisi) avvisi.push(a);
+  concluso('provenienza', primaAnalisi);
+  const primaPosti = errori.length;
   // 4 posti e ritocchi
   const registro = p.registroLuoghi ?? creaRegistroDeiLuoghi();
   registro.registra(`creazione:${s.idCreazione}/${s.id}`, { di: `creazione:${s.idCreazione}` });
@@ -86,6 +97,8 @@ export function validaCreazione(p) {
     const r = registro.controllaPosto(posto);
     if (!r.ok) errore(r.codice, `/posti/${i}/${r.percorso}`, null);
   });
+  concluso('posti', primaPosti);
+  const primaStili = errori.length;
   (p.manifesto?.ritocchi ?? []).forEach((ritocco, i) => {
     const r = registro.controllaRitocco(ritocco);
     if (!r.ok) { errore(r.codice, `/ritocchi/${i}/${r.percorso}`, null); return; }
@@ -103,6 +116,7 @@ export function validaCreazione(p) {
     const st = controllaStile(def.stile);
     if (!st.ok) errore(st.codice, `/componentiDellaPersona/${c.nome}/stile/${st.posizione}`, null);
   }
+  concluso('stili', primaStili);
   // 6 accessibilità statica (avvisi)
   for (const a of compilato.avvisi) avvisi.push(a);
   for (const c of compilato.documento.createSurface.components) {

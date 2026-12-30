@@ -583,6 +583,65 @@ test('ASS-FE-23 le due carte delle Impostazioni hanno un ordine fisso: compattaz
   assert.equal(ordine(), atteso, 'nell\'altro ordine di ridisegno');
 });
 
+/* P12 (27/12): aprendo una chat la rigiocata chiama `giroFinito` una volta per giro. Si contano le letture partite, mai i millisecondi. */
+const lettureAMano = () => {
+  const partite = [];
+  return { partite, carica: (id) => new Promise((rendi, cadi) => { partite.push({ id, rendi, cadi }); }) };
+};
+const scambio = (domanda) => ({ scambi: [{ id: domanda, domanda, risposta: 'ok' }] });
+
+test('P12 500 giri rigiocati: una lettura in volo e una sola dopo, con la risposta più fresca', async () => {
+  const { partite, carica } = lettureAMano();
+  const { lato, nodo } = vista({ carica });
+  await attesa();
+  for (let i = 0; i < 500; i += 1) lato.giroFinito();
+  await attesa();
+  assert.equal(partite.length, 1, 'una sola lettura in volo');
+  partite[0].rendi({ scambi: [] });
+  await attesa();
+  assert.equal(partite.length, 2, 'chi ha chiesto durante la lettura ne riceve una in più');
+  partite[1].rendi(scambio('la più fresca'));
+  await attesa();
+  assert.equal(partite.length, 2);
+  assert.deepEqual(testi(nodo), ['la più fresca', 'ok']);
+  lato.giroFinito();
+  await attesa();
+  assert.equal(partite.length, 3, 'il giro dopo si legge ancora');
+});
+
+test('P12 la lettura di una chat non trattiene quella di un\'altra', async () => {
+  const { partite, carica } = lettureAMano();
+  const { lato, nodo, cambia } = vista({ carica });
+  await attesa();
+  lato.giroFinito();
+  cambia('s2');
+  lato.giroFinito();
+  await attesa();
+  assert.deepEqual(partite.map((p) => p.id), ['s1', 's2']);
+  partite[1].rendi(scambio('della seconda'));
+  await attesa();
+  assert.deepEqual(testi(nodo), ['della seconda', 'ok']);
+});
+
+test('P12 una lettura caduta non ferma le successive', async () => {
+  const { partite, carica } = lettureAMano();
+  const { lato, nodo } = vista({ carica });
+  await attesa();
+  lato.giroFinito();
+  lato.giroFinito();
+  partite[0].cadi(new Error('rete giù'));
+  await attesa();
+  assert.equal(partite.length, 2, 'la richiesta arrivata durante la lettura caduta parte lo stesso');
+  partite[1].cadi(new Error('rete giù'));
+  await attesa();
+  lato.giroFinito();
+  await attesa();
+  assert.equal(partite.length, 3);
+  partite[2].rendi(scambio('tornata'));
+  await attesa();
+  assert.deepEqual(testi(nodo), ['tornata', 'ok']);
+});
+
 test('ASS-FE-24 il testo della testata dice quando legge (giudice v1596): EN prima, poi IT; la pillola «Sola lettura» non si nasconde a 340', () => {
   assert.equal(TESTI.en['sezioni.aLato.watching'], 'I read this chat and its files only when you ask');
   assert.equal(TESTI.it['sezioni.aLato.watching'], 'Leggo questa chat e i suoi file solo quando mi chiedi');

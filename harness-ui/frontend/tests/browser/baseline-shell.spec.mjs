@@ -1653,14 +1653,13 @@ test('desktop primary controls meet the 36 px hit-area gate', async ({ page }) =
    * `.topbar-right` (178×40), e i suoi bottoni canonici visibili sono 5, TUTTI 40×40:
    * «Albero dei rami» · «Comandi (Ctrl K)» · «Context Manager» (`#compactSessionBtn`) ·
    * «Mostra o nascondi i dettagli» · «Riprendi» (`#resumeSessionBtn`). `#redirectRunButton`
-   * esiste ancora ma vive nella barra della review, che qui è chiusa (0×0): resta nel selettore
-   * col suo `:not([hidden])`, come prima.
+   * non esiste più dal 24/12/2026 (riga 316) ed è uscito dal selettore.
    *
    * ⇒ Il filtro «solo i visibili» (`width > 0 && height > 0`) è lo STESSO che usa il cancello
    * delle impostazioni: la classe canonica è riusata anche dagli esemplari nascosti delle altre
    * schermate, e senza filtro si misurerebbero i cloni. La soglia resta 36, non si tocca.
    */
-  const sizes = await page.locator('.talos-topbar__actions .talos-button, #redirectRunButton:not([hidden])').evaluateAll((elements) => elements.map((element) => {
+  const sizes = await page.locator('.talos-topbar__actions .talos-button').evaluateAll((elements) => elements.map((element) => {
     const rect = element.getBoundingClientRect();
     return { id: element.id, aria: element.getAttribute('aria-label'), width: rect.width, height: rect.height };
   }).filter(({ width, height }) => width > 0 && height > 0));
@@ -2053,7 +2052,7 @@ test('REDUCED-MOTION-02 — l’indicatore resta leggibile e CALMO con movimento
   expect(giro[0].d, 'col movimento ridotto l’anello è più calmo, mai fermo').toBeGreaterThan(1500);
 });
 
-test('RUN-PRIMARY-STOP-03/RUN-QUEUE-04 — durante il run il primario ferma, Enter apre il bivio e Accoda invia il testo', async ({ page }, testInfo) => {
+test('RUN-PRIMARY-STOP-03/RUN-QUEUE-04 — durante il run Ferma e Invia insieme, Enter accoda subito', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   let stopCalls = 0;
   let queued = null;
@@ -2080,189 +2079,71 @@ test('RUN-PRIMARY-STOP-03/RUN-QUEUE-04 — durante il run il primario ferma, Ent
       _sequenza: 90031,
     }, session.generation);
   });
-  const primary = page.locator('.send-btn');
-  await expect(primary).toHaveAttribute('aria-label', 'Interrompi risposta');
-  await expect(page.locator('#redirectRunButton')).toBeHidden();
+  const stop = page.locator('#stopRunButton');
+  const invia = page.locator('.send-btn');
+  await expect(stop).toHaveAttribute('aria-label', 'Ferma');
+  await expect(invia, 'a campo vuoto c’è solo Ferma').toBeHidden();
   await page.locator('#composerInput').fill('prima attendi il confine sicuro');
-  await expect(page.locator('#redirectRunButton')).toBeVisible();
+  await expect(invia).toBeVisible();
+  await expect(stop).toBeVisible();
   const visualDir = resolve(process.cwd(), 'artifacts', 'visual-audit-2026-09-01');
   await mkdir(visualDir, { recursive: true });
-  await page.screenshot({ path: resolve(visualDir, 'run-stop-redirect-composer-1440x900.png'), fullPage: true });
+  await page.screenshot({ path: resolve(visualDir, 'run-ferma-invia-composer-1440x900.png'), fullPage: true });
   await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(page.locator('#redirectRunButton')).toBeVisible();
-  await page.screenshot({ path: resolve(visualDir, 'run-stop-redirect-composer-1280x800.png'), fullPage: true });
+  await expect(invia).toBeVisible();
+  await expect(stop).toBeVisible();
+  await page.screenshot({ path: resolve(visualDir, 'run-ferma-invia-composer-1280x800.png'), fullPage: true });
   await page.setViewportSize({ width: 1024, height: 800 });
-  await expect(page.locator('#redirectRunButton')).toBeVisible();
-  await page.screenshot({ path: resolve(visualDir, 'run-stop-redirect-composer-1024x800.png'), fullPage: true });
+  await expect(invia).toBeVisible();
+  await expect(stop).toBeVisible();
+  await page.screenshot({ path: resolve(visualDir, 'run-ferma-invia-composer-1024x800.png'), fullPage: true });
   await page.locator('#composerInput').press('Enter');
-  await expect(page.locator('.talos-bivio[data-c="SendChoice"]')).toBeVisible();
-  await expect(page.locator('.talos-bivio [data-bivio="accoda"]')).toBeFocused();
-  expect(queued, 'Enter non deve scegliere al posto della persona').toBeNull();
-  await page.locator('.talos-bivio [data-bivio="accoda"]').click();
   await expect.poll(() => queued).toEqual({ messaggio: 'prima attendi il confine sicuro', paginaBrowser: null }); // 4e0dae315 (decisione 201, 04/11): /queue manda sempre paginaBrowser, null senza pagina
-  const toast = page.locator('#regioneToast .talos-toast').last();
-  await expect(toast).toBeVisible();
-  await toast.locator('[data-toast-chiudi]').focus(); // il timer si ferma mentre la notifica e letta
+  await expect(page.locator('.talos-bivio')).toHaveCount(0);
+  const attesa = page.locator('.talos-attesa__testo'); // riga 316: lo dice il messaggio in fondo alla chat, non più una notifica
+  await expect(attesa).toHaveText('prima attendi il confine sicuro');
+  await expect(invia).toBeHidden();
   for (const viewport of [
     { width: 1920, height: 1080 }, { width: 2560, height: 1440 },
     { width: 1440, height: 900 }, { width: 1280, height: 800 },
     { width: 1024, height: 800 },
   ]) {
     await page.setViewportSize(viewport);
-    await expect(toast).toBeVisible();
+    await expect(attesa).toBeVisible();
     const hit = await page.evaluate(() => {
-      const button = document.querySelector('.send-btn');
+      const button = document.querySelector('#stopRunButton');
       const box = button.getBoundingClientRect();
       const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
       return { stop: button === top || button.contains(top), top: top?.outerHTML.slice(0, 160) ?? null };
     });
-    expect(hit.stop, `${viewport.width}x${viewport.height}: toast blocca Stop; top=${hit.top}`).toBe(true);
-    await testInfo.attach(`run-toast-${viewport.width}x${viewport.height}.png`, {
+    expect(hit.stop, `${viewport.width}x${viewport.height}: qualcosa copre Ferma; top=${hit.top}`).toBe(true);
+    await testInfo.attach(`run-in-attesa-${viewport.width}x${viewport.height}.png`, {
       body: await page.screenshot({ fullPage: false }), contentType: 'image/png',
     });
   }
-  await page.locator('.send-btn').click();
+  await stop.click();
   await expect.poll(() => stopCalls).toBe(1);
 });
 
-test('RUN-REDIRECT-05 — Reindirizza usa la rotta prioritaria e non la coda', async ({ page }) => {
-  let redirected = null;
-  let queueCalls = 0;
-  await page.route('**/api/v1/sessions/run-redirect/redirect', async (route) => {
-    redirected = route.request().postDataJSON();
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, data: { ok: true, redirectId: 'd1' } }) });
-  });
-  await page.route('**/api/v1/sessions/run-redirect/queue', async (route) => {
-    queueCalls += 1;
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, data: { ok: true, posizione: 1 } }) });
+/* Riga 316 (owner 24/12/2026): il pulsante «Reindirizza» non esiste più, e con lui le sue cinque prove (RUN-REDIRECT-05, -FAILURE-06,
+   -STOP-RACE-16, -PENDING-17 e RUN-STOP-BEFORE-REDIRECT-20). Ciò che difendevano per la persona, il testo mai perso, si prova sulla coda. */
+test('RUN-QUEUE-FAILURE-06 — un rifiuto del server rimette il testo nel campo e non lascia niente in attesa', async ({ page }) => {
+  await page.route('**/api/v1/sessions/run-queue-failure/queue', async (route) => {
+    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ ok: false, error: { code: 'INTERNAL_ERROR', message: 'no' } }) });
   });
   await apriChat(page);
   await page.evaluate(() => {
     const runtime = window.__talosHarnessUiRuntime;
-    runtime.realSessionState.id = 'run-redirect';
-    runtime.realSessionState.eventoTerminaleVisto = false;
-    runtime.syncRunComposerState();
-  });
-  await page.locator('#composerInput').fill('fermati e usa la nuova API');
-  await page.locator('#redirectRunButton').click();
-  await expect.poll(() => redirected?.messaggio).toBe('fermati e usa la nuova API');
-  expect(redirected.redirectId).toMatch(/^[0-9a-f-]{36}$/u);
-  expect(queueCalls).toBe(0);
-  await expect(page.locator('#composerInput')).toHaveValue('');
-});
-
-test('RUN-REDIRECT-FAILURE-06 — un rifiuto del server conserva il testo e riabilita Reindirizza', async ({ page }) => {
-  await page.route('**/api/v1/sessions/run-redirect-failure/redirect', async (route) => {
-    await route.fulfill({
-      status: 409,
-      contentType: 'application/json',
-      body: JSON.stringify({ ok: false, error: { code: 'SESSION_NOT_READY' } }),
-    });
-  });
-  await apriChat(page);
-  await page.evaluate(() => {
-    const runtime = window.__talosHarnessUiRuntime;
-    runtime.realSessionState.id = 'run-redirect-failure';
+    runtime.realSessionState.id = 'run-queue-failure';
     runtime.realSessionState.eventoTerminaleVisto = false;
     runtime.syncRunComposerState();
   });
   const input = page.locator('#composerInput');
-  const redirect = page.locator('#redirectRunButton');
   await input.fill('non perdere questa correzione');
-  await redirect.click();
+  await input.press('Enter');
+  await expect(page.locator('#regioneToast .talos-toast').last()).toBeVisible();
   await expect(input).toHaveValue('non perdere questa correzione');
-  await expect(redirect).toBeEnabled();
-  await expect(redirect).not.toHaveAttribute('aria-busy', 'true');
-  await expect(page.locator('.toast')).toContainText('Reindirizzamento non riuscito');
-});
-
-test('RUN-REDIRECT-STOP-RACE-16 — una cancellazione autoritativa prevale sul 200 tardivo e conserva il testo', async ({ page }) => {
-  let richiestaVista = false;
-  let sbloccaRisposta;
-  const rispostaSospesa = new Promise((resolve) => { sbloccaRisposta = resolve; });
-  await page.route('**/api/v1/sessions/run-redirect-race/redirect', async (route) => {
-    richiestaVista = true;
-    await rispostaSospesa;
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ ok: true, data: { ok: true, redirectId: 'd-race' } }),
-    });
-  });
-  await apriChat(page);
-  await page.evaluate(() => {
-    const runtime = window.__talosHarnessUiRuntime;
-    runtime.realSessionState.id = 'run-redirect-race';
-    runtime.realSessionState.eventoTerminaleVisto = false;
-    runtime.syncRunComposerState();
-  });
-  const input = page.locator('#composerInput');
-  await input.fill('conserva questa correzione');
-  await page.locator('#redirectRunButton').click();
-  await expect.poll(() => richiestaVista).toBe(true);
-  await page.evaluate(() => {
-    const runtime = window.__talosHarnessUiRuntime;
-    const generation = runtime.realSessionState.generation;
-    runtime.handleRealEvent({ type: 'RunRedirectRequested', redirectId: 'd-race', testo: 'conserva questa correzione', _sequenza: 91601 }, generation);
-    runtime.handleRealEvent({ type: 'RunRedirectCancelled', redirectId: 'd-race', reason: 'stop-richiesto', _sequenza: 91602 }, generation);
-  });
-  sbloccaRisposta();
-  await expect(page.locator('#redirectRunButton')).not.toHaveAttribute('aria-busy', 'true');
-  await expect(input).toHaveValue('conserva questa correzione');
-  expect((await page.locator('.toast').allTextContents()).join(' ')).not.toContain('Reindirizzamento richiesto');
-});
-
-test('RUN-STOP-BEFORE-REDIRECT-20 — Stop invalida anche una richiesta redirect che il server non ha ancora registrato', async ({ page }) => {
-  let redirectBody = null;
-  let stopBody = null;
-  let sbloccaRedirect;
-  const redirectSospeso = new Promise((resolve) => { sbloccaRedirect = resolve; });
-  await page.route('**/api/v1/sessions/run-stop-before-redirect/redirect', async (route) => {
-    redirectBody = route.request().postDataJSON();
-    await redirectSospeso;
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, data: { ok: true, redirectId: redirectBody.redirectId } }) });
-  });
-  await page.route('**/api/v1/sessions/run-stop-before-redirect/stop', async (route) => {
-    stopBody = route.request().postDataJSON();
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, data: { stopped: true } }) });
-  });
-  await apriChat(page);
-  await page.evaluate(() => {
-    const runtime = window.__talosHarnessUiRuntime;
-    runtime.realSessionState.id = 'run-stop-before-redirect';
-    runtime.realSessionState.eventoTerminaleVisto = false;
-    runtime.syncRunComposerState();
-  });
-  const input = page.locator('#composerInput');
-  await input.fill('questa correzione non va più applicata');
-  await page.locator('#redirectRunButton').click();
-  await expect.poll(() => redirectBody).not.toBeNull();
-  await page.locator('.send-btn').click();
-  await expect.poll(() => stopBody).not.toBeNull();
-  expect(stopBody.redirectId).toBe(redirectBody.redirectId);
-  sbloccaRedirect();
-  await expect(page.locator('#redirectRunButton')).not.toHaveAttribute('aria-busy', 'true');
-  await expect(input).toHaveValue('questa correzione non va più applicata');
-  expect((await page.locator('.toast').allTextContents()).join(' ')).not.toContain('Reindirizzamento richiesto');
-});
-
-test('RUN-REDIRECT-PENDING-17 — un redirect pendente non offre una seconda azione destinata al 409', async ({ page }) => {
-  await apriChat(page);
-  await page.evaluate(() => {
-    const runtime = window.__talosHarnessUiRuntime;
-    runtime.realSessionState.id = 'run-redirect-pending';
-    runtime.realSessionState.eventoTerminaleVisto = false;
-    runtime.syncRunComposerState();
-  });
-  const input = page.locator('#composerInput');
-  const redirect = page.locator('#redirectRunButton');
-  await input.fill('una sola correzione');
-  await page.evaluate(() => {
-    const runtime = window.__talosHarnessUiRuntime;
-    runtime.handleRealEvent({ type: 'RunRedirectRequested', redirectId: 'd-pending', testo: 'una sola correzione', _sequenza: 91701 }, runtime.realSessionState.generation);
-  });
-  await expect(redirect).toBeVisible();
-  await expect(redirect).toBeDisabled();
+  await expect(page.locator('.talos-attesa__riga')).toHaveCount(0);
 });
 
 test('RUN-REDIRECT-NO-FLICKER-13 — il terminale del giro interrotto non trasforma Stop in Invia prima della ripartenza', async ({ page }) => {
@@ -2277,11 +2158,11 @@ test('RUN-REDIRECT-NO-FLICKER-13 — il terminale del giro interrotto non trasfo
     runtime.handleRealEvent({ type: 'RunFinished', threadId: 't1', runId: 'r1', outcome: 'fermato', _sequenza: 90602 }, generation);
     return {
       terminale: runtime.realSessionState.eventoTerminaleVisto,
-      primary: document.querySelector('.send-btn')?.getAttribute('aria-label'),
+      primary: document.querySelector('#stopRunButton')?.hidden === false ? document.querySelector('#stopRunButton').getAttribute('aria-label') : null,
       activity: document.querySelector('.run-activity-label')?.textContent,
     };
   });
-  expect(state).toEqual({ terminale: false, primary: 'Interrompi risposta', activity: 'Reindirizzamento al prossimo punto sicuro…' });
+  expect(state).toEqual({ terminale: false, primary: 'Ferma', activity: 'Reindirizzamento al prossimo punto sicuro…' });
 });
 
 test('TOOL-BATCH-HIDDEN-REASONING-01 — il ragionamento nascosto non spezza il gruppo dei comandi', async ({ page }) => {

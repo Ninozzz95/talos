@@ -117,8 +117,8 @@ test('COSTO-ULT-S2-02 — al contrario: con un riassunto NUOVO (in ognuna delle 
   }
   /* un riassunto che c'era già non è una compattazione nuova: le istruzioni cambiate dopo restano «sistema» */
   assert.equal(motivoDellaCacheRicominciata(pre([S, RIASSUNTI[0], u1, a1, u2, a2]), imp([S2, RIASSUNTI[0], u1, a1, u2]), { tokenDaCache: 0 }), 'sistema')
-  /* la storia riscritta senza istruzioni nuove resta «compattazione» (la parola dice «compattata o riscritta»), come oggi */
-  assert.equal(motivoDellaCacheRicominciata(pre([S, u1, t1, r1, a1]), imp([S, u1, t1, r1c, a1, u2]), { tokenDaCache: 0 }), 'compattazione')
+  /* cura 029: la storia riscritta senza istruzioni nuove e senza riassunto ha il suo motivo, «storia-riscritta» */
+  assert.equal(motivoDellaCacheRicominciata(pre([S, u1, t1, r1, a1]), imp([S, u1, t1, r1c, a1, u2]), { tokenDaCache: 0 }), 'storia-riscritta')
   /* le istruzioni nuove con la storia che cresce: «sistema», come oggi */
   assert.equal(motivoDellaCacheRicominciata(pre([S, u1, a1]), imp([S2, u1, a1, u2]), { tokenDaCache: 0 }), 'sistema')
 })

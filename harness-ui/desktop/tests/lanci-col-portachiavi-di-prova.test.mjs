@@ -128,7 +128,7 @@ const percorsi = { root: prova.runtime, server: join(prova.runtime, 'server.mjs'
 const SPEC = readdirSync(join(desktop, 'tests')).filter(n => n.endsWith('.spec.mjs') && !Object.hasOwn(SPEC_FUORI, n)).sort();
 const NOMI = [...NOMI_DI_LANCIO, 'creaAvvioFiglio'];
 /** The bench's own names: never replaced by a declaration of the spec (the stand-ins and the real pure helpers). */
-const FISSI = new Set(['root', 'join', 'executablePath', 'creaAvvioFiglio', 'process', 'risolviPercorsi', 'scegliMotoreLocale', 'scegliPortaEffimera',
+const FISSI = new Set(['root', 'join', 'executablePath', 'creaAvvioFiglio', 'process', 'risolviPercorsi', 'scegliMotoreLocale', 'motoreAllAvvio', 'ascoltaPronto', 'scegliPortaEffimera',
   'randomBytes', 'preparaRuntime', 'require', '_electron', 'launch', '__lancio', ...NOMI_DI_LANCIO]);
 
 function ambitoDelleSpec(file, testo) {
@@ -141,7 +141,7 @@ function ambitoDelleSpec(file, testo) {
   const lanciatori = Object.fromEntries([...NOMI_DI_LANCIO].map(n => [n, lanciatore(n)]));
   const ambito = {
     root, join: moduliVeri['node:path'].join, executablePath: process.execPath, creaAvvioFiglio: o => runtimeVero.creaAvvioFiglio(opzioniTolleranti(o)), process: processo,
-    risolviPercorsi: o => runtimeVero.risolviPercorsi(opzioniTolleranti(o)), scegliMotoreLocale: () => null,
+    risolviPercorsi: o => runtimeVero.risolviPercorsi(opzioniTolleranti(o)), scegliMotoreLocale: () => null, motoreAllAvvio: async () => ({ motoreLocale: null, riverifica: null }), ascoltaPronto: () => ({ porta: null }),
     scegliPortaEffimera: async () => 49152, randomBytes: n => Buffer.alloc(n, 0xab), preparaRuntime: () => ({ ...prova, env: { ...prova.env } }),
     require: m => { if (m === 'electron') return process.execPath; throw new Error(file + ': require(' + m + ') is not a stand-in of this test'); },
     _electron: { launch: lanciatore('launch') },
@@ -205,8 +205,10 @@ test('SHELL-KEYRING-MAIN — the whole child launch of main.mjs, run on the benc
       // `creaAvvioFiglio` defaults to `process.env`; in the shell that is THIS environment, so the stand-in hands it the same default.
       creaAvvioFiglio: o => runtimeVero.creaAvvioFiglio({ env: processo.env, ...opzioniTolleranti(o) }),
       risolviPercorsi: o => ({ ...runtimeVero.risolviPercorsi(opzioniTolleranti({ ...o, appPath: desktop })), root: prova.runtime, server: percorsi.server }),
-      scegliMotoreLocale: () => null, existsSync: () => true, mkdirSync: () => {}, scegliPortaPersistente: async () => 49152,
+      scegliMotoreLocale: () => null, motoreAllAvvio: async () => ({ motoreLocale: null, riverifica: null }), ascoltaPronto: () => ({ porta: null }), existsSync: () => true, mkdirSync: () => {}, scegliPortaPersistente: async () => 49152,
       consegnaSegreti: runtimeVero.consegnaSegreti, figli: new Set(), staUscendo: false, generazione: 0, token: 'a'.repeat(64),
+      // EV-1 lot E: main.mjs makes this with `creaGettoneFinestraPC()` (64 hex) outside the launch body; same shape here.
+      gettoneFinestraPC: 'b'.repeat(64),
       dataDir: prova.dataDir, cartellaHandshake: join(prova.dataDir, 'handshake'), motoreLocalePreferito: 'auto',
       profile: { scratchDir: join(prova.dataDir, 'scratch'), keyringScope: 'desktop' },
       app: inerte('app', { isPackaged, getVersion: () => '0.2.1', getAppPath: () => desktop }),

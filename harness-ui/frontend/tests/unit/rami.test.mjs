@@ -4,7 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { versioniDelPunto, catenaDellaStoria, eventiFinoAlGiro, eUnRiprova } from '../../src/components/rami.js';
+import { versioniDelPunto, indiceVersioniPerPunto, catenaDellaStoria, eventiFinoAlGiro, eUnRiprova } from '../../src/components/rami.js';
 
 const righe = [
   { sessionId: 'A' },
@@ -61,6 +61,48 @@ test('RAMI-UI-05 Riprova o Modifica: stessa domanda (spazi a parte) ⇒ Riprova'
 /* ------------------------------------------------------------------------------------------------------------------------------
  * 24/10/2026 sera — le cure della revisione a blocco 4 (REVISIONE-BLOCCO-4 §3), la parte pura.
  * ------------------------------------------------------------------------------------------------------------------------------ */
+test('P6-RAMI le domande non rileggono l’elenco, anche senza rami', () => {
+  for (const elenco of [righe, [{ sessionId: 'A' }]]) {
+    let letture = 0;
+    const osservato = new Proxy(elenco, {
+      get(righe, chiave) {
+        if (typeof chiave === 'string' && /^\d+$/.test(chiave)) letture++;
+        return righe[chiave];
+      },
+    });
+    const cerca = indiceVersioniPerPunto(osservato);
+    const iniziali = letture;
+    assert.ok(iniziali <= elenco.length * 2);
+    for (let i = 0; i < 50; i++) {
+      assert.deepEqual(cerca('A', 'r' + i), versioniDelPunto(elenco, 'A', 'r' + i));
+    }
+    assert.equal(letture, iniziali);
+  }
+});
+
+test('P6-RAMI un indice per aggiornamento conserva coppie, duplicati, fratelli e sorgenti eliminate', () => {
+  const elenco = [null, { sessionId: 'a|b' }, { sessionId: 'a' }, { sessionId: '' },
+    { sessionId: 'z', forkDa: 'a|b', forkPrimaDelGiro: 'c' },
+    { sessionId: 'b', forkDa: 'a|b', forkPrimaDelGiro: 'c' },
+    { sessionId: 'b', forkDa: 'a|b', forkPrimaDelGiro: 'c' },
+    { sessionId: 'x', forkDa: 'a', forkPrimaDelGiro: 'b|c' },
+    { sessionId: 'y', forkDa: '', forkPrimaDelGiro: '__proto__' },
+    { sessionId: 99, forkDa: 'a', forkPrimaDelGiro: 'b|c' },
+    ...righe];
+  const cerca = indiceVersioniPerPunto(elenco);
+  assert.deepEqual(cerca('a|b', 'c'), ['a|b', 'b', 'b', 'z']);
+  assert.deepEqual(cerca('a', 'b|c'), ['a', 'x']);
+  assert.deepEqual(cerca('', '__proto__'), ['', 'y']);
+  for (const [sorgente, giro] of [['a|b', 'c'], ['a', 'b|c'], ['', '__proto__'], ['A', 'r2'], ['C', 'r9'], [null, 'r2'], ['A', 1]]) {
+    assert.deepEqual(cerca(sorgente, giro), versioniDelPunto(elenco, sorgente, giro));
+  }
+  const dopo = indiceVersioniPerPunto(elenco.filter(r => r?.sessionId !== 'A'));
+  assert.deepEqual(dopo('A', 'r2'), ['C', 'B']);
+  assert.deepEqual(dopo('A', 'r3'), []);
+  assert.deepEqual(cerca('A', 'r2'), ['A', 'C', 'B']);
+  assert.deepEqual(indiceVersioniPerPunto(null)('A', 'r2'), []);
+});
+
 const rami4 = await import('../../src/components/rami.js');
 
 test('REV4-R7-UI una sorgente assente dall\'elenco NON è una versione: niente freccia verso una sessione che non c\'è', () => {

@@ -321,6 +321,11 @@ export default {
     'field.stopWithAgentsSelect.option.chiedi': 'Chiedi ogni volta',
     'field.stopWithAgentsSelect.option.tutte': 'Ferma tutto',
     'field.stopWithAgentsSelect.option.solo_chat': 'Ferma solo la chat',
+    'messageDuringRun.title': 'Messaggi mentre TALOS lavora', // riga 316, owner 24/12/2026: parole del bozzetto, tranne `notSaved`
+    'messageDuringRun.help': 'Vale per i messaggi che mandi con Invio. «Invia ora» funziona sempre.',
+    'messageDuringRun.subito': 'Letti appena finisce il passo in corso',
+    'messageDuringRun.fine': 'Letti alla fine del lavoro',
+    'messageDuringRun.notSaved': 'Non salvato: la scelta è tornata com’era. Riprova.',
   },
   en: {
     'sections.appearance.title': 'Appearance and motion',
@@ -639,5 +644,10 @@ export default {
     'field.stopWithAgentsSelect.option.chiedi': 'Ask every time',
     'field.stopWithAgentsSelect.option.tutte': 'Stop everything',
     'field.stopWithAgentsSelect.option.solo_chat': 'Stop only the chat',
+    'messageDuringRun.title': 'Messages while TALOS is working',
+    'messageDuringRun.help': 'Applies to messages you send with Enter. “Send now” always works.',
+    'messageDuringRun.subito': 'Read as soon as the current step ends',
+    'messageDuringRun.fine': 'Read when the work is done',
+    'messageDuringRun.notSaved': 'Not saved: your choice is back where it was. Try again.',
   },
 };

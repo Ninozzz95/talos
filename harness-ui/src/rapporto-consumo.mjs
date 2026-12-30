@@ -1,3 +1,5 @@
+import { sottoAlbero } from './consumo-albero.mjs';
+
 /**
  * 029 (owner 16/12, fase 1a) — «TALOS che misura il proprio consumo»: il RAPPORTO di consumo di una sessione e i CONSIGLI a regole.
  *
@@ -277,6 +279,7 @@ function causaDellaRottura(prima, adesso) {
     case 'modello': return ['modello'];
     case 'fornitore': return ['fornitore'];
     case 'compattazione': return ['compattazione'];
+    case 'storia-riscritta': return ['storia-riscritta']; // cura 029: riscritta senza riassunto
     case 'pausa': return ['scadenza'];
     case 'persa-dal-fornitore': return ['persa-dal-fornitore'];
     // cura 029: un attrezzo solo CARICATO (il ponte aggiunge in coda) non lo ha cambiato nessuno; col corpo che ha gli stessi strumenti
@@ -329,6 +332,20 @@ function rottureDi(chiamate, soglie) {
       ...(adesso.attrezziNucleo ? { attrezziCambiati: adesso.attrezziNucleo } : {}) });
   }
   return rotture;
+}
+
+/**
+ * The sub-agents of a session at EVERY depth, for its usage report (0.2.11): the direct children first, then their children, siblings
+ * in start order. One pass over the sessions in memory; a session already met is not taken again, so saved data with a loop end too.
+ * Events not in memory are an empty list: nothing is read from disk here.
+ * @param {Iterable<[string, object]>} sessioni the registry's entries (id, session)
+ * @param {string} sessionId the session the report is about
+ * @returns {{id:string, eventi:object[], istanti:Map|null}[]}
+ */
+export function discendentiPerConsumo(sessioni, sessionId) {
+  // the walk also crosses the deleted sub-agents (only their numbers are left, `consumo-albero.mjs`), so what is below them stays in
+  return [...sottoAlbero(new Map(sessioni), sessionId)].filter(([, nodo]) => nodo.voce)
+    .map(([id, { voce }]) => ({ id, eventi: voce.eventi ?? [], istanti: voce.istantiEvento ?? null }));
 }
 
 /**
@@ -483,7 +500,7 @@ function voceDiServizio({ chiamate, scartati }, pesoSessione) {
 /** Le cause in inglese, per le righe e i consigli (nei dati restano i codici). */
 export const NOMI_DELLE_CAUSE = Object.freeze({ sistema: 'system prompt', istruzioni: 'instructions', memoria: 'memory', strumenti: 'tools',
   abilita: 'skills', modello: 'model', fornitore: 'provider', compattazione: 'compaction', scadenza: 'expired',
-  'persa-dal-fornitore': 'dropped by the provider', 'strumenti-caricati': 'tool loaded on demand', sconosciuta: 'unknown' });
+  'persa-dal-fornitore': 'dropped by the provider', 'storia-riscritta': 'history rewritten without a summary', 'strumenti-caricati': 'tool loaded on demand', sconosciuta: 'unknown' });
 const nomeCausa = (causa) => NOMI_DELLE_CAUSE[causa] ?? String(causa);
 
 const volteEn = (volte) => (volte === 1 ? '1 time' : `${volte} times`);
@@ -499,6 +516,7 @@ function testoDellaRottura(causa, { volte, cause = [causa] }, quota) {
     case 'persa-dal-fornitore': return `The provider dropped the cache ${n} before it expired ${riscritti}: if it keeps happening, try another route or provider.`;
     // giro 2: la compattazione è voluta e il prefisso vecchio non esiste più: nessuna quota, nessun risparmio promesso
     case 'compattazione': return `The context was rewritten ${n}: this is normal in long sessions.`;
+    case 'storia-riscritta': return `Earlier tool outputs or turns were trimmed ${n}, with no summary: the trimmed history is read again.`;
     // giro 4 (verifica T1): il testo fisso solo se la causa è sola; in un gruppo misto il numero è del gruppo e il testo nomina tutte le cause
     case 'fornitore': case 'modello': if (cause.length > 1) break; return `Switching ${nomeCausa(causa)} restarted the cache ${n} ${riscritti}: keep one ${nomeCausa(causa)} during a task.`;
     default: break;

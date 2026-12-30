@@ -1,0 +1,681 @@
+/* TALOS in Chrome, variante B del 15/12/2026. Font del desktop. */
+@font-face {
+  font-family: "Instrument Sans";
+  src: url(fonts/instrument-sans-latin-400-normal.woff2);
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  src: url(fonts/instrument-sans-latin-500-normal.woff2);
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  src: url(fonts/instrument-sans-latin-600-normal.woff2);
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url(fonts/jetbrains-mono-latin-400-normal.woff2);
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url(fonts/jetbrains-mono-latin-500-normal.woff2);
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+}
+:root, .panel {
+  color-scheme: dark;
+  --talos-background:#1e1f22;
+  --talos-panel:#25262a;
+  --talos-panel-soft:#2b2c30;
+  --talos-card:#313237;
+  --talos-window-bg:#17181b;
+  --talos-text:#f3f0e9;
+  --talos-assistant-text:#d6d2ca;
+  --talos-muted:#9c9da2;
+  --talos-border:#36373b;
+  --talos-border-strong:#4a4b50;
+  --talos-accent:#c08b3c;
+  --talos-accent-hover:#d7a554;
+  --talos-accent-soft:rgba(192,139,60,.14);
+  --talos-accent-border:rgba(192,139,60,.34);
+  --talos-accent-text:#f0c783;
+  --talos-secondary:#8daaa2;
+  --talos-success:#77a884;
+  --talos-warning:#d4a558;
+  --talos-danger:#d87d72;
+  --talos-info:#7f9fc4;
+  --talos-font-ui:"Instrument Sans",Inter,ui-sans-serif,system-ui,sans-serif;
+  --talos-font-display:"Instrument Sans",Inter,ui-sans-serif,system-ui,sans-serif;
+  --talos-font-mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace;
+  --talos-font-size-xs:.75rem;
+  --talos-font-size-sm:.875rem;
+  --talos-font-size-md:1rem;
+  --talos-font-size-lg:1.25rem;
+  --talos-space-page:clamp(1.5rem,4vw,4.5rem);
+  --talos-space-section:clamp(1.5rem,3vw,2.5rem);
+  --talos-space-card:1.25rem;
+  --talos-space-control:.75rem;
+  --talos-space-inline:.625rem;
+  --talos-space-xs:.25rem;
+  --talos-space-sm:.5rem;
+  --talos-space-md:1rem;
+  --talos-space-lg:1.5rem;
+  --talos-radius-card:12px;
+  --talos-radius-control:12px;
+  --talos-radius-pill:999px;
+  --talos-touch-target:2.25rem;
+  --talos-control-height:2.25rem;
+  --talos-primary-height:2.5rem;
+  --talos-icon-size:1.125rem;
+  --talos-motion-duration-control:160ms;
+  --talos-motion-duration-surface-enter:180ms;
+  --talos-motion-duration-surface-exit:150ms;
+  --talos-motion-duration-tab-change:180ms;
+  --talos-motion-ease:cubic-bezier(.2,.7,.2,1);
+  --talos-motion-ease-exit:ease-in;
+  --talos-ring:#d8a650;
+  --talos-ring-soft:rgba(192,139,60,.09);
+  --talos-focus-width:2px;
+  --talos-focus-offset:3px;
+  --talos-z-app-overlay:100;
+  --talos-z-menu:120;
+  --talos-z-tooltip:130;
+  --talos-text-on-accent:#151411;
+  --talos-card-subtle:color-mix(in srgb,var(--talos-text) 2%,transparent);
+  --talos-card-hover:color-mix(in srgb,var(--talos-text) 5%,transparent);
+  --talos-card-faint:color-mix(in srgb,var(--talos-text) .8%,transparent);
+  --talos-border-subtle:color-mix(in srgb,var(--talos-border) 70%,transparent);
+  --talos-overlay:rgba(9,10,12,.62);
+  --talos-shadow-card:0 8px 24px rgba(0,0,0,.18);
+  --talos-shadow-floating:0 18px 52px rgba(0,0,0,.28);
+  --talos-success-soft:rgba(119,168,132,.13);
+  --talos-success-border:rgba(119,168,132,.25);
+  --talos-warning-soft:rgba(212,165,88,.14);
+  --talos-warning-border:rgba(212,165,88,.4);
+  --talos-danger-soft:rgba(216,125,114,.13);
+  --talos-danger-border:rgba(216,125,114,.4);
+  --talos-info-soft:rgba(127,159,196,.14);
+  --talos-info-border:rgba(127,159,196,.35);
+  --talos-measure-measured:var(--talos-text);
+  --talos-measure-estimated:var(--talos-muted);
+  --talos-sidebar-w:276px;
+  --talos-inspector-w:340px;
+  --talos-topbar-h:60px;
+  --talos-measure-w:768px;
+  --talos-cronologia-x:16px;
+  --talos-cronologia-w:36px;
+  --talos-cronologia-ingombro:calc(var(--talos-cronologia-x) + var(--talos-cronologia-w));
+  --talos-chat-gutter:44px;
+  --talos-turno-coda:46px;
+  --talos-row-session:66px;
+  --talos-row:44px;
+  --talos-row-pad:12px;
+  --talos-gap:10px;
+}
+.panel[data-densita=compatta] {
+  --talos-row-session:52px;
+  --talos-row:36px;
+  --talos-row-pad:8px;
+  --talos-gap:6px;
+}
+[data-theme=light] {
+  color-scheme: light;
+  --talos-background:#ece9e2;
+  --talos-panel:#f7f4ee;
+  --talos-panel-soft:#e8e4db;
+  --talos-card:#ffffff;
+  --talos-window-bg:#ded9cf;
+  --talos-text:#232427;
+  --talos-assistant-text:#303136;
+  --talos-muted:#686a70;
+  --talos-border:#c8c3b9;
+  --talos-border-strong:#949087;
+  --talos-accent:#9b6823;
+  --talos-accent-hover:#82551a;
+  --talos-accent-soft:#eee0c8;
+  --talos-accent-border:#b88a49;
+  --talos-accent-text:#704814;
+  --talos-secondary:#696b70;
+  --talos-success:#31724d;
+  --talos-warning:#8b5c16;
+  --talos-danger:#a03d3d;
+  --talos-info:#376a9e;
+  --talos-ring:#6f4815;
+  --talos-ring-soft:#c5a573;
+  --talos-text-on-accent:#ffffff;
+  --talos-card-subtle:rgba(0,0,0,.02);
+  --talos-card-hover:rgba(0,0,0,.05);
+  --talos-card-faint:rgba(0,0,0,.01);
+  --talos-border-subtle:rgba(0,0,0,.08);
+  --talos-overlay:rgba(31,29,25,.48);
+  --talos-shadow-card:0 8px 24px rgba(47,42,34,.12);
+  --talos-shadow-floating:0 18px 52px rgba(47,42,34,.16);
+  --talos-success-soft:rgba(49,114,77,.12);
+  --talos-success-border:rgba(49,114,77,.3);
+  --talos-warning-soft:rgba(139,92,22,.12);
+  --talos-warning-border:rgba(139,92,22,.35);
+  --talos-danger-soft:rgba(160,61,61,.12);
+  --talos-danger-border:rgba(160,61,61,.35);
+  --talos-info-soft:rgba(55,106,158,.12);
+  --talos-info-border:rgba(55,106,158,.35);
+  --talos-measure-measured:#232427;
+  --talos-measure-estimated:#686a70;
+}
+.talos-topbar {
+  flex: none;
+  height: var(--talos-topbar-h);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--talos-border);
+}
+.talos-message {
+  padding: 18px 0 8px 0;
+  max-width: var(--talos-measure-w);
+}
+.talos-message__head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 8px;
+}
+.talos-message__who {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--talos-muted);
+}
+.talos-message__who--talos {
+  color: var(--talos-accent-hover);
+}
+.talos-message__meta {
+  font-family: var(--talos-font-mono);
+  font-size: 11px;
+  color: var(--talos-muted);
+}
+.talos-message__via {
+  font-family: var(--talos-font-mono);
+  font-size: 11px;
+  color: var(--talos-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.talos-message__meta:not(:empty) + .talos-message__via::before {
+  content: "·";
+  margin-right: 9px;
+}
+.talos-message p {
+  color: var(--talos-assistant-text);
+  margin-bottom: 10px;
+  line-height: 1.6;
+}
+.talos-message p:last-child {
+  margin-bottom: 0;
+}
+.talos-message code {
+  font-family: var(--talos-font-mono);
+  font-size: 12.5px;
+  color: var(--talos-text);
+  background: var(--talos-panel-soft);
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+.talos-message--user {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.talos-message__body {
+  max-width: min(72%, 44rem);
+  width: fit-content;
+  margin-left: auto;
+  background: var(--talos-accent-soft);
+  border: 1px solid var(--talos-accent-border);
+  border-radius: 16px 16px 4px 16px;
+  padding: 12px 16px;
+}
+.talos-message--user .talos-message__body p {
+  color: var(--talos-text);
+}
+.talos-system-note {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: var(--talos-radius-card);
+  border: 1px solid var(--talos-border);
+  background: var(--talos-card-subtle);
+  border-left: 3px solid var(--talos-info);
+}
+.talos-system-note[data-tone=warning] {
+  border-left-color: var(--talos-warning);
+}
+.talos-system-note__title {
+  font-weight: 600;
+}
+.talos-system-note p {
+  color: var(--talos-muted);
+  font-size: 13px;
+  margin-top: 2px;
+}
+.talos-approval {
+  --talos-approval-gutter:14px;
+  margin: 12px 0;
+  border: 1px solid var(--talos-accent-border);
+  border-radius: var(--talos-radius-card);
+  background: var(--talos-panel);
+  box-shadow: var(--talos-shadow-card);
+  overflow: hidden;
+}
+.talos-approval__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px var(--talos-approval-gutter);
+  border-bottom: 1px solid var(--talos-border);
+}
+.talos-approval__chi {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+  overflow: hidden;
+}
+.talos-approval__chi-frase {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.talos-approval__chi-nome {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 32ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.talos-approval__head > .talos-badge--accent {
+  flex: none;
+}
+.talos-approval__why {
+  padding: 10px var(--talos-approval-gutter);
+  color: var(--talos-assistant-text);
+  font-size: 13px;
+  border-bottom: 1px solid var(--talos-border);
+}
+.talos-approval__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px var(--talos-approval-gutter);
+  border-top: 1px solid var(--talos-border);
+  flex-wrap: wrap;
+}
+.talos-approval__foot-note {
+  color: var(--talos-muted);
+  font-size: 12px;
+}
+.talos-composer {
+  border: 1px solid var(--talos-border-strong);
+  border-radius: 18px;
+  background: var(--talos-panel);
+  padding: 14px 14px 12px;
+  box-shadow: var(--talos-shadow-card);
+}
+.talos-composer:focus-within {
+  border-color: var(--talos-accent-border);
+  box-shadow: 0 0 0 3px var(--talos-accent-soft);
+}
+.talos-composer {
+  position: relative;
+  min-height: var(--composer-canonical-h, 120px);
+  display: flex;
+  flex-direction: column;
+}
+.talos-composer .talos-composer__input {
+  flex: 1 1 auto;
+}
+.talos-composer .talos-composer__bar {
+  flex: none;
+  margin-top: 10px;
+}
+.talos-composer__input {
+  max-height: var(--composer-textarea-max-h, 40vh);
+}
+.talos-composer__input {
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  width: 100%;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  overflow-x: hidden;
+  overflow-y: auto;
+  min-height: 40px;
+  font-size: 15px;
+  color: var(--talos-accent-text);
+  font-style: normal;
+  padding: 2px 4px 10px;
+  outline: none;
+}
+.talos-composer__bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.talos-composer__attach {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid var(--talos-border);
+  background: var(--talos-panel-soft);
+  display: grid;
+  place-items: center;
+  color: var(--talos-assistant-text);
+}
+.talos-composer__attach:hover {
+  border-color: var(--talos-accent-border);
+  color: var(--talos-accent-hover);
+}
+.talos-send {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--talos-accent);
+  color: var(--talos-text-on-accent);
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  box-shadow: inset 0 1px rgba(255, 255, 255, .14), 0 5px 14px var(--talos-accent-soft);
+  transition: transform var(--talos-motion-duration-control) var(--talos-motion-ease);
+}
+.talos-send:hover {
+  transform: translateY(-1px);
+}
+.talos-button {
+  min-height: max(36px, calc(var(--ui-control) - 4px));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ui-space-2);
+  padding: 7px 13px;
+  border: var(--talos-focus-width) solid transparent;
+  border-radius: var(--ui-radius-control);
+  background: transparent;
+  color: var(--talos-text);
+  font: 400 var(--talos-font-size-xs)/1.35 var(--talos-font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--talos-motion-duration-control) var(--talos-motion-ease), border-color var(--talos-motion-duration-control) var(--talos-motion-ease);
+}
+.talos-button :where(.i:not(.i--sm):not(.i--xs)) {
+  width: 15px;
+  height: 15px;
+}
+.talos-button:hover:not(:disabled) {
+  transform: none;
+}
+.talos-button:active:not(:disabled) {
+  transform: translateY(0);
+}
+.talos-button:disabled {
+  cursor: not-allowed;
+  opacity: .45;
+}
+.talos-button--primary:disabled {
+  background: var(--talos-panel-soft);
+  border-color: var(--talos-border);
+  color: var(--talos-muted);
+  opacity: .75;
+}
+.talos-button--primary {
+  min-height: max(36px, calc(var(--ui-control) - 4px));
+  background: var(--talos-accent);
+  color: var(--talos-text-on-accent);
+  font-weight: 600;
+}
+.talos-button--primary:hover:not(:disabled) {
+  background: var(--talos-accent-hover);
+}
+.talos-button--secondary {
+  border-color: var(--talos-border);
+  background: var(--talos-panel-soft);
+}
+.talos-button--secondary:hover:not(:disabled),
+.talos-button--ghost:hover:not(:disabled) {
+  border-color: var(--talos-border-strong);
+  background: var(--talos-card-hover);
+}
+.talos-button--ghost {
+  color: var(--talos-text);
+}
+.talos-button--danger {
+  color: var(--talos-danger);
+}
+.talos-button--sm {
+  min-height: calc(var(--ui-control-small) - 3px);
+  padding: 5px 9px;
+  font-size: .6875rem;
+  border-radius: 8px;
+}
+.talos-button--md {
+  min-height: max(36px, calc(var(--ui-control) - 4px));
+}
+.talos-button--lg {
+  min-height: var(--talos-primary-height);
+  padding-inline: var(--talos-space-lg);
+  font-size: var(--talos-font-size-md);
+}
+.talos-button--block {
+  width: 100%;
+}
+*{box-sizing:border-box}
+body{margin:0;color:#282824;font:14px/1.45 var(--talos-font-ui);background:#f3f2ed}
+h1,h2,h3,p,dl,dd,figure{margin:0}
+button,input,textarea{font:inherit;color:inherit}
+button,summary{cursor:pointer}
+button{border:none;background:none;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;line-height:1.3}
+button:disabled{cursor:default}
+button:not(:disabled),summary{transition:background-color .16s,border-color .16s,color .16s}
+button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid var(--talos-ring);outline-offset:2px}
+button svg,svg.i{flex:none}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+svg.i.sm{width:15px;height:15px}
+svg.i.tiny{width:13px;height:13px}
+svg.mark{width:38px;height:38px;flex:none}
+strong,b,h1,h2,h3{font-weight:600}
+[hidden]{display:none!important}
+.line{display:flex;align-items:center;gap:8px}
+.push{margin-left:auto}
+.mono{font:400 11px/1.5 var(--talos-font-mono)}
+.eyebrow{font-size:11px;letter-spacing:.11em;text-transform:uppercase;font-weight:600}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.wordmark{gap:7px;letter-spacing:.115em;font-weight:600;font-size:16px}
+.panel{width:100%;height:100dvh;position:relative;transform:scale(var(--zoom,1));transform-origin:top left;overflow:hidden;display:flex;flex-direction:column;background:var(--talos-background);color:var(--talos-text);line-height:1.5;isolation:isolate}
+.panel>*{flex-shrink:0}
+.panel{--ink:var(--talos-text);--soft:var(--talos-panel-soft);--muted:var(--talos-muted);--body:var(--talos-assistant-text);--gold:var(--talos-accent-text);--line:var(--talos-border);--surface:var(--talos-panel);--hover:var(--talos-card-hover);--gap:18px;--ui-control:40px;--ui-radius-control:9px;--ui-space-2:8px}
+.panel .wordmark{font-size:15px;gap:3px}
+.panel .wordmark .mark{margin-left:-5px;color:var(--talos-accent-hover);width:36px}
+.talos-topbar{min-height:60px;justify-content:space-between}
+.online{font-size:12px;gap:7px;color:var(--body);font-weight:500}
+.dot{width:7px;height:7px;display:inline-block;border-radius:50%;background:var(--talos-success);flex:none}
+.off .dot{background:var(--talos-danger)}
+.neutral .dot{background:var(--muted)}
+.icon-btn{width:34px;height:34px;border-radius:9px;color:var(--body);flex:none}
+.icon-btn:hover,.text-btn:hover,.model:hover,.item:hover{background:var(--hover)}
+.top-actions{gap:8px;margin-right:-7px}
+.top-actions>.icon-btn{margin-left:2px}
+.picker-line{margin:16px var(--gap) 0}
+.pick{width:100%;justify-content:start;gap:10px;padding:0 12px;height:40px;line-height:1;font-size:14px;font-weight:500;border:1px solid var(--line);border-radius:9px;background:var(--soft)}
+.pick:not(:disabled):hover{border-color:var(--talos-border-strong)}
+.pick svg{color:var(--muted)}
+.pick svg:last-child{margin-left:auto}
+.pick:disabled{background:transparent}
+.scroll{overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--talos-border-strong) transparent;min-height:0}
+.thread{flex:1;padding:0 var(--gap) 14px;overflow-wrap:anywhere;overscroll-behavior:contain}
+.talos-message{padding:19px 0 0}
+.talos-message__head{margin-bottom:7px}
+.talos-message__body{max-width:86%;padding:11px 15px}
+.talos-message__body p,.talos-message p{margin:0;font-size:14px;white-space:pre-wrap}
+.talos-message--user .talos-message__head{padding-right:5px}
+.talos-message--user .talos-message__body p{color:var(--ink)}
+.bot{color:var(--body)}
+.bot .mark{color:var(--talos-accent-hover);width:32px;height:32px;border:1px solid var(--line);border-radius:50%}
+.bot .talos-message__head{gap:8px}
+.user-file{gap:6px;font-size:12px;font-weight:500;color:var(--gold);padding-bottom:6px}
+.compact-result .talos-message{padding-top:13px}
+.compact-result .task{margin-top:5px}
+.saved{margin-top:6px;gap:6px;padding:3px 4px;min-height:30px}
+.compact-result .talos-message__head{margin-bottom:5px}
+.travel{isolation:isolate;position:relative;overflow:hidden;border-radius:var(--talos-radius-card);background:var(--surface);border:1px solid var(--line);display:flex;align-items:center;min-height:94px;margin-top:12px;color:var(--ink)}
+.travel .vista{position:absolute;right:0;width:57%;height:100%;z-index:-1}
+.travel figcaption{padding:13px 15px;line-height:1.4}
+.travel small{font-size:12px;color:var(--muted)}
+.travel b{display:flex;align-items:center;font-size:16px;gap:7px;letter-spacing:-.15px;margin-bottom:5px}
+.travel .route{color:var(--gold);font:500 12px/1.4 var(--talos-font-mono);gap:7px}
+.faint{color:var(--muted)}
+.hint,.panel .talos-approval__why,.panel .talos-system-note p{font-size:13px;line-height:1.52;color:var(--body)}
+.panel .talos-button{font-size:13px;font-weight:500}
+.panel .talos-button--primary{font-weight:600}
+.panel .talos-button:disabled{opacity:.6}
+.panel .talos-approval{margin:0;flex-shrink:0}
+.panel .talos-approval__head{font-size:15px;gap:9px;letter-spacing:-.2px}
+.panel .talos-approval__head>svg{color:var(--talos-accent-hover);width:19px;height:19px}
+.panel .talos-approval__why{border:none;padding-block:12px}
+.domain{color:var(--ink);gap:8px;font-size:13px;font-weight:500;overflow-wrap:anywhere}
+.domain svg{color:var(--muted)}
+.domain+p,.detail+.hint,.progress+.hint{margin-top:7px}
+.panel .talos-approval__foot{justify-content:end;flex-wrap:wrap}
+.talos-approval__foot .talos-button{min-width:77px}
+.talos-approval__foot .talos-button--primary{min-width:128px}
+.text-btn{min-height:32px;padding:5px 8px;border-radius:8px;font-size:13px;font-weight:500;color:var(--gold)}
+.always{width:100%;margin-top:0;min-height:34px;gap:5px}
+.dock{margin:0 var(--gap) 14px}
+.pinned{margin:16px var(--gap) 0}
+.pinned .talos-approval__head{border-bottom:0;padding-bottom:0}
+.pinned .talos-approval__foot{padding-top:0;border:0}
+.pinned .talos-approval__foot>.talos-button{flex:1}
+.pinned .talos-approval__foot .always{justify-content:center}
+.above{padding:11px 14px;display:flex;align-items:center;justify-content:space-between;background:var(--talos-card-subtle);border-bottom:1px solid var(--line)}
+.above .faint{font-size:12px}
+.task{margin-top:14px}
+.task-title{font-size:16px;font-weight:600;letter-spacing:-.2px;margin:8px 0 4px;color:var(--ink)}
+.detail{margin:10px 0 0;display:grid;grid-template-columns:auto 1fr;column-gap:12px;row-gap:5px;align-items:baseline;color:var(--muted);font-size:13px}
+.detail dd{text-align:right;font-size:14px;font-weight:500;color:var(--ink);overflow-wrap:anywhere}
+.values{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;margin-top:12px;padding:10px 12px;gap:10px;border:1px solid var(--line);background:var(--talos-card-subtle);border-radius:9px}
+.values span{display:block;font-size:12px;color:var(--muted);margin-bottom:3px}
+.values b{font-size:16px}
+.values>svg{color:var(--muted)}
+.values>div:last-child{padding-left:6px}
+.tone{--status:var(--talos-success);--edge:var(--talos-success-border)}
+.tone.warn{--status:var(--talos-warning);--edge:var(--talos-warning-border)}
+.talos-approval.tone{border-color:var(--edge)}
+.tone .talos-approval__head,.tone .talos-approval__head>svg,.tone .values>div:last-child b{color:var(--status)}
+.tone .hint{margin-top:9px}
+.progress{display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--muted);font-size:12px;font-weight:500}
+.progress i{height:1px;background:var(--line);flex:1}
+.progress .line{gap:4px}
+.progress .done{color:var(--talos-success)}
+.progress .now{color:var(--talos-accent-hover)}
+.progress .bad{color:var(--talos-warning)}
+.panel .talos-system-note{margin:0;gap:10px}
+.panel .talos-system-note>svg{margin-top:2px;color:var(--talos-info)}
+.panel .talos-system-note[data-tone=warning]>svg{color:var(--talos-warning)}
+.panel .talos-system-note p{margin-top:4px}
+summary{display:flex;align-items:center;gap:5px;font-weight:500;list-style:none;color:var(--gold);font-size:13px;min-height:28px;width:fit-content}
+summary::-webkit-details-marker{display:none}
+summary svg{transition:transform .16s}
+details[open] summary svg{transform:rotate(180deg)}
+details{margin-top:6px}
+details p{color:var(--body);font-size:13px;line-height:1.5;margin:4px 0}
+.url{font-family:var(--talos-font-mono);font-size:11.5px;overflow-wrap:anywhere}
+.foot{margin:0 var(--gap) 18px}
+.panel .talos-composer{min-height:120px;padding:13px 13px 11px}
+.panel textarea.talos-composer__input{min-height:42px;line-height:1.4;padding-bottom:0}
+textarea::placeholder{font-style:italic;color:var(--muted)}
+.talos-composer__bar .model{justify-content:start;color:var(--muted);padding:6px;border-radius:7px;font-size:12px;white-space:nowrap;gap:6px}
+.talos-send:disabled,.talos-composer__attach:disabled{background:var(--soft);color:var(--muted);box-shadow:none;transform:none}
+.talos-composer__attach[aria-pressed=true]{border-color:var(--talos-accent-border);background:var(--talos-accent-soft);color:var(--gold)}
+.attach-btn{font-size:13px;gap:8px;font-weight:500;justify-content:start;color:var(--body);border-radius:9px}
+.attach-btn:not(:disabled):hover{color:var(--gold)}
+.attach-btn:disabled{color:var(--muted)}
+.attach-btn>span{display:grid;place-items:center}
+.attached{display:flex;align-items:center;gap:8px;padding:4px 6px 4px 10px;border-radius:9px;background:var(--talos-accent-soft);color:var(--gold);border:1px solid var(--talos-accent-border);margin-bottom:8px;font-size:13px}
+.attached .icon-btn{height:28px;width:28px}
+.attached small{font-size:12px}
+.running{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding:14px var(--gap);font-size:13px;background:var(--surface)}
+.running .stop{margin-left:auto;background:var(--talos-danger-soft);border:1px solid var(--talos-danger-border);color:var(--talos-danger);gap:6px;font-weight:600}
+.stop:hover{border-color:var(--talos-danger);background:var(--talos-card)}
+.running .state{display:grid;gap:1px}
+.running .state span{color:var(--muted);font-size:12px}
+.loader{width:15px;height:15px;border:2px solid var(--line);border-top-color:var(--talos-accent);border-radius:50%;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* Connessione, elenco delle chat e dettagli a richiesta. */
+.intro{display:flex;flex:1;align-items:center;padding:24px;flex-direction:column;justify-content:center;text-align:center;padding-bottom:90px}
+.intro h2{font-size:23px;letter-spacing:-.55px;line-height:1.25}
+.intro>p{margin-top:10px;color:var(--body);text-wrap:balance;line-height:1.6}
+.intro .talos-button{min-height:42px;margin-top:23px;font-size:14px}
+.intro details{margin-top:14px}
+.intro summary{margin:auto}
+.intro details p{margin-top:8px}
+.connect-art{width:230px;height:126px;margin-bottom:18px}
+.connect-art .mark{color:var(--talos-accent-hover)}
+.intro.steps{justify-content:start;text-align:left;align-items:stretch;padding:32px 22px}
+.intro.steps details summary{margin:0}
+.steps .talos-approval{margin-top:24px}
+.steps .talos-button{margin-top:0}
+.steps .talos-approval__foot{padding-top:12px;border-top:1px solid var(--line)}
+.steps ol{list-style:none;padding:2px;margin:0;display:grid;gap:14px;counter-reset:step}
+.steps li{display:flex;align-items:flex-start;gap:10px;counter-increment:step}
+.steps li:before{content:counter(step);border:1px solid var(--line);font-size:12px;background:var(--soft);flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:50%}
+.welcome{padding:24px var(--gap)}
+.welcome h2{font-size:20px;margin-bottom:4px}
+.choose{margin-top:15px}
+.search{width:100%;height:40px;font-size:14px;display:flex;gap:8px;align-items:center;padding-inline:12px;border-radius:9px;background:var(--soft);border:1px solid var(--line);color:var(--muted);margin-bottom:12px}
+.search input{min-width:0;outline:none;border:none;background:none;color:var(--ink);width:100%}
+.search:focus-within{border-color:var(--talos-ring)}
+.item{justify-content:start;gap:11px;width:100%;font-size:14px;text-align:left;padding:11px 10px;border-radius:9px;min-height:49px}
+.item[aria-current=true]{background:var(--talos-accent-soft);color:var(--gold)}
+.item small{display:block;font-size:12px;color:var(--muted);margin-top:4px;font-weight:400}
+.empty{padding:12px}
+.veil{position:absolute;inset:0;background:var(--talos-overlay);z-index:5;display:flex;align-items:start;justify-content:center;padding:62px 16px 16px}
+.running~.veil{bottom:var(--running-height)}
+.sheet{width:100%;max-height:100%;background:var(--surface);box-shadow:var(--talos-shadow-floating);border:1px solid var(--talos-border-strong);border-radius:var(--talos-radius-card);padding:12px 14px 16px;overflow-y:auto}
+.sheet h3{font-size:17px;letter-spacing:-.25px}
+.sheet .hint{margin:9px 0 0}
+.sheet .detail{padding-block:12px;border-block:1px solid var(--line);margin:8px 0 12px}
+.sheet .talos-button{margin-top:14px}
+.sheet .row-end{display:flex;justify-content:end;gap:8px}
+.sheet .talos-system-note{margin-top:14px}
+.welcome,.intro,.pinned.lunga{overflow:auto;min-height:0}
+.pinned.lunga{max-height:55dvh}
+.values b,.detail dd,.task-title,.attached b,.item,.pick,.sheet,.running,.model{overflow-wrap:anywhere;unicode-bidi:isolate}
+.values b,.detail dd{white-space:pre-wrap}
+.values>div,.attached b,.pick,.item span{min-width:0}
+.pick .title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:2px;margin-right:-2px}
+.sprite{position:absolute}
+.panel .sr{pointer-events:none}

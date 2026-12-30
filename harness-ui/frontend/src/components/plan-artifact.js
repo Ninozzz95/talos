@@ -1,3 +1,4 @@
+import { scordaCarta } from './carte-aperte-durante-il-lavoro.js';
 import { t } from './lingua.js';
 import { renderizzaMarkdown } from './markdown.js';
 
@@ -256,6 +257,7 @@ export function applicaDecisionePiano(section, fact, { document = globalThis.doc
   };
   section.dataset.status = fact.status;
   delete section.dataset.approvabile;
+  scordaCarta(section); // riga 316: scelto o chiuso, la nota «puoi ancora scegliere» non vale più
   const rev = Number.isSafeInteger(fact.revision) ? t('chat.plan.revision', { n: fact.revision }) : '';
   const etichetta = fact.status === 'approved' ? t('chat.common.approved') + rev
     : fact.status === 'changes-requested' ? t('chat.plan.needsReview') + rev : t('chat.plan.closedWithoutChoice');

@@ -72,8 +72,8 @@ export function disegnaCursore(blocco, { document: doc, interattivo = false } = 
     if (!pronto) return;
     const conto = contoDelCursore(blocco, Number(input.value));
     qui.textContent = numero(conto.valore);
-    conto.righe.forEach((r, i) => { if (celleRisultato[i]) celleRisultato[i].textContent = testoDelValore(r.risultato, formato); });
-    totale.textContent = `${t('blocchi.slider.total')}: ${testoDelValore(conto.totale, formato)}`;
+    conto.righe.forEach((r, i) => { if (celleRisultato[i]) celleRisultato[i].textContent = testoDelValore(r.risultato, formato, blocco.cursore?.valuta); });
+    totale.textContent = `${t('blocchi.slider.total')}: ${testoDelValore(conto.totale, formato, blocco.cursore?.valuta)}`;
   };
   input.addEventListener('input', aggiorna);
   aggiorna();

@@ -3,6 +3,7 @@
  * «Compatta a 525k di 700k · ~0,16 $ a messaggio» della scheda Contesto, con «Cambia». I blocchi sono COPIATI dal sorgente del server
  * (`descriviFinestraDiLavoro` di `src/impostazioni-contesto.mjs`, eseguito l'11/12 con i prezzi 0,30 $/M e 0,03 $/M in cache): mai inventati.
  */
+import { descriviFinestraDiLavoro, finestraAutomaticaPer } from '../../../src/impostazioni-contesto.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { documento, clic } from './aiuto-dom-blocchi.mjs';
@@ -75,6 +76,27 @@ test('FL31-01 (punto 4): ogni voce del menu col costo di un messaggio, memoria c
   } finally { impostaLingua('it'); }
 });
 
+test('FL31-01b (0.2.10): dove TALOS riduce l\'Automatica il menu dice quanta su quanta, coi numeri del server; gli altri modelli come prima', () => {
+  const blocco = (modello, scelta = null, finestra = 1_000_000) => descriviFinestraDiLavoro({ finestra, fonte: 'catalogo', scelta, automatica: finestraAutomaticaPer(modello) });
+  const V4 = 'deepseek/deepseek-v4-pro';
+  const auto = (b, m) => vociDelMenu(b, m)[0].testo;
+  try {
+    impostaLingua('it');
+    assert.equal(auto(blocco(V4), V4), 'Automatica · 400k su 1M');
+    assert.equal(auto(blocco(V4, 600_000), V4), 'Automatica · 400k su 1M', 'anche quando la persona ha scelto altro');
+    assert.equal(auto(blocco('acme/grande'), 'acme/grande'), 'Automatica · tutta la finestra (1M)');
+    assert.equal(auto(blocco(V4, null, 128_000), V4), 'Automatica · tutta la finestra (128k)', 'la finestra vera sta sotto il limite');
+    impostaLingua('en');
+    assert.equal(auto(blocco(V4), V4), 'Automatic · 400k of 1M');
+    assert.equal(auto(blocco('acme/grande'), 'acme/grande'), 'Automatic · whole window (1M)');
+  } finally { impostaLingua('it'); }
+  /* i testi che valgono per tutti i modelli non promettono la finestra intera */
+  assert.match(TESTI.it['varie.workingWindow.card.description'], /Automatica usa tutta la finestra, o una parte per i modelli/u);
+  assert.match(TESTI.en['varie.workingWindow.card.description'], /Automatic uses the whole window, or part of it for the models/u);
+  assert.doesNotMatch(TESTI.it['varie.workingWindow.card.none'], /tutta la sua finestra/u);
+  assert.doesNotMatch(TESTI.en['varie.workingWindow.card.none'], /whole window/u);
+});
+
 test('FL31-02 (punto 4): piano ChatGPT «incluso nel piano», motore locale «gratis, più lento», prezzo ignoto senza numero', () => {
   impostaLingua('en');
   try {
@@ -132,8 +154,8 @@ test('FL31-05: le soglie della carta, e il perché quando non si sceglie', () =>
 });
 
 test('FL31-06: inglese e italiano hanno le stesse chiavi e gli stessi segnaposto; niente più tetto del motore', () => {
-  const chiavi = Object.keys(TESTI.en).filter((k) => k.startsWith('varie.workingWindow.') || k === 'processi.inspector.limitWhyWorking');
-  assert.ok(chiavi.length >= 29, `chiavi: ${chiavi.length}`);
+  const chiavi = Object.keys(TESTI.en).filter((k) => k.startsWith('varie.workingWindow.') || k.startsWith('processi.inspector.limitWhyWorking'));
+  assert.ok(chiavi.length >= 30, `chiavi: ${chiavi.length}`);
   const segnaposto = (s) => [...String(s).matchAll(/\{(\w+)\}/gu)].map((x) => x[1]).sort().join(',');
   for (const k of chiavi) {
     assert.equal(typeof TESTI.it[k], 'string', `manca in italiano: ${k}`);

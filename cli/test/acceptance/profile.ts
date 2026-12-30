@@ -19,6 +19,7 @@ import {existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, write
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {trustTestProject} from '../../scripts/trust-test-profile.ts';
 
 export const CLI_ROOT=resolve(dirname(fileURLToPath(import.meta.url)),'..','..');
 export const MAIN_JS=join(CLI_ROOT,'dist','main.js');
@@ -29,7 +30,7 @@ const DROPPED=new Set(['CI','CONTINUOUS_INTEGRATION','NO_COLOR','FORCE_COLOR','T
    has no fake provider (review 2 of 0.6.12, S4-2); a scenario opens either with extraEnv. */
 const LOCAL_ENGINE_CLOSED='http://127.0.0.1:9';
 
-export type Profile={home:string;project:string;env:Record<string,string>;talos:(args:string[],timeoutMs?:number)=>Promise<{status:number|null;stdout:string;stderr:string}>;dispose:()=>void};
+export type Profile={home:string;project:string;env:Record<string,string>;talos:(args:string[],timeoutMs?:number)=>Promise<{status:number|null;stdout:string;stderr:string}>;/** trusts `project` in this profile: `talos project trust` asks a person (22/12/2026) */trustProject:()=>Promise<void>;dispose:()=>void};
 
 /** Fail early, with the reason, when `dist/` is missing or older than `src/` (a stale build is a silent lie). */
 export function assertFreshBuild(){
@@ -69,6 +70,7 @@ export function createProfile({name,files={},providerUrl,extraEnv={}}:{name:stri
       const timer=setTimeout(()=>child.kill(),timeoutMs);
       child.on('close',status=>{clearTimeout(timer);resolvePromise({status,stdout,stderr});});
     }),
+    trustProject:()=>trustTestProject({project,env}),
     dispose:()=>{try{rmSync(home,{recursive:true,force:true,maxRetries:5,retryDelay:200});}catch{/* a still-open log handle must not fail the run; the folder is under the OS temp dir */}},
   };
 }

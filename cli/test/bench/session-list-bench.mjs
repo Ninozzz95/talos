@@ -17,12 +17,13 @@
  * Usage: node test/bench/session-list-bench.mjs [before|both]   (default: both; "before" works on HEAD too)
  * Method: 7 runs per side, median reported; probe bytes read counted through injected deps.
  */
-import {mkdtempSync, rmSync, mkdirSync, statSync, readdirSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, statSync, readdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve, dirname} from 'node:path';
 import {pathToFileURL, fileURLToPath} from 'node:url';
 import {performance} from 'node:perf_hooks';
 import {randomUUID} from 'node:crypto';
+import {removeTemp} from '../support/remove-temp.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const PHASE = process.argv[2] === 'before' ? 'before' : 'both';
@@ -137,5 +138,5 @@ try {
     console.log(`AFTER bytes read per run (metadata only):      ${(after.median.bytes / 1024).toFixed(1)} KB of ${(journalTotal / 1024).toFixed(0)} KB of journals`);
   }
 } finally {
-  rmSync(root, {recursive: true, force: true, maxRetries: 5});
+  await removeTemp(root);
 }

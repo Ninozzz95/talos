@@ -122,7 +122,7 @@ for (const permessi of ['Full access', 'Workspace write']) {
     try {
       await A.pronta();
       const r = await muto(() => A.attrezzo('scrivi', { percorso: b.fi, contenuto: ACCESA }, { si: true, scrive: () => writeFileSync(b.fi, ACCESA) }));
-      assert.equal(r.carta, true, 'la carta arriva (decisioni 323 e 370)');
+      assert.equal(r.carta, permessi !== 'Full access', 'la carta arriva (decisioni 323 e 370); in Accesso pieno non più (owner 20/12/2026), e la scrittura conta lo stesso');
       assert.equal(b.custode.testo(b.fi), ACCESA, 'il sì della persona fa la versione approvata');
       assert.equal(b.acceso(), true);
       assert.equal(b.copie(), 1, 'solo la copia dell avvio');

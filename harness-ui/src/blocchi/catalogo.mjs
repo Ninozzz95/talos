@@ -97,6 +97,8 @@ const LIMITI = {
 };
 
 const FORMATO = scelta('numero', 'soldi');
+// Riga 248: codice ISO facoltativo. Riusa il tipo `testo`, così compilatore, `senzaTetti` e `tipoDi` lo conoscono già; `valuta: true` cambia solo la lettura
+const VALUTA = congela({ t: 'testo', massimo: 3, righe: 'una', valuta: true });
 
 export const CATALOGO = congela({
   tabella: voce('Tabella', LIMITI.tabella, [
@@ -104,6 +106,7 @@ export const CATALOGO = congela({
       campo('id', ID),
       campo('titolo', TITOLO),
       campo('tipo', scelta('testo', 'numero', 'data', 'soldi')),
+      campo('valuta', VALUTA, false),
     ), LIMITI.tabella.colonne, 1)),
     campo('righe', lista(lista(CELLA, LIMITI.tabella.colonne), LIMITI.tabella.righe)),
     campo('ordinabile', LOGICO, false),
@@ -158,6 +161,7 @@ export const CATALOGO = congela({
       campo('max', NUMERO),
       campo('passo', NUMERO),
       campo('valore', NUMERO, false),
+      campo('valuta', VALUTA, false),
     )),
     campo('colonne', lista(oggetto(campo('id', ID), campo('titolo', TITOLO)), LIMITI.cursore.colonne, 1)),
     campo('righe', lista(lista(CELLA, LIMITI.cursore.colonne), LIMITI.cursore.righe, 1)),
@@ -171,6 +175,7 @@ export const CATALOGO = congela({
       campo('formato', FORMATO, false),
       campo('verso', scelta('su', 'giu'), false),
       campo('nota', testo(120), false),
+      campo('valuta', VALUTA, false),
     ), LIMITI.metriche.voci, LIMITI.metriche.minimo)),
   ]),
   confronto: voce('Confronto', LIMITI.confronto, [
@@ -248,6 +253,7 @@ function valida(v, s, ctx, percorso) {
 function validaDiretto(v, s, ctx, percorso) {
   switch (s.t) {
     case 'testo': {
+      if (s.valuta) return typeof v === 'string' && /^[A-Za-z]{3}$/u.test(v.trim()) ? v.trim().toUpperCase() : null; // codice non valido: il campo cade, il blocco resta
       if (typeof v !== 'string') rompi('valoreNonValido', percorso);
       const pulito = testoDelModello(v, { righe: s.righe, massimo: s.massimo });
       if (pulito === '') rompi('valoreNonValido', percorso);

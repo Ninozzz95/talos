@@ -64,7 +64,7 @@ test('F-K-001 — dry run and trust name the shell operators a hook command carr
   const echoHook={...hook,comando:'echo x > file-s3.txt'};
   const facade=createHookFacade({projectRoot:'/project',repoRoot:'/repo',paths:{trust:{projects:'/trust'},sessionsRoot:'/sessions'} as any},deps(fakeAuthority(),{loadHooks:async()=>({hooks:[echoHook]})}));
   assert.deepEqual((await facade.dryRun('audit',{eventType:'pre_tool_call'})).shellOperators,['>']);
-  assert.deepEqual((await facade.trust('audit') as any).shellOperators,['>']);
+  assert.deepEqual((await facade.trust('audit',(await facade.forConsent('audit')).fingerprint) as any).shellOperators,['>']);
   const plain=createHookFacade({projectRoot:'/project',repoRoot:'/repo',paths:{trust:{projects:'/trust'},sessionsRoot:'/sessions'} as any},deps(fakeAuthority()));
   assert.equal((await plain.dryRun('audit',{eventType:'pre_tool_call'})).shellOperators,undefined);
 });
@@ -100,7 +100,9 @@ test('M8-B RED — trust is review-bound and mirrors only after the unified gran
   const facade=createHookFacade({projectRoot:'/project',repoRoot:'/repo',paths:{trust:{projects:'/trust'},sessionsRoot:'/sessions'} as any},deps(auth,{
     trustCompatibility:async(target:any)=>order.push('mirror:'+target.id)
   }));
-  await facade.trust('audit');
+  /* 22/12/2026: the yes is for the fingerprint that was shown, any other writes nothing */
+  for(const other of [undefined,null,'','fp-before'])await assert.rejects(()=>facade.trust('audit',other),(error:any)=>error?.code==='HOOK_CHANGED');
+  await facade.trust('audit',(await facade.forConsent('audit')).fingerprint);
   assert.equal(auth.calls[0]?.[0],'trust');
   assert.equal(auth.calls[0]?.[2]?.resources?.[0]?.currentFingerprint,'fp-current');
   assert.deepEqual(order,['mirror:audit']);

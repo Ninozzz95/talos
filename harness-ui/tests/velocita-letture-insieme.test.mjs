@@ -182,8 +182,9 @@ describe('VELOCITÀ — una lettura parte appena la sua chiamata è completa nel
         : finale()),
     })
     const risultati = esitiTool(esito)
-    // gli argomenti arrivati non sono JSON: il ciclo li sostituisce con `{}` (la radice), come sempre. Si esegue QUELLA.
-    assert.match(risultati[0].content, /radice\.txt/u, 'la chiamata arrivata non è quella partita: si esegue quella arrivata')
+    // 21/12/2026: the arguments that arrived are not JSON, so the call is refused. Before, it ran with `{}` and listed the root.
+    assert.match(risultati[0].content, /arrived INCOMPLETE/u, 'a call with broken arguments does not run')
+    assert.doesNotMatch(risultati[0].content, /dentro\.txt|radice\.txt/u, 'neither the early read nor a call with {} answers in its place')
     assert.match(risultati[1].content, /beta/u)
   })
 

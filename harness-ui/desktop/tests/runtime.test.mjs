@@ -15,8 +15,10 @@ test('PREFS-PORT-FILE — one OS-assigned port is retained per isolated desktop 
   assert.ok(first > 1023 && first !== 4174);
   assert.equal(await scegliPortaPersistente(file), first);
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { version: 1, port: first });
+  // riga 121 (22/12/2026): un'origine rotta non ferma più l'avvio; senza un registro da cui riprendere si sceglie una porta nuova
   writeFileSync(file, '{invalid', 'utf8');
-  await assert.rejects(scegliPortaPersistente(file), /origine|porta|file/u);
+  const dopo = await scegliPortaPersistente(file);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { version: 1, port: dopo });
 });
 test('PREFS-LEGACY-LOG: the latest valid own startup record pins the former origin without merging profiles', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'talos-pref-legacy-'));
@@ -33,7 +35,7 @@ test('PREFS-LEGACY-LOG: the latest valid own startup record pins the former orig
   assert.deepEqual(tentativi, [49502], 'la porta storica va provata prima di riprenderla');
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { version: 1, port: 49502 });
   writeFileSync(file, '{invalid');
-  await assert.rejects(scegliPortaPersistente(file), /origine|porta|file/u);
+  assert.equal(await scegliPortaPersistente(file, { tentaLegameFn: async () => {} }), 49502, 'origine rotta: vale l\'ultima porta del registro');
 });
 test('R03-DISPOSITIVI — Vulkan solo con un dispositivo enumerato, sonda limitata e senza shell', () => {
   const scelta = scegliMotoreLocale({ percorsi: percorsiR03, env: {}, sonda: (p, args, options) => {

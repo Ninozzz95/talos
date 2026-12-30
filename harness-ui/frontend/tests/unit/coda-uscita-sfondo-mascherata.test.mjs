@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { descriviCoda, descriviUscitaSfondo } from '../../src/components/coda-messaggi.js';
+import { descriviUscitaSfondo, descriviVoceDiCoda, normalizzaStatoCoda } from '../../src/components/coda-messaggi.js';
 
 const SEGRETI = [
   ['curl -H "Authorization: Bearer sk-abcdefghijklmnopqrstuvwxyz0123" https://x.example &', 'sk-abcdefghijklmnopqrstuvwxyz0123'],
@@ -28,9 +28,9 @@ test('SFM-PC-01: the background exit never shows a secret of the command (title,
       assert.ok(!u.riga.includes(segreto), comando);
       assert.ok(u.titolo.includes('[redacted]'), comando);
     }
-    const banner = descriviCoda({ voci: [{ id: 'a', testo: `The background command \`${comando}\` completed.`, origine: 'sfondo', toolCallId: 'c', sfondo: { comando, esito: 'riuscito', codice: 0 } }] });
-    assert.ok(!banner.testo.includes(segreto), comando);
-    assert.ok(!banner.titoloTesto.includes(segreto), comando);
+    const [voce] = normalizzaStatoCoda({ voci: [{ id: 'a', testo: `The background command \`${comando}\` completed.`, origine: 'sfondo', toolCallId: 'c', sfondo: { comando, esito: 'riuscito', codice: 0 } }] }).voci;
+    assert.ok(!descriviVoceDiCoda(voce).testo.includes(segreto), comando);
+    assert.ok(descriviVoceDiCoda(voce).testo.includes('[redacted]'), comando);
   }
 });
 

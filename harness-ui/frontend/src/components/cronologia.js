@@ -60,7 +60,7 @@
  */
 
 import { SELETTORE_RISPOSTA_TURNO, SELETTORE_TESTO_UTENTE } from './inspector.js';
-import { t } from './lingua.js';
+import { linguaCorrenteDiT, t } from './lingua.js';
 
 /** Le larghezze della lente, dalla voce attiva verso l'esterno. Oltre, resta la misura di riposo. */
 export const LENTE = Object.freeze([26, 20, 14, 10, 6]);
@@ -155,17 +155,28 @@ export function vociDaTurni(turni = []) {
   return tenute;
 }
 
+// Cut before reading the spines and message text. Older turns have no button.
+function turniRecenti(conversazione) {
+  return Array.prototype.slice.call(conversazione.querySelectorAll('.talos-turn'), -VOCI_MASSIME);
+}
+
+function leggiSpina(turno) {
+  const diUtente = turno.dataset.turno === 'utente' || Boolean(turno.querySelector('.talos-message--user'));
+  const segni = [...turno.querySelectorAll('.talos-turn-spine__tick')];
+  const toni = segni.map((s) => TONI.find((t) => s.classList.contains(`talos-turn-spine__tick--${t}`))).filter(Boolean);
+  return { diUtente, segni, toni };
+}
+
 /** Le voci della barra lette dalla conversazione vera. Un turno della persona, un turno di TALOS, uno per uno. */
 export function vociDaConversazione(conversazione) {
   if (!conversazione) return [];
-  const turni = [...conversazione.querySelectorAll('.talos-turn')].map((turno) => {
-    const diUtente = turno.dataset.turno === 'utente' || Boolean(turno.querySelector('.talos-message--user'));
-    const segni = [...turno.querySelectorAll('.talos-turn-spine__tick')];
+  const turni = turniRecenti(conversazione).map((turno) => {
+    const { diUtente, segni, toni } = leggiSpina(turno);
     return {
       elemento: turno,
       diUtente,
       numeri: [...turno.querySelectorAll('.talos-turn-spine__n')].map((n) => Number(n.textContent)).filter(Number.isFinite),
-      toni: segni.map((s) => TONI.find((t) => s.classList.contains(`talos-turn-spine__tick--${t}`))).filter(Boolean),
+      toni,
       // gli attrezzi di un turno sono quelli di tutti i suoi giri messi insieme, non quelli dell'ultimo
       attrezzi: diUtente ? 0 : segni.reduce((somma, s) => somma + (Number(s.dataset.tick) || 1), 0),
       testo: testoDelTurno(turno, diUtente),
@@ -319,6 +330,21 @@ function segnaviaSoltanto(nav, lista, bottoni, elenco, fuoco, segui) {
   return true;
 }
 
+// Only a connected bar observes its DOM. Standalone callers still get the full repair pass.
+const righeCollegate = new WeakMap();
+
+function aggiungiLinea(b) {
+  const d = b.ownerDocument;
+  b.type = 'button';
+  const segno = b.querySelector('.talos-cronologia__segno') || d.createElement('span');
+  segno.className = 'talos-cronologia__segno';
+  const linea = d.createElement('span');
+  linea.className = 'talos-cronologia__linea';
+  segno.append(linea);
+  b.append(segno);
+  return linea;
+}
+
 /**
  * Costruisce (o aggiorna) la barra dentro `nav`, dai messaggi di `conversazione`.
  * Idempotente: si richiama a ogni messaggio nuovo senza perdere il fuoco.
@@ -330,22 +356,17 @@ export function aggiornaCronologia(nav, conversazione, { fuoco = null, voci = nu
   const elenco = voci || vociDaConversazione(conversazione);
   const lista = nav.querySelector('.talos-cronologia__lista') || nav;
   if (nav.hidden !== (elenco.length < 2)) nav.hidden = elenco.length < 2; // con un solo messaggio non c'e' niente da navigare (B2: solo se cambia)
-  const esistenti = [...lista.querySelectorAll('.talos-cronologia__voce')];
-  if (soloSegnavia && segnaviaSoltanto(nav, lista, esistenti, elenco, fuoco, segui)) return elenco.length;
+  const bottoni = [...lista.querySelectorAll('.talos-cronologia__voce')];
+  if (soloSegnavia && segnaviaSoltanto(nav, lista, bottoni, elenco, fuoco, segui)) return elenco.length;
   // si aggiungono/tolgono solo le differenze: il DOM stabile tiene il fuoco e le transizioni
-  for (let i = esistenti.length; i < elenco.length; i += 1) {
+  for (let i = bottoni.length; i < elenco.length; i += 1) {
     const b = d.createElement('button');
-    b.type = 'button';
     b.className = 'talos-cronologia__voce';
-    const segno = d.createElement('span');
-    segno.className = 'talos-cronologia__segno';
-    const linea = d.createElement('span');
-    linea.className = 'talos-cronologia__linea';
-    segno.append(linea);
-    b.append(segno);
+    aggiungiLinea(b);
     lista.append(b);
+    bottoni.push(b);
   }
-  for (let i = elenco.length; i < esistenti.length; i += 1) esistenti[i].remove();
+  while (bottoni.length > elenco.length) bottoni.pop().remove();
   const attivo = Number.isFinite(fuoco) ? fuoco : Number(nav.dataset.attiva || 0);
   const attivaVera = Number(nav.dataset.attivaVera || nav.dataset.attiva || 0);
   let contaTuoi = 0;
@@ -359,10 +380,17 @@ export function aggiornaCronologia(nav, conversazione, { fuoco = null, voci = nu
    */
   const metti = (el, nome, valore) => { if (el.getAttribute(nome) !== valore) el.setAttribute(nome, valore); };
   const togli = (el, nome) => { if (el.hasAttribute(nome)) el.removeAttribute(nome); };
-  const bottoni = [...lista.querySelectorAll('.talos-cronologia__voce')];
+  const righe = righeCollegate.get(nav);
+  const lingua = linguaCorrenteDiT();
+  // On a structural update only the side, its ordinal, the tone and the language
+  // affect a row. An explicit focus change still reconciles the lens and tab stops.
+  const stessaLente = fuoco === null && nav.dataset.veraDisegnata === String(attivaVera);
   bottoni.forEach((b, i) => {
     const v = elenco[i];
     const posizione = v.diUtente ? (contaTuoi += 1) : (contaSue += 1);
+    const prima = righe?.get(b);
+    if (stessaLente && prima && prima.i === i && prima.posizione === posizione && prima.lingua === lingua
+      && prima.lato === v.lato && prima.diUtente === v.diUtente && prima.tono === v.tono) return;
     metti(b, 'data-indice', String(i));
     /*
      * ⛔ BC-08 — il LATO sta in un attributo suo, e il TONO in un altro. Prima `data-tono="utente"`
@@ -387,9 +415,10 @@ export function aggiornaCronologia(nav, conversazione, { fuoco = null, voci = nu
     // roving tab-stop: una sola fermata di Tab su tutta la barra, le frecce fanno il resto
     const fermata = i === attivaVera ? 0 : -1;
     if (b.tabIndex !== fermata || !b.hasAttribute('tabindex')) b.tabIndex = fermata;
-    const linea = b.querySelector('.talos-cronologia__linea');
+    const linea = b.querySelector('.talos-cronologia__linea') || aggiungiLinea(b);
     const lente = `${larghezzaLente(i, attivo)}px`;
     if (linea.style.getPropertyValue('--lente') !== lente) linea.style.setProperty('--lente', lente);
+    righe?.set(b, { i, posizione, lingua, lato: v.lato, diUtente: v.diUtente, tono: v.tono });
   });
   metti(nav, 'data-attiva', String(attivo));
   metti(nav, 'data-vera-disegnata', String(attivaVera)); // R-42: la strada corta sa quale voce porta oggi `aria-current`
@@ -416,6 +445,52 @@ export function aggiornaCronologia(nav, conversazione, { fuoco = null, voci = nu
     }
   }
   return elenco.length;
+}
+
+// The lens needs neither previews nor tool counts. Keep only the mounted tail,
+// keyed by the actual turn, and recheck the former last turn on append (BC-08).
+function memoriaVoci(conversazione) {
+  let spine = new Map();
+  let vociInCache = null;
+  const correnti = () => {
+    if (vociInCache) return vociInCache;
+    const prossime = new Map();
+    vociInCache = turniRecenti(conversazione).map((elemento, i, turni) => {
+      const ultima = i === turni.length - 1;
+      let voce = spine.get(elemento);
+      if (!voce || voce.ultima !== ultima) {
+        const { diUtente, toni } = leggiSpina(elemento);
+        const tono = tonoPeggiore(toni);
+        voce = { elemento, diUtente, lato: diUtente ? 'utente' : 'talos', ultima, tono: tono === 'current' && !ultima ? null : tono };
+      }
+      prossime.set(elemento, voce);
+      return voce;
+    });
+    spine = prossime;
+    return vociInCache;
+  };
+  return {
+    correnti,
+    scorda: () => { vociInCache = null; },
+    togli: (turno) => spine.delete(turno),
+    svuota: () => spine.clear(),
+  };
+}
+
+const FORMA = '.talos-turn, .talos-turn-spine, .talos-turn-spine__tick, .talos-turn-spine__n, .talos-message--user';
+function cambiaForma(r, conversazione) {
+  /* R-42, revisione del Desktop (31/10): i segni della spina cambiano classe anche quando entrano o escono dalla vista
+     (`--visibile`), cioè a ogni passo di scorrimento, 3-7 volte; contarli come «forma» faceva un ridisegno lungo di tutte le voci
+     a OGNI passo, oltre al segnavia. È forma solo se cambia un TONO, cioè ciò che `vociDaConversazione` legge da un segno. */
+  if (r.type === 'attributes') {
+    if (r.attributeName === 'data-turno') return r.target.classList.contains('talos-turn');
+    return Boolean(r.target.classList?.contains('talos-turn-spine__tick')) && toniDelSegno(r.oldValue) !== toniDelSegno(r.target.getAttribute('class'));
+  }
+  if (r.target === conversazione || r.target.closest?.('.talos-turn-spine')) return true;
+  for (const nodi of [r.addedNodes, r.removedNodes]) {
+    for (const n of nodi) if (n.nodeType === 1 && (n.matches?.(FORMA) || n.querySelector?.(FORMA))) return true;
+  }
+  return false;
 }
 
 /**
@@ -504,6 +579,17 @@ export function collegaCronologia(nav, conversazione, { finestra = globalThis } 
 
   // la voce attiva segue lo scorrimento: l'ultimo turno passato sopra la meta' dello schermo
   const scorrevole = contenitoreCheScorre(conversazione);
+  const righe = new WeakMap();
+  righeCollegate.set(nav, righe);
+  // External changes to a lens or a tooltip invalidate that row. Wait for the next
+  // structural pass to repair it, so scrolling never visits distant buttons (R-42).
+  const osservaRighe = new finestra.MutationObserver((mutazioni) => {
+    for (const r of mutazioni) {
+      const b = r.target.closest?.('.talos-cronologia__voce');
+      if (b) righe.delete(b);
+    }
+  });
+  osservaRighe.observe(nav, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'title'] });
   /*
    * ⭐⭐ 22/10/2026 — IL SEGNAVIA NON PAGA LA CONVERSAZIONE A OGNI FOTOGRAMMA. Misurato col banco dello streaming fluido
    *   (`tests/browser/banco-streaming-fluido.spec.mjs`, 300 turni vivi, profilo CPU durante lo stream di una risposta): questo
@@ -519,26 +605,16 @@ export function collegaCronologia(nav, conversazione, { finestra = globalThis } 
    *      letture invece di n;
    *   3. se la voce attiva non è cambiata, non si riscrive niente.
    */
-  let vociInCache = null;
-  const vociCorrenti = () => vociInCache || (vociInCache = vociDaConversazione(conversazione));
-  const FORMA = '.talos-turn, .talos-turn-spine, .talos-turn-spine__tick, .talos-turn-spine__n, .talos-message--user';
-  const cambiaForma = (lista) => lista.some((r) => {
-    /* R-42, revisione del Desktop (31/10): i segni della spina cambiano classe anche quando entrano o escono dalla vista
-       (`--visibile`), cioè a ogni passo di scorrimento, 3-7 volte; contarli come «forma» faceva un ridisegno lungo di tutte le voci
-       a OGNI passo, oltre al segnavia. È forma solo se cambia un TONO, cioè ciò che `vociDaConversazione` legge da un segno. */
-    if (r.type === 'attributes') return Boolean(r.target.classList?.contains('talos-turn-spine__tick')) && toniDelSegno(r.oldValue) !== toniDelSegno(r.target.getAttribute('class'));
-    if (r.target === conversazione || r.target.closest?.('.talos-turn-spine')) return true;
-    for (const nodi of [r.addedNodes, r.removedNodes]) {
-      for (const n of nodi) if (n.nodeType === 1 && (n.matches?.(FORMA) || n.querySelector?.(FORMA))) return true;
-    }
-    return false;
-  });
-  let inCoda = false;
+  const memoria = memoriaVoci(conversazione);
+  const vociCorrenti = memoria.correnti;
+  const coperta = () => conversazione.classList.contains('is-restoring');
+  let eraCoperta = coperta();
+  let inCoda = null;
   const seguiScorrimento = () => {
-    if (inCoda) return;
-    inCoda = true;
-    (finestra.requestAnimationFrame || setTimeout)(() => {
-      inCoda = false;
+    if (inCoda !== null || coperta()) return;
+    inCoda = (finestra.requestAnimationFrame || setTimeout)(() => {
+      inCoda = null;
+      if (coperta()) return;
       const voci = vociCorrenti();
       if (!voci.length) return;
       const meta = scorrevole.getBoundingClientRect().top + scorrevole.clientHeight / 2;
@@ -568,21 +644,55 @@ export function collegaCronologia(nav, conversazione, { finestra = globalThis } 
     if (aggiornamentoInCoda !== null) return;
     aggiornamentoInCoda = (finestra.requestAnimationFrame || setTimeout)(() => {
       aggiornamentoInCoda = null;
+      if (coperta()) return;
       aggiornaCronologia(nav, conversazione, { segui: !inMano(), voci: vociCorrenti() });
+      osservaRighe.takeRecords(); // These synchronous edits are already reflected in righe.
     });
   };
   /* 22/10/2026: solo un cambio di FORMA rifà le voci (vedi sopra); il testo che cresce dentro una risposta passa senza costo */
   const osservatore = new finestra.MutationObserver((lista) => {
-    if (!cambiaForma(lista)) return;
-    vociInCache = null;
+    // The bar is hidden by the same CSS mask as the conversation. Discard partial
+    // replay frames and rebuild once on reveal, including a cancelled restoration.
+    if (coperta()) {
+      eraCoperta = true;
+      memoria.scorda();
+      memoria.svuota();
+      return;
+    }
+    if (eraCoperta) {
+      eraCoperta = false;
+      programmaAggiornamento();
+      seguiScorrimento();
+      return;
+    }
+    let cambia = false;
+    for (const r of lista) {
+      if (!cambiaForma(r, conversazione)) continue;
+      cambia = true;
+      const turno = r.target.closest?.('.talos-turn');
+      if (turno) memoria.togli(turno);
+      // Reattached turns may have changed out of view, beyond the observer.
+      for (const nodo of r.removedNodes || []) {
+        if (nodo.matches?.('.talos-turn')) memoria.togli(nodo);
+        else if (!turno && nodo.querySelector?.('.talos-turn')) memoria.svuota();
+      }
+    }
+    if (!cambia) return;
+    memoria.scorda();
     programmaAggiornamento();
   });
-  osservatore.observe(conversazione, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
-  aggiornaCronologia(nav, conversazione);
+  osservatore.observe(conversazione, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'data-turno'], attributeOldValue: true });
+  if (!eraCoperta) {
+    aggiornaCronologia(nav, conversazione, { voci: vociCorrenti() });
+    osservaRighe.takeRecords();
+  }
   seguiScorrimento(); // il segnavia parte dalla posizione VERA, non dalla voce 0
   return () => {
     scorrevole.removeEventListener('scroll', seguiScorrimento);
     osservatore.disconnect();
+    osservaRighe.disconnect();
+    righeCollegate.delete(nav);
+    if (inCoda !== null) (finestra.cancelAnimationFrame || clearTimeout)(inCoda);
     if (aggiornamentoInCoda !== null) (finestra.cancelAnimationFrame || clearTimeout)(aggiornamentoInCoda);
     aggiornamentoInCoda = null;
     delete nav.dataset.collegata;

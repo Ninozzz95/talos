@@ -36,6 +36,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { allegatiDaEventi } from '../allegati-dati.mjs'; // decisione 47
 import { realeScrittoDallaChat, scrittureConfermateDaEventi } from '../file-scritti-dalla-chat.mjs'; // decisione 215
 import { MAX_DEVICE_FILE_BYTES, checkedName, saveChatFile } from '../chat-file-upload.mjs';
+import { prontoDaRiscrivere } from '../file-rotto.mjs';
 import { bloccataDa } from '../path-policy.mjs';
 import { CHAT_IMAGE_MAX_BYTES } from '../chat-image-attachments.mjs';
 
@@ -114,6 +115,41 @@ const nomeDaMostrare = (nome) => {
   return mostrato;
 };
 
+/*
+ * Riga 124 (22/12/2026): l'elenco `nome` salvato in `file`. Rotto si mette da parte (`file-rotto.mjs`) e si riparte vuoti; se non si legge
+ * o non si sposta entra in `intoccabili`: l'elenco sta in memoria e il file resta com'è finché una rilettura riesce, prima di un cambio.
+ */
+function leggiElenco(file, nome, intoccabili, avvisa) {
+  const giaDetto = intoccabili.delete(file);
+  try {
+    const testo = readFileSync(file, 'utf8');
+    let dato = null;
+    try { dato = JSON.parse(testo); } catch { /* rotto, qui sotto */ }
+    if (Array.isArray(dato?.[nome])) return dato[nome];
+    prontoDaRiscrivere(file, 'rotto', avvisa);
+  } catch (e) {
+    if (e?.code === 'ENOENT') return [];
+    intoccabili.add(file);
+    if (!giaDetto) avvisa(`[device-files] ${file} cannot be read or kept aside (${e?.code}): it is not rewritten until it can be`);
+  }
+  return [];
+}
+const conLeMie = (disco, mie) => [...disco.filter((v) => !mie.some((m) => m.sessionId === v.sessionId && m.percorso === v.percorso && m.dispositivoId === v.dispositivoId)), ...mie]; // le mie, nate intanto, vincono
+/** Il segreto degli id, suo e non quello delle cartelle: un id di file non deve mai coincidere con un id di cartella. Stessa regola del file rotto. */
+function segretoDegliId(file, { casuale, scrivi, avvisa }) {
+  let letto = null;
+  let guasto = null;
+  try { letto = readFileSync(file, 'utf8').trim(); } catch (e) { if (e?.code !== 'ENOENT') guasto = e; }
+  if (/^[0-9a-f]{64}$/u.test(letto ?? '')) return Buffer.from(letto, 'hex');
+  const segreto = casuale(32);
+  try { prontoDaRiscrivere(file, letto === null ? guasto : 'rotto', avvisa); } catch (e) {
+    avvisa(`[device-files] ${file} cannot be read or kept aside (${e?.code}): a temporary one is used until TALOS restarts`);
+    return segreto;
+  }
+  scrivi(file, segreto.toString('hex'));
+  return segreto;
+}
+
 export function creaFileDeiDispositivi({
   cartella, sessionRegistry, eventiDellaSessione = () => [], salva = saveChatFile, clock = () => Date.now(), casuale = (n) => randomBytes(n),
   /* D-5 del Mobile (25/10/2026, contratto Parte 2 «Revision 3»): `({nome, dataUrl}) → {id, mimeType, byte}`, l'archivio delle
@@ -127,6 +163,7 @@ export function creaFileDeiDispositivi({
   /* Revisione blocco 11 (A-R2): `async (dispositivoId) => string[]`, le cartelle bloccate per quel dispositivo. Un file dentro una di
      loro non si offre, non si elenca e non si legge per LUI. Senza (prove vecchie), nessun blocco. */
   bloccateDi = null,
+  avvisa = (m) => console.warn(m),
 } = {}) {
   if (typeof cartella !== 'string' || !cartella) throw errore('REMOTE_FILES_FOLDER', 'The device files need their data folder.');
   /** La cartella bloccata per `dispositivoId` che contiene `reale`, o null. Un elenco che non si legge chiude a guasto (bloccato). */
@@ -147,7 +184,9 @@ export function creaFileDeiDispositivi({
   const fileCaricati = join(cartella, 'caricati.json');
   const fileSegreto = join(cartella, 'segreto');
 
+  const intoccabili = new Set(); // `leggiElenco`
   const scriviAtomicoSync = (file, testo) => {
+    if (intoccabili.has(file)) return;
     mkdirSync(dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
     /* A10-4 (revisione 10, 25/10/2026): su Windows la rinomina cade con EPERM/EACCES/EBUSY quando un altro processo (o
@@ -171,14 +210,7 @@ export function creaFileDeiDispositivi({
     try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return vuoto; }
   };
 
-  /* Il segreto degli id, suo e non quello delle cartelle: un id di file non deve mai coincidere con un id di cartella. */
-  let segreto;
-  {
-    let letto = null;
-    try { letto = readFileSync(fileSegreto, 'utf8').trim(); } catch { letto = null; }
-    if (letto && /^[0-9a-f]{64}$/u.test(letto)) segreto = Buffer.from(letto, 'hex');
-    else { segreto = casuale(32); scriviAtomicoSync(fileSegreto, segreto.toString('hex')); }
-  }
+  const segreto = segretoDegliId(fileSegreto, { casuale, scrivi: scriviAtomicoSync, avvisa });
   const hmac = (...pezzi) => createHmac('sha256', segreto).update(pezzi.join('\0')).digest('base64url').slice(0, 32);
   /* il fileId lega anche la sessione: lo stesso file in due conversazioni ha due id, e uno non apre l'altra */
   const idDelFile = (sessionId, reale) => hmac('id', sessionId, chiave(reale));
@@ -191,8 +223,9 @@ export function creaFileDeiDispositivi({
   const versioneDi = (reale, st) => hmac('v', chiave(reale), String(st.size), String(st.mtimeMs), String(st.ctimeMs), String(st.ino ?? 0));
 
   /* ---------- stato persistente: offerte (D2) e file caricati (per lo sha256 in `file.list`) ---------- */
-  let offerte = (leggiJsonSync(fileOfferte, {}).offerte ?? []).filter((o) => o && typeof o.dispositivoId === 'string' && typeof o.sessionId === 'string' && typeof o.percorso === 'string');
-  let caricati = (leggiJsonSync(fileCaricati, {}).caricati ?? []).filter((c) => c && typeof c.sessionId === 'string' && typeof c.percorso === 'string');
+  const leggiOfferte = () => leggiElenco(fileOfferte, 'offerte', intoccabili, avvisa).filter((o) => o && typeof o.dispositivoId === 'string' && typeof o.sessionId === 'string' && typeof o.percorso === 'string');
+  const leggiCaricati = () => leggiElenco(fileCaricati, 'caricati', intoccabili, avvisa).filter((c) => c && typeof c.sessionId === 'string' && typeof c.percorso === 'string');
+  let offerte = leggiOfferte(), caricati = leggiCaricati();
   /* ⛔ Revisione del debito 10 (25/10/2026 notte): i due elenchi si salvano DOPO che il fatto è già successo (il file pubblicato in
      `allegati/`, l'offerta già in memoria). Un salvataggio fallito lì diceva al dispositivo «errore» per un file già pubblicato, il
      ricordo dei finiti non partiva, e il dispositivo lo ricaricava: due copie (`x.txt` e `x-2.txt`), misurato dal revisore. Come
@@ -209,12 +242,16 @@ export function creaFileDeiDispositivi({
   const salvaCaricati = () => {
     try { scriviAtomicoSync(fileCaricati, JSON.stringify({ v: 1, caricati: caricati.slice(-CARICATI_RICORDATI) })); } catch { /* alla prossima */ }
   };
+  const riprendi = () => {
+    if (intoccabili.has(fileOfferte)) { offerte = conLeMie(leggiOfferte().filter((o) => o.dati !== true), offerte); salvaOfferte(); }
+    if (intoccabili.has(fileCaricati)) { caricati = conLeMie(leggiCaricati(), caricati); salvaCaricati(); }
+  };
 
   /* Una conversazione si dice cancellata solo se QUESTO processo l'ha vista esistere e ora non c'è più: un registro che carica le
      sessioni dopo l'avvio non deve far sparire le offerte di una conversazione che c'è ancora. */
   const viste = new Set();
   const esiste = (sessionId) => {
-    const si = Boolean(sessionRegistry?.esiste?.(sessionId));
+    riprendi(); const si = Boolean(sessionRegistry?.esiste?.(sessionId));
     if (si) viste.add(sessionId);
     else if (viste.has(sessionId)) {
       viste.delete(sessionId);
@@ -271,18 +308,17 @@ export function creaFileDeiDispositivi({
   const fileCompletati = join(cartella, 'completati.json');
   /* A10-5 (revisione a blocco 10): al più le ultime 500 voci, come le scrive `ricordaCompletato` — un file enorme (fatto a mano o
      rovinato) non blocca l'avvio, e il taglio dopo non diventa quadratico */
-  const vociSalvate = leggiJsonSync(fileCompletati, {}).completati;
-  for (const v of Array.isArray(vociSalvate) ? vociSalvate.slice(-500) : []) {
-    if (!v || typeof v.k !== 'string' || !Number.isFinite(v.at) || !v.risultato || typeof v.risultato !== 'object') continue;
+  const caricaCompletati = () => { for (const v of leggiElenco(fileCompletati, 'completati', intoccabili, avvisa).slice(-500)) {
+    if (!v || typeof v.k !== 'string' || completati.has(v.k) || !Number.isFinite(v.at) || !v.risultato || typeof v.risultato !== 'object') continue;
     if (v.sessionId !== null && typeof v.sessionId !== 'string') continue;
     if (clock() - v.at >= VITA_TRASFERIMENTO_MS) continue;
     /* A10-7: un ricordo scritto prima che portasse il tipo — senza sessione è un'immagine (un file ne ha sempre una) */
     const immagine = v.immagine === true || (v.immagine === undefined && v.sessionId === null);
     completati.set(v.k, { at: v.at, risultato: v.risultato, sessionId: v.sessionId, immagine,
       ...(Number.isSafeInteger(v.dimensione) && v.dimensione >= 0 ? { dimensione: v.dimensione } : {}) });
-  }
+  } }; caricaCompletati();
   const ricordaCompletato = (k, voce) => {
-    completati.set(k, voce);
+    if (intoccabili.has(fileCompletati)) caricaCompletati(); completati.set(k, voce);
     while (completati.size > 500) completati.delete(completati.keys().next().value);
     const ora = clock();
     try {
@@ -930,7 +966,7 @@ export function creaFileDeiDispositivi({
       for (const meta of [...aperti.values()]) {
         if (meta.dispositivoId === dispositivoId) await inFila(chiaveT(meta.dispositivoId, meta.trasferimentoId), () => butta(meta));
       }
-      const prima = offerte.length;
+      riprendi(); const prima = offerte.length;
       for (const o of offerte) if (o.dispositivoId === dispositivoId) togliCopia(o);
       offerte = offerte.filter((o) => o.dispositivoId !== dispositivoId);
       if (offerte.length !== prima) salvaOfferte();

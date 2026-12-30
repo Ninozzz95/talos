@@ -82,8 +82,9 @@ export function montaCodeModeImpostazione({ documento = globalThis.document, fet
     if (!parti || !parti.scheda.isConnected) {
       parti = creaScheda(documento);
       parti.interruttore.addEventListener('change', salva);
-      /* prima della carta FISSA della ricerca (come «Uso del computer», decisione 331); senza, prima delle azioni; senza, in fondo */
-      const dopo = pannello.querySelector('[data-settings-card="tools-search"]');
+      /* prima della carta FISSA della ricerca (come «Uso del computer», decisione 331); senza, prima delle azioni; senza, in fondo.
+         28/12 (FORME-07): se il preriscaldo della cache ha risposto prima, si mette prima di lui: l'ordine non dipende da chi risponde prima */
+      const dopo = pannello.querySelector('[data-settings-card="tools-cache-prewarm"]') ?? pannello.querySelector('[data-settings-card="tools-search"]');
       const azioni = pannello.querySelector(':scope > .talos-settings__actions');
       if (dopo) dopo.before(parti.scheda); else if (azioni) azioni.before(parti.scheda); else pannello.append(parti.scheda);
     }

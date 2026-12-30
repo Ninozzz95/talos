@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { catalogoModelliFisso } from './fixtures/catalogo-modelli-fisso.mjs';
 
 /*
  * Fase 8 «Impostazioni dalla chat» sul PC (02/11/2026, bozzetto chiuso FE-055, otto consigliate dell'owner del 01/11 sera), sul pacchetto
@@ -42,6 +43,7 @@ for (const modo of ['dark', 'light']) {
 
     async function prepara(page, { ricevute = [], annulla = null, applica = null } = {}) {
       const chiamate = [];
+      await catalogoModelliFisso(page, [{ id: 'openai/gpt-6-luna', nome: 'OpenAI: GPT-6 Luna', provider: 'openai', contextLength: 400000 }]);
       await page.addInitScript((colorMode) => {
         try { localStorage.setItem('talos.harness.desktop.settings.v1', JSON.stringify({ appearance: { colorMode } })); } catch { /* sandbox */ }
       }, modo);
@@ -77,12 +79,12 @@ for (const modo of ['dark', 'light']) {
       await expect(page.locator('#conversation')).not.toHaveClass(/\bis-restoring\b/);
       return { chiamate };
     }
-    /* `prepara` lascia il giro ACCESO (il `RunStarted` senza fine): è il caso difficile, quello del bivio «indirizza / accoda». */
+    /* `prepara` lascia il giro ACCESO (il `RunStarted` senza fine): è il caso difficile, quello in cui un messaggio si accoda. */
     const inviaComando = async (page, testo) => {
       await page.locator('#composerInput').fill(testo);
       await expect(page.locator('#suggerimentoImpostazioni')).toBeVisible();
       await page.locator('#composerInput').press('Enter');
-      await expect(page.locator('[data-bivio="accoda"]')).toBeHidden(); // un comando non chiede «indirizzo o accodo?»
+      await expect(page.locator('.talos-attesa__riga')).toHaveCount(0); // un comando si applica, non si accoda
     };
     const eventi = (page, lista) => page.evaluate((l) => { const r = window.__talosHarnessUiRuntime; for (const e of l) r.handleRealEvent(e, r.realSessionState.generation); }, lista);
     const foto = async (page, testInfo, nome) => { await page.mouse.move(1900, 1070); await page.screenshot({ path: testInfo.outputPath(`${nome}-${modo}.png`) }); };
@@ -119,14 +121,15 @@ for (const modo of ['dark', 'light']) {
       await expect.poll(() => risposte).toEqual([{ requestId: 'impc-req-1', approvato: true }]);
     });
 
-    test(`IMPC-UI-02 — sicurezza: il riquadro «Tocca la sicurezza» e «Questa carta esce anche con l’Accesso pieno» (${modo})`, async ({ page }, testInfo) => {
+    test(`IMPC-UI-02 — sicurezza: il riquadro «Tocca la sicurezza», senza la vecchia nota sull’Accesso pieno (${modo})`, async ({ page }, testInfo) => {
       await prepara(page);
       await eventi(page, [{ type: 'ApprovalRequested', requestId: 'impc-req-2', _sequenza: 2, azione: { tipo: 'app_settings', azione: 'set', dove: 'pc', revisione: 10012,
         cambi: [CAMBIO('conversation.coordination', false, true)], toolCallId: 'call-s2' } }]);
       const carta = page.locator('[data-request-id="impc-req-2"]');
       await expect(carta.locator('[data-avvisi-impostazioni="sicurezza"] b')).toHaveText('Tocca la sicurezza');
       await expect(carta.locator('[data-avvisi-impostazioni="sicurezza"] li')).toHaveText(['Con la Coordinazione TALOS fa partire altri agenti da solo, e ognuno consuma.']);
-      await expect(carta.locator('.talos-approval__foot-note')).toHaveText('Questa carta esce anche con l’Accesso pieno.');
+      /* 0e26a0e8b (20/12): con l'Accesso pieno le impostazioni non chiedono più, quindi la nota sarebbe falsa */
+      await expect(carta.locator('.talos-approval__foot-note')).toHaveCount(0);
       await expect(carta.locator('[data-apri-impostazioni]')).toHaveCount(0, { timeout: 1000 }); // una voce della conversazione: niente nella pagina
       await carta.scrollIntoViewIfNeeded();
       await foto(page, testInfo, '2-carta-sicurezza');
@@ -241,12 +244,12 @@ for (const modo of ['dark', 'light']) {
       await expect(campo).toHaveValue('/settings tools.defaultCommandShell=linux');
       expect(inviati).toEqual([]);
       await foto(page, testInfo, '7-valore-sbagliato');
-      /* a giro acceso, con l'elenco chiuso da Esc: niente bivio, l'elenco torna col perché e il testo resta */
+      /* a giro acceso, con l'elenco chiuso da Esc: niente in coda, l'elenco torna col perché e il testo resta */
       await campo.press('Escape');
       await expect(elenco).toBeHidden();
       await campo.press('Enter');
       await expect(elenco.locator('[data-errore]')).toBeVisible();
-      await expect(page.locator('[data-bivio="accoda"]')).toBeHidden();
+      await expect(page.locator('.talos-attesa__riga')).toHaveCount(0);
       await expect(campo).toHaveValue('/settings tools.defaultCommandShell=linux');
       expect(inviati).toEqual([]);
     });
@@ -564,8 +567,7 @@ for (const modo of ['dark', 'light']) {
       const campo = page.locator('#composerInput');
       await campo.fill('Grazie, continua pure.');
       await campo.press('Enter');
-      /* il giro di `prepara` è ancora acceso: un messaggio qualunque passa dal bivio (B14), che la persona sceglie. AL CONTRARIO di `/settings`, che non lo apre. */
-      await page.locator('[data-bivio="accoda"]').click();
+      /* il giro di `prepara` è ancora acceso: un messaggio qualunque si accoda subito (riga 316). AL CONTRARIO di `/settings`, che si applica. */
       await expect.poll(() => alModello.length).toBe(1);
       expect(alModello[0].messaggio).toBe('Grazie, continua pure.'); // la nota la aggiunge il server, non la finestra
     });

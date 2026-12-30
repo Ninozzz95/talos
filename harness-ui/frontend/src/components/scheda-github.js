@@ -1424,8 +1424,8 @@ export function creaSchedaGithub({ doc = globalThis.document, radice, api, confe
       else if (g.preparati.length > 0) testo = tn("github.commit.actionOne", "github.commit.actionMany", g.preparati.length);
       else if (quanteModifiche > 0) testo = t("github.commit.stageAllAndCommit");
       else { testo = t("github.commit.nothingToCommit"); spento = true; }
-      pulsante.textContent = testo;
-      pulsante.disabled = spento;
+      if (pulsante.textContent !== testo) pulsante.textContent = testo; // Ogni scrittura fa reimpaginare la lista.
+      if (pulsante.disabled !== spento) pulsante.disabled = spento;
     };
     campo.addEventListener('input', () => { stato.messaggio = campo.value; aggiornaPulsante(); });
     campo.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !pulsante.disabled) { e.preventDefault(); void committa(); } });

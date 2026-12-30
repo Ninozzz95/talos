@@ -21,12 +21,15 @@ import { realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { creaServizioGit } from '../git-service.mjs';
-import { ID_CATALOGO_IN_UI } from '../provider-registry.mjs';
+import { ID_MODELLI_INTERROGABILI } from '../provider-registry.mjs';
 import { creaRotteNotifiche } from '../notifiche-rotte.mjs';
 import { applicaToccaLaConversazione, voceCheVuoleIlPc, fraseDelPcPerIlDispositivo } from '../impostazioni/rotte-impostazioni.mjs';
 import { PREFISSO_ROTTE_LUOGHI, creaRotteLuoghi } from '../computer-use/luoghi-rotte.mjs';
 import { bloccataDa, indiceDeiNomi, isPathInsidePerNegare } from '../path-policy.mjs';
 import { eventiDentroIlTetto } from './evento-dentro-il-tetto.mjs';
+import { OPERAZIONI_CREAZIONI, eseguiCreazione } from './operazioni-creazioni.mjs';
+import { cartellaDellaSessioneDi } from './cartella-della-sessione.mjs';
+import { capacitaDichiarate } from '../capacita-dei-client.mjs';
 import { allineaSessioneDaFuori } from '../iscrizione-sessione.mjs'; // S3: la stessa porta dell'apertura HTTP
 import { testoSfondoPerGliEventi } from '../kernel/talosHarness.mjs'; // revisione del blocco 26 (R26-1/2): ogni forma del percorso, non solo quella esatta
 import { D, FILTRI_GIT, FILTRI_LIBRERIA, FILTRI_RICERCA, FILTRO_CARICAMENTO, OFFERTA, anteprimaAnnullaPerIlDispositivo, esitoAnnullaPerIlDispositivo, pesoSulFilo, rifiutoPerIlDispositivo, testoDentroIByte, tieni } from './lista-bianca.mjs';
@@ -82,11 +85,11 @@ const azioneObiettivo = (args) => {
   if (typeof a !== 'string' || !AZIONI_OBIETTIVO.has(a)) throw errore('BAD_MESSAGE', 'A valid goal action is needed.');
   return a;
 };
-/* R-M4 bis: il fornitore di cui il telefono chiede i modelli, solo fra quelli col catalogo nel selettore (la stessa lista della rotta,
+/* R-M4 bis: il fornitore di cui il telefono chiede i modelli, solo fra quelli che si possono interrogare (la stessa lista della rotta,
    `http-app.mjs` `ROTTA_MODELLI_FORNITORE`), mai un pezzo di percorso */
 const idFornitore = (args) => {
   const id = args?.provider;
-  if (typeof id !== 'string' || !ID_CATALOGO_IN_UI.includes(id)) throw errore('BAD_MESSAGE', 'A known provider id is needed.');
+  if (typeof id !== 'string' || !ID_MODELLI_INTERROGABILI.includes(id)) throw errore('BAD_MESSAGE', 'A known provider id is needed.');
   return id;
 };
 /* Parità remoto ↔ desktop, punto 2 (owner 23/10 sera, «le azioni piccole che il PC ha già»): l'id di una compattazione e di un
@@ -240,6 +243,8 @@ const CAMPI_MODELLO_PER_IL_TELEFONO = Object.freeze(['id', 'nome', 'name', 'prov
 const soloCampi = (voce, campi) => Object.fromEntries(campi.filter((c) => voce && Object.hasOwn(voce, c)).map((c) => [c, voce[c]]));
 const modelliPerIlTelefono = (dati) => senzaPercorsiAssoluti({
   provider: typeof dati?.provider === 'string' ? dati.provider : null,
+  /* motore locale spento: «non acceso» e «nessun modello» restano due fatti diversi anche sul telefono (decisione 63) */
+  ...(dati?.raggiungibile === false ? { raggiungibile: false } : {}),
   modelli: (Array.isArray(dati?.modelli) ? dati.modelli : []).map((m) => {
     const { fasciaVeloce, ...campi } = soloCampi(m, CAMPI_MODELLO_PER_IL_TELEFONO);
     /* contratto §11: la lista bianca vale anche dentro il campo. Un sottocampo nuovo non esce da solo */
@@ -454,6 +459,8 @@ export const OPERAZIONI_HTTP = Object.freeze({
   'session.goal.action': { metodo: 'POST', percorso: (a) => `/api/v1/sessions/${idSessione(a)}/goal/${azioneObiettivo(a)}`, corpo: corpoOggetto },
   'session.commands-in-chat': { metodo: 'POST', percorso: (a) => `/api/v1/sessions/${idSessione(a)}/comandi-nella-conversazione`, corpo: corpoOggetto },
   'session.queue.cancel': { metodo: 'POST', percorso: (a) => `/api/v1/sessions/${idSessione(a)}/queue/annulla`, corpo: corpoOggetto },
+  'session.queue.edit': { metodo: 'POST', percorso: (a) => `/api/v1/sessions/${idSessione(a)}/queue/modifica`, corpo: corpoOggetto },
+  'session.queue.reorder': { metodo: 'POST', percorso: (a) => `/api/v1/sessions/${idSessione(a)}/queue/riordina`, corpo: corpoOggetto },
   'session.compact.skip': { metodo: 'POST', percorso: (a) => `/api/v1/sessions/${idSessione(a)}/compaction/skip`, corpo: corpoOggetto },
   'session.compact.undo': { metodo: 'POST', percorso: (a) => `/api/v1/sessions/${idSessione(a)}/compaction/${idCompattazione(a)}/undo`, corpo: corpoVuoto },
   /* 24/10 (rami di «Riprova» / «Modifica e rimanda», contratto R1): `primaDelGiro` facoltativo, controllato già nel percorso perché
@@ -492,6 +499,9 @@ export const OPERAZIONI_HTTP = Object.freeze({
      `app-settings.apply` (voce `chat.liveBlocks`, ricevuta col dispositivo e Annulla): niente `chat.settings.update`. Un ospite senza
      l'archivio (la CLI) risponde 503 `CHAT_SETTINGS_UNAVAILABLE`, che il telefono legge «spento, non disponibile»: mai «acceso». */
   'chat.settings': { metodo: 'GET', percorso: () => '/api/v1/chat-settings' },
+  /* Riga 316 (24/12/2026): «Messaggi mentre TALOS lavora», SOLA lettura come sopra. Si scrive solo con `app-settings.apply` (voce
+     `chat.messageDuringRun`, valori `stepEnd` e `workEnd`); qui il valore esce com'è sul server, `subito` o `fine`. */
+  'message-during-run.settings': { metodo: 'GET', percorso: () => '/api/v1/message-during-run-settings' },
   /* `/settings` della persona dal dispositivo (02/11/2026, forma FORMA-SETTINGS-DELLA-PERSONA, OK del Mobile): la rotta del PC, col corpo
      `{ sessionId?, changes, expectedRevision? }`. Origine e conferma le stampa la rotta (`dispositivo`, l'id del canale); le voci di
      sicurezza e aggiornamenti tornano `PC_CONFIRMATION_REQUIRED` senza scrivere; una voce della conversazione vuole il consenso della cartella. */
@@ -547,7 +557,7 @@ const SCRITTURE_DI_SESSIONE = new Set(['session.side', 'session.side.transform',
   'session.settings', 'session.rename', 'session.pin', 'session.undo', 'session.undo.redo', 'session.mcp.test', 'session.compact',
   /* parità, punto 2: tutte scritture nella cartella della sessione (duplicare apre una sessione nuova lì, eliminare la chiude) — tranne
      fermare un processo e mettere in pausa una delega, che come `session.stop` sono sempre ammessi (fermare non scrive niente) */
-  'session.queue.send', 'session.queue.cancel', 'session.compact.skip', 'session.compact.undo', 'session.fork', 'session.retry', 'session.delete',
+  'session.queue.send', 'session.queue.cancel', 'session.queue.edit', 'session.queue.reorder', 'session.compact.skip', 'session.compact.undo', 'session.fork', 'session.retry', 'session.delete',
   'session.delegation.resume', 'session.delegation.retry', 'session.process.remove', 'session.process.background',
   'session.message.delete', // parità, punto 4
   'session.folder-trust', // giro 2 della fiducia, D2: una risposta che cambia il modo della conversazione vuole il consenso della sua cartella
@@ -644,6 +654,7 @@ export function creaOperazioni({ chiama, sessionRegistry, iscriviConRigiocata, c
   /* decisione 310 (06/11/2026): la scelta della persona dal vivo (`computer-use/interruttore.mjs`). Spenta: `computer-use.places.*` fuori
      dall'elenco e UNKNOWN_OPERATION, come senza `luoghi`. Assente: conta solo `luoghi`. */
   luoghiAccesiFn = null,
+  creazioniAcceseFn = null,
   /* la lettura interna delle rinomine (`git-service.mjs`), nella cartella che il cancello sta giudicando. Non passa da una rotta: non esce mai verso il dispositivo */
   rinomineDi = ({ sessionId, cartella, confronto, riguarda }) => creaServizioGit({ cartellaDiSessione: () => cartella }).rinomineDelRepository({ sessionId, confronto, riguarda }),
   battitoMs = BATTITO_REMOTO_MS, ogni = setInterval, smetti = clearInterval }) {
@@ -651,13 +662,7 @@ export function creaOperazioni({ chiama, sessionRegistry, iscriviConRigiocata, c
   if (cartelle) sessionRegistry?.usaDescrizioneCartelle?.((percorso) => cartelle.descrivi(percorso));
   /* decisione 310: il registro dei luoghi solo se la persona ha acceso il computer use, riletto a ogni elenco e a ogni operazione */
   const luoghiOra = () => (luoghi && (typeof luoghiAccesiFn !== 'function' || luoghiAccesiFn() === true) ? luoghi : null);
-  /** La cartella reale di una sessione del PC, o null (la rotta deciderà). */
-  const cartellaDellaSessione = async (sessionId) => {
-    try {
-      const w = await sessionRegistry?.cartellaPerChatFile?.(sessionId);
-      return typeof w?.cartella === 'string' && w.cartella ? w.cartella : null;
-    } catch { return null; }
-  };
+  const cartellaDellaSessione = (sessionId) => cartellaDellaSessioneDi(sessionRegistry, sessionId);
   const richiedeConsenso = async (dispositivoId, sessionId) => {
     const cartella = await cartellaDellaSessione(sessionId);
     if (!cartella || await cartelle.consentita(dispositivoId, cartella)) return;
@@ -797,7 +802,8 @@ export function creaOperazioni({ chiama, sessionRegistry, iscriviConRigiocata, c
     return { bloccato: conBlocchi ? sotto : undefined };
   };
   return {
-    elenco() { return [...Object.keys(OPERAZIONI_HTTP).filter((op) => cartelle || !VOCI_COL_CONSENSO.has(op)), ...OPERAZIONI_EVENTI, ...(cartelle ? OPERAZIONI_CONSENSO : []), ...(cartelle && file ? [...OPERAZIONI_FILE, ...OPERAZIONI_OFFERTA] : []), ...(notifiche ? OPERAZIONI_NOTIFICHE : []), ...(luoghiOra() ? OPERAZIONI_LUOGHI : [])]; },
+    elenco() { return [...Object.keys(OPERAZIONI_HTTP).filter((op) => cartelle || !VOCI_COL_CONSENSO.has(op)), ...OPERAZIONI_EVENTI, ...(cartelle ? OPERAZIONI_CONSENSO : []), ...(cartelle && file ? [...OPERAZIONI_FILE, ...OPERAZIONI_OFFERTA] : []), ...(notifiche ? OPERAZIONI_NOTIFICHE : []), ...(luoghiOra() ? OPERAZIONI_LUOGHI : []),
+      ...(creazioniAcceseFn?.() === true ? OPERAZIONI_CREAZIONI : [])]; },
 
     esegui: conStatoDelRifiuto(async (op, args, contesto) => {
       const origine = `telefono:${contesto?.dispositivo?.id ?? '?'}`;
@@ -860,6 +866,7 @@ export function creaOperazioni({ chiama, sessionRegistry, iscriviConRigiocata, c
           if (applicaToccaLaConversazione(args?.corpo)) { idSessione(args.corpo); await richiedeConsenso(dispositivoId, args.corpo.sessionId); }
         }
       }
+      if (OPERAZIONI_CREAZIONI.includes(op)) return await eseguiCreazione(op, args, { dispositivoId, creazioniAcceseFn, chiama, origine, origineRemota, errore, corpoOggetto });
       if (OPERAZIONI_LUOGHI.includes(op)) {
         if (!luoghiOra() || !dispositivoId) throw errore('UNKNOWN_OPERATION', 'This operation is not available from the device.');
         const a = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
@@ -1023,8 +1030,8 @@ export function creaOperazioni({ chiama, sessionRegistry, iscriviConRigiocata, c
           }
         };
         let togliEventi;
-        try { togliEventi = iscriviConRigiocata({ sessionRegistry, sessionId: id, daSequenza: after, manda: (evento) => { manda(evento)?.catch?.(() => {}); } }); }
-        catch (e) { contesto.iscrizioni.delete(sub); throw e; }
+        try { togliEventi = iscriviConRigiocata({ sessionRegistry, sessionId: id, daSequenza: after, capacita: [...capacitaDichiarate(args?.capacita)], daDispositivo: true, manda: (evento) => { manda(evento)?.catch?.(() => {}); } }); }
+        catch (e) { contesto.iscrizioni.delete(sub); throw e; } // riga 316, sopra: le capacità si inoltrano, mai aggiunte; `daDispositivo` lo dice TALOS, non `args`
         /* R5.13: l'avviso leggero `file.nuovo {sessionId, fileId}` sullo stesso stream (contratto, «Revision 1», Q2) — non salvato, non
            rigiocato: `file.list` resta la fonte di verità. Solo a chi ha le operazioni dei file. */
         const togliFile = cartelle && file && dispositivoId ? file.ascoltaSessione(id, dispositivoId, (evento) => { manda(evento)?.catch?.(() => {}); }) : null;

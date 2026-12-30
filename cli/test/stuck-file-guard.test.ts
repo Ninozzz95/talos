@@ -5,17 +5,18 @@
  */
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {mkdtempSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import test from 'node:test';
 import {pathToFileURL} from 'node:url';
+import {removeTemp,withCleanup} from './support/remove-temp.ts';
 
 const GUARD=resolve(import.meta.dirname,'..','scripts','stuck-file-guard.mjs');
 
-test('a test file left open by a red ends red, names what is open, and the files after it still run',()=>{
+test('a test file left open by a red ends red, names what is open, and the files after it still run',async()=>{
   const folder=mkdtempSync(join(tmpdir(),'talos-stuck-'));
-  try{
+  await withCleanup(()=>{
     const file=(name:string,text:string)=>{const path=join(folder,name);writeFileSync(path,text);return path;};
     const files=[
       file('a-open.test.mjs',"import test from 'node:test';import http from 'node:http';\ntest('open',async()=>{await new Promise(r=>http.createServer().listen(0,'127.0.0.1',r));throw new Error('the red');});\n"),
@@ -33,5 +34,5 @@ test('a test file left open by a red ends red, names what is open, and the files
     const closed=run([files[1]!]);
     assert.equal(closed.status,0,closed.stdout);
     assert.doesNotMatch(closed.stdout+closed.stderr,/stuck test file/u);
-  }finally{rmSync(folder,{recursive:true,force:true,maxRetries:10,retryDelay:50});}
+  },()=>removeTemp(folder));
 });

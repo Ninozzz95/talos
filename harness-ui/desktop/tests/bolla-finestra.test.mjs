@@ -33,7 +33,9 @@ function finti({ registrabile = true } = {}) {
     emettiContenuto(nome, ...a) { for (const f of this.contenuto[nome] ?? []) f(...a); }
     async loadURL(u) { this.caricati.push(u); }
     setAlwaysOnTop(si, livello) { this.sopra = [si, livello]; }
-    setContentProtection(si) { this.protetta = si; }
+    /* `rifiuta`: Windows che non toglie la finestra dalle foto, senza errore; `perde`: la toglie da nascosta e non da visibile */
+    setContentProtection(si) { this.protetta = si && !this.rifiuta; }
+    isContentProtected() { return this.protetta === true && !(this.perde && this.visibile); }
     getBounds() { return { ...this.confini }; }
     setBounds(c) { this.confini = { ...c }; this.emetti('move'); }
     isDestroyed() { return this.distrutta; }
@@ -311,7 +313,8 @@ test('BOLLA-GUSCIO-08 main.mjs usa il guscio: dopo la principale, alla scorciato
   const main = readFileSync(new URL('../main.mjs', import.meta.url), 'utf8');
   assert.match(main, /bollaAccesa\(process\.argv\)/u);
   /* la bolla si carica DOPO che la principale ha il cookie, nello stesso punto della generazione */
-  assert.match(main, /await finestra\.loadURL\(urlIngresso\(base, token\)\);\s*generazioneMostrata = generazione;[\s\S]{0,200}?bolla\.aggiorna\(base, generazione\)/u);
+  assert.match(main, /await questa\.loadURL\(urlIngresso\(base, token\)\);\s*generazioneMostrata = mio\.generazione;/u);
+  assert.match(main, /await caricaPagina\(\);[\s\S]{0,200}?bolla\.aggiorna\(base, generazione\)/u);
   assert.match(main, /bolla\.registraScorciatoia\(\)/u);
   assert.match(main, /bolla\.voceDelMenu\(\)/u);
   assert.match(main, /pcSveglio\.chiudi\(\); bolla\.chiudi\(\);/u, 'all uscita la scorciatoia si rilascia');
@@ -325,6 +328,28 @@ test('BOLLA-GUSCIO-08 main.mjs usa il guscio: dopo la principale, alla scorciato
  * FE-073 (05/11, contratto del segno): su Windows 10 prima della 2004 il segno non ha finestre e lo dice alla bolla con executeJavaScript + postMessage nella sua pagina.
  *   La bolla dice quando la sua pagina è pronta (`quandoPronta`, a ogni caricamento buono) e consegna (`posta`) solo a una pagina arrivata con 200.
  */
+test('BOLLA-GUSCIO-13 senza la protezione dalle foto la bolla non si mostra mai, per nessuna strada, e lo dice una volta; se Windows ci ripensa torna', async () => {
+  for (const guasto of ['rifiuta', 'perde']) {
+    const f = finti();
+    const bolla = creaBolla({ ...f.dipendenze, accesa: true, filePosto: join(cartella(), 'p.json'), lingua: 'it' });
+    await bolla.aggiorna(BASE, 1);
+    bolla.registraScorciatoia();
+    const [w] = f.finestre;
+    w[guasto] = true; w.setContentProtection(true);
+    w.carica(200);
+    w.emetti('ready-to-show');
+    assert.equal(w.visibile, false, `${guasto}: alla nascita`);
+    f.scorciatoie.get(SCORCIATOIA_BOLLA)();
+    assert.deepEqual([w.visibile, w.fuoco === true], [false, false], `${guasto}: con la scorciatoia`);
+    bolla.voceDelMenu().click();
+    assert.equal(w.visibile, false, `${guasto}: dal menu`);
+    assert.equal(f.righe.filter((r) => /foto dello schermo/u.test(r)).length, 1, `${guasto}: detto una volta`);
+    w[guasto] = false;
+    f.scorciatoie.get(SCORCIATOIA_BOLLA)();
+    assert.deepEqual([w.visibile, w.protetta], [true, true], `${guasto}: Windows ora la protegge`);
+  }
+});
+
 test('BOLLA-GUSCIO-12 posta nella pagina della bolla solo quando è pronta, e dice quando lo è', async () => {
   const f = finti();
   let pronte = 0;

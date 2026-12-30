@@ -23,6 +23,7 @@ import { t, tn, linguaCorrenteDiT } from './lingua.js';
 const localeUI = () => (linguaCorrenteDiT() === 'en' ? 'en-US' : 'it-IT');
 import { renderizzaAnnotazioni, MASSIMO_ANNOTAZIONI } from './annotazioni.js';
 import { sembraHtml, testoLeggibile, riassuntoPulizia } from './testo-pagina.js'; // 06/9 O-28: il sorgente di una pagina non si legge
+import { avvisoDellaLettura } from './browser-copia.js'; // 20/12: la copia testuale si dichiara
 import { creaSchede } from './schede.js'; // BC-68, 17/09: la MECCANICA delle linguette è una sola, condivisa con Terminale e Revisione
 
 export const TESTI = Object.freeze({
@@ -1181,7 +1182,7 @@ export function creaBrowser(schermo, { azioni = {}, modoIniziale = 'pagina' } = 
     if (vivaARiposo) {
       const h = box.querySelector('[data-stato-titolo]'); if (h) h.textContent = TESTI.statoVivaInPausa;
       const m = box.querySelector('[data-stato-motivo]'); if (m) { m.textContent = ''; m.hidden = true; }
-      const r = box.querySelector('[data-stato-rimedio]'); if (r) { r.textContent = TESTI.unaVivaAllaVolta; r.hidden = false; }
+      const r = box.querySelector('[data-stato-rimedio]'); if (r) { r.textContent = s.vivaScaduta ? t('browserVivo.expired') : TESTI.unaVivaAllaVolta; r.hidden = false; }
       const ri = box.querySelector('[data-stato-riprova]'); if (ri) ri.hidden = false;
       const an = box.querySelector('[data-stato-annulla]'); if (an) an.hidden = true;
       return situazione;
@@ -1340,7 +1341,7 @@ export function creaBrowser(schermo, { azioni = {}, modoIniziale = 'pagina' } = 
      *   cioè quando il sito ha risposto e ha detto di no alla cornice, che non è un guasto.
      */
     const situazione = statoDellaScheda(s);
-    mostraAvviso(situazione === 'loaded' ? (avvisoCornice || '') : '');
+    mostraAvviso(situazione === 'loaded' ? avvisoDellaLettura(s, modoQui, avvisoCornice) : '');
     renderizzaStato(s);
     renderizzaCornice(s);
     // nota

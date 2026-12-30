@@ -20,16 +20,18 @@ const style=(rows:CardRow[])=>rows.map(r=>{let x=0;const out:Array<{start:number
     if(roles&&n){if(last&&last.roles===roles&&last.end===x)last.end=x+n;else out.push({start:x,end:x+n,roles});}x+=n;}
   return out.map(o=>`${o.start}+${o.end-o.start}:${o.roles}`).join(' ');});
 const EXTRA='a approve and accept edits · c approve in a clean conversation';
+const ASIDE='Ctrl+X: write a message, answer later';
 
 for(const [size,width] of [['120x40',120],['80x24',80]] as const){
-  test(`the plan card matches the approved mockup at ${size}, text and style (the owner's extra-keys row aside)`,()=>{
+  test(`the plan card matches the approved mockup at ${size}, text and style (the owner's two extra rows aside)`,()=>{
     const rows=planCardRows(card(),width);
-    const mockupRows=rows.filter(r=>!r.map(s=>s.text).join('').includes(EXTRA));
-    assert.equal(rows.length-mockupRows.length,1,'exactly one extra row');
+    /* row 316 (owner 25/12): under the extra keys, the same words a question has */
+    const extra=rows.filter(r=>[EXTRA,ASIDE].some(words=>r.map(s=>s.text).join('').includes(words)));
+    const mockupRows=rows.filter(r=>!extra.includes(r));
+    assert.deepEqual(text(extra).map(r=>r.replace(/^│ +/u,'')),[EXTRA,ASIDE],'exactly the two extra rows');
     assert.deepEqual(text(mockupRows),golden.frames[size]!.text);
     assert.deepEqual(style(mockupRows),golden.frames[size]!.style);
-    const extra=rows.find(r=>r.map(s=>s.text).join('').includes(EXTRA))!;
-    assert.ok(extra.some(s=>s.roles.includes('faint')),'the extra keys are drawn like the hint');
+    for(const row of extra)assert.ok(row.some(s=>s.roles.includes('faint')),'the extra keys are drawn like the hint');
   });
 }
 

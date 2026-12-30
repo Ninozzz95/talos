@@ -55,8 +55,7 @@ test('F-C-001 — `mcp trust` of a server that runs a project script goes throug
   try{
     const auth=await reviewedAuthority(root);
     const facade=createMcpFacade(options(root),{authority:auth.api,loadServers:async()=>({server:[SERVER,PLAIN]}),trustCompatibility:async()=>{},untrustCompatibility:async()=>{}} as any);
-    await facade.trust('local');
-    await facade.trust('plain');
+    for(const row of await facade.list())await facade.trust(row.id,row.trust.currentFingerprint);
     assert.deepEqual(auth.grants,['mcp:local','mcp:plain']);
   }finally{await rm(root,{recursive:true,force:true});}
 });
@@ -67,7 +66,8 @@ test('F-C-001 — a server script changed after the review is still refused',asy
     const auth=await reviewedAuthority(root);
     await writeFile(join(root,'srv.cjs'),'console.log("V2: changed after the review")\n');
     const facade=createMcpFacade(options(root),{authority:auth.api,loadServers:async()=>({server:[SERVER]}),trustCompatibility:async()=>{},untrustCompatibility:async()=>{}} as any);
-    await assert.rejects(()=>facade.trust('local'),(error:any)=>error?.code==='MCP_TRUST_INVALIDATED');
+    const shown=(await facade.list())[0]!.trust.currentFingerprint;
+    await assert.rejects(()=>facade.trust('local',shown),(error:any)=>error?.code==='MCP_TRUST_INVALIDATED');
     assert.deepEqual(auth.grants,[]);
   }finally{await rm(root,{recursive:true,force:true});}
 });
@@ -77,9 +77,14 @@ test('F-C-001 — `hook trust` of a hook that runs a project script goes through
   try{
     const auth=await reviewedAuthority(root);
     const deps=()=>({authority:auth.api,loadHooks:async()=>({hooks:[HOOK]}),executeHook:async()=>({consentito:true}),trustCompatibility:async()=>{},untrustCompatibility:async()=>{},listSessionIds:async()=>[]}) as any;
-    await createHookFacade(options(root),deps()).trust('h1');
+    /* since 22/12/2026 the yes is tied to the fingerprint the person was shown: no fingerprint, no trust */
+    await assert.rejects(()=>createHookFacade(options(root),deps()).trust('h1',undefined),(error:any)=>error?.code==='HOOK_CHANGED');
+    assert.deepEqual(auth.grants,[]);
+    const shown=(await createHookFacade(options(root),deps()).forConsent('h1')).fingerprint;
+    await createHookFacade(options(root),deps()).trust('h1',shown);
     assert.deepEqual(auth.grants,['hook:h1']);
     await writeFile(join(root,'tools','hk.cjs'),'console.log("hook V2")\n');
-    await assert.rejects(()=>createHookFacade(options(root),deps()).trust('h1'),(error:any)=>error?.code==='HOOK_TRUST_INVALIDATED');
+    await assert.rejects(()=>createHookFacade(options(root),deps()).trust('h1',shown),(error:any)=>error?.code==='HOOK_TRUST_INVALIDATED');
+    assert.deepEqual(auth.grants,['hook:h1']);
   }finally{await rm(root,{recursive:true,force:true});}
 });

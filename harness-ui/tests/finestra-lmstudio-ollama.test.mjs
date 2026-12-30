@@ -26,7 +26,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { creaFinestraDellOspite, FINESTRA_PRUDENTE } from '../src/finestra-di-ripiego.mjs';
 import { creaFinestraMotoriEsterni, finestraLmStudio, finestraOllamaPs, finestraOllamaShow } from '../src/finestra-motori-esterni.mjs';
 import { pesoDellaRichiestaNuova } from '../src/kernel/richiesta-troppo-grande.mjs';
-import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
+import { rimuoviCartellaDiProvaQuandoLibera } from './aiuto/rimuovi-cartella-di-prova.mjs';
 
 const radice = fileURLToPath(new URL('..', import.meta.url));
 const lmBody = (ctx, { chiave = 'qwen/qwen3-8b', istanza = chiave } = {}) => ({ models: [
@@ -172,7 +172,7 @@ async function serverVero(t, motore, extra) {
     TALOS_DESKTOP_DATA_DIR: join(dir, 'desktop'), APPDATA: join(dir, 'AppData'), LOCALAPPDATA: join(dir, 'LocalAppData'), ...extra };
   for (const k of ['OPENROUTER_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'HF_TOKEN', 'TALOS_FINESTRA_MOTORI_ESTERNI']) if (!(k in extra)) delete env[k];
   const figlio = spawn(process.execPath, ['--import', pathToFileURL(join(radice, 'tests', 'aiuto', 'rete-chiusa.mjs')).href, 'server.mjs'], { cwd: radice, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env });
-  t.after(async () => { if (figlio.exitCode === null && figlio.signalCode === null) { const fine = new Promise((r) => { figlio.once('exit', r); }); figlio.kill(); await fine; } await rimuoviCartellaDiProva(dir); });
+  t.after(async () => { if (figlio.exitCode === null && figlio.signalCode === null) { const fine = new Promise((r) => { figlio.once('exit', r); }); figlio.kill(); await fine; } await rimuoviCartellaDiProvaQuandoLibera(dir); }); // a child of the server can hold the folder a little longer
   figlio.stdin.end(`TALOS_HARNESS_UI_TOKEN=${token}\n`);
   figlio.stdout.resume(); figlio.stderr.resume();
   const headers = { Cookie: `talos_token=${token}`, 'Content-Type': 'application/json' };

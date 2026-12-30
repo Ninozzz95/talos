@@ -58,14 +58,37 @@ test('F009-UI-01: il velo dice con che utente girano i comandi in Linux, e l int
     scritte.push(rotta.request().postDataJSON());
     return rotta.fulfill({ json: { ok: true, data: STATO_MARIO(false) } });
   });
+  const aperture = [], ricontrolli = [];
+  await page.route('**/api/v1/wsl/create-user', (rotta) => { aperture.push(rotta.request().postDataJSON()); return rotta.fulfill({ json: { ok: true, data: { aperto: true, via: 'wt' } } }); });
+  await page.route('**/api/v1/wsl/recheck', (rotta) => { ricontrolli.push(rotta.request().postDataJSON()); return rotta.fulfill({ json: { ok: true, data: { ...STATO_MARIO(true), utenteWindows: 'Niccolò Rossi' } } }); });
+  risposta = { ...STATO_VERO, utenteWindows: 'Niccolò Rossi' };
   await apriApp(page);
   await apriVeloPermessi(page);
   const blocco = page.locator('#veloPermessiWsl');
   await expect(blocco).toBeVisible();
   await expect(page.locator('#veloPermessiWslChi')).toHaveText('In Linux i comandi girano come root (Ubuntu)');
   await expect(page.locator('#veloPermessiWslDischi')).toContainText('/mnt/c, /mnt/d sono i dischi di Windows: nessun isolamento, e lì i permessi Linux non valgono.');
-  await expect(page.locator('#veloPermessiWslNota')).toContainText('Vale per tutte le sessioni. Ubuntu non ne ha uno.');
-  await expect(page.locator('#veloPermessiWslNota .talos-mono')).toHaveText('wsl -d Ubuntu -u root adduser <nome>');
+  await expect(page.locator('#veloPermessiWslNota')).toContainText('Vale per tutte le sessioni. Ubuntu non ne ha uno: crealo qui sotto.');
+  /* Riga 9 (owner 19/12/2026): il comando ha il nome proposto (da Windows, ripulito), sta FUORI dall'etichetta dell'interruttore,
+     e accanto ci sono «Copia», «Crea utente» e «Ricontrolla adesso». La password non passa mai da TALOS. */
+  const crea = page.locator('#veloPermessiWsl [data-wsl-crea="Ubuntu"]');
+  await expect(crea.locator('[data-wsl-crea-comando]')).toHaveText('wsl -d Ubuntu -u root --exec sh -c "adduser niccolo-rossi && usermod -aG sudo niccolo-rossi"');
+  await expect(crea.getByRole('button')).toHaveText(['Copia', 'Crea utente', 'Ricontrolla adesso']);
+  await expect(page.locator('label[for="veloPermessiWslNormale"] [data-wsl-crea]')).toHaveCount(0);
+  await expect(page.locator('#veloPermessiWslNota')).not.toContainText('adduser');
+  await crea.locator('[data-wsl-crea-nome]').fill('Mario;rm');
+  await expect(crea.getByRole('button', { name: 'Crea utente' })).toBeDisabled();
+  await crea.locator('[data-wsl-crea-nome]').fill('mario');
+  await expect(crea.locator('[data-wsl-crea-comando]')).toHaveText('wsl -d Ubuntu -u root --exec sh -c "adduser mario && usermod -aG sudo mario"');
+  await crea.getByRole('button', { name: 'Crea utente' }).click();
+  await expect.poll(() => aperture).toEqual([{ distro: 'Ubuntu', nome: 'mario' }]);
+  await expect(crea.locator('[data-wsl-crea-stato]')).toContainText('Il terminale è aperto');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => ricontrolli.length).toBeGreaterThan(0);
+  expect(ricontrolli[0]).toEqual({ distro: 'Ubuntu' });
+  await expect(page.locator('#veloPermessiWsl [data-wsl-crea]')).toHaveCount(0);
+  await expect(page.locator('#veloPermessiWslNota')).toContainText('mario');
+  risposta = STATO_VERO;
   /* Misurato sulla prima foto: la frase dei dischi finiva in «…» e il blocco toccava la griglia. Le righe vanno a capo, e sopra
      c'è lo stesso ritmo della griglia (10 px). */
   for (const riga of ['#veloPermessiWslDischi', '#veloPermessiWslNota']) {

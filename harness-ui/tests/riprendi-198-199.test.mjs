@@ -200,9 +200,9 @@ function rottaFinta(riprova) {
 test('R198-H the route POST /sessions/:id/retry: optional point, a wrong body never reaches the registry, the refusal keeps its reason', async () => {
   const r = rottaFinta((id, opzioni) => ({ sessionId: 'ramo-1', forkDa: id, forkPrimaDelGiro: opzioni?.primaDelGiro ?? 'r9' }));
   assert.deepEqual((await r.pc({ primaDelGiro: 'r2' })).dati, { sessionId: 'ramo-1', forkDa: 's-1', forkPrimaDelGiro: 'r2' });
-  assert.deepEqual(r.chiamate.at(-1), ['s-1', { primaDelGiro: 'r2' }]);
+  assert.deepEqual(r.chiamate.at(-1), ['s-1', { primaDelGiro: 'r2', dispositivoDelGiro: null }]);
   assert.deepEqual((await r.pc({})).dati, { sessionId: 'ramo-1', forkDa: 's-1', forkPrimaDelGiro: 'r9' });
-  assert.deepEqual(r.chiamate.at(-1), ['s-1', {}]);
+  assert.deepEqual(r.chiamate.at(-1), ['s-1', { dispositivoDelGiro: null }]);
   const quante = r.chiamate.length;
   for (const corpo of [{ primaDelGiro: '../x' }, { primaDelGiro: 7 }, { altro: 1 }, [1]]) {
     await assert.rejects(r.pc(corpo), (e) => e.code === 'QUERY_INVALID' && e.stato === 400, JSON.stringify(corpo));

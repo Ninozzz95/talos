@@ -32,7 +32,28 @@ export const TETTI = Object.freeze({
      sole risorse. Proteggono la macchina e la pila, non l'aspetto: 16 MiB di sorgente, 256 livelli di annidamento, 10.000 espansioni
      di componenti della persona, 2 secondi di compilazione. */
   caratteriDiRisorsa: 16 * 1024 ** 2,
+  /* Un record salvato, senza `sorgente` (già sotto `caratteriDiRisorsa`), sta in 1 MiB: il disco e ogni lettura lo rileggono intero.
+     Come un file d'abilità di Hermes (`hermes-agent-2026-12-02/tools/skill_manager_tool.py:109`, `MAX_SKILL_FILE_BYTES = 1_048_576`);
+     il più grande record delle prove misurato il 16/12 pesa 1.461 byte (675 salvataggi). Oltre: `creazioneTroppoGrande`. */
+  recordByte: 1024 ** 2,
   profonditaDiRisorsa: 256,
   espansioniDiRisorsa: 10_000,
   msDiCompilazione: 2_000,
+});
+
+/** I tetti delle letture interne (lotto B1), a parte: `TETTI` è la forma del lotto A, fissata numero per numero da EVA-15. */
+export const TETTI_LETTURE = Object.freeze({
+  /** quante aspettano: oltre si rifiuta con `TROPPE_LETTURE` */
+  lettureInAttesaPerCreazione: 32,
+  lettureInAttesaInTutto: 128,
+  /** tempo massimo di una lettura; quelle che la fonte non ha ancora finito («abbandonate») si contano a parte */
+  msPerLettura: 15_000,
+  lettureAbbandonatePerCreazione: 4,
+  lettureAbbandonateInTutto: 16,
+  /* freno del registro: una riga per combinazione ogni dieci minuti. 64 combinazioni ricordate: alla chiusura ognuna può costare una riga
+     (49 ms l'una, misurati il 22/12 su un registro di mille righe). */
+  finestraRifiutiMs: 10 * 60 * 1000,
+  combinazioniDiRifiuti: 64,
+  /** alla chiusura, per tutti i conti insieme: le chat si salvano dopo Evolution e il guscio del PC esce a 4,5 secondi */
+  msDiChiusuraDeiConti: 2_000,
 });

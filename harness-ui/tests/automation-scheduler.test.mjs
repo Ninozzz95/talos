@@ -211,8 +211,8 @@ test('AUTO-MODEL-USED: il pianificatore avvia col modello salvato; senza modello
   const scheduler = createAutomationScheduler({ store: storeFinto(voci), sessionRegistry: registry, clock: () => new Date('2026-09-24T10:00:00.000Z') });
   await scheduler.unTick();
   assert.deepEqual(opzioni, [
-    { taskId: 't1', opts: { senzaInterfaccia: true, modelloScelto: 'z-ai/glm-5.3-flash' } },
-    { taskId: 't2', opts: { senzaInterfaccia: true } },
+    { taskId: 't1', opts: { senzaInterfaccia: true, dispositivoDelGiro: null, modelloScelto: 'z-ai/glm-5.3-flash' } },
+    { taskId: 't2', opts: { senzaInterfaccia: true, dispositivoDelGiro: null } },
   ]);
 });
 
@@ -229,8 +229,8 @@ test('AUTO-COORD-01: Coordinazione accesa nella scheda passa il «sempre» della
   const scheduler = createAutomationScheduler({ store: storeFinto(voci), sessionRegistry: registry, clock: () => new Date('2026-10-08T10:00:00.000Z') });
   await scheduler.unTick();
   assert.deepEqual(opzioni, [
-    { taskId: 'acc', opts: { senzaInterfaccia: true, permessiPerAttrezzoScelto: { delega_sottotask: 'sempre' } } },
-    { taskId: 'spe', opts: { senzaInterfaccia: true } },
-    { taskId: 'vec', opts: { senzaInterfaccia: true } },
+    { taskId: 'acc', opts: { senzaInterfaccia: true, dispositivoDelGiro: null, permessiPerAttrezzoScelto: { delega_sottotask: 'sempre' } } },
+    { taskId: 'spe', opts: { senzaInterfaccia: true, dispositivoDelGiro: null } },
+    { taskId: 'vec', opts: { senzaInterfaccia: true, dispositivoDelGiro: null } },
   ]);
 });

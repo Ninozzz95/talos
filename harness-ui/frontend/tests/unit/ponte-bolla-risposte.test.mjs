@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { documento, clic } from './aiuto-dom-blocchi.mjs';
 import { creaPonteBolla } from '../../src/components/computer-use/ponte-bolla.js';
 import { creaBolla } from '../../src/components/computer-use/bolla.js';
+import { leggiMessaggio, riduciBolla, STATO_INIZIALE_BOLLA } from '../../src/components/computer-use/bolla-protocollo.js';
 
 /** Un bus come BroadcastChannel: ogni messaggio va agli altri oggetti dello stesso nome, clonato, mai a chi lo manda. */
 function bus() {
@@ -205,6 +206,74 @@ test('PBR-11 risposta data dalla bolla: la stessa risposta ripetuta da un\'altra
   altra.postMessage({ tipo: 'risposta', id: 'r1', valore: 'Allow', sessionId: 'S1' });
   altra.postMessage({ tipo: 'risposta', id: 'r1', valore: 'Stop', sessionId: 'S1' });
   assert.deepEqual(fatte.map((f) => f.risposta?.answers), [{ computer_use: 'Allow' }], 'una risposta per carta, mai due');
+});
+
+/* 0.2.10: la barra nata o riaccesa a metà di un compito restava senza «Ferma» fino all'evento seguente. */
+const passo = (value, seq) => [custom('talos.computer-use-passo', value, seq), { sessione: 'S1' }];
+const altraBolla = (estranea) => {
+  const document = documento(); const finestra = new EventTarget();
+  finestra.location = { origin: 'http://127.0.0.1:7501' }; finestra.open = () => null;
+  const canale = estranea();
+  const bolla = creaBolla({ document, finestra, canale, timer: { setInterval: () => 1, clearInterval: () => {} }, adesso: () => 0 });
+  document.body.append(bolla.nodo);
+  return { document, canale, ferma: () => document.body.querySelectorAll('[data-ferma]')[0] };
+};
+
+test('PBR-14 la bolla nata a metà di un compito ha subito «Ferma», la frase di adesso e la carta aperta, e agisce sulla sessione giusta', () => {
+  const { ponte, fatte, estranea } = scena();
+  lavora(ponte, 'S1');
+  ponte.evento(DOMANDA, { sessione: 'S1' });
+  const nuova = altraBolla(estranea);
+  assert.ok(nuova.ferma(), '«Ferma» c è prima di qualunque evento nuovo');
+  assert.ok(nuova.document.body.textContent.includes('Salva'), 'con il passo in corso');
+  assert.ok(nuova.document.body.textContent.includes('TALOS is about to pay. Allow it?'), 'e la carta che aspetta');
+  clic(conTesto(nuova.document, 'Allow'));
+  clic(nuova.ferma());
+  assert.deepEqual(fatte.map((f) => f.ferma ?? f.risposta?.requestId), ['r1', 'S1']);
+  const terza = altraBolla(estranea);
+  assert.ok(terza.ferma());
+  assert.equal(conTesto(terza.document, 'Allow'), undefined, 'una carta già risposta non torna');
+});
+
+test('PBR-15 la bolla nata durante una pausa la dice, anche se nel frattempo è arrivato un esito; ripresa la pausa torna la frase del passo', () => {
+  const { ponte, estranea, document } = scena();
+  const frase = (d) => d.body.querySelectorAll('.fase')[0]?.textContent;
+  lavora(ponte, 'S1');
+  ponte.evento(custom('talos.computer-use-pausa', { motivo: 'persona', fase: 'inizio' }, 2), { sessione: 'S1' });
+  ponte.evento(...passo({ n: 1, fase: 'esito', esito: 'ok', bersaglio: 'Salva' }, 3));
+  const inPausa = altraBolla(estranea);
+  assert.ok(inPausa.ferma());
+  assert.equal(frase(inPausa.document), frase(document), 'la stessa frase della bolla di prima');
+  ponte.evento(custom('talos.computer-use-pausa', { motivo: 'persona', fase: 'fine' }, 4), { sessione: 'S1' });
+  ponte.evento(...passo({ n: 2, fase: 'annuncio', bersaglio: 'Invia' }, 5));
+  assert.equal(frase(altraBolla(estranea).document), 'Invia');
+});
+
+test('PBR-16 finito, fermato, chiuso il giro o spento dal server: la bolla nuova non crede che TALOS lavori; e il segno non riceve mai un evento ripetuto', () => {
+  const fini = {
+    esito: (p) => p.evento(custom('talos.computer-use-esito', { motivo: 'completato' }, 9), { sessione: 'S1' }),
+    fermato: (p) => p.evento(custom('talos.computer-use-fermato', { motivo: 'persona' }, 9), { sessione: 'S1' }),
+    giro: (p) => p.evento({ type: 'RunFinished', _sequenza: 9 }, { sessione: 'S1' }),
+    errore: (p) => p.evento({ type: 'RunError', _sequenza: 9 }, { sessione: 'S1' }),
+    server: (p) => { p.segnale({ sessionId: 'S1', attivo: true }); p.segnale({ sessionId: 'S1', attivo: false }); },
+  };
+  for (const [nome, fine] of Object.entries(fini)) {
+    const { ponte, estranea } = scena();
+    lavora(ponte, 'S1'); ponte.evento(DOMANDA, { sessione: 'S1' });
+    const segno = estranea(); const visti = []; segno.onmessage = (e) => visti.push(e.data.tipo);
+    assert.ok(altraBolla(estranea).ferma(), nome);
+    assert.deepEqual(visti.sort(), ['pronta', 'ripresa'], `${nome}: un messaggio solo, e non è un evento`);
+    fine(ponte);
+    assert.equal(altraBolla(estranea).ferma(), undefined, `${nome}: niente «Ferma» su un compito finito`);
+  }
+});
+
+test('PBR-17 la ripresa si legge per forma: niente annidate, niente tipi estranei, niente avviso del segno dal canale', () => {
+  const annidata = { tipo: 'ripresa', messaggi: [] }; annidata.messaggi.push(annidata, { tipo: 'segno-assente', motivo: 'protezione' }, { tipo: 'sessione', sessionId: 'S1' }, null);
+  assert.deepEqual(leggiMessaggio(annidata), { tipo: 'ripresa', messaggi: [{ tipo: 'sessione', sessionId: 'S1' }] });
+  assert.equal(leggiMessaggio({ tipo: 'ripresa', messaggi: 'x' }), null);
+  const m = leggiMessaggio({ tipo: 'ripresa', messaggi: ['annuncio', 'esito'].map((fase) => ({ tipo: 'evento', evento: { name: 'talos.computer-use-passo', value: { fase, bersaglio: 'Salva' } } })) });
+  assert.equal(riduciBolla({ ...STATO_INIZIALE_BOLLA, segnoAssente: 'atteso', motivoSegno: 'protezione' }, m).segnoAssente, 'mostrato', 'l esito vecchio non toglie un avviso mai letto');
 });
 
 test('PBR-12 Ferma e messaggio da un\'altra pagina per una sessione che il ponte non segue non agiscono; quelli della bolla sì', () => {

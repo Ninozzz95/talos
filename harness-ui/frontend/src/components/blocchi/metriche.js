@@ -18,7 +18,7 @@ export function disegnaMetriche(blocco, { document: doc } = {}) {
   for (const m of lista(blocco.voci)) {
     const riquadro = el(doc, 'div', 'gu-metrica');
     riquadro.append(el(doc, 'div', 'gu-metrica__k', m.nome ?? ''));
-    riquadro.append(el(doc, 'div', 'gu-metrica__v', testoDelValore(m.valore, m.formato === 'soldi' ? 'soldi' : 'numero')));
+    riquadro.append(el(doc, 'div', 'gu-metrica__v', testoDelValore(m.valore, m.formato === 'soldi' ? 'soldi' : 'numero', m.valuta)));
     if (m.verso || m.nota) {
       const d = el(doc, 'div', 'gu-metrica__d');
       if (m.verso && SEGNO[m.verso]) {

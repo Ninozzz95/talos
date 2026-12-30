@@ -102,7 +102,7 @@ test('win32: an approved key whose variable name differs in case reaches the sto
     assert.equal(fromCopy.OPENROUTER_API_KEY,approved,'and hands the store the canonical name');
     assert.deepEqual(Object.keys(fromCopy).filter(name=>/^(OPENROUTER_API_KEY|ANTHROPIC_API_KEY|OPENROUTER_API_KEY_POOL)$/iu.test(name)),['OPENROUTER_API_KEY'],'no other spelling of a key or pool survives');
 
-    const context:any=await composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:'openrouter:x',env:process.env,environmentKeys:'consent',keyring:fakeKeyring()} as any);
+    const context:any=h.closeAtEnd(await composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:'openrouter:x',env:process.env,environmentKeys:'consent',keyring:fakeKeyring()} as any));
     assert.equal(context.providerStore.getKey('openrouter'),approved,'the store sees the approved key');
     assert.equal(context.providerStore.getKey('anthropic'),null,'and not the unapproved one');
     const row=(await context.tuiCatalog.listProviders()).find((entry:any)=>entry.id==='openrouter');

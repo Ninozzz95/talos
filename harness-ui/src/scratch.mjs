@@ -35,7 +35,7 @@
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 
 export const NOME_APP = 'TALOS';
 /** Una voce della radice si toglie quando nel suo intero sottoalbero nessuno scrive da tanto così. */
@@ -259,3 +259,7 @@ export async function statoScratch({ radice } = {}) {
   }
   return { percorso, esiste: true, byte, voci: primoLivello.filter((n) => n !== FILE_TIMBRO).length, illeggibili };
 }
+
+/** A git that must read no repository runs in a folder of the scratch root, which may be inside a repository (a home with its dotfiles).
+ *  GIT_CEILING_DIRECTORIES is a list: a root with the separator in its name would be split in two, so there GIT_DIR names nothing instead. */
+export const fuoriDaOgniDeposito = (neutra) => (neutra.includes(delimiter) ? { GIT_DIR: `${neutra}/nessuno` } : { GIT_CEILING_DIRECTORIES: dirname(neutra) });

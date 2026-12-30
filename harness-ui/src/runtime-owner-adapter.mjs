@@ -47,7 +47,7 @@ import { eRifiutoDelTemplate, piegaMessaggiDiSistema, sondaFormaDeiSistemi, pieg
 import { notaDegliAccorciatiComeUtente } from './kernel/avviso-accorciato.mjs'; // REV-M2-PIEGA (05/11): dove non si piega, la nota M2 resta la `user` di prima
 import { valoreConsumoDiServizio } from './kernel/consumo-di-servizio.mjs'; // spesa di servizio, parte 2 A (owner 30/10)
 import { immaginiPerUnModelloSenzaVista } from './immagini-senza-vista.mjs'; // Desktop 01/11: una foto vecchia non uccide più la chat
-import { profiloLocale, ragionamentoLocale } from './compito-locale.mjs';
+import { profiloLocale, ragionamentoLocale } from './compito-locale.mjs'; import { ascoltaRipresi } from './scheda-in-ram.mjs';
 import { creaFiltroRagionamentoNelTesto } from './kernel/ragionamento-nel-testo.mjs'; // lista 0.2.9, «ragionamento spento»: lo stesso filtro del kernel sul flusso locale
 // P0 · punto 7 (16/09): il failsafe di inattività e il dispatcher stanno in una porta sola.
 import {
@@ -1110,9 +1110,9 @@ function creaFetchInstradata(fetchDiRete = fetch, { risolvi = risolviDestinazion
       destinazione = risolvi(corpo.model, dipendenzeDelGiro); // dopo un avvio riuscito questo non deve più lanciare: se lancia ancora, è un errore vero da mostrare, non da inghiottire
     }
     /* 01/11/2026, «Memoria delle conversazioni»: prima di una richiesta al motore di questo PC, la scheda della conversazione torna dal disco
-       se un'altra l'aveva presa (`foto-conversazioni.mjs`); una richiesta senza conversazione la segna occupata. Mai un errore per il giro. */
+       se un'altra l'aveva presa (`foto-conversazioni.mjs`); una richiesta senza conversazione la segna occupata. Mai un errore per il giro. */ let ripresi = null; // who wants the counts of the answer
     if (destinazione?.locale === true && !destinazione.ospite && typeof dipendenze.primaDellaRichiestaLocale === 'function') {
-      try { await dipendenze.primaDellaRichiestaLocale(sessioneDelGiro ?? null, { modello: destinazione.modelloRemoto ?? null, signal: opzioni?.signal }); }
+      try { ripresi = (await dipendenze.primaDellaRichiestaLocale(sessioneDelGiro ?? null, { modello: destinazione.modelloRemoto ?? null, signal: opzioni?.signal, corpo }))?.ripresi ?? null; }
       catch { /* una foto che non torna vuol dire solo rileggere la conversazione */ }
     }
     /*
@@ -1364,7 +1364,7 @@ function creaFetchInstradata(fetchDiRete = fetch, { risolvi = risolviDestinazion
           errore.code = 'LOCAL_RUNTIME_NOT_READY';
           throw errore;
         }
-        return sorveglia(await dipendenze.chiamaLocale(destinazione.percorso, { ...opzioni, ...conDispatcher, headers: { 'Content-Type': 'application/json' }, body: corpo }));
+        return sorveglia(ascoltaRipresi(await dipendenze.chiamaLocale(destinazione.percorso, { ...opzioni, ...conDispatcher, headers: { 'Content-Type': 'application/json' }, body: corpo }), ripresi));
       }
       return spedisciAltrove(corpo);
     };
@@ -2466,18 +2466,18 @@ export function creaFetchMultiProvider(fetchDiRete = fetch, {
         } catch (error) {
           if (opzioni.segnaleStop?.aborted || error?.fermatoSuRichiesta || error?.name === 'AbortError') {
             /*
-             * ⛔ 14/09, giro vero della coda (banco 5475): 7 invii, 6 fermati, e la sessione diceva «1 giro». Una chiamata già
-             *   PARTITA verso il fornitore e poi fermata non lasciava nessuna traccia, perché qui si rilanciava prima del deposito:
-             *   i token di uno stream interrotto non arrivano (li porta l'ultimo pezzo), ma la chiamata c'è stata. Si deposita con
-             *   `usage: null` e `esito: 'fermato'` — nessun numero inventato. Stessa forma di Codex, dove `TurnAbortedEvent` porta
-             *   motivo e orari e i token restano `Option` (codex-rs/protocol/src/protocol.rs:4154 e :2318, clone 728cb12).
-             * ⛔ Solo se la richiesta è partita (`contesto.scelta`): uno stop prima della rete non è un giro. E un deposito che
-             *   fallisce non deve coprire lo stop.
+             * ⛔ 14/09, banco 5475: 7 invii, 6 fermati, e la sessione diceva «1 giro». I token di uno stream interrotto non arrivano,
+             *   ma la chiamata c'è stata: si deposita con `usage: null` e `esito: 'fermato'`, nessun numero inventato (come Codex,
+             *   `TurnAbortedEvent`, codex-rs/protocol/src/protocol.rs:4154 e :2318, clone 728cb12). Solo se la richiesta è partita.
              */
             if (contesto.scelta && (typeof onConsumoFornitore === 'function' || typeof onConsumoDiServizio === 'function')) {
               try { await deposita(contesto, { tipo: 'consumo-fornitore', ...destinazione, ...tettoInviatoNelConsumo(contesto), usage: null, costoDichiarato: null, esito: 'fermato' }); } catch { /* lo stop resta lo stop */ }
             }
             throw error;
+          }
+          if (error?.correzioneDelGiro === true) { // 316 N1b: tagliata per una correzione, non un guasto; la chiamata si conta come un flusso caduto
+            const usage = consumoPubblico(error.usage);
+            try { await deposita(contesto, { tipo: 'consumo-fornitore', ...destinazione, ...tettoInviatoNelConsumo(contesto), usage, costoDichiarato: usage?.cost ?? null, esito: 'interrotto' }); } catch { /* il taglio resta il taglio */ } throw error;
           }
           /*
            * ⛔⛔⛔ CLI-REQ-03 (17/09/2026) — LA CHIAVE CHE MANCA NON È UN RIFIUTO DEL FORNITORE.

@@ -78,33 +78,44 @@ jobs:
       # ⛔ `ci` e non `install`: rispetta il lockfile alla lettera. Un `install`
       # può risolvere una versione diversa da quella provata, e il primo posto
       # in cui te ne accorgi è un test che fallisce per ragioni che non c'entrano.
-      - run: npm ci
+      #
+      # 22/12/2026, 0.2.10: una corsa mostra TUTTI i rossi. In questo file ogni passo dopo l'installazione parte se la corsa non è
+      # annullata e se sono verdi i passi che usa davvero (gli `id` nella sua condizione): un rosso non nasconde più i passi dopo.
+      # Il lavoro resta rosso con un solo passo rosso. Le dipendenze stanno in harness-ui/desktop/tests/workflow-visible-steps.test.mjs.
+      - id: dipendenze
+        run: npm ci
         working-directory: ${{ steps.dove.outputs.dir }}
 
       # ⛔ Il lanciatore tiene le sue dipendenze native ISOLATE, di proposito:
       # `node-pty` non deve mai finire nel package.json di mobile. Ma allora
       # vanno installate a parte — e finché nessuno lo diceva, chi clonava la
       # repo trovava 40 test rossi al primo colpo.
-      - name: dipendenze del lanciatore
+      - id: lanciatore
+        name: dipendenze del lanciatore
         run: npm ci
         working-directory: ${{ steps.dove.outputs.dir }}/tools/git-bash-launcher
 
-      - name: typecheck
+      - if: "!cancelled() && steps.dipendenze.outcome == 'success'"
+        name: typecheck
         run: npm run typecheck
         working-directory: ${{ steps.dove.outputs.dir }}
 
-      - name: test
+      - if: "!cancelled() && steps.dipendenze.outcome == 'success' && steps.lanciatore.outcome == 'success'"
+        name: test
         run: npx vitest run
         working-directory: ${{ steps.dove.outputs.dir }}
 
       # ⛔ Il tetto del grafo d'avvio: l'app deve aprirsi in fretta, e questo
       # gate è l'unico posto in cui una regressione di peso si vede prima che
       # qualcuno la senta sul telefono.
-      - name: build
+      - id: build
+        if: "!cancelled() && steps.dipendenze.outcome == 'success'"
+        name: build
         run: npm run build
         working-directory: ${{ steps.dove.outputs.dir }}
 
-      - name: grafo d'avvio
+      - if: "!cancelled() && steps.build.outcome == 'success'"
+        name: grafo d'avvio
         run: node scripts/verify-initial-chunk.mjs
         working-directory: ${{ steps.dove.outputs.dir }}
 
@@ -213,34 +224,43 @@ jobs:
           test -d "$ANDROID_HOME/ndk/$atteso" \
             || { echo "::error::NDK $atteso non installabile su questo runner"; exit 1; }
 
-      - run: npm ci
+      - id: dipendenze
+        run: npm ci
         working-directory: ${{ steps.dove.outputs.dir }}
 
       # ⛔ Il web serve anche qui: `cap sync` copia `dist/` dentro gli asset
       # dell'app, e senza quella cartella il build Android muore su un file
       # mancante invece che su un errore vero.
-      - name: build web
+      - id: web
+        if: "!cancelled() && steps.dipendenze.outcome == 'success'"
+        name: build web
         run: npm run build
         working-directory: ${{ steps.dove.outputs.dir }}
 
-      - name: sync android
+      - id: sync
+        if: "!cancelled() && steps.web.outcome == 'success'"
+        name: sync android
         run: npx cap sync android
         working-directory: ${{ steps.dove.outputs.dir }}
 
       # ⭐ Qui dentro c'è `externalNativeBuild`: è il passo che compila il ponte
       # JNI e llama.cpp. È lo strato dove viveva il P0, ed è la ragione per cui
       # questo lavoro esiste.
-      - name: compila tutto, C++ compreso
+      # Compilazione, test Java e lint non dipendono l'uno dall'altro: usano solo il progetto sincronizzato.
+      - if: "!cancelled() && steps.sync.outcome == 'success'"
+        name: compila tutto, C++ compreso
         run: ./gradlew :app:assembleDebug --no-daemon
         working-directory: ${{ steps.dove.outputs.dir }}/android
 
-      - name: i test Java
+      - if: "!cancelled() && steps.sync.outcome == 'success'"
+        name: i test Java
         run: ./gradlew :app:testDebugUnitTest --no-daemon
         working-directory: ${{ steps.dove.outputs.dir }}/android
 
       # ⛔ `lint` e non `lintDebug --continue`: un rilievo di Lint su una app che
       # tocca permessi, filesystem cifrato e ponte nativo non è una nota di stile.
-      - name: lint android
+      - if: "!cancelled() && steps.sync.outcome == 'success'"
+        name: lint android
         run: ./gradlew :app:lintDebug --no-daemon
         working-directory: ${{ steps.dove.outputs.dir }}/android
 
@@ -276,7 +296,8 @@ jobs:
     # 0.2.6 (PR 118, giudice v3284): 40 → 60, server 1741-2119 s sul runner.
     # 22/12/2026 (0.2.9): 60 → 90. Server 2094 s con 18067 prove nella 0.2.8, 3212 s con 22209 nella 0.2.9; più ~1,5 min prima e
     # ~8 min dopo fanno ~63 min, e fra due macchine dello stesso tipo ballano del 20%: 76 min, 90 col margine.
-    timeout-minutes: 90
+    # 29/12/2026 (0.2.10): 90 → 120, il server ha circa 340 file di prova nuovi o cambiati dalla 0.2.9.
+    timeout-minutes: 120
     defaults:
       run:
         shell: pwsh
@@ -314,7 +335,8 @@ jobs:
             harness-ui/desktop/package-lock.json
             context-engine/package-lock.json
 
-      - if: steps.dove.outputs.ci == 'si'
+      - id: dipendenze
+        if: steps.dove.outputs.ci == 'si'
         name: dipendenze dai quattro lock con addon nativi
         timeout-minutes: 10
         run: |
@@ -327,7 +349,8 @@ jobs:
           npm ci --prefix context-engine --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { throw 'npm ci context-engine fallito.' }
 
-      - if: steps.dove.outputs.ci == 'si'
+      - id: go
+        if: steps.dove.outputs.ci == 'si'
         name: Go 1.27.1 verificato per il server
         run: |
           $archive = Join-Path $env:RUNNER_TEMP 'go1.27.1.windows-amd64.zip'
@@ -344,14 +367,21 @@ jobs:
           npm --prefix harness-ui run build:chat-upload
           if ($LASTEXITCODE -ne 0) { throw 'Build helper upload fallita.' }
 
-      - if: steps.dove.outputs.ci == 'si'
+      # 21/12/2026, 0.2.10 (giudice, l'estensione di Chrome esce): `tests/chrome-browser.test.mjs` apre Chrome for Testing con la
+      # copia di Playwright del frontend, quindi il browser si installa PRIMA del passo server, come in release.yml (prima di `cancelli`).
+      - id: browser
+        if: "!cancelled() && steps.dove.outputs.ci == 'si' && steps.dipendenze.outcome == 'success'"
+        name: il browser
+        run: node harness-ui/frontend/node_modules/playwright/cli.js install chromium
+
+      - if: "!cancelled() && steps.dove.outputs.ci == 'si' && steps.go.outcome == 'success' && steps.browser.outcome == 'success'"
         name: server
         run: node --test --import=./desktop/tests/gancio-portachiavi.mjs 'tests/!(computer-use-cu-urgente-giro4-parte2).test.mjs'
         working-directory: harness-ui
 
       # 0.2.6 (PR 118, giudice v3284): il solo file coi figli veri del sensore (PowerShell + Add-Type) gira da solo, senza la contesa
       # delle altre corsie: sul runner condiviso il suo avvio superava i 15 s del prodotto. Il passo server conta tutti gli altri file.
-      - if: steps.dove.outputs.ci == 'si'
+      - if: "!cancelled() && steps.dove.outputs.ci == 'si' && steps.dipendenze.outcome == 'success'"
         name: server, il sensore vero da solo
         timeout-minutes: 10
         run: node --test --import=./desktop/tests/gancio-portachiavi.mjs --test-concurrency=1 tests/computer-use-cu-urgente-giro4-parte2.test.mjs
@@ -360,24 +390,26 @@ jobs:
       # ⛔ Il kernel ha la sua suite (538 prove) e fino al 07/9 in questo repo non la lanciava
       #    nessuno. Il suo cancello semantico legge `lib.*.d.ts` da node_modules/typescript: se un
       #    giorno quella dipendenza sparisce, qui si vedono due rossi, non un silenzio.
-      - if: steps.dove.outputs.ci == 'si'
+      - if: "!cancelled() && steps.dove.outputs.ci == 'si' && steps.dipendenze.outcome == 'success'"
         name: kernel
         run: npm run test:kernel
         working-directory: harness-ui
 
-      - if: steps.dove.outputs.ci == 'si'
+      - if: "!cancelled() && steps.dove.outputs.ci == 'si' && steps.dipendenze.outcome == 'success'"
         name: il kernel del repo e quello della fonte
         run: npm run kernel:controlla
         working-directory: harness-ui
 
-      - if: steps.dove.outputs.ci == 'si'
-        name: il browser
-        run: node harness-ui/frontend/node_modules/playwright/cli.js install chromium
+      # 22/12/2026 (riga 134): il motore del contesto ha 287 prove e qui non le lanciava nessuno. Sul PC di sviluppo durano 10 s.
+      - if: "!cancelled() && steps.dove.outputs.ci == 'si' && steps.dipendenze.outcome == 'success'"
+        name: motore del contesto
+        run: npm --prefix context-engine test
 
       # 28/09/2026: il build PRIMA delle unita', come in release.yml («costruisci il frontend e consegnalo» sta davanti ai
       # cancelli). `tests/playwright-public-dir.test.mjs` legge `dist/build-manifest.json`: con l'ordine vecchio il run
       # 36402785877 su main e' stato rosso su tre sue prove, mentre la release dello stesso albero era verde.
-      - if: steps.dove.outputs.ci == 'si'
+      - id: build
+        if: "!cancelled() && steps.dove.outputs.ci == 'si' && steps.dipendenze.outcome == 'success'"
         name: build del frontend
         run: |
           npm --prefix harness-ui/frontend run build
@@ -387,16 +419,16 @@ jobs:
           node harness-ui/scripts/controlla-public.mjs
           if ($LASTEXITCODE -ne 0) { throw 'public/ contiene file che la build non produce.' }
 
-      - if: steps.dove.outputs.ci == 'si'
+      - if: "!cancelled() && steps.dove.outputs.ci == 'si' && steps.browser.outcome == 'success' && steps.build.outcome == 'success'"
         name: unit del frontend
         run: npm run test:unit
         working-directory: harness-ui/frontend
 
-      - if: steps.dove.outputs.ci == 'si'
+      - if: "!cancelled() && steps.dove.outputs.ci == 'si' && steps.go.outcome == 'success' && steps.build.outcome == 'success'"
         name: test puri desktop
         run: npm --prefix harness-ui/desktop run test:puri
 
-      - if: steps.dove.outputs.ci == 'si'
+      - if: "!cancelled() && steps.dove.outputs.ci == 'si' && steps.build.outcome == 'success'"
         name: guscio Electron reale
         run: npm --prefix harness-ui/desktop run test:guscio
 
@@ -455,20 +487,25 @@ jobs:
           cache: npm
           cache-dependency-path: ${{ steps.dove.outputs.dir }}/package-lock.json
 
-      - run: npm ci
+      - id: dipendenze
+        run: npm ci
         working-directory: ${{ steps.dove.outputs.dir }}
 
       # ⛔ Solo il browser che serve. Scaricarli tutti e tre costa minuti per
       # coprire piattaforme su cui questa app non gira.
-      - name: il browser
+      - id: browser
+        name: il browser
         run: npx playwright install --with-deps chromium
         working-directory: ${{ steps.dove.outputs.dir }}
 
-      - name: build web
+      - id: build
+        if: "!cancelled() && steps.dipendenze.outcome == 'success'"
+        name: build web
         run: npm run build
         working-directory: ${{ steps.dove.outputs.dir }}
 
-      - name: e2e
+      - if: "!cancelled() && steps.browser.outcome == 'success' && steps.build.outcome == 'success'"
+        name: e2e
         run: npx playwright test --reporter=line
         working-directory: ${{ steps.dove.outputs.dir }}
 

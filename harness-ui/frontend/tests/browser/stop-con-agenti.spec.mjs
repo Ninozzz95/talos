@@ -52,7 +52,7 @@ async function apri(page, { tema = 'light', figli = AL_LAVORO, preferenza = null
     window.__talosHarnessUiRuntime.passaASessione(id, 'workspace', 'Stop con agenti', 'prova/modello', { conclusa: false, modello: 'prova/modello' });
   }, SESSIONE);
   await page.waitForFunction(() => window.__talosHarnessUiRuntime.realSessionState.inRigiocata === false, null, { timeout: 15_000 });
-  await expect(page.locator('.send-btn.is-stop')).toBeVisible();
+  await expect(page.locator('#stopRunButton')).toBeVisible();
   // la conversazione davvero a schermo: finché c'è «Apro la cronologia…» la chat è coperta e una foto non prova niente
   await expect(page.locator('.talos-caricamento-cronologia')).toBeHidden({ timeout: 15_000 });
   await page.waitForFunction(() => !document.querySelector('#conversation')?.classList.contains('is-restoring'), null, { timeout: 5_000 });
@@ -66,7 +66,7 @@ const fotoDi = (nome) => `artifacts/stop-con-agenti/${nome}.png`;
 test.describe('Stop con sotto-agenti al lavoro', () => {
   test('STOP-AG-01 con 2 agenti al lavoro lo Stop apre il menu sopra di sé; Esc lo chiude senza fermare niente', async ({ page }) => {
     const conto = await apri(page);
-    await page.locator('.send-btn').click();
+    await page.locator('#stopRunButton').click();
     await expect(menu(page)).toBeVisible();
     await expect(menu(page)).toContainText('2 agenti stanno ancora lavorando');
     await expect(menu(page).locator('[role="menuitem"]')).toHaveCount(2);
@@ -74,7 +74,7 @@ test.describe('Stop con sotto-agenti al lavoro', () => {
     await expect(menu(page).locator('[role="menuitem"]').first()).toContainText('La chat e 2 agenti');
     await expect(menu(page).locator('.talos-context-menu__ricorda')).toContainText('Ricorda la scelta');
     // il menu sta SOPRA il compositore (non copre ciò che vi è scritto), col bordo destro su quello dello Stop, dentro la finestra
-    const [m, s, c] = await Promise.all([menu(page).boundingBox(), page.locator('.send-btn').boundingBox(), page.locator('#composerForm').boundingBox()]);
+    const [m, s, c] = await Promise.all([menu(page).boundingBox(), page.locator('#stopRunButton').boundingBox(), page.locator('#composerForm').boundingBox()]);
     expect(m.y + m.height).toBeLessThanOrEqual(c.y + 1);
     expect(Math.abs((m.x + m.width) - (s.x + s.width))).toBeLessThanOrEqual(2);
     expect(m.x).toBeGreaterThanOrEqual(0);
@@ -89,7 +89,7 @@ test.describe('Stop con sotto-agenti al lavoro', () => {
 
   test('STOP-AG-02 «Ferma tutto» manda figlie:\'tutte\'', async ({ page }) => {
     const conto = await apri(page, { tema: 'dark' });
-    await page.locator('.send-btn').click();
+    await page.locator('#stopRunButton').click();
     await expect(menu(page)).toBeVisible();
     await page.screenshot({ path: fotoDi('menu-scuro') });
     await menu(page).locator('[role="menuitem"]').first().click();
@@ -99,14 +99,14 @@ test.describe('Stop con sotto-agenti al lavoro', () => {
 
   test('STOP-AG-03 «Ricorda» + «Ferma solo la chat»: la volta dopo niente menu, e la scelta si vede nelle Impostazioni', async ({ page }) => {
     const conto = await apri(page);
-    await page.locator('.send-btn').click();
+    await page.locator('#stopRunButton').click();
     await menu(page).locator('.talos-context-menu__ricorda input').check();
     await menu(page).locator('[role="menuitem"]').nth(1).click();
     await expect.poll(() => conto.stop).toEqual([{ figlie: 'nessuna' }]);
     await expect(page.locator('.talos-toast, [role="status"]').filter({ hasText: '2 agenti continuano a lavorare' }).first()).toBeVisible();
     const salvata = await page.evaluate(() => JSON.parse(localStorage.getItem('talos.harness.desktop.settings.v1') || '{}')?.appearance?.stopWithAgents);
     expect(salvata).toBe('solo-chat');
-    await page.locator('.send-btn').click();
+    await page.locator('#stopRunButton').click();
     await expect.poll(() => conto.stop).toEqual([{ figlie: 'nessuna' }, { figlie: 'nessuna' }]);
     await expect(menu(page)).toBeHidden();
     expect(await page.locator('#stopWithAgentsSelect').inputValue()).toBe('solo-chat');
@@ -114,14 +114,14 @@ test.describe('Stop con sotto-agenti al lavoro', () => {
 
   test('STOP-AG-04 AL CONTRARIO: senza agenti al lavoro lo Stop è immediato e il corpo è quello di sempre', async ({ page }) => {
     const conto = await apri(page, { figli: FINITE });
-    await page.locator('.send-btn').click();
+    await page.locator('#stopRunButton').click();
     await expect.poll(() => conto.stop).toEqual([{}]);
     await expect(menu(page)).toBeHidden();
   });
 
   test('STOP-AG-05 la scelta ricordata «Ferma tutto» salta il menu', async ({ page }) => {
     const conto = await apri(page, { preferenza: 'tutte' });
-    await page.locator('.send-btn').click();
+    await page.locator('#stopRunButton').click();
     await expect.poll(() => conto.stop).toEqual([{ figlie: 'tutte' }]);
     await expect(menu(page)).toBeHidden();
   });

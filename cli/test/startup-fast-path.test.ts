@@ -15,11 +15,14 @@ const MAIN=fileURLToPath(new URL('../src/main.ts',import.meta.url));
 const COUNTER="data:text/javascript,import{registerHooks}from'node:module';let n=0;registerHooks({load(u,c,next){n++;return next(u,c)}});process.on('exit',()=>process.stderr.write('\\nTALOS-MODULES '+n+'\\n'))";
 
 function run(file:string,args:string[],count=false){
-  const env:Record<string,string|undefined>={...process.env,NODE_NO_WARNINGS:'1'};delete env.TALOS_CLI_DEV_LOG_DIR;
+  /* the program turns on the V8 compile cache in the person's own cache folder (runtime/compile-cache.ts): off here, so the
+     processes of this test share nothing on disk (it fell once on the public runner, run 51103808970) */
+  const env:Record<string,string|undefined>={...process.env,NODE_NO_WARNINGS:'1',NODE_DISABLE_COMPILE_CACHE:'1'};delete env.TALOS_CLI_DEV_LOG_DIR;
   const r=spawnSync(process.execPath,[...(count?['--import',COUNTER]:[]),file,...args],{env,encoding:'utf8',windowsHide:true,timeout:60_000});
   const modules=Number(/TALOS-MODULES (\d+)/.exec(r.stderr??'')?.[1]??NaN);
-  return{status:r.status,stdout:r.stdout,stderr:(r.stderr??'').replace(/\n?TALOS-MODULES \d+\n/,''),modules};
+  return{status:r.status,stdout:r.stdout,stderr:(r.stderr??'').replace(/\n?TALOS-MODULES \d+\n/,''),modules,signal:r.signal,error:r.error};
 }
+const outcome=(name:string,r:ReturnType<typeof run>)=>`${name}: status ${r.status}, signal ${r.signal}, error ${r.error?.message??'none'}, stdout ${JSON.stringify(r.stdout)}, stderr ${JSON.stringify(r.stderr)}`;
 
 test('--version answers from the entry without loading the rest of the CLI',()=>{
   const fast=run(ENTRY,['--version'],true);
@@ -46,7 +49,7 @@ test('--help and -h print the same text and exit code as before',()=>{
 test('any other invocation goes through the full program with the same answer',()=>{
   for(const args of [['--version','--json'],['--no-such-flag'],['--help','--verbose']]){
     const viaEntry=run(ENTRY,args);const direct=run(MAIN,args);
-    assert.equal(viaEntry.status,direct.status,args.join(' '));
+    assert.equal(viaEntry.status,direct.status,[args.join(' '),outcome('entry',viaEntry),outcome('direct',direct)].join('\n'));
     assert.equal(viaEntry.stdout,direct.stdout,args.join(' '));
     assert.equal(viaEntry.stderr,direct.stderr,args.join(' '));
   }

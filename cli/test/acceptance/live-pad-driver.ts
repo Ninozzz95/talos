@@ -58,9 +58,9 @@ writeFileSync(join(CONTROL_DIR,'profile.json'),JSON.stringify({home:profile.home
 log(`profile ${profile.home}`);
 
 if(WINDOW&&reuse<0){
-  for(const args of [['model','use','ollama:qwen3-coder-test','--scope','user'],['project','trust','--include-nested']]){
-    const r=await profile.talos(args);log(`talos ${args.join(' ')} -> ${r.status}`);
-  }
+  const args=['model','use','ollama:qwen3-coder-test','--scope','user'];
+  const r=await profile.talos(args);log(`talos ${args.join(' ')} -> ${r.status}`);
+  await profile.trustProject();log('project trusted');
 }
 const t=TerminalSession.launch(profile,WINDOW?[]:['remote'],{cols:120,rows:44});
 let done=0;let extra=0;

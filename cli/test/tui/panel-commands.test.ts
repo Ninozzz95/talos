@@ -76,7 +76,7 @@ const SHEETS:Record<string,()=>SheetState>={
   'cmd-export':()=>exportSheet({messages:48,file:'talos-flaky-login-2026-10-01.md'}),
   'cmd-fork':()=>forkSheet([{runId:'r2',text:'The login e2e test is flaky. Find out why and fix it.'},{runId:'r1',text:'Show me how sessions are refreshed'}],{canCut:true}),
   'cmd-history':()=>historySheet(HISTORY,{now:NOW,offsetMinutes:0}),
-  'cmd-busy':()=>busySheet('queue'),
+  'cmd-busy':()=>busySheet('step'),
   'cmd-plan':()=>planSheet(false),
   'cmd-clear':()=>clearSheet('Flaky login test'),
   'cmd-queue':()=>queueSheet(QUEUED),
@@ -95,7 +95,10 @@ for(const [size,w] of [['120x40',120],['80x24',80]] as const){
 const press=(sheet:SheetState,...names:string[])=>{let current:SheetState|null=sheet;let action=null;for(const name of names){if(!current)break;const out=sheetStep(current,panelKey(current.panel,{name}));current=out.sheet;action=out.action??action;}return{sheet:current,action};};
 
 test('each sheet\'s choice is one action, and the sheet closes',()=>{
-  assert.deepEqual(press(busySheet('queue'),'ArrowDown','Enter'),{sheet:null,action:{kind:'busy',mode:'steer',notice:'While busy, Enter steers the turn'}});
+  assert.deepEqual(press(busySheet('step'),'ArrowDown','Enter'),{sheet:null,action:{kind:'busy',mode:'end',notice:'Messages while TALOS is working: read when the work is done'}});
+  /* row 316 (T4): the sheet of the queue says when the kernel's messages are read, and marks them */
+  const kernel=[{...QUEUED[0]!,inTurn:true}] as any;const said=(atEnd:boolean)=>JSON.stringify(queueSheet(kernel,{atEnd}).panel);
+  assert.match(said(false),/TALOS reads .* as soon as the current step ends/u);assert.match(said(true),/TALOS reads .* when the work is done/u);assert.doesNotMatch(said(true),/current step/u);
   assert.deepEqual(press(planSheet(false),'Enter'),{sheet:null,action:{kind:'plan',on:true,notice:'Plan mode on · shift+tab also switches'}});
   assert.deepEqual(press(planSheet(true),'ArrowDown','Enter').action,{kind:'plan',on:false,notice:'Plan mode off'});
   assert.deepEqual(press(retrySheet('fix it'),'Enter').action,{kind:'retry',edit:false,text:'fix it'});
@@ -105,7 +108,7 @@ test('each sheet\'s choice is one action, and the sheet closes',()=>{
   const blank=press(renameSheet('A'),'Backspace','Enter');assert.equal(blank.action,null);assert.ok(blank.sheet,'an empty name keeps the sheet open');
   assert.deepEqual(press(renameSheet(''),' ','N','e','w',' ','Enter').action,{kind:'rename',name:'New',notice:'Renamed to "New"'},'the spaces around the name are not kept');
   assert.deepEqual(press(effortSheet('m',['low','medium','high'],'medium'),'ArrowRight','Enter').action,{kind:'effort',level:'high',notice:'Effort: high'});
-  assert.deepEqual(press(busySheet('steer'),'Escape'),{sheet:null,action:null});
+  assert.deepEqual(press(busySheet('end'),'Escape'),{sheet:null,action:null});
   /* stage 7.13 (mockup clear): the screen, a new conversation, or nothing */
   assert.deepEqual(press(clearSheet('Flaky login test'),'Enter'),{sheet:null,action:{kind:'clearScreen'}});
   assert.deepEqual(press(clearSheet('Flaky login test'),'ArrowDown','Enter'),{sheet:null,action:{kind:'newConversation'}});
@@ -292,10 +295,11 @@ test('stage 7.20 /notes: n adds, e edits the title, v opens the note in the edit
   assert.match(text(fitTo(panelRows(notesSheet([]).panel,80,8),80)).join('\n'),/No notes yet/u);
 });
 
-test('stage 7.14 /queue: Enter sends now, u moves up, n adds, e edits in place, d twice deletes; the sheet stays open',()=>{
+test('stage 7.14 /queue: Enter sends now, u moves up, j moves down, n adds, e edits in place, d twice deletes; the sheet stays open',()=>{
   assert.deepEqual(press(queueSheet(QUEUED),'Enter'),{sheet:null,action:{kind:'queueSend',id:'q1'}});
+  assert.deepEqual(press(queueSheet(QUEUED),'j').action,{kind:'queueMove',id:'q1',by:1});
   let out=press(queueSheet(QUEUED),'ArrowDown','u');
-  assert.deepEqual(out.action,{kind:'queueMove',id:'q2'});assert.ok(out.sheet,'u keeps the sheet');
+  assert.deepEqual(out.action,{kind:'queueMove',id:'q2',by:-1});assert.ok(out.sheet,'u keeps the sheet');
   out=press(queueSheet(QUEUED),'n','a','b','Enter');
   assert.deepEqual(out.action,{kind:'queueAdd',text:'ab'});assert.ok(out.sheet);
   assert.equal(press(queueSheet(QUEUED),'n',' ','Enter').action,null,'an empty message is not added');
@@ -318,7 +322,7 @@ test('stage 7.13: a conversation with nothing in it yet says so on «Start a new
 });
 
 test('a click on the selected row is its Enter; a click on a slider step sets it; the ✕ closes',()=>{
-  const busy=busySheet('queue');
+  const busy=busySheet('step');
   const first=sheetStep(busy,panelClick(busy.panel,'pitem:2'));assert.equal(first.action,null);
   assert.equal(sheetStep(first.sheet!,panelClick(first.sheet!.panel,'pitem:2')).action?.kind,'busy');
   const effort=effortSheet('m',['low','medium','high'],'medium');
@@ -641,4 +645,14 @@ test('FE-048: what the chat behind a page is told stands on the page with no tic
 test('FE-048: the commands that are pages are the owner\'s list, and the quick ones stay cards',()=>{
   for(const name of ['help','diff','memory','notes','tasks','library','model','provider','resume','fork','history','settings','permissions'])assert.ok(COMMAND_PAGES.has(name),name);
   for(const name of ['effort','plan','rename','clear','copy','export','undo','queue','busy','retry'])assert.equal(COMMAND_PAGES.has(name),false,name);
+});
+
+test('row 316 /queue: a late answer to a question in a paused queue is listed: Enter sends it, u, e and d leave it as it is; n still adds',()=>{
+  const list=[{id:'answer:a1',kind:'answer' as const,text:'Your answer to a question is waiting',inTurn:true},...QUEUED];
+  assert.match(text(fitTo(panelRows(queueSheet(list).panel,120,12),120)).join('\n'),/Your answer to a question is waiting/u);
+  assert.deepEqual(press(queueSheet(list),'Enter').action,{kind:'queueSend',id:'answer:a1'});
+  for(const keys of [['u'],['d','d'],['e','x']]){const out=press(queueSheet(list),...keys);assert.equal(out.action,null,keys.join(' '));assert.ok(out.sheet,`${keys.join(' ')}: the sheet stays`);}
+  assert.deepEqual(press(queueSheet(list),'e','x','Enter').action,{kind:'queueSend',id:'answer:a1'},'e opened no editor: Enter still sends the answer');
+  assert.deepEqual(press(queueSheet(list),'n','z','Enter').action,{kind:'queueAdd',text:'z'});
+  assert.deepEqual(press(queueSheet(list),'ArrowDown','Enter').action,{kind:'queueSend',id:'q1'},'the next one is the person\'s');
 });

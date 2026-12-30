@@ -4,7 +4,7 @@ import { validateContextProfile } from './profiles.mjs';
 import { clearOldToolOutputs, clearTailThrough, shortenRecentLargeOutputs, tailClearingBoundary, DEFAULT_CLEARED_POINTER } from './tool-output-clearing.mjs';
 /** Review Y2 (10/10): la quota dura del giro in sospeso, come Hermes `TAIL_MAX_CONTEXT_FRACTION = 0.20` (`context_compressor.py:949`). */
 const PENDING_ROUND_WINDOW_SHARE = 0.20;
-import { buildSummaryRequest, validateSummary, composeActiveContext, personRequestBudget, personRequestsKept } from './summary.mjs';
+import { buildSummaryRequest, validateSummary, composeActiveContext, personRequestBudget, personRequestsKept } from './summary.mjs'; import { provaIncrementale } from './riassunto-incrementale.mjs';
 import { chunkContextRecords, rankContextSources, selectContextEvidence } from './retrieval.mjs';
 
 const terminal = new Set(['committed', 'cancelled', 'failed']);
@@ -385,8 +385,8 @@ export function createContextEngine({ store, model, tokenCounter, retrieval, emb
           throw error;
         }
       };
-      const summaries = [];
-      for (let index = 0; index < segments.length; index++) {
+      const incr = await provaIncrementale({ job, snapshot, profile, records, invoke, misura: messages => measure(messages, [], profile, signal), entra: measured => budgetFor(measured, snapshot.settings).fits, signal }), summaries = incr.summary ? [incr.summary] : []; // riga 55 (S1-a)
+      for (let index = 0; !incr.summary && index < segments.length; index++) {
         const segment = segments[index];
         const fingerprint = await hash({ segment, profile, focus: snapshot.settings.focus });
         const prior = job.completedSegments.find(entry => entry.fingerprint === fingerprint);
@@ -455,7 +455,7 @@ export function createContextEngine({ store, model, tokenCounter, retrieval, emb
          cresciuto mentre lavorava (dal vivo: partito al giro 3 per il giro 1, buttato al giro 4) — chi chiede ne fa partire un
          secondo fino ad adesso (`prepareForRequest`). Si rifiuta solo un riassunto che non riduce niente. */
       if (measurement.inputTokens >= before.inputTokens) fail('CTX_NO_REDUCTION', 'La sintesi non libera spazio sufficiente. La versione precedente rimane valida.');
-      job = await save(job, { state: 'ready', progress: { ...job.progress, phase: 'ready' } });
+      job = await save(job, { state: 'ready', progress: { ...job.progress, phase: 'ready' }, completedSegments: [...job.completedSegments, incr.marca] });
       await assertCurrent(job, signal);
       const retained = {};
       const activeMessages = compiled(latest, prefix, { summary, coveredThrough: job.coveredThrough, targetModel: sessionModel, retained });

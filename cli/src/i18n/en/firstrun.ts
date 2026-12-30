@@ -13,7 +13,7 @@ export const firstrun={
   'firstrun.trust.plain':"TALOS will load this folder’s instructions, hooks and connected tools.",
   'firstrun.trust.reason.untrusted':"TALOS will load this folder’s instructions, hooks and connected tools.",
   'firstrun.trust.reason.fingerprint':'A file in the previously trusted project snapshot changed on disk.',
-  'firstrun.trust.reason.scripts':'TALOS now also checks the scripts your hooks and MCP servers run. The settings you trusted did not change, but those scripts were never reviewed: check them once and trust the project again.',
+  'firstrun.trust.reason.scripts':'TALOS now also checks the scripts your hooks and MCP servers run and the package settings (such as .npmrc) that your MCP servers read. The settings you trusted did not change, but those files were never reviewed: check them once and trust the project again.',
   'firstrun.trust.reason.set':'The set of files in the previously trusted project snapshot changed on disk.',
   'firstrun.trust.reason.identity':'A project resource no longer matches the identity of this folder.',
   'firstrun.trust.reason.nested':'A nested repository boundary changed around project resources. Review the boundary explicitly before trusting it.',

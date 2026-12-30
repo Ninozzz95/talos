@@ -46,9 +46,9 @@
  *   **Progetti** resta di sola lettura: per quello le rotte non ci sono davvero.
  */
 import { t as traduci, tn, linguaCorrenteDiT, EVENTO_LINGUA } from './lingua.js';
-/* Date e numeri nella lingua dell'interfaccia (italiano → it-IT, inglese → en-US), letta a ogni uso. */
-const localeUI = () => (linguaCorrenteDiT() === 'en' ? 'en-US' : 'it-IT');
+const localeUI = () => (linguaCorrenteDiT() === 'en' ? 'en-US' : 'it-IT'); // date e numeri nella lingua dell'interfaccia (it → it-IT, en → en-US), letta a ogni uso
 import { titoloNota, quandoNota, sommarioNote } from './note.js';
+import { bozzaDelloSchermo } from './bozza-della-nota.js'; // riga 63 (a)
 import { genereMemoria, testiMemoria } from './memoria.js';
 import { statoAttivita, prioritaAttivita, testiAttivita } from './attivita.js';
 import { provenienzaVoceLibreria, tipoVoceLibreria, origineVoceLibreria, testiVoceLibreria, azioniLibreria, indirizzoFileLibreria, creaLibraryRow } from './libreria.js';
@@ -242,8 +242,8 @@ function scrittura(schermo, { schema, lista, opzioni, ridisegna }) {
   const servizio = opzioni.servizio || servizioVoci({ schema, sessionId: opzioni.sessionId, rete: opzioni.rete });
   const ricarica = () => (opzioni.onCambiata || opzioni.onAggiorna)?.();
   const titoloDi = (v) => String(v?.titolo ?? '').trim() || schema.senzaTitolo;
-  /* I messaggi con il participio sono per genere (`messaggiVoce`): in italiano concorda, in inglese no. */
-  const parole = messaggiVoce(schema);
+  const parole = messaggiVoce(schema); // i messaggi col participio sono per genere: in italiano concorda, in inglese no
+  const bozzaSalvata = bozzaDelloSchermo(m, schema.chiave, opzioni.storage, doc); // riga 63 (a): la bozza della nota nuova sopravvive alla ricarica
   const nomeSezione = () => (schema.chiave === 'note' ? traduci('sezioni.notes.name') : schema.chiave === 'attivita' ? traduci('sezioni.tasks.name') : traduci('sezioni.memory.name'));
 
   /* ---- la voce INTERA: l'elenco non porta formato, origine e data di nascita (backend §6) ---- */
@@ -268,13 +268,13 @@ function scrittura(schermo, { schema, lista, opzioni, ridisegna }) {
 
   function apriModulo(modo, voce = null) {
     const valori = modo === 'crea'
-      ? (m.bozza || valoriIniziali(schema))
+      ? (m.bozza || (bozzaSalvata?.leggi() ? { ...valoriIniziali(schema), ...bozzaSalvata.leggi() } : valoriIniziali(schema)))
       : valoriIniziali(schema, voceIntera(voce));
     m.modulo = { modo, id: modo === 'crea' ? BOZZA : String(voce?.id ?? ''), originale: modo === 'crea' ? null : voceIntera(voce), valori, errori: {}, inCorso: false, erroreRete: null, appesa: false };
     ridisegna();
   }
   function chiudiModulo({ tieniBozza = false } = {}) {
-    if (m.modulo?.modo === 'crea') m.bozza = tieniBozza ? m.modulo.valori : null;
+    if (m.modulo?.modo === 'crea') { m.bozza = tieniBozza ? m.modulo.valori : null; if (!tieniBozza) bozzaSalvata?.cancella(); } // salvata o scartata con «Annulla»: via anche la bozza salvata
     m.modulo = null;
   }
 
@@ -393,7 +393,7 @@ function scrittura(schermo, { schema, lista, opzioni, ridisegna }) {
     const mod = m.modulo;
     const titolo = nodo(doc2, 'h2', '', mod.modo === 'crea' ? schema.titoloNuova : schema.titoloModifica);
     const onCambia = contaParoleNelModulo
-      ? () => { const riga = schermo.querySelector('.td-detail-footer > .td-save-status'); if (riga) riga.textContent = notaPiede(); }
+      ? () => { const riga = schermo.querySelector('.td-detail-footer > .td-save-status'); if (riga) riga.textContent = notaPiede(); if (mod.modo === 'crea') bozzaSalvata?.cambia(mod.valori); }
       : undefined;
     return [titolo, ...costruisciModulo(doc2, { schema, stato: mod, onSalva: salva, onCambia })];
   }

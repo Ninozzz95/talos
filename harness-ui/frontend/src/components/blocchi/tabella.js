@@ -9,7 +9,7 @@
  *   ricreano, così il fuoco resta su quello premuto.
  */
 import { t, tn } from '../lingua.js';
-import { el, eNumerica, linguaDeiNumeri, lista, testoDelValore } from './comune.js';
+import { el, eNumerica, importoDaCercare, linguaDeiNumeri, lista, testoDelValore } from './comune.js';
 
 /** Lo stato condiviso fra le viste di una tabella. */
 export function statoTabella() {
@@ -31,7 +31,9 @@ export function righeVisibili(blocco, stato) {
   const colonne = lista(blocco.colonne);
   const righe = lista(blocco.righe);
   const filtro = minuscolo(stato?.filtro || '').trim();
-  let fuori = filtro ? righe.filter((r) => lista(r).some((c, i) => c !== null && minuscolo(testoDelValore(c, colonne[i]?.tipo)).includes(filtro))) : righe.slice();
+  /* un importo si trova com'è scritto, senza valuta o senza i separatori delle migliaia */
+  const testi = (c, { tipo, valuta } = {}) => [testoDelValore(c, tipo, valuta), testoDelValore(c, tipo, null), tipo === 'soldi' && Number.isFinite(c) ? importoDaCercare(c) : ''];
+  let fuori = filtro ? righe.filter((r) => lista(r).some((c, i) => c !== null && testi(c, colonne[i]).some((s) => minuscolo(s).includes(filtro)))) : righe.slice();
   const ordine = stato?.ordine;
   if (ordine && ordine.colonna >= 0 && ordine.colonna < colonne.length) {
     const i = ordine.colonna;
@@ -111,7 +113,7 @@ export function disegnaTabella(blocco, { document: doc, stato = statoTabella(), 
     const visibili = righeVisibili(blocco, stato);
     const righe = visibili.map((r) => {
       const tr = el(doc, 'tr');
-      colonne.forEach((c, i) => { tr.append(el(doc, 'td', eNumerica(c.tipo) ? 'num gu-num' : '', testoDelValore(lista(r)[i], c.tipo))); });
+      colonne.forEach((c, i) => { tr.append(el(doc, 'td', eNumerica(c.tipo) ? 'num gu-num' : '', testoDelValore(lista(r)[i], c.tipo, c.valuta))); });
       return tr;
     });
     if (righe.length === 0 && colonne.length > 0) {

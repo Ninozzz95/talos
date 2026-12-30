@@ -19,7 +19,7 @@ export type Stage={fake:FakeProvider;profile:Profile;sessions:TerminalSession[];
 /* R4 (lane A): `model` picks the model `talos model use` sets (a key-requiring one for the no-key frames); `extraEnv` adds
    variables to TALOS's environment (the refusing sink of sink.ts, gate E14). */
 /* R4 Q-R4-1: every new folder is asked whether to trust it, so a scenario that is not about trust starts in a folder
-   trusted with `talos project trust` (`trusted:false` for the first-run and trust scenarios). */
+   already trusted (`Profile.trustProject`; `trusted:false` for the first-run and trust scenarios). */
 export function stage({name,files={},useModel=true,model=FAKE_MODEL_ID,extraEnv={},trusted=true}:{name:string;files?:Record<string,string>;useModel?:boolean;model?:string;extraEnv?:Record<string,string>;trusted?:boolean}):Stage{
   const box:Partial<Stage>&{sessions:TerminalSession[]}={sessions:[]};
   before(async()=>{
@@ -27,7 +27,7 @@ export function stage({name,files={},useModel=true,model=FAKE_MODEL_ID,extraEnv=
     box.fake=await startFakeProvider();
     box.profile=createProfile({name,files,providerUrl:box.fake.url,extraEnv});
     if(useModel){const r=await box.profile.talos(['model','use',model,'--scope','user']);if(r.status!==0)throw new Error(`model use failed (${r.status}): ${r.stdout}${r.stderr}`);}
-    if(trusted){const r=await box.profile.talos(['project','trust','--include-nested']);if(r.status!==0)throw new Error(`project trust failed (${r.status}): ${r.stdout}${r.stderr}`);}
+    if(trusted)await box.profile.trustProject();
     box.launch=(args=[],size={})=>{
       const open=box.sessions.find(s=>!s.exit);if(open)throw new Error('one TALOS at a time: close the previous session first');
       const session=TerminalSession.launch(box.profile!,args,size);box.sessions.push(session);return session;

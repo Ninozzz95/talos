@@ -22,6 +22,8 @@
 import { valutaAzione, intenzioniDallaFrase, tettoDallaFrase, eUnaCassa, totaleFinale, luogoCoperto, dominioCanonico, improntaDeiDialoghi, eScorciatoiaDInvio, nomeConfrontabile } from './protezioni.mjs';
 import { dettagliCassa, NOME_PORTAFOGLIO, provaRicevuta } from './riscontro-compito.mjs';
 import { rilevaSospetto } from './rilevatore.mjs';
+import { DURATA_VOLO_MS } from './volo-del-cursore.mjs';
+import { gestoUnico, fattoInLocale, letturaPrima } from './fatto-in-locale.mjs';
 import {
   STATO_GUARDIA_VUOTO, cambiaQualcosa, elencoAppGuardia, elencoGuardia, elencoPassaggio, hostDi, passoGuardia, siDellaPersona, sitoDelicato,
 } from './guardia.mjs';
@@ -328,7 +330,7 @@ const NON_PARTITA = Symbol('non-partita');
 const FETTA_DEL_VOLO_MS = 50;
 const FALLIMENTI = new Set(['rifiutata', 'probabilmente-a-vuoto']);
 // chi ha il mouse (Desktop 05/11/2026 18:34): 'preso' = TALOS, 'sottofondo' = la persona (l'aiutante agisce senza il puntatore vero)
-const MODI = new Set(['preso', 'sottofondo']);
+const MODI = new Set(['preso', 'sottofondo']); const CANALI = new Set(['uia', 'punto']); // canale di un premi o scegli: pattern UIA o punto vero
 /* 04/11/2026 (revisione del passo 5, difetto 10c): `permesso-ridotto` = la persona ha abbassato il livello a metà compito; ferma come lo Stop */
 const ANNULLAMENTI = new Set(['mano-della-persona', 'pulsante-ferma', 'scorciatoia', 'rifiutata-dalla-persona']);
 const FERMI_DELLA_PERSONA = new Set([...ANNULLAMENTI, 'permesso-ridotto', 'freno-perso']);
@@ -590,16 +592,12 @@ const puntiDellAzione = (azione, bersaglio, s) => {
 };
 
 /**
- * Quanto vola il cursore prima del clic (Desktop 05/11/2026, decisione 252), in ms: 250 + 12·√distanza in pixel, fra 250 e 850.
- * Senza un punto di partenza valido (prima azione, punto rotto) vale 850: il cursore entra da fuori. Col moto ridotto vale 0.
- * Pura: stessi argomenti, stesso risultato; il clic parte a t0 + questa durata.
+ * Quanto vola il cursore prima del clic, in ms. Owner 19/12: volo corto, `DURATA_VOLO_MS` (150) con o senza un punto di partenza noto,
+ * a ogni distanza (prima: da 250 a 850, decisione 252 del 05/11). Col moto ridotto vale 0. La durata sta in UN punto, `volo-del-cursore.mjs`,
+ * letto anche dal segno. Pura: stessi argomenti, stesso risultato; il clic parte a t0 + questa durata.
  */
-export function durataDelVolo(da, a, { ridotto = false } = {}) {
-  if (ridotto === true) return 0;
-  const p = puntoDi(a); const q = puntoDi(da);
-  if (!p || !q) return 850;
-  const distanza = Math.hypot(p.x - q.x, p.y - q.y);
-  return Math.min(850, Math.round(250 + 12 * Math.sqrt(distanza))); // √ ≥ 0: il pavimento 250 viene dalla formula
+export function durataDelVolo(_da, _a, { ridotto = false } = {}) {
+  return ridotto === true ? 0 : DURATA_VOLO_MS;
 }
 // i campi dell'esito chiesti dal Frontend (03/11): null = non si sa, e lo schermo usa la frase di ripiego
 const ASSENZE = new Set(['binario', 'non-windows', 'senza-schermo', 'spento']);
@@ -739,8 +737,7 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
   let citazione, ordinale, destinatario, cartellaNominata, metodoNominato;
   function leggiRichiesta(testoDellaPersona) {
     contesto.richiesta = intenzioniDallaFrase(testoDellaPersona);
-    contesto.testoDellaPersona = String(testoDellaPersona ?? '');
-    citazione = String(testoDellaPersona ?? '').slice(0, 80);
+    contesto.testoDellaPersona = String(testoDellaPersona ?? ''); citazione = contesto.testoDellaPersona.slice(0, 80); contesto.gesto = gestoUnico(contesto.testoDellaPersona);
     ordinale = leggiOrdinale(testoDellaPersona);
     destinatario = nomeNellaFrase(testoDellaPersona, 'destinatario');
     cartellaNominata = nomeNellaFrase(testoDellaPersona, 'cartella');
@@ -958,7 +955,7 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
       decisioni: fine.decisioni, spese: fine.spese, dispositivo: fine.dispositivo, assenza: fine.assenza, attesaMs: fine.attesaMs, modo,
       // perché si è fermato davanti a pagare/inviare/cancellare: 'sospetto' | 'non-chiesto' | 'politica'; 'ForegroundRestricted' col primo piano negato
       causa: fine.causa,
-      nonRiprovare: fine.nonRiprovare === true, app: fine.app ?? null, // giudice v3175: la bolla dice quale app Windows tiene dietro
+      nonRiprovare: fine.nonRiprovare === true, app: fine.app ?? null, ...(fine.fattoInLocale === true && { fattoInLocale: true }), // CU-V1e: solo quando c'è, l'esito di sempre resta identico // giudice v3175: la bolla dice quale app Windows tiene dietro
       // campi di Performance (contratto §8): null = non misurato, mai assenti
       richieste: misure.richieste, catture: misure.catture, azioni: misure.azioni, azioniFallite: misure.azioniFallite,
       azioniRitentate: misure.azioniRitentate, msModello: misure.msModello, msAiutante: misure.msAiutante, msAttesa: misure.msAttesa,
@@ -1087,7 +1084,7 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
   const annota = (azione, bersaglio, esito, motivo, extra = {}, suggerimento = null) => {
     storia.push(`passo ${passi}: ${tipoDi(azione)}${bersaglio?.nome ? ` «${String(bersaglio.nome).slice(0, 40)}»` : ''} → ${esito}${motivo ? ` (${motivo})` : ''}${suggerimento ? `. ${suggerimento}` : ''}`);
     emetti(EVENTI.passo, { n, fase: 'esito', tipo: tipoDi(azione), esito, motivo: motivo ?? null, modo: MODI.has(extra.modo) ? extra.modo : modo,
-      processo: extra.processo ?? null, ...(extra.dispatch ? { dispatch: extra.dispatch } : {}) });
+      processo: extra.processo ?? null, ...(extra.dispatch ? { dispatch: extra.dispatch } : {}), ...(CANALI.has(extra.canale) ? { canale: extra.canale } : {}) });
   };
   const segnaResto = (azioni, da, esito) => {
     const resto = azioni.slice(da);
@@ -1404,9 +1401,9 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
         }
       }
       const permessiAggiunti = new Set();
-      let fineNelLotto = null;
-      let fattaNelLotto = false; // un'azione di questo lotto è già partita (giro 3, N1)
-      let ultimaNellaGuardia = false; // l'azione appena fatta cambiava qualcosa nella guardia (anche in un riquadro, D3): il lotto si chiude lì
+      let fineNelLotto = null; let ultima = null; // ultima: l'ultima azione riuscita del lotto (il fatto in locale, CU-V1b); prima: lo stato letto prima del clic (CU-V1e)
+      const primaDelGesto = await letturaPrima({ gesto: contesto.gesto, azioni, porte, conTetto: (fn) => conTetto(fn, lim.msPerPasso, lim.msAnnullamento), vivo: () => !fermoDallaPersona() && !obsoleto() });
+      let fattaNelLotto = false; let ultimaNellaGuardia = false; // fatta: un'azione del lotto è già partita (giro 3, N1); guardia: l'azione appena fatta cambiava qualcosa nella guardia (anche in un riquadro, D3): il lotto si chiude lì
       for (let i = 0; i < Math.min(azioni.length, perLotto); i += 1) {
         if (obsoleto() || ultimaNellaGuardia) { segnaResto(azioni, i, 'non-eseguita'); break; }
         const azione = azioni[i];
@@ -2267,7 +2264,7 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
           if (!progressiVisti.has(fatto1) && (perElemento.get(base1) ?? 0) < 3) { progressiVisti.add(fatto1); progressi += 1; perElemento.set(base1, (perElemento.get(base1) ?? 0) + 1); }
           dopoRiuscita = true; refRiuscito = bersaglio.ref;
         }
-        if (e.ritentata === true) misure.azioniRitentate += 1;
+        if (e.ritentata === true) misure.azioniRitentate += 1; ultima = { azione, bersaglio, e };
         // (b) un clic al buio da solo non prova niente: i fallimenti di fila si azzerano solo se la lettura dopo trova lo schermo cambiato
         // (in `guarda`); ogni altra azione riuscita li azzera subito, come prima
         if (alBuio) buio = improntaDi(s); else { fallimenti = 0; buio = null; }
@@ -2282,6 +2279,7 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
         if (sotto && e.cambiato) consumaSi(sotto); // l'azione sotto il sì ha cambiato la finestra: l'operazione è chiusa (T2)
         if (e.cambiato) { segnaResto(azioni, i + 1, 'non-eseguita'); break; } // finestra, indirizzo o fuoco cambiati: si rilegge
       }
+      if (!fineNelLotto && !obsoleto() && await fattoInLocale({ gesto: contesto.gesto, azioni, ultima, sicuro: !incerto && !ultimoPagamento && !invio && !registro?.pendente?.(), prima: primaDelGesto, traccia: () => emetti(EVENTI.passo, { n, fase: 'locale', tipo: 'fatto' }), porte, conTetto: (fn) => conTetto(fn, lim.msPerPasso, lim.msAnnullamento), attesa, vivo: () => !fermoDallaPersona() && !obsoleto() })) return chiudi('riuscito', 'completato', { verificato: true, fattoInLocale: true });
       if (fineNelLotto && !obsoleto()) return await concludi(fineNelLotto);
     }
   }

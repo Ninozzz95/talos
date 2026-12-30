@@ -113,8 +113,13 @@ test.beforeEach(async ({ page }) => {
    Scrivono un'impostazione del SERVER (`POST /api/v1/context-settings`, campo `finestreDiLavoro`), non `values[field.chiave]`: fuori dal
    contratto, come `motoreContesto`. Si montano dopo la lettura dal server: `aspettaFuoriContratto` le aspetta con le altre. La CLI scrive
    lo stesso dato (`cli/src/runtime/talos-composition.ts:594`); il telefono non ha la riga (`mobile/src` non nomina `context-settings`). */
+/* 24/12/2026 (riga 316): «Messaggi mentre TALOS lavora» (`messageDuringRunSelect`) in Impostazioni → Chat, dopo «Stop con agenti al lavoro».
+   Scrive un'impostazione del SERVER (`/api/v1/message-during-run-settings`), non `values[field.chiave]`: fuori dal contratto, come
+   `followUpsToggle`. Con un server senza la rotta la riga non si monta: questa prova vuole il nucleo della riga 316. */
 const FUORI_CONTRATTO = ['workspaceRestore', 'motoreContesto', 'linkDove', 'modelloDelRiassunto', 'riservaDelRiassunto', 'liveBlocksToggle', 'computerUseToggle',
-  'publicCatalogToggle', 'memoriaModello', 'modelloDellAssistente', 'codeModeToggle', 'followUpsToggle', 'finestraLavoroModello', 'finestraLavoroScelta'];
+  'publicCatalogToggle', 'memoriaModello', 'modelloDellAssistente', 'codeModeToggle', 'followUpsToggle', 'finestraLavoroModello', 'finestraLavoroScelta', 'messageDuringRunSelect',
+  'computerUseDrawings', // owner 28/12/2026: «Disegni sullo schermo», stessa rotta del server di `computerUseToggle`; solo sul PC
+  'cyberFeaturesToggle', 'cachePrewarmToggle']; // interruttori del server, usciti con la 0.2.9 (28f5d7e7c, ce61b6cb7)
 async function aspettaFuoriContratto(page) {
   await page.waitForFunction((ids) => ids.every((id) => document.querySelector(`#schermoImpostazioni [data-setting-row="${id}"]`)), FUORI_CONTRATTO, { timeout: 8000 }).catch(() => {});
 }

@@ -211,6 +211,7 @@ export default {
   'contesto.cacheMotivoAttrezziCaricati': 'new tools were loaded',
   'contesto.cacheMotivoSistema': 'the instructions changed',
   'contesto.cacheMotivoCompattazione': 'the conversation was compacted or rewritten',
+  'contesto.cacheMotivoStoriaRiscritta': 'earlier tool outputs or turns were trimmed, with no summary',
   'contesto.cacheMotivoPausa': 'it expired after a pause',
   'contesto.cacheMotivoSconosciuto': 'the provider did not say why',
   'contesto.cacheMotivoFornitore': 'the request went to a different provider',

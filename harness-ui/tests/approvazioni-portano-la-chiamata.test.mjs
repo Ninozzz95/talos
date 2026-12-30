@@ -77,35 +77,31 @@ async function corpiDelKernelVero(sorgente, sostituti = {}) {
   });
 }
 
-/* 49407137f: inside its gate the card of a local read passes the received action with one more field. The id travels in the spread;
-   only this exact form is a passage, and only inside a gate. */
-const PASSAGGIO_CON_LETTURA = 'consultaOspite ? { ...azioneDaChiedere, letturaLocale: letturaVerificata } : azioneDaChiedere';
-/* 1ba1ea45a: `workflow_run` builds its action in a `const azione = { … }` and hands it over in the very next statement. It counts only when
-   nothing stands between the two and `toolCallId` is a property of that object itself, not of something nested in it. */
-function azioneAppenaCostruitaConLId(sorgente, indice) {
-  const inizio = sorgente.lastIndexOf('const azione = {', indice);
-  if (inizio === -1) return false;
-  let i = sorgente.indexOf('{', inizio);
-  let livello = 0;
-  let suoi = '';
-  for (; i < indice; i += 1) {
-    const ch = sorgente[i];
-    if (ch === '}' || ch === ')' || ch === ']') livello -= 1;
-    if (livello === 1) suoi += ch;
-    if (ch === '{' || ch === '(' || ch === '[') livello += 1;
-    if (livello === 0) break;
+/* 20/12/2026: due forme che portano l'id e che la prova non leggeva. (1) Dentro un cancello, l'azione ricevuta con un campo in più e senza
+   riscrivere l'id: `condizione ? { ...azioneDaChiedere, campo: valore } : azioneDaChiedere` (la carta dell'ospite in verificaPermessoScrittura). */
+const PASSAGGIO_CON_UN_CAMPO = /^\w+\s*\?\s*\{ \.\.\.(azione|azioneDaChiedere)(?:, (?!toolCallId\b)\w+: \w+)+ \}\s*:\s*\1$/u;
+/* (2) Fuori dai cancelli, `azione` costruita nell'istruzione SUBITO PRIMA della chiamata con `toolCallId` fra le sue chiavi (workflow_run). */
+function costruitaSubitoPrima(sorgente, indice, nome) {
+  const apre = sorgente.lastIndexOf(`const ${nome} = {`, indice);
+  if (apre === -1) return false;
+  const inizio = sorgente.indexOf('{', apre);
+  let i = inizio;
+  let chiavi = ''; // solo il primo livello dell'oggetto: un `toolCallId` dentro un oggetto annidato non vale
+  for (let livello = 0; i < indice; i += 1) {
+    if ('{(['.includes(sorgente[i])) livello += 1;
+    else if ('})]'.includes(sorgente[i]) && --livello === 0) break;
+    else if (livello === 1) chiavi += sorgente[i];
   }
-  if (livello !== 0 || !/^;?\s*(?:const \w+ = )?(?:await )?$/u.test(sorgente.slice(i + 1, indice))) return false;
-  return /(?:^|,)\s*toolCallId\s*(?:[,:]|$)/u.test(suoi);
+  return /,\s*toolCallId\s*(?:[,:]|$)/u.test(`,${chiavi}`) && /^\}\s*;?\s*(?:const \w+ = )?(?:await )?$/u.test(sorgente.slice(i, indice));
 }
 
 export function cancelliSenzaChiamata(sorgente, corpi = corpiDeiCancelli(sorgente)) {
   const dentroUnCancello = (indice) => corpi.some(([da, a]) => indice > da && indice < a);
-  const passaggio = (argomento) => PASSAGGI_DENTRO_I_CANCELLI.has(argomento) || argomento.replace(/\s+/gu, ' ') === PASSAGGIO_CON_LETTURA;
-  return primiArgomentiDeiCancelli(sorgente).filter(({ argomento, indice }) => (argomento.startsWith('{')
-    ? !/\btoolCallId\b/u.test(argomento)
-    : !((passaggio(argomento) && dentroUnCancello(indice))
-      || (argomento === 'azione' && azioneAppenaCostruitaConLId(sorgente, indice)))));
+  return primiArgomentiDeiCancelli(sorgente).filter(({ argomento, indice }) => {
+    if (argomento.startsWith('{')) return !/\btoolCallId\b/u.test(argomento);
+    if (dentroUnCancello(indice)) return !(PASSAGGI_DENTRO_I_CANCELLI.has(argomento) || PASSAGGIO_CON_UN_CAMPO.test(argomento));
+    return !(argomento === 'azione' && costruitaSubitoPrima(sorgente, indice, argomento));
+  });
 }
 
 const SORGENTE = readFileSync(new URL('../src/kernel/talosHarness.mjs', import.meta.url), 'utf8');
@@ -145,6 +141,22 @@ test('APPROVAZIONI-CHIAMATA-02 — AL CONTRARIO: un cancello scritto senza l\'id
   assert.deepEqual(cancelliSenzaChiamata(finto).map(({ riga }) => riga), [1, 5, 10, 13, 19]);
 });
 
+test('APPROVAZIONI-CHIAMATA-04 — AL CONTRARIO: le due forme del 20/12 valgono solo come sono scritte', () => {
+  const rosse = (righe) => cancelliSenzaChiamata(righe.join('\n')).map(({ riga }) => riga);
+  const dentro = (argomento) => rosse(['export async function verificaAvvioAgente(azione, { chiediApprovazioneFn } = {}) {', `  return chiediApprovazioneFn(${argomento})`, '}']);
+  assert.deepEqual(dentro('ospite\n  ? { ...azioneDaChiedere, letturaLocale: lettura }\n  : azioneDaChiedere'), []);
+  for (const no of ['ospite ? { ...azioneDaChiedere, toolCallId: altro } : azioneDaChiedere', 'ospite ? { ...altro, lettura: x } : azioneDaChiedere',
+    'ospite ? { ...azioneDaChiedere, lettura: x } : altro', 'ospite ? { lettura: x } : azioneDaChiedere']) assert.deepEqual(dentro(no), [2], no);
+  assert.deepEqual(rosse(['function aiuto(ospite, azione) {', '  return chiediApprovazioneFn(ospite ? { ...azione, lettura: x } : azione)', '}']), [2], 'fuori da un cancello non vale');
+  const chiama = '  const v = await verificaAzioneAutomazione(azione, { chiediApprovazioneFn })';
+  assert.deepEqual(rosse(["  const azione = { ...(a ? b : {}), tipo: 'workflow_run', toolCallId,", '    nome: n }', chiama]), []);
+  assert.deepEqual(rosse(['  const azione = { tipo: x, toolCallId: c.id }', chiama]), []);
+  assert.deepEqual(rosse(["  const azione = { tipo: 'workflow_run' }", chiama]), [2], 'senza id');
+  assert.deepEqual(rosse(['  const azione = { tipo: x, dati: { y, toolCallId } }', chiama]), [2], 'id solo in un oggetto annidato');
+  assert.deepEqual(rosse(['  const azione = { tipo: x, toolCallId }', '  delete azione.toolCallId', chiama]), [3], 'un altra istruzione in mezzo');
+  assert.deepEqual(rosse(['function f(azione) {', chiama, '}']), [2], 'azione ricevuta, non costruita lì');
+});
+
 test('APPROVAZIONI-CHIAMATA-02b — AL CONTRARIO: the two forms of the 0.2.9 pass only as they are, every looser one is seen', () => {
   const visti = (righe) => cancelliSenzaChiamata(righe.join('\n')).map(({ riga }) => riga);
   const chiama = '  const verifica = await verificaAzioneAutomazione(azione, { segnaleStop })';
@@ -159,7 +171,7 @@ test('APPROVAZIONI-CHIAMATA-02b — AL CONTRARIO: the two forms of the 0.2.9 pas
   assert.deepEqual(visti(['export async function verificaPermessoScrittura(azione) {', '  return chiediApprovazioneFn(consultaOspite ? { letturaLocale } : azioneDaChiedere)', '}']), [2], 'another ternary, without the action');
 });
 
-test('APPROVAZIONI-CHIAMATA-03— sul kernel vero il corpo di un cancello finisce dove finisce la funzione, anche con una graffa APERTA in una stringa del corpo', async () => {
+test('APPROVAZIONI-CHIAMATA-03 — sul kernel vero il corpo di un cancello finisce dove finisce la funzione, anche con una graffa APERTA in una stringa del corpo', async () => {
   const kernel = await import('../src/kernel/talosHarness.mjs');
   const testo = kernel.verificaAzioneAutomazione.toString();
   /* una graffa aperta in una stringa DENTRO il corpo del cancello, e subito dopo il cancello un aiuto non esportato che passa l'azione:

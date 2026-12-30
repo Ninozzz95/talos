@@ -750,3 +750,19 @@ test('SRV-31 N6: `.fetch-stop` con lo stesso `n` su due connessioni gira una vol
   prima.c.tel.finisciScrittura(); seconda.c.tel.finisciScrittura();
   await Promise.all([prima.fatto, seconda.fatto]);
 });
+
+test('SRV-132 la prima connessione di un telefono mai visto lo dice col nome; la seconda no', async (t) => {
+  const b = banco(t);
+  const { fatto } = await accoppiaTelefono(b);
+  await b.servizio.conferma(b.accoppiamento.inAttesa()[0].id);
+  await fatto;
+  for (let giro = 0; giro < 2; giro += 1) {
+    const c = connessione(TEL, ALPN_LAVORO);
+    const lavoro = b.servizio.gestisci(c.pc);
+    const fine = Date.now() + 5000;
+    while ((b.avvisi.filter((a) => a.tipo === 'telefono-collegato').length <= giro || !(await b.dispositivi.ammesso(TEL)).ultimaVoltaAlle) && Date.now() < fine) await new Promise((x) => setTimeout(x, 5));
+    c.pc.chiudi('PROVA');
+    await lavoro;
+  }
+  assert.deepEqual(b.avvisi.filter((a) => a.tipo === 'telefono-collegato').map((a) => a.nuovo ?? null), ['Pad di Nino', null]);
+});

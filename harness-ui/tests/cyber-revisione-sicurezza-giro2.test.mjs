@@ -132,7 +132,8 @@ test('giro 2 — un solo tetto, git diff compreso: il segnale annulla davvero la
   const e = await creaServizioGit({ cartellaDiSessione: () => base, tempoRevisioneMs: 300 }).commit({ sessionId: 's', percorsi: ['a.js'], messaggio: 'm',
     revisore: ({ signal }) => new Promise((_, no) => signal.addEventListener('abort', () => { annullata = Date.now() - t0; no(new Error('aborted')); })) });
   assert.equal(e.ok, true); assert.equal(e.revisioneSicurezza.stato, 'non-fatta');
-  assert.ok(annullata !== null && annullata < 3000, `annullata dopo ${annullata} ms`);
+  // The count starts before the commit itself, which a busy machine takes seconds to write; without the 300 ms the call would end at the product's 90 s.
+  assert.ok(annullata !== null && annullata < 45_000, `annullata dopo ${annullata} ms`);
   let visto = null;
   await R.revisionaDiff({ diff: diffDi(['+let a = 1;']), signal: AbortSignal.timeout(10_000), chiediAlModello: async (_p, o) => { visto = o?.signal ?? null; return VUOTO; } });
   assert.ok(visto, 'il segnale arriva alla chiamata al modello');

@@ -27,18 +27,18 @@
  * 4. `accessoEffettivo`: the user name and useHttpPath git uses in the deposit (two accounts), for the check outside of it.
  * 5. `accessoRifiutato`, `rifiutoDelControllo`: the remote asks for a login and the saved one is missing or refused.
  */
-import { lstat, mkdtemp, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { lstat, rm, stat } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { cartellaScratchAttesa, fuoriDaOgniDeposito } from './scratch.mjs';
 
 const DEL_DEPOSITO = new Set(['local', 'worktree']);
 const eHttp = (u) => /^https?:\/\//iu.test(u);
 
 /** @param {Function} git the one of git-service.mjs @param {Function} improntaDiConfig @returns {Promise<string[]|null>} null = closed */
 export async function improntaFuoriDalDeposito(git, improntaDiConfig) {
-  const neutra = (await mkdtemp(join(tmpdir(), 'talos-controllo-'))).replace(/\\/gu, '/');
+  const neutra = (await cartellaScratchAttesa('talos-controllo-')).replace(/\\/gu, '/');
   try {
-    const r = await git(neutra, ['config', '--list', '--show-scope', '-z'], { tollera: true, ambiente: { GIT_CEILING_DIRECTORIES: dirname(neutra) } });
+    const r = await git(neutra, ['config', '--list', '--show-scope', '-z'], { tollera: true, ambiente: fuoriDaOgniDeposito(neutra) });
     const testo = String(r?.stdout ?? '');
     /* someone put a deposit in the folder just created: its keys never enter the fingerprint */
     if (r?.codice !== 0 || testo.split('\0').some((x, i) => i % 2 === 0 && DEL_DEPOSITO.has(x))) return null;

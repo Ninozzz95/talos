@@ -3,7 +3,7 @@
 // and sends the two run commands through the graph client: «Stop» → cancel, «Close now» → close-now.
 // Hermes run_agent.py:992 (close → _close_active_children(soft=False)) and Codex thread_manager.rs:1840 (shutdown_all_threads_bounded):
 // the person can cut the wait short; the outcome is the server's, the card only shows it.
-import { unisciEvento, modelloCarta, esitoDalTesto, ATTESA_CHIUSURA_MS } from './modello.js';
+import { unisciEvento, modelloCarta, esitoDalTesto, runFinito, ATTESA_CHIUSURA_MS } from './modello.js';
 import { cartaPC, cartaTelefono, menu, pannello, segnapostoGrafo } from './vista.js';
 import { t, tn } from '../lingua.js';
 
@@ -30,6 +30,13 @@ export function avvisoDelComando(azione, r) {
   }
   return r?.ambiguo ? { chiave: 'chiudiIncerta' } : { chiave: 'chiudiNonAndata' };
 }
+
+/** The run a `workflow_run` start result talks about (`{ runId, stato: 'avviato', … }`, also when shortened), or null. */
+function runDellAvvio(testo) {
+  if (typeof testo !== 'string' || !/"stato"\s*:\s*"avviato"/.test(testo)) return null;
+  return runNelTesto(testo);
+}
+const runNelTesto = (testo) => (typeof testo === 'string' ? /"runId"\s*:\s*"([^"]+)"/.exec(testo)?.[1] ?? null : null);
 
 const runDelValore = (v) => (typeof v?.agent?.programma?.runId === 'string' ? v.agent.programma.runId : null);
 
@@ -154,6 +161,8 @@ export function creaCartaFlussi({
     riceviDelFiglio(childId, evento) { unisciEvento(st.aiutanti, evento, { childId, runId }); cambiato(); },
     /** The Workflow outcome text the root received. */
     riceviEsito(testo) { const e = esitoDalTesto(testo, runId); if (e) { st.esito = e; cambiato(); } return e !== null; },
+    /** Changes when a helper appears or ends: the moment to read the run's state again. */
+    firma: () => [...st.aiutanti.values()].map((a) => `${a.childId}:${a.agente?.conclusa === true || a.agente?.interrotta === true}`).join('|'),
     impostaPanoramica(p) { if (p && (p.runId === undefined || p.runId === runId)) { st.panoramica = p; cambiato(); } },
     azione,
     html,
@@ -179,6 +188,20 @@ export function instradaAgenti(carte, valore, crea) {
 }
 
 /**
+ * The host of the card's panel: right before the VISIBLE Agents section and outside it, because that section redraws itself with
+ * replaceChildren (pannello/comune.js) and would wipe it. carta-flussi.css hides it whenever the section is hidden.
+ */
+export function hostDelPannello(sezione) {
+  if (!sezione?.parentElement) return null;
+  const prima = sezione.previousElementSibling;
+  if (prima?.classList.contains('cf-panel-host')) return prima;
+  const host = sezione.ownerDocument.createElement('div');
+  host.className = 'cf-panel-host';
+  sezione.before(host);
+  return host;
+}
+
+/**
  * The mounting in the app: one card per program run, put in the chat (`nellaChat`) on its first `talos.agenti` event.
  * PC: «Open graph» / «Show helpers» open the right panel (`apriPannello(scheda)`) and draw the card's panel into `hostPannello()`
  * (tabs Helpers and Graph, graph top to bottom). Phone: the card's own full sheet. `azzera()` on a session change.
@@ -192,6 +215,19 @@ export function montaCarteFlussi({
   let nelPannello = null;
   let pannelloCollegato = null;
   let disegnataNelPannello = null;
+  // what a reload hands over in any order: the place of a run (its replayed start), its helpers (the list), its outcome text
+  const luoghi = new Map();
+  const inAttesa = new Map();
+  const esiti = new Map();
+  const lette = new Map();
+
+  // the panel's own clicks: tabs and zoom act on the card shown there
+  const alClicDelPannello = (e) => {
+    const b = e.target?.closest?.('[data-azione]');
+    if (!b || !pannelloCollegato?.contains(b) || !nelPannello || b.closest?.('.cf-grafo-vivo')) return; // the graph's own buttons are its own
+    nelPannello.azione(b.dataset.azione, { scheda: b.dataset.scheda });
+    disegnaPannello();
+  };
 
   function disegnaPannello() {
     const host = hostPannello();
@@ -199,13 +235,8 @@ export function montaCarteFlussi({
     if (disegnataNelPannello && disegnataNelPannello !== nelPannello) disegnataNelPannello.lasciaGrafo('pannello');
     disegnataNelPannello = nelPannello;
     if (pannelloCollegato !== host) {
-      // the panel's own clicks: tabs and zoom act on the card shown there
-      host.addEventListener('click', (e) => {
-        const b = e.target?.closest?.('[data-azione]');
-        if (!b || !host.contains(b) || !nelPannello || b.closest?.('.cf-grafo-vivo')) return; // the graph's own buttons are its own
-        nelPannello.azione(b.dataset.azione, { scheda: b.dataset.scheda });
-        disegnaPannello();
-      });
+      pannelloCollegato?.removeEventListener('click', alClicDelPannello);
+      host.addEventListener('click', alClicDelPannello);
       pannelloCollegato = host;
     }
     host.dataset.runId = nelPannello.runId;
@@ -214,7 +245,8 @@ export function montaCarteFlussi({
   }
 
   function crea(runId) {
-    const host = creaHost(runId);
+    const posto = luoghi.get(runId);
+    const host = posto ?? creaHost(runId);
     const carta = creaCartaFlussi({
       runId, client, telefono, montaGrafo, ...opzioni,
       onApriPannello: (scheda) => { nelPannello = carta; apriPannello(scheda); disegnaPannello(); },
@@ -223,38 +255,186 @@ export function montaCarteFlussi({
         if (nelPannello === carta) disegnaPannello();
       }),
     });
-    nellaChat(host);
+    if (!posto) { luoghi.set(runId, host); nellaChat(host); }
     collegamenti.set(runId, collegaCarta(host, carta));
+    if (esiti.has(runId)) { carta.riceviEsito(esiti.get(runId)); esiti.delete(runId); }
     return carta;
   }
 
+  /** The helpers held for `runId` go into its card (created here, at its place). */
+  function consegna(runId) {
+    const tenuti = inAttesa.get(runId);
+    if (!tenuti) return;
+    inAttesa.delete(runId);
+    for (const valore of tenuti.values()) instradaAgenti(carte, valore, crea);
+    void leggiStato(runId);
+  }
+
+  /** The run's real state, from its overview: read when the listed helpers change, never again once the run is over. */
+  async function leggiStato(runId) {
+    const carta = carte.get(runId);
+    if (!carta || typeof client?.panoramica !== 'function') return;
+    const firma = carta.firma();
+    const prima = lette.get(runId);
+    if (prima && (prima.finita || prima.firma === firma)) return;
+    const lettura = { firma, finita: false };
+    lette.set(runId, lettura);
+    const ultima = () => lette.get(runId) === lettura; // two readings may cross: only the last one asked counts (F0210-V-11)
+    try {
+      const stato = (await client.panoramica({ tipo: 'run', runId }))?.data;
+      if (!ultima()) return;
+      lettura.finita = runFinito(stato);
+      carta.impostaPanoramica(stato);
+    } catch { if (ultima()) lette.delete(runId); } // the next list tries again
+  }
+
+  /** Nothing of these cards stays in the right panel: its clicks, its text, the live graphs. */
+  function lasciaPannello() {
+    for (const c of carte.values()) c.spegniGrafi();
+    if (pannelloCollegato) { pannelloCollegato.removeEventListener('click', alClicDelPannello); pannelloCollegato.innerHTML = ''; }
+    pannelloCollegato = null;
+    disegnataNelPannello = null;
+    nelPannello = null;
+  }
+
   return {
-    riceviAgenti: (valore) => instradaAgenti(carte, valore, crea),
+    /**
+     * A `talos.agenti` value. `daElenco`: it comes from the server's list of helpers (after a reload), which has no place in the chat:
+     * without a card or a place it is held until the history shows the run's start, never put on top of the chat.
+     */
+    riceviAgenti(valore, { daElenco = false } = {}) {
+      const runId = runDelValore(valore);
+      if (runId === null) return null;
+      if (daElenco && !carte.has(runId) && !luoghi.has(runId)) {
+        if (!inAttesa.has(runId)) inAttesa.set(runId, new Map());
+        inAttesa.get(runId).set(valore.childId, valore);
+        return null;
+      }
+      consegna(runId);
+      const carta = instradaAgenti(carte, valore, crea);
+      if (daElenco) void leggiStato(runId);
+      return carta;
+    },
+    /** The start result of workflow_run, live or replayed: the card's place in the chat is right there. */
+    riceviAvvio(testo) {
+      const runId = runDellAvvio(testo);
+      if (runId === null) return false;
+      let host = luoghi.get(runId);
+      if (!host) { host = creaHost(runId); luoghi.set(runId, host); nellaChat(host); }
+      else if (host.isConnected === false) nellaChat(host);
+      consegna(runId);
+      return true;
+    },
     carta: (runId) => carte.get(runId) ?? null,
     /** The Workflow outcome text the root received (workflow_run result): only the card of that run takes it. */
-    riceviEsito(testo) { let presa = false; for (const c of carte.values()) presa = c.riceviEsito(testo) || presa; return presa; },
+    riceviEsito(testo) {
+      const runId = runNelTesto(testo);
+      if (runId === null || esitoDalTesto(testo, runId) === null) return false;
+      const carta = carte.get(runId);
+      if (carta) return carta.riceviEsito(testo);
+      esiti.set(runId, testo); // replayed before the helpers were listed: the card takes it when it appears
+      return true;
+    },
+    /**
+     * The chat is put aside as it is (a ready chat): the cards stay wired to their nodes and travel with them; what they drew
+     * outside the chat (panel, sheets, live graphs) goes away. Returns these same cards, for `ripristina`.
+     */
+    parcheggia() {
+      for (const [runId, carta] of carte) {
+        carta.azione('annulla'); // the open menu or question
+        carta.azione('chiudiFoglio');
+        collegamenti.get(runId).aggiorna(); // now, not at the next frame: the phone's sheet lives in <body>
+      }
+      lasciaPannello();
+      return this;
+    },
+    /** The chat is back on screen: the runs that were not over are read again, whatever happened meanwhile. */
+    ripristina() {
+      for (const runId of carte.keys()) {
+        collegamenti.get(runId).aggiorna();
+        if (!lette.get(runId)?.finita) lette.delete(runId);
+        void leggiStato(runId);
+      }
+    },
     azzera() {
       for (const c of collegamenti.values()) c.smonta();
-      for (const c of carte.values()) c.spegniGrafi();
-      disegnataNelPannello = null;
-      collegamenti.clear();
+      lasciaPannello();
+      for (const m of [collegamenti, luoghi, inAttesa, esiti, lette]) m.clear();
       carte = new Map();
-      nelPannello = null;
     },
   };
 }
 
 /** Wires a host element: renders and delegates clicks on `[data-azione]` (with `data-scheda` for tabs). Returns { aggiorna, smonta }. */
 export function collegaCarta(host, carta) {
-  const aggiorna = () => { host.innerHTML = carta.html(); carta.innestaGrafi?.(host, ['foglio']); };
+  const velo = creaVelo(host, carta, (e) => alClic(e), () => aggiorna());
+  const aggiorna = () => {
+    const inFuoco = host.ownerDocument?.activeElement;
+    const eraSulMenu = inFuoco?.dataset?.azione === 'menu' && host.contains(inFuoco); // a redraw does not take the focus away
+    host.innerHTML = carta.html();
+    if (velo.disegna()) return;
+    carta.innestaGrafi?.(host, ['foglio']);
+    if (eraSulMenu) host.querySelector('[data-azione="menu"]')?.focus();
+  };
   const alClic = (e) => {
     const b = e.target?.closest?.('[data-azione]');
-    if (!b || !host.contains(b) || b.closest?.('.cf-grafo-vivo')) return;
+    if (!b || !(host.contains(b) || velo.contiene(b)) || b.closest?.('.cf-grafo-vivo')) return;
     const r = carta.azione(b.dataset.azione, { scheda: b.dataset.scheda });
     aggiorna();
     if (r && typeof r.then === 'function') r.then(aggiorna, aggiorna);
   };
   host.addEventListener('click', alClic);
   aggiorna();
-  return { aggiorna, smonta: () => host.removeEventListener('click', alClic) };
+  return { aggiorna, smonta: () => { host.removeEventListener('click', alClic); velo.togli(); } };
+}
+
+/**
+ * The phone's sheets («⋯» and the graph) in the product's modal layer, a child of <body>: a closed turn has content-visibility
+ * (streaming-fluido.css), whose containment traps a fixed child under the composer whatever its z-index. The same sheet is not
+ * written twice, so a helper that arrives does not take it from under the finger. A host with no page keeps its sheets inside.
+ */
+function creaVelo(host, carta, alClic, aggiorna) {
+  const pagina = host.ownerDocument;
+  let nodo = null;
+  let scritto = '';
+  const chiudi = (e) => { e.stopPropagation(); carta.azione('annulla'); carta.azione('chiudiFoglio'); aggiorna(); };
+  const alTasto = (e) => {
+    if (e.key === 'Escape') { chiudi(e); return; }
+    if (e.key !== 'Tab') return;
+    const voci = [...nodo.querySelectorAll('button:not([disabled])')]; // modal: Tab goes round inside the sheet
+    const orlo = e.shiftKey ? voci[0] : voci.at(-1);
+    if (!nodo.contains(pagina.activeElement) || pagina.activeElement === orlo) { e.preventDefault(); (e.shiftKey ? voci.at(-1) : voci[0])?.focus(); }
+  };
+  function togli() {
+    if (!nodo) return;
+    pagina.removeEventListener('keydown', alTasto, true);
+    nodo.remove();
+    nodo = null;
+    scritto = '';
+  }
+  /** Moves the open sheet out of the card just drawn; false when there is none. */
+  function disegna() {
+    const fogli = pagina?.body && typeof host.querySelectorAll === 'function' ? [...host.querySelectorAll('.cf-sheet, .cf-foglio-grafo')] : [];
+    if (fogli.length === 0) {
+      if (nodo) { togli(); host.querySelector('[data-azione="menu"]')?.focus(); }
+      return false;
+    }
+    const testo = fogli.map((f) => f.outerHTML).join('');
+    for (const f of fogli) f.remove();
+    if (!nodo) {
+      nodo = pagina.createElement('div');
+      nodo.className = 'cf-velo overlay-layer overlay-layer--modal';
+      nodo.addEventListener('click', (e) => (e.target === nodo ? chiudi(e) : alClic(e)));
+      pagina.addEventListener('keydown', alTasto, true);
+      pagina.body.append(nodo);
+    }
+    if (testo !== scritto) {
+      scritto = testo;
+      nodo.innerHTML = testo;
+      carta.innestaGrafi?.(nodo, ['foglio']);
+      nodo.querySelector('[data-azione]')?.focus();
+    }
+    return true;
+  }
+  return { disegna, togli, contiene: (n) => nodo?.contains(n) === true };
 }

@@ -20,22 +20,36 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { ORACOLO, RADICE_DEL_REPO, alberoDellOracolo, blobDellOracolo, blobDelLavoro, conLOracolo, differenze } from './aiuto/oracolo-evoluzione.mjs';
+import { RADICE_DEL_REPO, SALTA_SENZA_ORACOLO, alberoDellOracolo, blobDellOracolo, blobDelLavoro, differenze } from './aiuto/oracolo-evoluzione.mjs';
 import { porteDellEvoluzione } from '../src/evoluzione/interruttore.mjs';
 import { rimuoviCartellaDiProvaAttesa } from './aiuto/rimuovi-cartella-di-prova.mjs';
 
-/** File esistenti che un lotto può cambiare (NUCLEO, con l'avviso): vuoto fino al lotto D. */
-const NUCLEO_AMMESSI = Object.freeze([]);
-/** File fuori da `src/evoluzione/` che possono importarla: vuoto fino al lotto E. */
+/**
+ * File esistenti che un lotto può cambiare (NUCLEO, con l'avviso a Mobile, CLI e Performance).
+ * Lotto D: `path-policy.mjs` e `process-policy.mjs` (elenco «mai scrivibile», vuoto da spento; le 200 decisioni di EVB-06 uguali).
+ * Lotto E: `http-app.mjs`, `session-registry.mjs`, `agui-events.mjs`, `segreti-da-stdin.mjs` e la shell (`desktop/main.mjs`,
+ * `desktop/runtime.mjs`): rotte delle creazioni, carta ridotta, terzo gettone della finestra del PC; tutto assente da spento.
+ */
+const NUCLEO_AMMESSI = Object.freeze([
+  'harness-ui/src/path-policy.mjs', 'harness-ui/src/process-policy.mjs',
+  'harness-ui/src/http-app.mjs', 'harness-ui/src/session-registry.mjs', 'harness-ui/src/agui-events.mjs',
+  'harness-ui/src/segreti-da-stdin.mjs', 'harness-ui/desktop/main.mjs', 'harness-ui/desktop/runtime.mjs',
+  'harness-ui/server.mjs', 'harness-ui/src/porta-evoluzione.mjs', // cablaggio E: il server e la sua porta (nuova), raggiunti dalla CLI, senza codice di Evolution
+  'harness-ui/tests/guardia-portachiavi-prove.test.mjs', // cablaggio E: P045-14 vede il terzo `--import` del figlio (registrazione di Evolution)
+  // lotto F: l'attrezzo `creations` e l'origine `creazione` del giro; senza l'ospite (CLI, telefono, Evolution spenta) lista e corpo identici (EV1F-03)
+  'harness-ui/src/kernel/talosHarness.mjs', 'harness-ui/src/agent-service.mjs',
+]);
+/** File fuori da `src/evoluzione/` che possono importarla: vuoto (cablaggio E: `server.mjs` importa solo `src/porta-evoluzione.mjs`). */
 const IMPORTATORI_AMMESSI = Object.freeze([]);
 const NUOVI_AMMESSI = Object.freeze([
   /^harness-ui\/src\/evoluzione\/[a-z][a-z-]*\.mjs$/u,
   /^harness-ui\/tests\/evoluzione-[a-z0-9-]+\.test\.mjs$/u,
   /^harness-ui\/tests\/aiuto\/(?:oracolo-evoluzione|pacchetti-dal-repo)\.mjs$/u,
+  /^harness-ui\/desktop\/finestra-pc\.mjs$/u, // lotto E: l'intestazione della finestra del PC (solo la cornice principale)
+  /^harness-ui\/src\/porta-evoluzione\.mjs$/u, // cablaggio E: la porta vuota del nucleo che il guscio riempie
 ]);
 const EVOLUZIONE = 'harness-ui/src/evoluzione/';
-const conOracolo = conLOracolo();
-const salta = conOracolo ? false : `oracolo ${ORACOLO} assente (copia senza storia)`;
+const salta = SALTA_SENZA_ORACOLO;
 
 const leggi = (rel) => readFileSync(path.join(RADICE_DEL_REPO, ...rel.split('/')), 'utf8');
 function elenca(rel, tieni) {

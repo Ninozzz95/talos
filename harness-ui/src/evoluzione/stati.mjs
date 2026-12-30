@@ -52,7 +52,7 @@ const VERSIONE = {
 const CREAZIONE = {
   ACCESA: { spegni: { a: 'SPENTA', chi: 'chiunque' } },
   SPENTA: { accendi: { a: 'ACCESA', chi: 'persona-pc' }, archivia: { a: 'ARCHIVIATA', chi: 'persona' } },
-  ARCHIVIATA: {},
+  ARCHIVIATA: { ripristina: { a: 'SPENTA', chi: 'persona' } },
 };
 
 /** @param {unknown} attore una stringa (`modello`, `nucleo`, `server`, `persona`) o `{ chi, daFinestraPC }` */
@@ -106,7 +106,7 @@ export function passaggio(stato, evento, attore, contesto = {}) {
 }
 
 /**
- * Un passaggio della creazione intera: ACCESA ⇄ SPENTA → ARCHIVIATA (DA_RIADATTARE è solo di L3, capitolo 7, fuori da EV-1).
+ * Un passaggio della creazione intera: ACCESA ⇄ SPENTA ⇄ ARCHIVIATA (DA_RIADATTARE è solo di L3, capitolo 7, fuori da EV-1).
  * @param {string} stato
  * @param {string} evento
  * @param {unknown} attore

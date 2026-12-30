@@ -137,9 +137,7 @@ const TABLE={
      offered only when the host passes the attachment use (talosHarness.mjs:16702, the PC); the CLI passes none, so its model never gets it.
      It keeps a row so a saved conversation of the PC never shows it raw (CI of PR 124 found it missing). */
   allegati_spazio:row('TalosService','generic'),
-  /* desktop 0.2.9 (the workflow programs, talosHarness.mjs:5642 and :5655): both are offered only by a host that passes the kernel its
-     launch channel (`onFlussoFn`, :16939); the CLI passes none, so its model never gets them. A row each, so a saved conversation of the
-     PC never shows them raw. */
+  /* f29a503fc (G1 flows L2): a program of agents, and how to write one. The run's short label is the value shown; the program text is not. */
   workflow_run:row('TalosService','generic','nome'),
   workflow_guide:row('TalosService','generic','argomento'),
   /* r4 2bd1b3e27 (G6, the goal's second door): the model reads and sets the conversation's goal. The kernel's registry gives every

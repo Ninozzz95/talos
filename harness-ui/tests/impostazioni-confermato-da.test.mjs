@@ -146,6 +146,14 @@ test('CONF-03 (CLI b): chiamata diretta al registro senza il campo ⇒ null, mai
   assert.match(noOggetto.esito.content, /REFUSED\. not now/u)
 })
 
+test('CONF-03b (riga 316, F2a): la CLI dice «terminale» ⇒ ricevuta ed evento lo portano, il modello no', async (t) => {
+  const g = await giro(t, { rispondi: async ({ registro, sessionId, requestId }) => { assert.deepEqual(registro.rispondiApprovazione(sessionId, requestId, true, { confermatoDa: { tipo: 'terminale', segreto: 'no' } }), { ok: true }) } })
+  assert.ok(g.esito, g.diagnosi)
+  assert.deepEqual((await g.servizio.ricevute())[0].confermatoDa, { tipo: 'terminale' })
+  assert.deepEqual(g.cambio.value.confermatoDa, { tipo: 'terminale' })
+  for (const corpo of g.corpi) assert.doesNotMatch(corpo, /terminale|confermatoDa/u)
+})
+
 test('CONF-04: in Accesso pieno la carta non c\'è ⇒ «nessuno», motivo «accesso-pieno»', async (t) => {
   const g = await giro(t, { permessi: 'Full access' })
   assert.ok(g.esito, g.diagnosi)

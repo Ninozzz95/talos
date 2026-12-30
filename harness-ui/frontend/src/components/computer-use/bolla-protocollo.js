@@ -55,6 +55,11 @@ export function riduciBolla(stato, m) {
       if (finito) return { ...stato, pillola, segnoAssente, domanda: null, fine: m.evento.value };
       return { ...stato, pillola, segnoAssente, fine: pillola.lavora ? null : stato.fine };
     }
+    /* Nata a metà di un compito: l'avviso del cursore assente si mostra adesso; l'esito vecchio non lo toglie prima che la persona l'abbia letto. */
+    case 'ripresa': {
+      const ripreso = m.messaggi.reduce(riduciBolla, stato);
+      return { ...ripreso, segnoAssente: stato.segnoAssente === 'atteso' && ripreso.pillola.lavora ? 'mostrato' : stato.segnoAssente };
+    }
     default: return stato;
   }
 }

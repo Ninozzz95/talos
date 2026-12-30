@@ -123,7 +123,33 @@ test('ST-03 the bar of TALOS (takes clicks, always on top) over the point: still
   assert.equal(motivoDelClic(g), 'sopra-talos');
 });
 
-test('ST-04 the full-screen mark, named by the shell, lets the click through; the same window NOT named by the shell still refuses', async () => {
+/** The bar as the shell gives it from 0.2.10: it has a number and steps aside before the input; `zone` is what it is asked to leave free. */
+function conLaBarraCheSiScansa({ rifiuti = 0 } = {}) {
+  const a = scena({ finestre: [DESKTOP, CHAT, BOLLA], alzaLaChatAlLancio: true }); const vera = a.chiama; a.zone = [];
+  a.barra = () => BOLLA.window_id;
+  a.chiama = async (nome, argomenti, segnale, controlla, zona) => {
+    if (zona) { a.zone.push([nome, zona]); if (a.zone.length <= rifiuti) return { ok: false, errore: 'barra-in-mezzo', dispatched: false, barra: true }; }
+    return vera(nome, argomenti);
+  };
+  return a;
+}
+
+test('ST-03b (0.2.10) the bar that steps aside never refuses a click under it: the click goes, with the point in physical pixels given to the shell', async () => {
+  const a = conLaBarraCheSiScansa();
+  const g = await compito(a, { risposte: [CLIC({ x: 1500 - 689, y: 420 - 327 }), FINE], segno: [SEGNO.window_id] });
+  assert.deepEqual(g.clic, [[1500 - 689, 420 - 327]], JSON.stringify(g.esiti));
+  assert.deepEqual(a.zone, [['click', { x: 1500, y: 420, w: 0, h: 0 }]]);
+  assert.notEqual(motivoDelClic(g), 'sopra-talos');
+});
+
+test('ST-03c (0.2.10) the shell answers late three times: no click is sent, none counts as a failure, and the task goes on to the fourth', async () => {
+  const a = conLaBarraCheSiScansa({ rifiuti: 3 });
+  const g = await compito(a, { risposte: [CLIC({ x: 1500 - 689, y: 420 - 327 }), CLIC({ x: 1501 - 689, y: 420 - 327 }), CLIC({ x: 1502 - 689, y: 420 - 327 }), CLIC({ x: 1503 - 689, y: 420 - 327 }), FINE], segno: [SEGNO.window_id] });
+  assert.deepEqual(g.clic, [[1503 - 689, 420 - 327]], JSON.stringify(g.esiti));
+  assert.equal(g.esiti.some((e) => e.tipo === 'clic' && e.esito === 'rifiutata'), false);
+});
+
+test('ST-04the full-screen mark, named by the shell, lets the click through; the same window NOT named by the shell still refuses', async () => {
   const conIlSegno = await compito(scena({ finestre: [DESKTOP, CHAT, SEGNO] }), { risposte: [CLIC(), FINE], segno: [SEGNO.window_id] });
   assert.deepEqual(conIlSegno.clic, [[BARRA.x, BARRA.y]], JSON.stringify(conIlSegno.esiti));
   const senzaNome = await compito(scena({ finestre: [DESKTOP, CHAT, SEGNO] }), { risposte: [CLIC(), FINE], segno: [] });

@@ -26,7 +26,8 @@ test('E1-FE-02 (D7): sulla carta emulata il piede dice la sessione; la frase è 
   assert.equal(TESTI.en['app.approval.appliesSession'], 'Applies to the whole session');
   assert.match(ramoEmulata, /\.talos-approval__foot-note'\)[^\n]*tr\('app\.approval\.appliesSession'\)/u);
   // al contrario: la carta del testo normale non passa da quel ramo e tiene «una volta» (il piede di partenza di creaApprovazione)
-  assert.match(APP, /nota: cartaRicerca \? tr\('appSettings\.card\.alsoInFullAccess'\) : tr\('app\.approval\.appliesOnce'\)/u);
+  assert.match(APP, /motivo,\s+nota: tr\('app\.approval\.appliesOnce'\) \}\)/u);
+  assert.doesNotMatch(APP, /alsoInFullAccess/u); // in Accesso pieno la ricerca parte subito (owner 20/12): la carta non promette il contrario
 });
 
 test('E1-FE-03 (D6): la nota entra prima della carta, solo per la emulata, e la guardia è la colonna (la storia), non una variabile della pagina', () => {

@@ -10,4 +10,9 @@
 .talos-passi .talos-tool-row[data-passo="fatto"] .talos-tool-row__name,
 .talos-passi .talos-tool-row[data-passo="annullato"] .talos-tool-row__name{color:var(--talos-muted);text-decoration:line-through}
 .passo-vuoto{display:block;width:12px;height:12px;border-radius:50%;border:1.5px solid var(--talos-muted)}
-.passi-altri{padding:4px 14px 8px 46px;font-size:12px;color:var(--talos-muted)}
+/* Riga 63 (d): «altri N» è un tasto vero; le voci aperte a giro finito dicono «non finito» */
+.talos-passi .talos-tool-row[data-passo="nonfinito"] .talos-tool-row__name{color:var(--talos-muted)}
+.passo-non-finito{border-style:dashed}
+.passi-altri{display:block;margin:0;padding:4px 14px 8px 46px;border:0;background:none;font:inherit;font-size:12px;color:var(--talos-muted);text-align:left;cursor:pointer}
+.passi-altri:hover{color:var(--talos-text);text-decoration:underline}
+.passi-altri:focus-visible{outline:2px solid var(--talos-accent, currentColor);outline-offset:2px;border-radius:4px}

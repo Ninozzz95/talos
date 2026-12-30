@@ -10,60 +10,18 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { root } from './support.mjs';
 import { ISOLAMENTO_PAGINE_RESE } from '../finestra-artefatto.mjs';
+import { giraMain as giraMainIn, portaLibera } from './fixtures/electron-finto/gira-main.mjs';
 
 const desktop = fileURLToPath(new URL('..', import.meta.url));
-const registra = new URL('./fixtures/electron-finto/registra.mjs', import.meta.url);
-const servizio = fileURLToPath(new URL('./fixtures/electron-finto/servizio/', import.meta.url));
-const VIETATE = new Set([4174, 4181, 4391, 4392]);
-
-async function portaLibera() {
-  for (;;) {
-    const porta = await new Promise((fatto, errore) => {
-      const s = createServer();
-      s.once('error', errore);
-      s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => fatto(p)); });
-    });
-    if (!VIETATE.has(porta) && porta >= 1024) return porta;
-  }
-}
-
-async function giraMain({ salvata, manuale } = {}) {
-  const prove = process.env.TALOS_PROVE_DIR || join(root, '.prove');
-  mkdirSync(prove, { recursive: true });
-  const cartella = mkdtempSync(join(prove, 'main-collegamenti-'));
-  const dati = join(cartella, 'dati');
-  mkdirSync(dati, { recursive: true });
-  /* la porta del servizio finto la sceglie la prova (mai una di quelle dell'owner) e la scrive dove la cerca `scegliPortaPersistente` */
-  writeFileSync(join(dati, 'desktop-origin.json'), JSON.stringify({ version: 1, port: salvata ?? await portaLibera() }));
-  const uscita = join(cartella, 'rapporto.json');
-  /* come `preparaRuntime`: nessuna chiave e nessuna variabile di TALOS arriva; il profilo è tutto nella cartella della prova */
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/KEY|TOKEN|SECRET|PASSWORD|TALOS_|NODE_OPTIONS|ELECTRON_RUN_AS_NODE|^PROVA_/iu.test(k)));
-  Object.assign(env, { APPDATA: join(cartella, 'Roaming'), LOCALAPPDATA: join(cartella, 'Local'), TALOS_DESKTOP_DATA_DIR: dati,
-    TALOS_DESKTOP_HARNESS_DIR: servizio.replace(/[\\/]$/u, ''), TALOS_HARNESS_UI_KEYRING: 'memoria', PROVA_USCITA: uscita,
-    /* round k (11/11): the explicit test mark the product guard reads, as every rebuilt child env of the tests (MARK-REBUILD) */
-    TALOS_PROVA_ISOLATA: '1' });
-  if (manuale) env.TALOS_HARNESS_UI_PORT = String(manuale);
-  const figlio = spawn(process.execPath, ['--import', registra.href, join(desktop, 'main.mjs')], { cwd: desktop, env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
-  let errori = '';
-  figlio.stderr.on('data', (d) => { errori = (errori + String(d)).slice(-3000); });
-  const tetto = setTimeout(() => { try { figlio.kill(); } catch { /* già uscito */ } }, 40000);
-  await once(figlio, 'exit');
-  clearTimeout(tetto);
-  let rapporto = null;
-  try { rapporto = JSON.parse(readFileSync(uscita, 'utf8')); } catch { rapporto = null; }
-  const porta = JSON.parse(readFileSync(join(dati, 'desktop-origin.json'), 'utf8')).port;
-  const registro = readFileSync(join(dati, 'registro.log'), 'utf8');
-  if (process.env.TALOS_PROVE_TIENI !== '1') { try { rmSync(cartella, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* un file ancora aperto */ } }
-  return { rapporto, errori, porta, registro };
-}
+/* il giro di `main.mjs` sta in `fixtures/electron-finto/gira-main.mjs`: lo usa anche `tests/evoluzione-spenta-byte-dal-vivo.test.mjs`;
+   MAIN-029 (porta riservata) gli passa la porta salvata e quella chiesta a mano */
+const giraMain = (opzioni) => giraMainIn(process.env.TALOS_PROVE_DIR || join(root, '.prove'), opzioni);
 
 test('MAIN-029 un socket già in ascolto non riceve richieste, il figlio parte sulla nuova origine e il registro lo dice', async t => {
   let contatti = 0;

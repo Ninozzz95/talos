@@ -123,6 +123,40 @@ test('PNGIT-B03 — 40 file modificati: il gruppo va a pagine e la colonna non s
   await expect(scheda(page).locator('[data-pager="git-modificati"] [role="status"]')).not.toContainText(/^1–/u);
 });
 
+test('P4-GIT — scrivere il commit lascia intatta la paginazione dei file', async ({ page }) => {
+  const conto = await scena(page, { molti: 40 });
+  const barra = scheda(page).locator('[data-pager="git-modificati"]');
+  const campo = scheda(page).locator('[data-fuoco="messaggio"]');
+  const invia = scheda(page).locator('.talos-github-commit__fai');
+  await expect(barra).toBeVisible();
+  await expect(invia).toBeDisabled();
+  await campo.focus();
+  // Lascia terminare la misura iniziale e le microattività dell'osservatore dopo la digitazione.
+  const assesta = () => page.evaluate(() => new Promise((fine) => requestAnimationFrame(() => requestAnimationFrame(fine))));
+  await assesta();
+  const prima = await barra.elementHandle();
+  await campo.pressSequentially('testo');
+  await expect(invia).toBeEnabled();
+  await expect(campo).toBeFocused();
+  await campo.fill('');
+  await expect(invia).toBeDisabled();
+  await assesta();
+  expect.soft(await barra.evaluate((n, originale) => n === originale, prima), 'la barra non si ricrea a ogni tasto').toBe(true);
+
+  const riscritture = await scheda(page).evaluate((pannello) => {
+    const osservatore = new MutationObserver(() => {});
+    osservatore.observe(pannello, { subtree: true, attributeOldValue: true, attributeFilter: ['data-pagina'] });
+    pannello.querySelector('[data-controllo="pagina-dopo-git-modificati"]').click();
+    const mutazioni = osservatore.takeRecords();
+    osservatore.disconnect();
+    return mutazioni.filter((m) => m.oldValue === m.target.dataset.pagina).length;
+  });
+  await expect(barra.locator('[role="status"]')).not.toContainText(/^1–/u);
+  expect(riscritture, 'cambiare pagina non riscrive il gruppo delle righe').toBe(0);
+  expect(conto.nonGet).toEqual([]);
+  expect(conto.errori).toEqual([]);
+});
+
 test('PNGIT-B04 — una sessione senza ambiente: niente «Dettagli del repository» vuoto', async ({ page }) => {
   await scena(page, { contesto: null });
   await expect(scheda(page).locator('.pn-git-dettagli')).toHaveCount(0);

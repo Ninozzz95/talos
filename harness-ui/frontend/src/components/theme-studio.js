@@ -79,6 +79,7 @@
 import { t as traduci, elenco as dettaElenco } from './lingua.js';
 import { CAMPI_IMPOSTAZIONI } from './impostazioni-campi.js';
 import { apriModale, chiudiModale } from './modale-td.js';
+import { caricaScenePezzo } from '../motion/scene-a-richiesta.js';
 
 export const SEMI = Object.freeze({
   accento: '--talos-seme-accento',
@@ -381,8 +382,7 @@ export async function caricaScene() {
   const gia = globalThis.TalosMobileScenes;
   if (Array.isArray(gia) && gia.length) { sceneCaricate = new Map(gia.map((s) => [s.id, s])); return sceneCaricate; }
   try {
-    const modulo = await import('../motion/desktop-scenes.js');
-    sceneCaricate = new Map((modulo.TALOS_DESKTOP_SCENES || []).map((s) => [s.id, s]));
+    sceneCaricate = new Map((await caricaScenePezzo()).map((s) => [s.id, s])); // by address: `/desktop-scenes.js` (0.2.10)
   } catch {
     /* ⛔ Il pacchetto delle scene può mancare (un documento di prova, un bundle parziale): lo studio
        resta utile — colori, nomi e controlli — e la didascalia lo DICE invece di mostrare un buco. */

@@ -1,15 +1,18 @@
 // @vitest-environment jsdom
 
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import TalosMobileRunDetailsSheet from '@/components/chat/TalosMobileRunDetailsSheet.vue'
 import type { TalosRunRecord } from '@/lib/chat/runDetails'
+import { mascheraDeiSegretiPronta } from '@/lib/tools/toolLabels'
 
 /**
  * Owner 2026-09-13, foto del Pad: «Dettagli esecuzione» mostrava quattro righe
  * «Ricerca sul web» identiche, e quella fallita non si distingueva dalle altre.
  * E se la lettura non riesce, il foglio non deve fingere «nessun attrezzo».
  */
+// The secret masks load lazily and a row shows no detail before them: wait for them, as the app start does.
+beforeAll(() => mascheraDeiSegretiPronta())
 afterEach(() => { document.body.innerHTML = '' })
 const tools = () => document.body.querySelector<HTMLElement>('[data-testid="talos-run-tools"]')!
 

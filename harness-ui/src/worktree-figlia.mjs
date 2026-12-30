@@ -8,6 +8,7 @@
  *     `:63-106` (`<repo>/.worktrees/subagent-<id>`, branch per child, `.gitignore` entry); the branch name is checked before use and
  *     another id is drawn when it exists (never a reuse of someone's branch).
  *   - At the child's end: ZERO commits, a CLEAN tree and no hidden index edits (all probes answered) ⇒ removed with its branch;
+ *     a file git ignores is work as well (`.env`, a database, a report), but for what a command makes again (`RIGENERABILI`);
  *     anything else, or any probe that fails ⇒ KEPT and «to merge» (Hermes `worktree.py:141-211`: «Destructive cleanup requires
  *     affirmative proof»). The removal is never forced: DeepSeek `packages/experimental/worktree/src/removal.ts:87-120` refuses to
  *     remove a worktree with work; here git itself refuses too (`worktree remove` without `--force`).
@@ -22,6 +23,7 @@ import { percorsoVero } from './vero-percorso.mjs'; // cura 029: the 8.3 short n
 import path from 'node:path';
 
 import { ambienteSenzaVariabiliDelServer } from './ambiente-solo-server.mjs';
+import { ricordaWorktreeFiglia } from './fiducia-per-progetto.mjs';
 import { argomentiGitSicuri } from './kernel/git-sicuro.mjs';
 
 /** The folder of the children's worktrees, relative to the root of the parent's repository. */
@@ -29,6 +31,23 @@ export const CARTELLA_WORKTREE = '.worktrees';
 const VOCE_ESCLUSA = '/.worktrees/talos-figlia-*/';
 const RAMO_VALIDO = /^talos\/figlia-[0-9a-f]{4,32}$/u;
 const TEMPO_MASSIMO_MS = 20_000;
+/* Folders that a command makes again from the sources. `dist`, `build` and `out` are not here on purpose: a report or a build asked to the child is its work. */
+const RIGENERABILI = new Set(['node_modules', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache', '.venv', '.cache', '.turbo', '.next', '.gradle', 'coverage', 'target']);
+/**
+ * Does `git status --porcelain -z --ignored` tell of work? Anything that is not «ignored» is; an ignored entry is work too, unless it is
+ * one of the folders above or stands inside one (the last segment is empty for a folder: a plain FILE named `coverage` is work), or is
+ * the bytecode Python writes next to its source (`*.pyc`).
+ */
+function statoConLavoro(uscita) {
+  const rigenerabile = (percorso) => percorso.endsWith('.pyc') || percorso.split('/').slice(0, -1).some((s) => RIGENERABILI.has(s));
+  return uscita.split('\0').some((voce) => voce !== '' && !(voce.startsWith('!! ') && rigenerabile(voce.slice(3))));
+}
+
+/** What the parent reads about a copy that stayed. With no commits the branch is empty: the files are only in the folder. */
+export function notaDaUnire({ ramo, percorso, commit }) {
+  if (commit === 0) return ` The work is NOT merged: branch ${ramo} has no commits, the child's files are only in the worktree ${percorso}. Copy them from that folder before removing it, or tell the person.`;
+  return ` The work is NOT merged: it stays on branch ${ramo}, in the worktree ${percorso}. Review it and merge it into the parent's branch, or tell the person.`;
+}
 
 /**
  * Which isolation a child gets. Rules in order:
@@ -147,6 +166,7 @@ export function creaWorktreeFiglie({ eseguiGit = eseguiGitReale, idCasuale = () 
       if (esiste.codice === 0) continue; // a branch with that name exists: never reuse it
       const fatto = await git(['worktree', 'add', '--quiet', '-b', ramo, percorso, head], radice);
       if (!riuscito(fatto)) return { ok: false, motivo: 'git could not create the worktree' };
+      try { ricordaWorktreeFiglia(percorso, radice); } catch { /* a folder that cannot be read back has no yes: its items stay off */ }
       return { ok: true, percorso, ramo, base: head, radice, cartella: path.join(percorso, path.relative(radice, doveVero)) };
     }
     return { ok: false, motivo: 'no free name for the worktree' };
@@ -166,14 +186,15 @@ export function creaWorktreeFiglie({ eseguiGit = eseguiGitReale, idCasuale = () 
       || path.basename(percorso) !== `talos-${ramo.slice('talos/'.length)}`) return tieni();
     if (!existsSync(percorso)) return { stato: 'rimosso', commit: 0, sporco: false };
     const conto = await git(['rev-list', '--count', `${base}..HEAD`], percorso);
-    const stato = await git(['status', '--porcelain', '--untracked-files=normal'], percorso);
+    /* 22/12/2026: the ignored files too (`worktree remove` deletes them without a word); `traditional` gives an ignored folder as one entry */
+    const stato = await git(['status', '--porcelain', '-z', '--untracked-files=normal', '--ignored=traditional'], percorso);
     const nascosti = await git(['ls-files', '-v'], percorso);
     if (!riuscito(conto) || !riuscito(stato) || !riuscito(nascosti)) return tieni();
     const commit = Number.parseInt(conto.uscita.trim(), 10);
     if (!Number.isSafeInteger(commit)) return tieni();
     /* `status` trusts skip-worktree / assume-unchanged: edits behind them are invisible to it (Hermes `worktree.py:187-195`) */
     const indiceNascosto = nascosti.uscita.split(/\r?\n/u).some((r) => /^(?:[a-z]|S)\s/u.test(r));
-    const sporco = stato.uscita.trim() !== '' || indiceNascosto;
+    const sporco = statoConLavoro(stato.uscita) || indiceNascosto;
     if (commit > 0 || sporco) return { stato: 'da-unire', commit, sporco };
     const via = await git(['worktree', 'remove', percorso], radice);
     if (!riuscito(via)) return { stato: 'da-unire', commit, sporco };

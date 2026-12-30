@@ -25,7 +25,7 @@ async function layout(prefix='r4-f-trust-'){
   return{parent,area,projectRoot,sibling,trustRoot};
 }
 async function exists(pathname:string){try{await access(pathname);return true;}catch{return false;}}
-function io(){const out:string[]=[];return{out,api:{writeOut:(s:string)=>out.push(s),writeErr(){},stdinIsTTY:false,stdoutIsTTY:false,readStdin:async()=>''}};}
+function io(){const out:string[]=[];return{out,api:{writeOut:(s:string)=>out.push(s),writeErr(){},stdinIsTTY:true,stdoutIsTTY:true,readStdin:async()=>'',readLine:async()=>'y'}};}
 function context(projectRoot:string,trustRoot:string,format:'json'|'text'='json'){const x=io();return{x,ctx:{invocation:{outputFormat:format},io:x.api,projectRoot,repoRoot:projectRoot,paths:{trust:{projects:trustRoot}},createRuntimeContext:async()=>{throw new Error('runtime must not start');}} as any};}
 
 test('Q-R4-1: a plain folder is not decided, so the question is asked; -p refuses it until it is decided (one line, step 3)',async()=>{

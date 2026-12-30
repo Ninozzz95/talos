@@ -13,6 +13,7 @@ import * as configurazione from '../src/config.mjs';
 import { valoreDelCookie } from '../src/gettone.mjs';
 import { createHttpApp } from '../src/http-app.mjs';
 import { chiaveDelConsensoDi, credenzialeDellaCasaLetta, motivoDaChiedere } from '../src/path-policy.mjs';
+import { originiDelTerminale } from '../src/rifiuto-upgrade.mjs';
 import { creaGestoreTerminaleWs } from '../src/terminal-ws.mjs';
 
 const RADICE = new URL('..', import.meta.url);
@@ -186,8 +187,17 @@ test('PR20-S8-01 il link d\'ingresso con un host IPv6 ha le parentesi quadre', (
   const server = leggi('server.mjs');
   assert.doesNotMatch(server, /`http:\/\/\$\{config\.host\}/u, 'server.mjs costruisce gli indirizzi con indirizzoDelServer');
   /* le origini ammesse dal terminale e la base del lanciatore hanno la stessa forma: da [::1] il terminale apre */
-  assert.match(server, /ALIAS_LOOPBACK\.map\(\(host\) => indirizzoDelServer\(host, portaAscolto\)\)/u);
-  assert.ok(new Set(['127.0.0.1', '::1', 'localhost'].map((h) => configurazione.indirizzoDelServer(h, 4174))).has(new URL('http://[::1]:4174/x').origin));
+  assert.match(server, /originiConsentite: originiDelTerminale\(portaAscolto\)/u);
+  /* 20/12/2026: the real gate of the terminal, asked without the credential: 401 = the origin went through, 403 = refused for its origin */
+  const ponte = creaGestoreTerminaleWs({ registro: {}, originiConsentite: originiDelTerminale(4174), risolviScheda: () => null, token: 'a'.repeat(64) });
+  const risposta = (origin, host = '127.0.0.1:4174') => {
+    let scritto = ''; let chiuso = false;
+    ponte.gestisciUpgrade({ url: '/api/v1/terminal/ws', headers: { host, origin } }, { write: (t) => { scritto += t; }, destroy: () => { chiuso = true; } }, Buffer.alloc(0));
+    assert.equal(chiuso, true); return scritto.split('\r\n')[0];
+  };
+  assert.equal(risposta(new URL('http://[::1]:4174/x').origin, '[::1]:4174'), 'HTTP/1.1 401 Unauthorized');
+  for (const buona of ['http://127.0.0.1:4174', 'http://localhost:4174']) assert.equal(risposta(buona), 'HTTP/1.1 401 Unauthorized', buona);
+  for (const altra of ['https://evil.example', 'http://[::1]:4175', 'http://127.0.0.1:4175', 'https://localhost:4174', 'http://localhost.evil.example:4174', 'null']) assert.equal(risposta(altra), 'HTTP/1.1 403 Forbidden', altra);
   assert.doesNotMatch(leggi('scripts/avvia-talos.mjs'), /`http:\/\/\$\{host\}/u, 'avvia-talos.mjs usa indirizzoDelServer');
 });
 

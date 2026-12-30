@@ -91,7 +91,7 @@ test('R04-WINDOWS — Node 24, PowerShell, cache e cancelli prima dello staging'
   // 09/11/2026 (0.2.0, giudice v1264): tetto del job alzato 45→60 in release.yml:541 (prove tagliate a 25 min con 0 rosse).
   // 06/12/2026 (0.2.6, giudice v3285): 60→75, la 0.2.5 qui 43 min e la 0.2.6 stimata 52-67 min col passo cancelli a 55.
   // 22/12/2026 (0.2.9): 75→110, il passo cancelli sale da 55 a 80 (server 3212 s nel CI, 2094 s nella 0.2.8).
-  assert.equal(desktop['timeout-minutes'], 110);
+  assert.equal(desktop['timeout-minutes'], 140, '0.2.10: 140, sopra il passo cancelli a 110'); // 29/12/2026
   assert.equal(desktop.if, "startsWith(github.ref_name, 'desktop-v')");
   /* owner 27/10/2026: dalla 0.1.47 il mobile si tagga `mobile-vX.Y.Z` (release.yml, 808c25c53); `v*` resta per i tag già usciti.
      Il desktop resta solo su `desktop-v*` (la riga sopra). */
@@ -282,23 +282,28 @@ test('R04-SMOKE-LIMITI — il limite dell installatore lascia margine sul runner
  * Qui resta ciò che vale anche senza salto:
  * - `cancelli` di release.yml non ha condizioni né `continue-on-error`, e il suo `run` è fissato per UGUAGLIANZA INTERA: sei
  *   comandi, ognuno col suo `throw` (revisione 021-A giro 2: `|| true` sul passo «test puri desktop» restava verde);
- * - i sei passi di prova del lavoro `desktop` di ci.yml sono fissati per uguaglianza intera (ogni chiave del passo), e nessun
+ * - i passi di prova del lavoro `desktop` di ci.yml sono fissati per uguaglianza intera (ogni chiave del passo), e nessun
  *   `continue-on-error` né sul lavoro né sui suoi passi: i cancelli di main non possono finire verdi con un passo rosso o con un
  *   passo che non esegue nessuna prova. Un cambio voluto si fa qui, nella stessa modifica, e si vede;
- * - il limite del lavoro è 60 minuti (0.2.6, giudice v3284: server 1741-2119 s sul runner; prima 40, con lavori verdi a 27:50-28:42);
+ * - il limite del lavoro è 120 minuti (29/12/2026, 0.2.10; il 22/12 era 90: server fino a 3212 s sul runner, passi dopo circa 510 s);
  * - il file coi figli veri del sensore (computer-use-cu-urgente-giro4-parte2) gira da solo in un passo suo, con una corsia sola, ed è l UNICO file che
  *   esce dal glob del server: il glob esclude esattamente lui, quindi ogni altro file di prova resta contato.
  */
 const SE_DESKTOP = "steps.dove.outputs.ci == 'si'";
+/* 22/12/2026, 0.2.10: dopo l'installazione un passo parte se la corsa non è annullata e se sono verdi i passi che usa: un rosso non
+   nasconde più gli altri. Il perché di ogni dipendenza sta in workflow-visible-steps.test.mjs. */
+const SE_VERDI = (...ids) => ['!cancelled()', SE_DESKTOP, ...ids.map(id => `steps.${id}.outcome == 'success'`)].join(' && ');
 const PASSI_CI_ATTESI = Object.freeze({
   // round (k) 11/11: the server step preloads the keyring hook (owner «aggancio in OGNI node --test»)
-  server: { if: SE_DESKTOP, name: 'server', run: "node --test --import=./desktop/tests/gancio-portachiavi.mjs 'tests/!(computer-use-cu-urgente-giro4-parte2).test.mjs'", 'working-directory': 'harness-ui' },
-  'server, il sensore vero da solo': { if: SE_DESKTOP, name: 'server, il sensore vero da solo', 'timeout-minutes': 10, run: 'node --test --import=./desktop/tests/gancio-portachiavi.mjs --test-concurrency=1 tests/computer-use-cu-urgente-giro4-parte2.test.mjs', 'working-directory': 'harness-ui' },
-  kernel: { if: SE_DESKTOP, name: 'kernel', run: 'npm run test:kernel', 'working-directory': 'harness-ui' },
-  'il kernel del repo e quello della fonte': { if: SE_DESKTOP, name: 'il kernel del repo e quello della fonte', run: 'npm run kernel:controlla', 'working-directory': 'harness-ui' },
-  'unit del frontend': { if: SE_DESKTOP, name: 'unit del frontend', run: 'npm run test:unit', 'working-directory': 'harness-ui/frontend' },
-  'test puri desktop': { if: SE_DESKTOP, name: 'test puri desktop', run: 'npm --prefix harness-ui/desktop run test:puri' },
-  'guscio Electron reale': { if: SE_DESKTOP, name: 'guscio Electron reale', run: 'npm --prefix harness-ui/desktop run test:guscio' },
+  server: { if: SE_VERDI('go', 'browser'), name: 'server', run: "node --test --import=./desktop/tests/gancio-portachiavi.mjs 'tests/!(computer-use-cu-urgente-giro4-parte2).test.mjs'", 'working-directory': 'harness-ui' },
+  'server, il sensore vero da solo': { if: SE_VERDI('dipendenze'), name: 'server, il sensore vero da solo', 'timeout-minutes': 10, run: 'node --test --import=./desktop/tests/gancio-portachiavi.mjs --test-concurrency=1 tests/computer-use-cu-urgente-giro4-parte2.test.mjs', 'working-directory': 'harness-ui' },
+  kernel: { if: SE_VERDI('dipendenze'), name: 'kernel', run: 'npm run test:kernel', 'working-directory': 'harness-ui' },
+  'il kernel del repo e quello della fonte': { if: SE_VERDI('dipendenze'), name: 'il kernel del repo e quello della fonte', run: 'npm run kernel:controlla', 'working-directory': 'harness-ui' },
+  // 22/12/2026 (riga 134): 287 prove che nessun workflow lanciava; solo qui, la release non le rifà
+  'motore del contesto': { if: SE_VERDI('dipendenze'), name: 'motore del contesto', run: 'npm --prefix context-engine test' },
+  'unit del frontend': { if: SE_VERDI('browser', 'build'), name: 'unit del frontend', run: 'npm run test:unit', 'working-directory': 'harness-ui/frontend' },
+  'test puri desktop': { if: SE_VERDI('go', 'build'), name: 'test puri desktop', run: 'npm --prefix harness-ui/desktop run test:puri' },
+  'guscio Electron reale': { if: SE_VERDI('build'), name: 'guscio Electron reale', run: 'npm --prefix harness-ui/desktop run test:guscio' },
 });
 const PASSI_DI_PROVA_CI = Object.freeze(Object.keys(PASSI_CI_ATTESI));
 const CANCELLI_ATTESO = [
@@ -328,6 +333,7 @@ const GO_SCARICA_E_VERIFICA = Object.freeze([
 ]);
 const GO_COSTRUISCE_IL_HELPER = Object.freeze(['npm --prefix harness-ui run build:chat-upload', "if ($LASTEXITCODE -ne 0) { throw 'Build helper upload fallita.' }"]);
 const PASSO_GO_CI_ATTESO = Object.freeze({
+  id: 'go',
   if: SE_DESKTOP,
   name: 'Go 1.27.1 verificato per il server',
   run: [
@@ -358,8 +364,8 @@ const BUILD_DEL_FRONTEND = [
   'node harness-ui/scripts/controlla-public.mjs', "if ($LASTEXITCODE -ne 0) { throw 'public/ contiene file che la build non produce.' }",
 ].join('\n') + '\n';
 const PASSI_DI_PREPARAZIONE_CI = Object.freeze([
-  { if: SE_DESKTOP, name: 'il browser', run: 'node harness-ui/frontend/node_modules/playwright/cli.js install chromium' },
-  { if: SE_DESKTOP, name: 'build del frontend', run: BUILD_DEL_FRONTEND },
+  { id: 'browser', if: SE_VERDI('dipendenze'), name: 'il browser', run: 'node harness-ui/frontend/node_modules/playwright/cli.js install chromium' },
+  { id: 'build', if: SE_VERDI('dipendenze'), name: 'build del frontend', run: BUILD_DEL_FRONTEND },
 ]);
 const PASSO_DOVE_ATTESO = Object.freeze({
   id: 'dove',
@@ -376,13 +382,13 @@ const PASSO_DOVE_ATTESO = Object.freeze({
 });
 const ORDINE_DEI_PASSI_CI = Object.freeze([
   'actions/checkout', PASSO_DOVE_ATTESO.name, 'actions/setup-node', 'dipendenze dai quattro lock con addon nativi',
-  'Go 1.27.1 verificato per il server', 'server', 'server, il sensore vero da solo', 'kernel', 'il kernel del repo e quello della fonte', 'il browser',
-  'build del frontend', 'unit del frontend', 'test puri desktop', 'guscio Electron reale', 'actions/upload-artifact',
+  'Go 1.27.1 verificato per il server', 'il browser', 'server', 'server, il sensore vero da solo', 'kernel', 'il kernel del repo e quello della fonte',
+  'motore del contesto', 'build del frontend', 'unit del frontend', 'test puri desktop', 'guscio Electron reale', 'actions/upload-artifact',
 ]);
-const PASSO_CANCELLI_ATTESO = Object.freeze({ id: 'cancelli', name: 'server, kernel, frontend e guscio Electron reale', 'timeout-minutes': 80, run: CANCELLI_ATTESO });
+const PASSO_CANCELLI_ATTESO = Object.freeze({ id: 'cancelli', name: 'server, kernel, frontend e guscio Electron reale', 'timeout-minutes': 110, run: CANCELLI_ATTESO });
 const PASSO_SENSORE_RELEASE_ATTESO = Object.freeze({ name: 'server, il sensore vero da solo', 'timeout-minutes': 10, run: 'node --test --import=./harness-ui/desktop/tests/gancio-portachiavi.mjs --test-concurrency=1 harness-ui/tests/computer-use-cu-urgente-giro4-parte2.test.mjs' });
 
-test('R04-CANCELLI-UGUALI-021 — cancelli gira sempre, i sei passi di prova di ci.yml per uguaglianza intera, mai continue-on-error, limite 80', () => {
+test('R04-CANCELLI-UGUALI-021 — cancelli gira sempre, i passi di prova di ci.yml per uguaglianza intera, mai continue-on-error, limite 120', () => {
   const cancelli = passo('cancelli');
   assert.equal(cancelli.if, undefined, 'la release rifà SEMPRE la suite: nessuna condizione su cancelli (owner 09/11 ~23:06)');
   assert.equal(cancelli['continue-on-error'], undefined);
@@ -396,7 +402,7 @@ test('R04-CANCELLI-UGUALI-021 — cancelli gira sempre, i sei passi di prova di 
   const job = ciYml().jobs.desktop;
   assert.equal(job['continue-on-error'], undefined, 'il lavoro desktop di ci.yml non può finire success con un passo rosso');
   assert.equal(job.if, undefined);
-  assert.equal(job['timeout-minutes'], 90, '0.2.9: server 3212 s sul runner (2094 s nella 0.2.8), più ~10 min di altri passi: a 60 il lavoro verde veniva tagliato');
+  assert.equal(job['timeout-minutes'], 120, '0.2.10: circa 340 file di prova nuovi o cambiati; 0.2.9 (90): server 3212 s sul runner (2094 s nella 0.2.8), più ~10 min di altri passi: a 60 il lavoro verde veniva tagliato');
   for (const nome of PASSI_DI_PROVA_CI) {
     const trovati = job.steps.filter(p => p.name === nome);
     assert.equal(trovati.length, 1, nome);
@@ -406,10 +412,12 @@ test('R04-CANCELLI-UGUALI-021 — cancelli gira sempre, i sei passi di prova di 
   /* 10/11/2026, giro di cura (due vivi di gravità bassa del controllore 021-A). «dove» decide se tutto il resto gira: se scrivesse
      sempre `ci=no` il lavoro finirebbe verde senza eseguire niente, quindi è fissato intero. E l'elenco dei passi è fissato
      nell'ORDINE: il build del frontend dopo le unit è l'ordine rosso già visto (run 36402785877); ogni passo fra «dove» e la
-     raccolta dei reperti ha la stessa condizione delle prove. */
+     raccolta dei reperti gira solo dove c'è il desktop. 22/12/2026: l'installazione (fino a Go) ha solo quella condizione e si
+     ferma al primo rosso; i passi dopo hanno in più i passi che usano, fissati per intero nelle tabelle qui sopra. */
   assert.deepEqual(job.steps.filter(p => p.id === 'dove'), [PASSO_DOVE_ATTESO], 'ci.yml «dove» cambiato: se è voluto, si cambia anche qui');
   assert.deepEqual(job.steps.map(p => p.name ?? p.uses.split('@')[0]), ORDINE_DEI_PASSI_CI, 'ci.yml: passi aggiunti, tolti o spostati; se è voluto, si cambia anche qui');
-  for (const p of job.steps.slice(2, -1)) assert.equal(p.if, SE_DESKTOP, p.name ?? p.uses);
+  for (const p of job.steps.slice(2, 5)) assert.equal(p.if, SE_DESKTOP, p.name ?? p.uses);
+  for (const p of job.steps.slice(5, -1)) assert.ok(p.if.startsWith(`!cancelled() && ${SE_DESKTOP} && steps.`), p.name ?? p.uses);
   assert.equal(job.steps.at(-1).if, `failure() && ${SE_DESKTOP}`);
 });
 
@@ -463,7 +471,7 @@ function fileDiProva() {
   });
 }
 
-test('R04-STESSO-AMBIENTE-021 — ci.yml dà ai sei passi di prova le variabili che accendono prove, come release.yml a cancelli', () => {
+test('R04-STESSO-AMBIENTE-021 — ci.yml dà ai passi di prova le variabili che accendono prove, come release.yml a cancelli', () => {
   const job = ciYml().jobs.desktop;
   const dellaRelease = disponibili(desktop, passo('cancelli'));
   assert.deepEqual([...dellaRelease].sort(), Object.keys(AMBIENTE_DELLE_PROVE).sort(), 'una variabile nuova per i cancelli della release va classificata qui');
@@ -481,7 +489,7 @@ test('R04-STESSO-AMBIENTE-021 — ci.yml dà ai sei passi di prova le variabili 
   for (const [v, classe] of Object.entries(AMBIENTE_DELLE_PROVE)) {
     if (classe !== 'uguale') assert.equal(leggeDaEnv(v), false, `${v} è «${classe}», ma una prova la legge da process.env: va data anche ai cancelli`);
   }
-  // il passo che scrive TALOS_GO_BINARY gira davvero quando girano le prove: stessa condizione dei sei passi
+  // il passo che scrive TALOS_GO_BINARY gira davvero quando girano le prove: stessa condizione di quei passi
   const go = job.steps.find(p => p.name === 'Go 1.27.1 verificato per il server');
   assert.ok(go, 'Go 1.27.1 verificato per il server');
   assert.equal(go.if, SE_DESKTOP);
@@ -570,6 +578,7 @@ const SETUP_NODE_CI_ATTESO = Object.freeze({
   },
 });
 const DIPENDENZE_CI_ATTESO = Object.freeze({
+  id: 'dipendenze',
   if: SE_DESKTOP,
   name: 'dipendenze dai quattro lock con addon nativi',
   'timeout-minutes': 10,
