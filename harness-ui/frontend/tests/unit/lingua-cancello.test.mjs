@@ -234,16 +234,16 @@ test('LINGUA-2-TS: il cancello legge anche i file TypeScript, come TypeScript', 
 });
 
 test('LINGUA-2-FRAMMENTI: il cancello misura anche i frammenti del modello (frammenti.html), con un cricchetto suo', () => {
-  /* 03/10/2026: «Prova tutti» e «Modello attivo condiviso con Chat:» arrivavano in inglese da `src/legacy/frammenti.html`, che il
+  /* 03/10/2026: «Prova la chiave attiva di ogni fornitore» e «Modello attivo condiviso con Chat:» arrivavano in inglese da `src/legacy/frammenti.html`, che il
      cancello non leggeva. Adesso il conteggio c'è e ha la sua soglia. */
   const oggi = conteggiDiOggi();
   assert.ok(oggi.htmlFrammenti && Number.isSafeInteger(oggi.htmlFrammenti.testi), 'i frammenti si contano');
   const sorgente = readFileSync(new URL('../../src/legacy/frammenti.html', import.meta.url), 'utf8');
-  /* 03/10/2026, corsia S1: «Prova tutti» ha la sua chiave e i frammenti sono a zero. AL CONTRARIO: tolta la chiave, il testo torna
+  /* 03/10/2026, corsia S1: «Prova la chiave attiva di ogni fornitore» ha la sua chiave e i frammenti sono a zero. AL CONTRARIO: tolta la chiave, il testo torna
      nel conteggio — il cancello lo vede ancora. */
-  const senzaChiave = sorgente.replace(/ data-t="[^"]*"(?=[^>]*>Prova tutti<)/u, '');
-  assert.notEqual(senzaChiave, sorgente, '«Prova tutti» ha un data-t da togliere');
-  assert.ok(testiDelModelloHtml(senzaChiave).testi > testiDelModelloHtml(sorgente).testi, 'senza chiave «Prova tutti» si conta di nuovo');
+  const senzaChiave = sorgente.replace(/ data-t="[^"]*"(?=[^>]*>Prova la chiave attiva di ogni fornitore<)/u, '');
+  assert.notEqual(senzaChiave, sorgente, '«Prova la chiave attiva di ogni fornitore» ha un data-t da togliere');
+  assert.ok(testiDelModelloHtml(senzaChiave).testi > testiDelModelloHtml(sorgente).testi, 'senza chiave «Prova la chiave attiva di ogni fornitore» si conta di nuovo');
   const soglie = { testiFissi: {}, frasiVecchie: {}, frasiItaliane: {}, html: { testi: 0, attributi: 0 }, htmlFrammenti: { testi: 3, attributi: 1 } };
   const base = { testiFissi: {}, frasiVecchie: {}, frasiItaliane: {}, html: { testi: 0, attributi: 0 } };
   assert.deepEqual(confrontaConSoglie({ ...base, htmlFrammenti: { testi: 3, attributi: 1 } }, soglie).superati, []);
