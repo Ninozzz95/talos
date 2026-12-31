@@ -19,3 +19,12 @@ test('slash completion returns ordered prefix matches for command palette and ex
  assert.ok(completeSlashCommand('/').includes('/model'));
  assert.deepEqual(completeSlashCommand('hello'),[]);
 });
+
+test('contesto, dimensione della finestra, revisione e segnalazione accettano anche i nomi alternativi',()=>{
+  for(const [name,canonical] of Object.entries({
+    context:'context',finestra:'finestra',window:'finestra',security:'security',bug:'bug',feedback:'bug',
+  })){
+    assert.equal(parseSlashCommand('/'+name)?.name,canonical,name);
+    assert.ok(SLASH_COMMANDS.some(c=>c.name===canonical),canonical);
+  }
+});

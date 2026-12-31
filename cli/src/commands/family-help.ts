@@ -5,6 +5,7 @@
  */
 import {CLI_VERSION} from '../version.ts';
 import {t} from '../i18n/index.ts';
+import {REMOTE_OPERATIONS} from '../command-names.ts';
 import {OPERATION_HELP} from '../i18n/operation-help.ts';
 export {OPERATION_HELP};
 
@@ -27,7 +28,7 @@ export const FAMILY_OPERATIONS:Readonly<Record<string,readonly string[]>>=Object
   forge:['list','inspect','validate','scan','simulate','install','versions','rollback','enable','disable'],
   checkpoint:['list','show','undo','redo','prune'],
   /* 0.6.15: bare `talos remote` pairs a phone (commands/remote-cli.ts) */
-  remote:['list','revoke','relay'],
+  remote:REMOTE_OPERATIONS,
   diagnostic:['bundle'],
 });
 /** The families that take options rather than operations (system-cli.ts). */

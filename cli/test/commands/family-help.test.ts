@@ -8,7 +8,9 @@
  */
 import assert from 'node:assert/strict';import test from 'node:test';
 import {readFileSync,readdirSync} from 'node:fs';import {join} from 'node:path';
-import {FAMILY_OPERATIONS,familyHelpText} from '../../src/commands/family-help.ts';
+import {help} from '../../src/help-text.ts';
+import {parseCliArgs} from '../../src/args.ts';
+import {FAMILY_OPERATIONS,FAMILY_OPTIONS,OPERATION_HELP,familyHelpText} from '../../src/commands/family-help.ts';
 import {runSubcommand} from '../../src/subcommands.ts';
 import {renderSafeTalosFailure} from '../../src/errors.ts';
 
@@ -50,4 +52,13 @@ test('F-UX-002: PROVIDER_REQUIRED says a provider id is missing, not that a prov
   assert.doesNotMatch(failure.text,/returned an error|Try again in a moment|\/model/u);
   assert.match(failure.text,/provider/iu);
   assert.match(failure.text,/talos provider list/u);
+});
+
+test('l’indice generale coincide con le famiglie accettate, incluse le cartelle del telefono',()=>{
+  const families=[...new Set([...Object.keys(FAMILY_OPERATIONS),...Object.keys(FAMILY_OPTIONS)])].sort();
+  const index=help().match(/talos <([^>]+)> /u)?.[1]?.split('|').sort();
+  assert.deepEqual(index,families);
+  for(const name of families)assert.equal(parseCliArgs([name,'--help']).command,'subcommand',name);
+  assert.deepEqual([...FAMILY_OPERATIONS.remote!].sort(),Object.keys(OPERATION_HELP.remote!).sort());
+  assert.match(familyHelpText('remote'),/\bfolders\b/u);
 });

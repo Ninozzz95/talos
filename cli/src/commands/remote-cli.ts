@@ -15,6 +15,7 @@ import type {CommandContext} from './context.ts';import {folderNobodyDecided,pro
 import {assertNoUnknownOptions,takeOption,writeValue} from './context.ts';
 import {resolve as resolvePath} from 'node:path';
 import {t} from '../i18n/index.ts';
+import {REMOTE_OPERATIONS} from '../command-names.ts';
 import {copyText} from '../tui/clipboard.ts';
 import {detectTerminalCapabilities} from '../tui/terminal-capabilities.ts';
 import {liveTheme,parseThemeChoice} from '../tui/theme-store.ts';
@@ -346,7 +347,7 @@ export async function remoteRevoke(remote:Pick<FullCoordinator,'revoca'>,telefon
 }
 export async function runRemoteCommand(ctx:CommandContext,args:string[]):Promise<number>{
   const op=args[0]&&!args[0].startsWith('-')?args.shift():undefined;
-  if(op!==undefined&&!['list','revoke','relay','folders'].includes(op))throw fail('REMOTE_OPERATION_UNKNOWN');
+  if(op!==undefined&&!REMOTE_OPERATIONS.includes(op))throw fail('REMOTE_OPERATION_UNKNOWN');
   /* the folder options first: `folders --allow . "Pad"` and `folders "Pad" --allow .` say the same */
   const allow=op==='folders'?takeOption(args,'--allow'):undefined;
   const revokeFolder=op==='folders'?takeOption(args,'--revoke'):undefined;

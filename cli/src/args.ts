@@ -1,3 +1,4 @@
+import {SUBCOMMAND_NAMES} from './command-names.ts';
 import {parseArgs} from 'node:util';
 
 export type PermissionMode = 'default'|'acceptEdits'|'plan'|'auto'|'dontAsk'|'bypassPermissions';
@@ -27,7 +28,7 @@ export type CliInvocation = {
 const MODES = new Set<PermissionMode>(['default','acceptEdits','plan','auto','dontAsk','bypassPermissions']);
 const FORMATS = new Set<OutputFormat>(['text','json','stream-json']);
 const PROTOCOLS = new Set<ProtocolVersion>(['v1','v2']);
-const SUBCOMMANDS = new Set(['project','config','provider','model','session','mcp','hook','plugin','command','memory','notes','tasks','library','research','automation','forge','checkpoint','doctor','logs','diagnostic','update','init','remote']);
+const SUBCOMMANDS = new Set(SUBCOMMAND_NAMES);
 
 function positiveInt(raw: string|undefined, flag: string): number|undefined {
   if (raw === undefined) return undefined;
