@@ -1,3 +1,4 @@
+import { copiaCondivisione } from './copia-condivisione.mjs';
 import { filoRagionamentoDiretti, livelliRagionamentoDiretti } from './model-destination.mjs';
 import { GALAXY_V2_ACCESO, minutiDellaStoria } from './galaxy-campi-elenco.mjs'; // Galaxy V2 L2: «Guarda indietro» e il suo interruttore
 import { creaLettureAPezzi, fonteOscurataPerIlDispositivo } from './letture-a-pezzi.mjs'; // Context Manager dal dispositivo
@@ -2194,7 +2195,7 @@ const ROTTE_API = Object.freeze([
   { schema: /^\/api\/v1\/artifacts\/([^/]+)$/, metodi: ['GET'] },
   { schema: /^\/api\/v1\/providers\/([^/]+)\/runtime$/, metodi: ['GET'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/events$/, metodi: ['GET'] },
-  { schema: /^\/api\/v1\/sessions\/([^/]+)\/export$/, metodi: ['GET'] },
+  { schema: /^\/api\/v1\/sessions\/([^/]+)\/(export|share)$/, metodi: ['GET'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/tree$/, metodi: ['GET'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/tree\/file$/, metodi: ['GET'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/tree\/search$/, metodi: ['GET'] }, // PO-30: cerca un file in tutta la cartella
@@ -10927,7 +10928,7 @@ export function createHttpApp({
       } else {
         const projectTreeMatch = sessionRegistry && /^\/api\/v1\/projects\/([^/]+)\/tree$/.exec(url.pathname);
         const eventsMatch = sessionRegistry && /^\/api\/v1\/sessions\/([^/]+)\/events$/.exec(url.pathname);
-        const exportMatch = sessionRegistry && /^\/api\/v1\/sessions\/([^/]+)\/export$/.exec(url.pathname);
+        const exportMatch = sessionRegistry && /^\/api\/v1\/sessions\/([^/]+)\/(export|share)$/.exec(url.pathname);
         const treeMatch = sessionRegistry && /^\/api\/v1\/sessions\/([^/]+)\/tree$/.exec(url.pathname);
         const treeFileMatch = sessionRegistry && /^\/api\/v1\/sessions\/([^/]+)\/tree\/file$/.exec(url.pathname);
         const treeSearchMatch = sessionRegistry && /^\/api\/v1\/sessions\/([^/]+)\/tree\/search$/.exec(url.pathname);
@@ -11276,6 +11277,13 @@ export function createHttpApp({
           const esportato = sessionRegistry.esporta(sessionId);
           if (!esportato) {
             sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method);
+            return;
+          }
+          if (exportMatch[2] === 'share') {
+            const copia = await copiaCondivisione(esportato.eventi, {
+              providerStore, searchSourceStore, portachiaviSegnalazione, riapriPortachiaviSegnalazione, token,
+            });
+            sendJson(res, 200, successEnvelope(copia, clock), method, { 'Cache-Control': 'private, no-store' });
             return;
           }
           data = esportato;

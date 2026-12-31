@@ -11,6 +11,13 @@ In all three products, any request over the internet shows your device's IP addr
 own privacy policy applies. What a model provider or another service does with what it receives, including how long it keeps it
 and whether it uses it for training, is governed by that provider's terms; TALOS cannot control it.
 
+## TALOS Desktop · Unreleased
+
+**Prepare a copy to share** opens a local, editable preview of prompts and completed replies. It omits tool events,
+reasoning, attachments and session metadata, and hides recognized secrets. Private details can still appear in the text.
+Review the preview before saving it as a text file. Nothing is posted. **Export session** and transcript copying keep
+their original behavior.
+
 ## TALOS Desktop 0.2.10
 
 ### What changed for privacy in 0.2.10

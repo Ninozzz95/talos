@@ -3620,3 +3620,33 @@ test('BP-HTTP-01 — decisione 201: `paginaBrowser` (dove si trova la pagina, ma
   assert.equal(Object.hasOwn(sessionRegistry.ultimoAccodaMessaggio.opzioni, 'paginaBrowser'), false, 'dal dispositivo: ignorata');
   for (const storta of STORTE) assert.equal((await posta(`/api/v1/sessions/${viva}/queue`, { messaggio: 'x', paginaBrowser: storta })).status, 400, JSON.stringify(storta));
 });
+
+test('la copia da condividere oscura la risposta ricomposta e non esporta i dati di servizio', async t => {
+  const { base, sessionRegistry } = await listen(t);
+  const { sessionId } = sessionRegistry.avvia('sconto-a-scaglioni');
+  const eventi = [
+    { type: 'RunStarted', input: { consegna: 'Prova', allegati: ['privato'] } },
+    { type: 'RunStarted', input: { origine: 'risposta-permesso', consegna: 'privato' } },
+    { type: 'TextMessageContent', messageId: 'm', delta: 'Risposta DB_PASS' },
+    { type: 'TextMessageContent', messageId: 'm', delta: 'WORD=Prova123456789' },
+    { type: 'TextMessageEnd', messageId: 'm' },
+    { type: 'ApprovalRequested', command: 'privato' },
+    { type: 'ToolCallResult', content: 'privato' },
+    { type: 'ReasoningMessageContent', delta: 'privato' },
+    { type: 'TextMessageContent', messageId: 'incompleto', delta: 'privato' },
+  ];
+  for (const evento of eventi) sessionRegistry._emetti(sessionId, evento);
+  const url = base + '/api/v1/sessions/' + sessionId;
+  const risposta = await fetch(url + '/share');
+  assert.equal(risposta.status, 200);
+  assert.match(risposta.headers.get('cache-control'), /no-store/);
+  const { data } = await risposta.json();
+  assert.deepEqual(Object.keys(data).sort(), ['messaggi', 'schema']);
+  assert.equal(data.schema, 'talos.desktop.share.v1');
+  assert.deepEqual(data.messaggi.map(m => m.ruolo), ['person', 'model']);
+  assert.equal(data.messaggi[0].testo, 'Prova');
+  assert.match(data.messaggi[1].testo, /Risposta/);
+  assert.doesNotMatch(JSON.stringify(data), /privato|Prova123456789/);
+  assert.match(await (await fetch(url + '/export')).text(), /Prova123456789/);
+  assert.equal((await fetch(base + '/api/v1/sessions/inesistente/share')).status, 404);
+});

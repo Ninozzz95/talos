@@ -91,6 +91,7 @@ import { VALORI_LINGUA_DELLE_RISPOSTE, opzioniLingueDelleRisposte, linguaDellaDe
 import { creaRitmo, paroleCheInizianoNelTratto } from '../components/ritmo-streaming.js'; // 22/10/2026: il testo che arriva a pacchetti esce a flusso continuo
 import { avanzaScansione, chiudiInArrivo, confineDiRivelazione, creaScansione } from '../components/markdown-in-arrivo.js'; // 22/10/2026: confini, rivelazione e coda del markdown in arrivo
 import { segnaTurniDisegnati } from '../components/turni-disegnati.js'; // 22/10/2026: un turno si salta fuori vista solo dopo il suo primo disegno
+import { preparaCopia } from '../components/copia-condivisione.js';
 import { confermaModale } from '../components/modale-td.js'; // 11/09 lotto G: al posto di window.confirm()
 import { montaScorciatoiaTemi } from '../components/theme-studio.js'; // 11/09 lotto F
 import { aggiornaBoard, creaRigaBoard, cartellaDaExport, sottoAgentiDellaBacheca, statoBoard } from '../components/board.js'; // 05/9 Fase 2: Board
@@ -34486,7 +34487,10 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       case 'control': eseguiDoctor(); break;
       case 'rename': openSheet('rename'); break;
       case 'export': exportSession(); break;
-      case 'share': exportSession(); break;
+      case 'share':
+        void preparaCopia(state.realSession.id, { apiGet, tr, apriModale: apriModaleScheda, scaricaTesto, document })
+          .catch(error => toast(tr('app.sessions.exportFailed'), messaggioErroreUtente(error, tr('app.errors.retryShortly'))));
+        break;
       default: break;
     }
   }
