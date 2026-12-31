@@ -59,7 +59,8 @@ While sub-agents work, `Alt+A` lists them and Enter shows one agent's conversati
 ## What you can rely on
 
 - **Permissions.** Each tool is allowed, asked or denied, per project. Modes: `default`, `acceptEdits`, `plan`, `auto`,
-  `dontAsk`, `bypassPermissions`.
+  `dontAsk`, `bypassPermissions`. In `auto`, local rules classify tool actions. This check makes no model request.
+- **Phone access.** Run `talos remote --help` for the available operations and `talos remote folders --help` for folder permissions.
 - **Undo.** `/undo` restores the files a turn changed, from checkpoints kept outside your repository and outside Git.
 - **Sessions.** `/resume` and `/fork` open a picker; `talos --resume last` continues from the shell. Sessions can be exported
   and imported; an imported session never runs anything by itself.
