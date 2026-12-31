@@ -48,6 +48,7 @@
 import { randomUUID } from 'node:crypto';
 import { promises as fsp } from 'node:fs';
 import { join } from 'node:path';
+import { inCodaArchivio, salvaVoce } from './scritture-archivi-personali.mjs';
 import { idArchivioValido } from './id-archivio.mjs';
 import { cercaPerParole } from './ricerca-per-parole.mjs';
 import { oscuraFormeDiSegretoNellaProsa } from './forme-di-segreto.mjs';
@@ -192,38 +193,38 @@ export async function creaMemoria({ cartella, title, content, kind = 'preference
   const contenuto = validaContenuto(content);
   const genere = validaGenere(kind);
   const daChi = validaOrigine(origine);
-  const readdirFn = deps.readdirFn ?? fsp.readdir;
-  const readFileFn = deps.readFileFn ?? fsp.readFile;
-  /* Revisione avversaria dell'eb43a9623: un titolo con una parte oscurata non si deduplica, se no due memorie che differiscono solo
-     nella chiave diventano una (la seconda si perderebbe). */
-  const oscurato = titolo !== title.trim();
-  const gemello = oscurato ? null : await trovaMemoriaPerTitolo({ cartella, title: titolo }, { readdirFn, readFileFn });
-  if (gemello) return { voce: gemello, duplicato: true };
-  const mkdirFn = deps.mkdirFn ?? fsp.mkdir;
-  const writeFileFn = deps.writeFileFn ?? fsp.writeFile;
-  const clockFn = deps.clockFn ?? (() => new Date());
-  const ora = clockFn().toISOString();
-  const voce = { id: randomUUID(), titolo, contenuto, genere, origine: daChi, creataAlle: ora, aggiornataAlle: ora };
-  await mkdirFn(cartella, { recursive: true });
-  await writeFileFn(percorsoDi(cartella, voce.id), JSON.stringify(voce, null, 2), 'utf8');
-  return { voce, duplicato: false };
+  // Due creazioni contemporanee devono condividere il controllo del titolo.
+  return inCodaArchivio(cartella, async () => {
+    const readdirFn = deps.readdirFn ?? fsp.readdir;
+    const readFileFn = deps.readFileFn ?? fsp.readFile;
+    /* Revisione avversaria dell'eb43a9623: un titolo con una parte oscurata non si deduplica, se no due memorie che differiscono solo
+       nella chiave diventano una (la seconda si perderebbe). */
+    const oscurato = titolo !== title.trim();
+    const gemello = oscurato ? null : await trovaMemoriaPerTitolo({ cartella, title: titolo }, { readdirFn, readFileFn });
+    if (gemello) return { voce: gemello, duplicato: true };
+    const clockFn = deps.clockFn ?? (() => new Date());
+    const ora = clockFn().toISOString();
+    const voce = { id: randomUUID(), titolo, contenuto, genere, origine: daChi, creataAlle: ora, aggiornataAlle: ora };
+    await salvaVoce(percorsoDi(cartella, voce.id), voce, deps);
+    return { voce, duplicato: false };
+  });
 }
 
 /** Solo i campi passati cambiano. @throws {MemoryStoreError} MEMORY_NOT_FOUND se l'id non esiste. */
 export async function aggiornaMemoria({ cartella, id, title, content, kind }, deps = {}) {
-  const readFileFn = deps.readFileFn ?? fsp.readFile;
-  const mkdirFn = deps.mkdirFn ?? fsp.mkdir;
-  const writeFileFn = deps.writeFileFn ?? fsp.writeFile;
-  const clockFn = deps.clockFn ?? (() => new Date());
-  const voce = await leggiMemoria({ cartella, id }, { readFileFn });
-  if (!voce) throw new MemoryStoreError(`no memory with id ${id}`, 'MEMORY_NOT_FOUND');
-  if (title !== undefined) voce.titolo = validaTitolo(title);
-  if (content !== undefined) voce.contenuto = validaContenuto(content);
-  if (kind !== undefined) voce.genere = validaGenere(kind);
-  voce.aggiornataAlle = clockFn().toISOString();
-  await mkdirFn(cartella, { recursive: true });
-  await writeFileFn(percorsoDi(cartella, id), JSON.stringify(voce, null, 2), 'utf8');
-  return voce;
+  const percorso = percorsoDi(cartella, id);
+  return inCodaArchivio(percorso, async () => {
+    const readFileFn = deps.readFileFn ?? fsp.readFile;
+    const clockFn = deps.clockFn ?? (() => new Date());
+    const voce = await leggiMemoria({ cartella, id }, { readFileFn });
+    if (!voce) throw new MemoryStoreError(`no memory with id ${id}`, 'MEMORY_NOT_FOUND');
+    if (title !== undefined) voce.titolo = validaTitolo(title);
+    if (content !== undefined) voce.contenuto = validaContenuto(content);
+    if (kind !== undefined) voce.genere = validaGenere(kind);
+    voce.aggiornataAlle = clockFn().toISOString();
+    await salvaVoce(percorso, voce, deps);
+    return voce;
+  });
 }
 
 /** Cancellazione VERA (mobile stesso: `deleteMemory`, un hard delete) — idempotente, un id già assente non è un errore. */
@@ -231,5 +232,5 @@ export async function eliminaMemoria({ cartella, id }, deps = {}) {
   const rmFn = deps.rmFn ?? fsp.rm;
   const percorso = percorsoDi(cartella, id);
   if (!percorso) return; // ⛔ 14/09: un id che non può nominare un file è già «assente» — no-op idempotente
-  await rmFn(percorso, { force: true });
+  await inCodaArchivio(percorso, () => rmFn(percorso, { force: true }));
 }

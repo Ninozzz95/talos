@@ -34,6 +34,7 @@
 import { randomUUID } from 'node:crypto';
 import { promises as fsp } from 'node:fs';
 import { join } from 'node:path';
+import { inCodaArchivio, salvaVoce } from './scritture-archivi-personali.mjs';
 import { idArchivioValido } from './id-archivio.mjs';
 
 const TITOLO_MASSIMO = 120;
@@ -197,8 +198,6 @@ export async function creaNota({ cartella, title, content, formato, origine = 'm
   const contenuto = validaContenuto(content);
   const formatoDichiarato = formato === undefined ? undefined : validaFormato(formato);
   const daChi = validaOrigine(origine);
-  const mkdirFn = deps.mkdirFn ?? fsp.mkdir;
-  const writeFileFn = deps.writeFileFn ?? fsp.writeFile;
   const clockFn = deps.clockFn ?? (() => new Date());
   const ora = clockFn().toISOString();
   const voce = {
@@ -210,8 +209,7 @@ export async function creaNota({ cartella, title, content, formato, origine = 'm
     creataAlle: ora,
     aggiornataAlle: ora,
   };
-  await mkdirFn(cartella, { recursive: true });
-  await writeFileFn(percorsoDi(cartella, voce.id), JSON.stringify(voce, null, 2), 'utf8');
+  await salvaVoce(percorsoDi(cartella, voce.id), voce, deps);
   return voce;
 }
 
@@ -222,23 +220,23 @@ export async function creaNota({ cartella, title, content, formato, origine = 'm
  * @throws {NoteStoreError} NOTE_NOT_FOUND se l'id non esiste, NOTE_INVALID su un campo passato ma fuori dai tetti.
  */
 export async function aggiornaNota({ cartella, id, title, content, formato }, deps = {}) {
-  const readFileFn = deps.readFileFn ?? fsp.readFile;
-  const mkdirFn = deps.mkdirFn ?? fsp.mkdir;
-  const writeFileFn = deps.writeFileFn ?? fsp.writeFile;
-  const clockFn = deps.clockFn ?? (() => new Date());
-  const voce = await leggiNota({ cartella, id }, { readFileFn });
-  if (!voce) throw new NoteStoreError(`no note with id ${id}`, 'NOTE_NOT_FOUND');
-  if (title !== undefined) voce.titolo = validaTitolo(title);
-  if (content !== undefined) voce.contenuto = validaContenuto(content);
-  /* ⛔ `formato: null` NON è «lascia stare» come `undefined`: è «torna a rilevarlo dal contenuto»,
-     cioè l'unico modo di disfare una dichiarazione sbagliata. Senza questa riga un interruttore
-     acceso una volta non si sarebbe più potuto spegnere. */
-  if (formato === null) delete voce.formato;
-  else if (formato !== undefined) voce.formato = validaFormato(formato);
-  voce.aggiornataAlle = clockFn().toISOString();
-  await mkdirFn(cartella, { recursive: true });
-  await writeFileFn(percorsoDi(cartella, id), JSON.stringify(voce, null, 2), 'utf8');
-  return voce;
+  const percorso = percorsoDi(cartella, id);
+  return inCodaArchivio(percorso, async () => {
+    const readFileFn = deps.readFileFn ?? fsp.readFile;
+    const clockFn = deps.clockFn ?? (() => new Date());
+    const voce = await leggiNota({ cartella, id }, { readFileFn });
+    if (!voce) throw new NoteStoreError(`no note with id ${id}`, 'NOTE_NOT_FOUND');
+    if (title !== undefined) voce.titolo = validaTitolo(title);
+    if (content !== undefined) voce.contenuto = validaContenuto(content);
+    /* ⛔ `formato: null` NON è «lascia stare» come `undefined`: è «torna a rilevarlo dal contenuto»,
+       cioè l'unico modo di disfare una dichiarazione sbagliata. Senza questa riga un interruttore
+       acceso una volta non si sarebbe più potuto spegnere. */
+    if (formato === null) delete voce.formato;
+    else if (formato !== undefined) voce.formato = validaFormato(formato);
+    voce.aggiornataAlle = clockFn().toISOString();
+    await salvaVoce(percorso, voce, deps);
+    return voce;
+  });
 }
 
 /** Idempotente — un id già assente non è un errore, è l'esito voluto ottenuto da qualcun altro (stesso principio del tool mobile: "It may already be gone"). */
@@ -246,5 +244,5 @@ export async function eliminaNota({ cartella, id }, deps = {}) {
   const rmFn = deps.rmFn ?? fsp.rm;
   const percorso = percorsoDi(cartella, id);
   if (!percorso) return; // ⛔ 14/09: un id che non può nominare un file è già «assente» — no-op idempotente, mai un rm fuori dalla cartella
-  await rmFn(percorso, { force: true });
+  await inCodaArchivio(percorso, () => rmFn(percorso, { force: true }));
 }
