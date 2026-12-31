@@ -32,6 +32,7 @@
 import { randomUUID } from 'node:crypto';
 import { promises as fsp } from 'node:fs';
 import { join } from 'node:path';
+import { inCodaArchivio, salvaVoce } from './scritture-archivi-personali.mjs';
 import { idArchivioValido } from './id-archivio.mjs';
 
 const TITOLO_MASSIMO = 200;
@@ -164,13 +165,10 @@ export async function creaAttivita({ cartella, title, description, priority = 'n
   const descrizione = validaDescrizione(description);
   const priorita = validaPriorita(priority);
   const daChi = validaOrigine(origine);
-  const mkdirFn = deps.mkdirFn ?? fsp.mkdir;
-  const writeFileFn = deps.writeFileFn ?? fsp.writeFile;
   const clockFn = deps.clockFn ?? (() => new Date());
   const ora = clockFn().toISOString();
   const voce = { id: randomUUID(), titolo, descrizione, priorita, stato: 'todo', origine: daChi, creataAlle: ora, aggiornataAlle: ora };
-  await mkdirFn(cartella, { recursive: true });
-  await writeFileFn(percorsoDi(cartella, voce.id), JSON.stringify(voce, null, 2), 'utf8');
+  await salvaVoce(percorsoDi(cartella, voce.id), voce, deps);
   return voce;
 }
 
@@ -181,34 +179,34 @@ export async function creaAttivita({ cartella, title, description, priority = 'n
  * @throws {TaskStoreError} TASK_NOT_FOUND se l'id non esiste.
  */
 export async function aggiornaAttivita({ cartella, id, title, description, priority }, deps = {}) {
-  const readFileFn = deps.readFileFn ?? fsp.readFile;
-  const mkdirFn = deps.mkdirFn ?? fsp.mkdir;
-  const writeFileFn = deps.writeFileFn ?? fsp.writeFile;
-  const clockFn = deps.clockFn ?? (() => new Date());
-  const voce = await leggiAttivita({ cartella, id }, { readFileFn });
-  if (!voce) throw new TaskStoreError(`no task with id ${id}`, 'TASK_NOT_FOUND');
-  if (title !== undefined) voce.titolo = validaTitolo(title);
-  if (description !== undefined) voce.descrizione = validaDescrizione(description);
-  if (priority !== undefined) voce.priorita = validaPriorita(priority);
-  voce.aggiornataAlle = clockFn().toISOString();
-  await mkdirFn(cartella, { recursive: true });
-  await writeFileFn(percorsoDi(cartella, id), JSON.stringify(voce, null, 2), 'utf8');
-  return voce;
+  const percorso = percorsoDi(cartella, id);
+  return inCodaArchivio(percorso, async () => {
+    const readFileFn = deps.readFileFn ?? fsp.readFile;
+    const clockFn = deps.clockFn ?? (() => new Date());
+    const voce = await leggiAttivita({ cartella, id }, { readFileFn });
+    if (!voce) throw new TaskStoreError(`no task with id ${id}`, 'TASK_NOT_FOUND');
+    if (title !== undefined) voce.titolo = validaTitolo(title);
+    if (description !== undefined) voce.descrizione = validaDescrizione(description);
+    if (priority !== undefined) voce.priorita = validaPriorita(priority);
+    voce.aggiornataAlle = clockFn().toISOString();
+    await salvaVoce(percorso, voce, deps);
+    return voce;
+  });
 }
 
 /** Cambia SOLO lo stato — tool a parte sul mobile perché "è la cosa che si fa più spesso, e di gran lunga". @throws {TaskStoreError} TASK_NOT_FOUND se l'id non esiste. */
 export async function completaAttivita({ cartella, id, status = 'done' }, deps = {}) {
-  const readFileFn = deps.readFileFn ?? fsp.readFile;
-  const mkdirFn = deps.mkdirFn ?? fsp.mkdir;
-  const writeFileFn = deps.writeFileFn ?? fsp.writeFile;
-  const clockFn = deps.clockFn ?? (() => new Date());
-  const voce = await leggiAttivita({ cartella, id }, { readFileFn });
-  if (!voce) throw new TaskStoreError(`no task with id ${id}`, 'TASK_NOT_FOUND');
-  voce.stato = validaStato(status);
-  voce.aggiornataAlle = clockFn().toISOString();
-  await mkdirFn(cartella, { recursive: true });
-  await writeFileFn(percorsoDi(cartella, id), JSON.stringify(voce, null, 2), 'utf8');
-  return voce;
+  const percorso = percorsoDi(cartella, id);
+  return inCodaArchivio(percorso, async () => {
+    const readFileFn = deps.readFileFn ?? fsp.readFile;
+    const clockFn = deps.clockFn ?? (() => new Date());
+    const voce = await leggiAttivita({ cartella, id }, { readFileFn });
+    if (!voce) throw new TaskStoreError(`no task with id ${id}`, 'TASK_NOT_FOUND');
+    voce.stato = validaStato(status);
+    voce.aggiornataAlle = clockFn().toISOString();
+    await salvaVoce(percorso, voce, deps);
+    return voce;
+  });
 }
 
 /** Idempotente — un id già assente non è un errore, è l'esito voluto ottenuto da qualcun altro. */
@@ -216,5 +214,5 @@ export async function eliminaAttivita({ cartella, id }, deps = {}) {
   const rmFn = deps.rmFn ?? fsp.rm;
   const percorso = percorsoDi(cartella, id);
   if (!percorso) return; // ⛔ 14/09: un id che non può nominare un file è già «assente» — no-op idempotente
-  await rmFn(percorso, { force: true });
+  await inCodaArchivio(percorso, () => rmFn(percorso, { force: true }));
 }
