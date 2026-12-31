@@ -73,7 +73,18 @@ export interface TalosTaskSchedule {
 /** Il minimo di WorkManager. Chiedere meno non fa girare più spesso: fa mentire. */
 export const TALOS_TASK_MIN_INTERVAL_MINUTES = 15
 
-const GIORNO_MS = 24 * 60 * 60 * 1000
+// Date normalizza i giorni fuori mese. Confronta le tre parti prima di
+// accettare la data, anche per le pianificazioni lette da un archivio.
+function dataLocale(data: string | undefined): Date | null {
+    if (typeof data !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(data)) return null
+    const [anno, mese, giorno] = data.split('-').map(Number)
+    if (anno === 0) return null
+    const risultato = new Date(0)
+    risultato.setHours(12, 0, 0, 0)
+    risultato.setFullYear(anno, mese - 1, giorno)
+    return risultato.getFullYear() === anno && risultato.getMonth() === mese - 1
+        && risultato.getDate() === giorno ? risultato : null
+}
 
 /** `HH:MM` → minuti dalla mezzanotte, oppure `null` se non è un orario. */
 export function talosParseTimeOfDay(at: string | undefined): number | null {
@@ -99,8 +110,7 @@ export function talosIsValidSchedule(schedule: TalosTaskSchedule | null | undefi
     switch (schedule.kind) {
         case 'once':
             return talosParseTimeOfDay(schedule.at) !== null
-                && typeof schedule.date === 'string'
-                && /^\d{4}-\d{2}-\d{2}$/.test(schedule.date)
+                && dataLocale(schedule.date) !== null
         case 'daily':
             return talosParseTimeOfDay(schedule.at) !== null
         case 'weekly':
@@ -155,8 +165,9 @@ export function talosNextRunAt(
     if (minuti === null) return null
 
     if (schedule.kind === 'once') {
-        const [anno, mese, giorno] = (schedule.date ?? '').split('-').map(Number)
-        const quando = new Date(anno, mese - 1, giorno, 0, minuti, 0, 0).getTime()
+        const giorno = dataLocale(schedule.date)
+        if (!giorno) return null
+        const quando = giorno.setHours(0, minuti, 0, 0)
         // Già passato e già eseguito: non c'è un dopo. Già passato e MAI
         // eseguito: parte adesso — chi programma per le 8 e riaccende alle 9 si
         // aspetta di trovarla fatta, non svanita.
@@ -171,7 +182,9 @@ export function talosNextRunAt(
     // Otto giorni e non sette: partendo da oggi, il settimo giro ricade su oggi
     // e servirebbe comunque quello dopo se l'ora di oggi è già passata.
     for (let salto = 0; salto <= 7; salto += 1) {
-        const giorno = new Date(inizioGiorno(from).getTime() + salto * GIORNO_MS)
+        // Al cambio d’ora una giornata locale può durare 23 o 25 ore.
+        const giorno = inizioGiorno(from)
+        giorno.setDate(giorno.getDate() + salto)
         if (giorniAmmessi && !giorniAmmessi.has(giorno.getDay())) continue
         const quando = new Date(
             giorno.getFullYear(), giorno.getMonth(), giorno.getDate(), 0, minuti, 0, 0,

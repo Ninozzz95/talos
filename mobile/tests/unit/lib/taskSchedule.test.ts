@@ -188,3 +188,30 @@ describe("la data non passa dall'escape delle traduzioni", () => {
     })
 })
 
+
+describe('date del calendario locale', () => {
+    it.each(['2026-02-31', '2026-02-29', '2100-02-29', '2026-04-31', '2026-00-15', '2026-13-01', '2026-01-00', '0000-01-01'])(
+        'rifiuta %s anche in lettura e scrittura', (date) => {
+            const s = { kind: 'once', date, at: '09:00' } as const
+            expect(talosIsValidSchedule(s)).toBe(false)
+            expect(talosNextRunAt(s, MARTEDI_0930)).toBeNull()
+            expect(talosParseSchedule(JSON.stringify(s))).toBeNull()
+            expect(talosSerializeSchedule(s)).toBeNull()
+        })
+    it.each(['2026-02-28', '2028-02-29', '2000-02-29', '2026-04-30'])('conserva %s', (date) => {
+        const s = { kind: 'once', date, at: '09:00' } as const
+        expect(leggibile(talosNextRunAt(s, 0))).toBe(date + ' 09:00')
+    })
+    it.each([
+        ['2026-10-19', '2026-10-26'],
+        ['2026-03-23', '2026-03-30'],
+    ])('ritrova il lunedì dopo il cambio di ora a partire dal %s', (partenza, arrivo) => {
+        const s = { kind: 'weekly', days: [1], at: '09:00' } as const
+        const da = new Date(partenza + 'T10:00:00').getTime()
+        expect(leggibile(talosNextRunAt(s, da))).toBe(arrivo + ' 09:00')
+    })
+    it('mantiene la ricorrenza quotidiana dopo la domenica di 25 ore', () => {
+        const da = new Date(2026, 9, 25, 12).getTime()
+        expect(leggibile(talosNextRunAt({ kind: 'daily', at: '09:00' }, da))).toBe('2026-10-26 09:00')
+    })
+})
