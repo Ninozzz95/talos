@@ -1148,6 +1148,11 @@ export function creaProviderCard(row,{aperta=false,prova=null,occupato=false,onM
  const conAccesso=row.supportsOAuth===true;
  const pool=Array.isArray(row.pool)?row.pool:[],poolCollegato=typeof onAzionePool==='function';
  if(pool.length){
+  if(pool.length>1){
+   const ambito=el('p','talos-muted',t('modelli.provider.testScope'));
+   ambito.style.gridColumn='1 / -1';
+   body.append(ambito);
+  }
   const elenco=el('ul','talos-stack');elenco.setAttribute('aria-label',t('modelli.provider.keysForProvider', { name: nomeDelFornitore(row) }));
   Object.assign(elenco.style,{gridColumn:'1 / -1',margin:'0',padding:'0',listStyle:'none'});
   for(const [i,chiave]of pool.entries()){

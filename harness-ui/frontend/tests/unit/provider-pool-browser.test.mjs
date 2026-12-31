@@ -72,6 +72,7 @@ test('PH-UI-BROWSER componenti reali: menu, azioni, tastiera, desktop, mobile e 
         for(const voce of voci){const b=document.createElement('button');b.textContent=voce.etichetta;b.type='button';b.addEventListener('click',()=>{voce.aziona();menu.replaceChildren();});menu.append(b);}
       }}));
     });
+    assert.match(await page.locator('#card').innerText(),/Le chiavi di riserva restano senza verifica/);
     await page.getByRole('button',{name:'Azioni per chiave 2',exact:true}).click();
     await page.locator('#menu').getByRole('button',{name:'Rimuovi',exact:true}).click();
     assert.deepEqual(await page.evaluate(()=>azioni),['rimuovi']);

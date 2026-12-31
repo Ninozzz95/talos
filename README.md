@@ -184,6 +184,8 @@ No telemetry.
 
 On its own, TALOS Desktop goes online only in the cases listed in [PRIVACY.md](PRIVACY.md) under "What TALOS sends on its own": update checks on GitHub, OpenRouter's public model data, a cloud agent the model hands a task to, and the first connection to the provider of the cloud model you picked. Everything else happens because the user chose it.
 
+The public OpenRouter catalogue is off by default. Adding an OpenRouter key or choosing an OpenRouter model also allows the lookup. When you test providers, TALOS uses at most the active key for each provider. Backup keys remain untested. Some providers only return a public list of models, which cannot confirm a key works.
+
 The CLI sends your prompts and the files it reads only to the provider you chose; besides that, it reads the public model
 catalogue at models.dev and, once you add an OpenRouter key or pick an OpenRouter model, OpenRouter's public model list
 (`TALOS_OFFLINE=1` turns both off), and the npm registry, only when you run `talos update`.
