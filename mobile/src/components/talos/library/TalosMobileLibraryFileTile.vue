@@ -33,8 +33,9 @@
  * dettaglio, dove convive con l'estensione e la chat di provenienza: le stesse
  * parole della riga in elenco, così le due viste non raccontano cose diverse.
  */
-import { computed } from 'vue'
-import { Check } from '@lucide/vue'
+import { computed, useId } from 'vue'
+import { Check, FileWarning } from '@lucide/vue'
+import { talosFormatBytes } from '@/lib/models/presentation'
 import { useTalosTouchWave } from '@/composables/useTalosTouchWave'
 import TalosMobileLibraryArt from '@/components/talos/library/TalosMobileLibraryArt.vue'
 import TalosRowActions, { type TalosRowAction } from '@/components/talos/ui/TalosRowActions.vue'
@@ -82,6 +83,7 @@ const emit = defineEmits<{
  * scheda che sembra rispondere al tocco nel codice e non risponde a schermo.
  */
 const onda = useTalosTouchWave()
+const descriptionId = useId()
 
 /** L'estensione che si legge sotto la scheda: `HTML`, `MD`, `CSV` — come nel mockup. */
 const presentation = computed(() => talosLibraryFilePresentation(
@@ -110,6 +112,7 @@ const dettaglio = computed<PezzoDiDettaglio[]>(() => {
      */
     if (props.generated) pezzi.push({ text: props.generatedLabel, accent: true })
     pezzi.push({ text: presentation.value.extension, accent: false })
+    pezzi.push({ text: talosFormatBytes(props.file.size_bytes), accent: false })
     if (props.originLabel) pezzi.push({ text: props.originLabel, accent: false })
     if (props.excludedLabel) {
         pezzi.push({
@@ -126,49 +129,56 @@ const dettaglio = computed<PezzoDiDettaglio[]>(() => {
     <div
         role="listitem"
         :data-vault-file-id="file.id"
-        class="talos-calm-marker relative flex min-w-0 flex-col overflow-hidden rounded-[var(--talos-radius-card)] border bg-[var(--talos-card)] text-left"
+        class="talos-calm-marker relative flex min-w-0 flex-col self-stretch overflow-hidden rounded-[17px] border text-left"
         :class="selected
-            ? 'border-[var(--talos-accent)]'
-            : 'border-[var(--talos-border)]'"
+            ? 'border-[var(--talos-accent)] bg-[var(--talos-accent-soft)]'
+            : 'border-[var(--talos-border)] bg-[var(--talos-card)]'"
     >
         <!-- La scheda APRE: un bottone solo, e prende tutto ciò che si guarda e
              si legge. L'onda parte dal dito, come su ogni riga dell'app. -->
         <button
             type="button"
-            class="talos-pressable talos-pressable-row talos-wave-host flex min-w-0 flex-col text-left focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
+            class="talos-pressable talos-pressable-row talos-wave-host flex w-full min-w-0 flex-1 flex-col rounded-[inherit] text-left focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--talos-ring)]"
+            :aria-describedby="descriptionId"
             :aria-label="tapLabel"
             :aria-pressed="selecting ? selected : undefined"
             @click="emit('tap')"
             @pointerdown="onda.onPointerDown"
         >
             <TalosMobileLibraryArt
+                class="file-art w-full shrink-0"
+                :data-format="presentation.extension"
                 :file="file"
                 :thumbnail-url="thumbnailUrl"
                 :state="thumbnailState"
                 :preview-text="file.extracted_text"
                 :alt="''"
             />
-            <!-- ⛔ `pr-12`: i tre puntini stanno sopra questo angolo, e senza
-                 il posto per loro il nome di un file lungo ci finirebbe
-                 sotto — leggibile in prova, illeggibile col nome vero. -->
-            <span class="flex min-w-0 flex-col p-[var(--talos-space-card)] pr-12 md:p-[var(--talos-space-page)] md:pr-12">
-                <strong class="line-clamp-2 text-sm font-medium leading-[1.6] text-[var(--talos-text)]">
+            <span class="flex w-full min-w-0 flex-col gap-1 px-3 pb-[13px] pt-[11px] [overflow-wrap:anywhere] max-[370px]:p-2.5 min-[850px]:p-[15px]">
+                <strong class="text-sm font-semibold leading-[1.3] tracking-[-0.016em] text-[var(--talos-text)]">
                     {{ file.display_name }}
                 </strong>
-                <small class="mt-[var(--talos-space-inline)] truncate text-xs text-[var(--talos-muted)]">
-                    <template v-for="(pezzo, indice) in dettaglio" :key="pezzo.text">
+                <small :id="descriptionId" class="text-xs leading-[1.35] text-[var(--talos-muted)]">
+                    <template v-for="(pezzo, indice) in dettaglio" :key="indice">
                         <span v-if="indice > 0" aria-hidden="true"> · </span><span
                             :data-testid="pezzo.testId"
-                            :class="pezzo.accent ? 'text-[var(--talos-accent)]' : ''"
+                            :class="pezzo.accent ? 'library-generated font-medium text-[var(--talos-accent)]' : ''"
                         >{{ pezzo.text }}</span>
                     </template>
+                    <span
+                        v-if="file.status === 'failed'"
+                        data-testid="talos-library-file-missing"
+                        class="mt-1 flex items-center gap-1 text-[var(--talos-danger)]"
+                    >
+                        <FileWarning class="size-4 shrink-0" aria-hidden="true" />
+                        {{ $t('library.fileMissing') }}
+                    </span>
                 </small>
             </span>
         </button>
 
-        <!-- I tre puntini: FUORI dal bottone che apre, e in basso a destra della
-             riga di dettaglio — dove sta il pollice, e dove non copre niente. -->
-        <div v-if="!selecting" class="absolute bottom-1 right-1 z-[2]">
+        <!-- Il menu ha un bersaglio proprio, separato dal bottone che apre. -->
+        <div v-if="!selecting" class="absolute right-0 top-0 z-[2] flex before:pointer-events-none before:absolute before:inset-2 before:rounded-full before:bg-[var(--talos-background)] before:opacity-90 before:shadow-sm [&_svg]:rotate-90">
             <TalosRowActions
                 :label="actionsLabel"
                 :test-id="`talos-library-actions-${file.id}`"
@@ -182,17 +192,49 @@ const dettaglio = computed<PezzoDiDettaglio[]>(() => {
              altro segno che cambia forma nell'app. -->
         <span
             v-if="selecting"
-            class="talos-calm-marker pointer-events-none absolute right-1.5 top-1.5 flex size-6 items-center justify-center rounded-full border-2"
+            aria-hidden="true"
+            class="talos-calm-marker pointer-events-none absolute right-[11px] top-[11px] flex size-[25px] items-center justify-center rounded-full border-2"
             :class="selected
-                ? 'border-[var(--talos-accent)] bg-[var(--talos-accent)] text-[var(--talos-accent-text)]'
-                : 'border-white/80 bg-black/35'"
+                ? 'border-[var(--talos-text)] bg-[var(--talos-text)] text-[var(--talos-background)]'
+                : 'border-[var(--talos-muted)] bg-[var(--talos-background)]'"
         >
             <Check v-if="selected" class="size-4" aria-hidden="true" />
         </span>
         <span
             v-if="selected"
-            class="pointer-events-none absolute inset-0 rounded-[var(--talos-radius-card)] ring-2 ring-inset ring-[var(--talos-accent)]"
+            class="pointer-events-none absolute inset-0 rounded-[inherit] ring-2 ring-inset ring-[var(--talos-accent)]"
             aria-hidden="true"
         />
     </div>
 </template>
+
+<style scoped>
+/* Preserve the theme accent without losing small text on pale surfaces. */
+.library-generated { color: color-mix(in srgb, var(--talos-accent) 39%, var(--talos-text)); }
+.file-art {
+    height: clamp(103px, 30.5vw, 154px);
+    background-color: var(--art-tint, var(--talos-panel-soft));
+    background-image: linear-gradient(148deg, #fff3, transparent 58%, #24180611);
+}
+
+.file-art[data-format="PDF"] { --art-tint: #efd7c4; --art-ink: #9e3f26; }
+.file-art:is([data-format="MD"], [data-format="MARKDOWN"]) { --art-tint: #cbd9ed; --art-ink: #314e85; }
+.file-art:is([data-format="HTML"], [data-format="HTM"]) { --art-tint: #c5dcd5; --art-ink: #145851; }
+.file-art[data-format="TXT"] { --art-tint: #eae2ca; --art-ink: #7b511d; }
+
+.file-art :deep([data-talos-library-icon-kind]),
+.file-art :deep([data-talos-library-extension]) {
+    color: var(--art-ink, var(--talos-accent));
+}
+
+.file-art[data-talos-art="typographic"] :deep(> div) {
+    overflow: hidden;
+    box-shadow: 0 3px 8px #31231326;
+    transform: rotate(-5deg);
+}
+
+.file-art[data-talos-art="image"] {
+    padding: 0;
+    background-image: none;
+}
+</style>

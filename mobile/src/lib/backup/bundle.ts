@@ -132,7 +132,19 @@ export interface TalosBackupRestorePlan {
         readonly willWrite: number
         /** Quante verranno SOVRASCRITTE: è il numero che fa decidere. */
         readonly willOverwrite: number
+        /** Righe della copia che il ripristino NON riporta: contate, mai promesse. */
+        readonly notRestored: number
+        /** File rifiutati perché il loro posto non è valido o è di un altro file. */
+        readonly pathRefused?: number
     }[]
+}
+
+/** Che cosa di una sezione si può riportare su QUESTO dispositivo. */
+export interface TalosBackupVaglio {
+    readonly riportabili: number
+    /** Voci lasciate fuori: per gli allegati sono i legami, non le righe. */
+    readonly nonRiportate: number
+    readonly percorsoRifiutato?: number
 }
 
 /**
@@ -146,13 +158,17 @@ export function talosPlanRestore(
     presente: Readonly<Partial<Record<TalosBackupSection, number>>>,
     collisioni: Readonly<Partial<Record<TalosBackupSection, number>>>,
     strategy: TalosBackupStrategy,
+    vaglio: Readonly<Partial<Record<TalosBackupSection, TalosBackupVaglio>>> = {},
 ): TalosBackupRestorePlan {
     const steps = TALOS_BACKUP_SECTIONS
         .filter((section) => manifest.sections[section] !== undefined)
         .map((section) => {
             const incoming = manifest.sections[section]?.count ?? 0
             const alreadyPresent = presente[section] ?? 0
-            const scontro = Math.min(collisioni[section] ?? 0, incoming)
+            const notRestored = vaglio[section]?.nonRiportate ?? 0
+            const pathRefused = vaglio[section]?.percorsoRifiutato ?? 0
+            const riportabili = Math.min(vaglio[section]?.riportabili ?? incoming, incoming)
+            const scontro = Math.min(collisioni[section] ?? 0, riportabili)
             /*
              * `merge` scrive le nuove e lascia stare le esistenti; `replace`
              * scrive tutto e sovrascrive le collisioni; `skip` scrive solo le
@@ -161,8 +177,8 @@ export function talosPlanRestore(
              * non tocca proprio la riga.
              */
             const willOverwrite = strategy === 'replace' ? scontro : 0
-            const willWrite = strategy === 'replace' ? incoming : incoming - scontro
-            return { section, incoming, alreadyPresent, willWrite, willOverwrite }
+            const willWrite = strategy === 'replace' ? riportabili : riportabili - scontro
+            return { section, incoming, alreadyPresent, willWrite, willOverwrite, notRestored, pathRefused }
         })
     return { manifest, strategy, steps }
 }

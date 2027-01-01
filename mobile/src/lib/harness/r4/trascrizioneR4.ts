@@ -13,10 +13,13 @@
  * Si carica a richiesta (solo quando si esporta o si condivide): i suoi testi non entrano nel pacchetto d'avvio.
  */
 import trascrizione from './testi/app-trascrizione-r4.json'
+import { modelloLeggibileR4 } from './agentiEsterniR4'
 import { testoDelCampoR4 } from './testiServerR4'
 import { nomeDiRipiegoAttrezzoR4, nomeUmanoAttrezzoR4 } from './agentiR4'
 import { descriviAzioneApprovazioneR4 } from './approvazioniR4'
 import { argomentiPerLoSchermoR4 } from './maschereArgomentiR4'
+import { fraseDellaConsegnaR4 } from './codaR4'
+import { talosMessaggioMostrato } from '@/lib/chat/testoMostrato'
 
 const it = trascrizione.it as Record<string, string>
 const en = trascrizione.en as Record<string, string>
@@ -33,8 +36,8 @@ export function testoTrascrizioneR4(chiave: string, lingua: string, valori?: Rec
 type Evento = Record<string, any>
 type Riga = string | { postoTrascrizione: string; contenuto: string[] | null }
 
-/** `costruisciTrascrizioneMarkdown`, riga per riga come il desktop. */
-export function trascrizioneMarkdownR4(esportato: Record<string, any>, lingua: string): string {
+/** `costruisciTrascrizioneMarkdown`, riga per riga come il desktop. `remoto`: the session is on another PC, and its settings are not of this app. */
+export function trascrizioneMarkdownR4(esportato: Record<string, any>, lingua: string, { remoto = false }: { remoto?: boolean } = {}): string {
     const tr = (chiave: string, valori?: Record<string, unknown>) => testoTrascrizioneR4(chiave, lingua, valori)
     const testoDelCampo = (oggetto: unknown, campo: string) => testoDelCampoR4(oggetto, campo, lingua)
     const nomeUmanoAttrezzo = (nome: unknown) => nomeUmanoAttrezzoR4(nome, lingua) || nomeDiRipiegoAttrezzoR4(nome)
@@ -64,14 +67,14 @@ export function trascrizioneMarkdownR4(esportato: Record<string, any>, lingua: s
     const descriviTask = (input: Evento | undefined) => {
         if (!input) return tr('app.transcript.noDetail')
         if (input.comandoDiretto) return tr('app.transcript.directCommand', { comando: input.comandoDiretto })
-        if (input.consegna) return `${input.seguito ? '**Follow-up:** ' : ''}${input.consegna}`
+        if (input.consegna) return `${input.seguito ? '**Follow-up:** ' : ''}${fraseDellaConsegnaR4(input, lingua) ?? input.consegna}`
         return blocco(JSON.stringify(input, null, 2), 'json')
     }
 
     righe.push(tr('app.transcript.heading'), '')
     righe.push(tr('app.transcript.session', { nome: esportato.nome || esportato.taskId || esportato.sessionId }))
     righe.push(`- **Id:** \`${esportato.sessionId}\``)
-    righe.push(tr('app.transcript.model', { modello: esportato.modello || '(default)' }))
+    righe.push(tr('app.transcript.model', { modello: esportato.modello ? modelloLeggibileR4(esportato.modello) : '(default)' }))
     righe.push(tr('app.transcript.started', { quando: esportato.avviataAlle || '?' }))
     righe.push(tr('app.transcript.finished', { esito: esportato.conclusa ? tr('app.transcript.yes') : tr('app.transcript.no') }))
     if (esportato.forkDa) righe.push(tr('app.transcript.forkFrom', { id: esportato.forkDa }))
@@ -82,13 +85,16 @@ export function trascrizioneMarkdownR4(esportato: Record<string, any>, lingua: s
         return righe.join('\n')
     }
 
+    const eventi = esportato.eventi as Evento[]
+    // As in the steps of the turn on screen: when a tool did start, a text that was only its call is no "nothing was done"
+    const poiUnAttrezzo = (da: number) => eventi.slice(da).find((e) => ['ToolCallStart', 'RunStarted', 'RunFinished', 'RunError'].includes(e.type))?.type === 'ToolCallStart'
     let numeroGiro = 0
-    for (const evento of esportato.eventi as Evento[]) {
+    for (const [indice, evento] of eventi.entries()) {
         switch (evento.type) {
             case 'RunStarted': {
                 numeroGiro += 1
                 righe.push(tr('app.transcript.turn', { n: numeroGiro }), '')
-                if (evento.contesto?.modello) righe.push(tr('app.transcript.turnModel', { modello: evento.contesto.modello }))
+                if (evento.contesto?.modello) righe.push(tr('app.transcript.turnModel', { modello: modelloLeggibileR4(evento.contesto.modello) }))
                 if (evento.contesto?.reasoning?.effort) righe.push(tr('app.transcript.reasoningEffort', { effort: evento.contesto.reasoning.effort }))
                 if (evento.contesto?.permessi) righe.push(tr('app.transcript.turnPermissions', { permessi: evento.contesto.permessi }))
                 righe.push('', descriviTask(evento.input), '')
@@ -105,7 +111,10 @@ export function trascrizioneMarkdownR4(esportato: Record<string, any>, lingua: s
             }
             case 'TextMessageEnd': {
                 const testo = testoBuffer.get(evento.messageId)
-                if (testo !== undefined && testo.trim() !== '') riempiPosto(`testo:${evento.messageId}`, [tr('app.transcript.assistant'), '', testo, ''])
+                if (testo !== undefined && testo.trim() !== '') {
+                    const mostrato = talosMessaggioMostrato({ role: 'assistant', content: testo, metadata: { cards: poiUnAttrezzo(indice) } })
+                    riempiPosto(`testo:${evento.messageId}`, mostrato ? [tr('app.transcript.assistant'), '', mostrato, ''] : [])
+                }
                 testoBuffer.delete(evento.messageId)
                 break
             }
@@ -167,11 +176,12 @@ export function trascrizioneMarkdownR4(esportato: Record<string, any>, lingua: s
                 break
             }
             case 'QueuedMessageDelivered': {
-                righe.push(tr('app.transcript.queuedFollowUp'), '', evento.testo ?? '', '')
+                // riga 316, N1f: una risposta in ritardo o un'origine ignota ha un testo per il modello, come nella striscia non si mostra
+                righe.push(tr('app.transcript.queuedFollowUp'), '', fraseDellaConsegnaR4(evento, lingua) ?? evento.testo ?? '', '')
                 break
             }
             case 'ApprovalRequested': {
-                righe.push(tr('app.transcript.approvalRequested', { azione: descriviAzioneApprovazioneR4(evento.azione, lingua) }), '')
+                righe.push(tr('app.transcript.approvalRequested', { azione: descriviAzioneApprovazioneR4(evento.azione, lingua, { remoto, inCodice: true }) }), '')
                 break
             }
             case 'ApprovalResolved': {
@@ -215,9 +225,9 @@ export interface ArtefattoEsportazioneR4 { reportType: string; content: string; 
  * `esportaTrascrizioneSessione` del desktop (`legacy/app.js:8567`): la trascrizione Markdown o il JSON grezzo di `/export` (byte per
  * byte, `stringify(…, null, 2)`), col nome del file del desktop. Un testo vuoto è un errore, mai un successo (`exportEmpty`).
  */
-export function artefattoEsportazioneR4(esportato: Record<string, any>, formato: FormatoEsportazioneR4, lingua: string): ArtefattoEsportazioneR4 {
+export function artefattoEsportazioneR4(esportato: Record<string, any>, formato: FormatoEsportazioneR4, lingua: string, opzioni: { remoto?: boolean } = {}): ArtefattoEsportazioneR4 {
     const markdown = formato === 'markdown'
-    const content = markdown ? trascrizioneMarkdownR4(esportato, lingua) : JSON.stringify(esportato, null, 2)
+    const content = markdown ? trascrizioneMarkdownR4(esportato, lingua, opzioni) : JSON.stringify(esportato, null, 2)
     if (!content || !content.trim()) throw new Error(testoTrascrizioneR4('app.sessions.exportEmpty', lingua))
     const extension = markdown ? 'md' : 'json'
     return {

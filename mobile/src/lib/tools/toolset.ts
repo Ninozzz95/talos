@@ -28,6 +28,8 @@ export { talosChiamataDalModello } from '@/lib/tools/chiamataDelModello'
 import { createTalosDocumentTools, type TalosDocumentToolSources } from '@/lib/documents/documentTools'
 import { createTalosImageTools, type TalosImageToolSources } from '@/lib/images/imageTools'
 import { createTalosVisualArtifactTools, type TalosArtifactToolSources } from '@/lib/tools/artifactTools'
+import { createTalosAzioniDellaChat } from '@/lib/tools/azioniTalos/attrezzi'
+import type { TalosPrestitoDellaChat } from '@/lib/tools/azioniTalos/fonti'
 import {
     createTalosLibraryExportTools,
     type TalosLibraryExportCandidate,
@@ -51,6 +53,7 @@ import { talosToolRequiredActions, type TalosToolDefinition } from '@/lib/tools/
 import type { LibraryDoc } from '@/lib/chat/libraryContext'
 import { creaCancelloLibreria, type TalosFontiCancelloLibreria } from '@/lib/library/cancelloLibreria'
 import type { TalosChatRepository, TalosLocalVaultFile, TalosLocalVaultFileSummary } from '@/repositories/chatRepository'
+import { etichettaDellaCatena, salvaEsito } from '@/repositories/catenaDellaChat'
 import type { TalosLibraryWriteStore } from '@/lib/tools/libraryWriteTools'
 import {
     parseVaultOrigin,
@@ -102,6 +105,8 @@ export interface TalosToolsetDeps {
      * the file is empty.
      */
     readVaultFileBytes?(fileId: string): Promise<{ bytes: Uint8Array; mediaType: string } | null> // cancello-libreria: fonte
+    /** `true` = queste immagini restano qui: «mai», riletto adesso, o con «chiedi» nessun sì per loro. Senza elenco risponde al «mai». */
+    immaginiFerme?(chi: 'modello' | 'disegno', file?: readonly string[]): Promise<boolean>
     /** Asks the human. Absent means: nothing can be confirmed, so writes fail closed. */
     requestConsent?(request: TalosToolConsentRequest): Promise<boolean | 'busy' | 'unanswered'>
     /** Session id → title, so a search result can say which chat it came from. */
@@ -227,6 +232,8 @@ export interface TalosToolsetDeps {
     ): Promise<TalosDeviceFileSaveResult>
     /** Dedicated policy mutation stays reachable while Library reads are off. */
     libraryContextPolicy?: TalosLibraryContextPolicyToolSources
+    /** Le azioni dell'app stessa (`talos_action`). Manca dove non c'è la chat a schermo: compiti pianificati, anteprime. */
+    azioniTalos?(): TalosPrestitoDellaChat
     now?(): string
 }
 
@@ -289,7 +296,7 @@ export interface TalosToolset {
      * byte** — cioè alla prima riga scritta da chiunque, sfondato. Questo file
      * è già un chunk dinamico: qui non costa niente.
      */
-    chainFor(sessionId: string | null): TalosToolChainState
+    chainFor(sessionId: string | null): Promise<TalosToolChainState>
     setChain(sessionId: string | null, next: TalosToolChainState): void
 }
 
@@ -299,6 +306,20 @@ export interface TalosToolset {
  * `research_*` lavorano sui rapporti già sul dispositivo e restano.
  */
 const AVVIANO_UNA_RICERCA: ReadonlySet<string> = new Set(['research_start', 'research_resume'])
+
+/** Quelli che servono solo dove la persona guarda: le visuali nella chat e le azioni dell'app. */
+function attrezziDelloSchermo(artifact: TalosArtifactToolSources | null, azioni: TalosToolsetDeps['azioniTalos']) {
+    return [
+        ...(artifact ? createTalosVisualArtifactTools(artifact) : []),
+        ...(azioni ? createTalosAzioniDellaChat(azioni) : []),
+    ]
+}
+
+/**
+ * 31/12/2026: come la risposta (`chatController`): chi guarda QUESTA chat legge il motivo nella riga dei passi, e l'avviso non gli
+ * copre la risposta; altrove l'avviso resta.
+ */
+const superficieDellaChat = (sessionId: string | null | undefined): { surface?: string } => (sessionId ? { surface: `chat:${sessionId}` } : {})
 
 export async function createTalosToolset(deps: TalosToolsetDeps): Promise<TalosToolset> {
     const now = deps.now ?? (() => new Date().toISOString())
@@ -507,7 +528,7 @@ export async function createTalosToolset(deps: TalosToolsetDeps): Promise<TalosT
                 const raw = await deps.readVaultFileBytes(trovata.id).catch(() => null) // cancello-libreria: fonte
                 // Negata mentre si leggeva: i byte non escono.
                 if (!raw || cancello.accessoNegato()) return null
-                return { base64: talosBytesToBase64(raw.bytes), mediaType: trovata.media_type, name: trovata.display_name }
+                return { id: trovata.id, base64: talosBytesToBase64(raw.bytes), mediaType: trovata.media_type, name: trovata.display_name }
             },
             async availableImages(contesto?: { altraChatConsentita?: string }): Promise<readonly string[]> {
                 const elenco = await cancello.elenca({ uso, soloImmagini: true, consentito: consentitoDa(contesto) })
@@ -619,11 +640,11 @@ export async function createTalosToolset(deps: TalosToolsetDeps): Promise<TalosT
             // ⛔ B1 e quinta revisione: dal cancello. Un documento di un'altra chat senza il sì per QUESTO file non si legge.
             const summary = await voce(id, { uso: 'leggi', consentito: opzioni?.altraChatConsentita })
             if (!summary) return null
+            if (summary.media_type.startsWith('image/') && deps.readVaultFileBytes && await deps.immaginiFerme?.('modello', [summary.id])) return { name: summary.display_name, text: '', fermata: true } // cancello-libreria: fuori (guarda solo se la lettura esiste, non legge)
             const originSessionId = origineDi(summary)
             // Q7: il contenuto di un'altra chat (scelto o col sì) entra ⇒ la risposta dice «Ho cercato nella Library»
             segnaLetti([{ id: summary.id, originSessionId }])
-            // A8 — l'origine viaggia col documento: e' l'unica cosa che
-            // distingue un file tuo da uno preso dalla rete.
+            // A8 — l'origine viaggia col documento: e' l'unica cosa che distingue un file tuo da uno preso dalla rete.
             const origine = parseTalosFileProvenance(
                 (summary.metadata as { provenance?: unknown } | undefined)?.provenance,
             )?.origin
@@ -911,7 +932,7 @@ export async function createTalosToolset(deps: TalosToolsetDeps): Promise<TalosT
             const tasksWrite = deps.tasksWrite?.() ?? null
             const documents = deps.documents?.() ?? null
             const disegno = deps.images?.() ?? null
-            const images = disegno ? { ...disegno, ...immaginiDelCancello('immagine') } : null
+            const images = disegno ? { ...disegno, ...immaginiDelCancello('immagine'), immaginiFerme: async (file?: readonly string[]) => await deps.immaginiFerme?.('disegno', file) ?? false } : null
             const artifact = deps.artifact?.() ?? null
             /*
              * Il valore iniettato vince; altrimenti si costruisce qui — vedi il
@@ -1008,7 +1029,7 @@ export async function createTalosToolset(deps: TalosToolsetDeps): Promise<TalosT
                 ...(tasksWrite ? createTalosTasksWriteTools(tasksWrite) : []),
                 ...(documents ? createTalosDocumentTools(documents) : []),
                 ...(images ? createTalosImageTools(images) : []),
-                ...(artifact ? createTalosVisualArtifactTools(artifact) : []),
+                ...attrezziDelloSchermo(artifact, deps.azioniTalos),
             ])
                 .filter((tool) => isEnabled(tool.name, enabledTools))
                 // SF-MAJOR: the gate refused at EXECUTION but the schemas were
@@ -1022,9 +1043,7 @@ export async function createTalosToolset(deps: TalosToolsetDeps): Promise<TalosT
         // Fail CLOSED: with no consent surface wired, an "ask" permission is a
         // refusal, never an implicit yes.
         requestConsent: deps.requestConsent ?? (async () => false),
-        chainFor(sessionId) {
-            return talosChainFor(sessionId)
-        },
+        chainFor: (sessionId) => talosChainFor(sessionId, deps.repository),
         setChain(sessionId, next) {
             talosSetChain(sessionId, next)
         },
@@ -1065,7 +1084,7 @@ export async function createTalosToolset(deps: TalosToolsetDeps): Promise<TalosT
                         // Libreria restano una riga che dice «dieci volte».
                         key: `tool:${row.tool}`,
                         channel: 'jobs',
-                        weight: row.status === 'failed' ? 'notable' : 'log',
+                        weight: row.status === 'failed' ? 'notable' : 'log', ...superficieDellaChat(sessionId),
                         /*
                          * ⛔ NON `row.tool` e NON `row.error`.
                          *
@@ -1084,7 +1103,7 @@ export async function createTalosToolset(deps: TalosToolsetDeps): Promise<TalosT
                 }
             })()
             if (!sessionId) return
-            await deps.repository.appendToolActivity({
+            await salvaEsito(deps.repository, {
                 id: newTalosMobileId(),
                 session_id: sessionId,
                 message_id: null,
@@ -1100,6 +1119,8 @@ export async function createTalosToolset(deps: TalosToolsetDeps): Promise<TalosT
                     contract: 'talos.mobile.tool.activity.v1',
                     ...(row.evidence ?? {}),
                     ...(row.error ? { error: row.error } : {}),
+                    // ⛔ Per ultima: nessuna prova di uno strumento può coprirla.
+                    ...etichettaDellaCatena(row.chain),
                 },
                 created_at: now(),
             })

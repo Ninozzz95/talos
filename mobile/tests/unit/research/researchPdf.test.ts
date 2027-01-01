@@ -1,10 +1,17 @@
-import { describe, expect, it } from 'vitest'
+// @vitest-environment jsdom
+import { beforeAll, describe, expect, it } from 'vitest'
+import { createTalosI18n, useTalosLocalization } from '@/i18n'
 import {
     TALOS_RESEARCH_PDF_TONES,
     talosResearchPdfSpec,
     talosResearchPdfTally,
 } from '@/lib/research/researchPdf'
 import type { TalosResearchReportRecord } from '@/lib/research/researchReport'
+
+beforeAll(async () => {
+    await createTalosI18n()
+    await useTalosLocalization().setMode('it')
+})
 
 /**
  * Owner 2026-08-03: «quando clicchi per generare il pdf appare un popup che ti
@@ -13,7 +20,8 @@ import type { TalosResearchReportRecord } from '@/lib/research/researchReport'
  * Il test che conta e' il primo: i tre devono essere documenti DIVERSI. Un
  * cambio di tavolozza travestito da scelta e' una domanda posta a vuoto.
  */
-function claim(text: string, supported: 'yes' | 'partial' | 'no' | 'unknown', sourceIndex = 0) {
+/** Saved numbers count from 1, as the synthesis prompt and the Markdown report do. */
+function claim(text: string, supported: 'yes' | 'partial' | 'no' | 'unknown', sourceIndex: unknown = 1) {
     return {
         text,
         sourceIndex,
@@ -31,7 +39,7 @@ function report(over: Partial<TalosResearchReportRecord> = {}): TalosResearchRep
         claims: [
             claim('Spencer lavorava alla Raytheon', 'yes'),
             claim('la barretta si sciolse in tasca', 'partial'),
-            claim('il brevetto e del 1946', 'no', 1),
+            claim('il brevetto e del 1946', 'no', 2),
             claim('costava 5000 dollari', 'unknown'),
         ],
         sources: [
@@ -97,6 +105,30 @@ describe('i tre toni del PDF', () => {
         const spec = talosResearchPdfSpec(report(), 'dossier')
         const righe = (spec.blocks.find((b) => b.t === 'table') as { rows: string[][] }).rows
         expect(righe[2]![3]).toBe('altro.example.org')
+    })
+
+    it('ogni affermazione porta la SUA fonte, la prima e l ultima comprese', () => {
+        const completo = testo(talosResearchPdfSpec(report(), 'report'))
+        expect(completo).toContain('Verdetto: sostenuta dalla fonte — fonte: Percy Spencer')
+        expect(completo).toContain('Verdetto: NON sostenuta dalla fonte — fonte: altro.example.org')
+        const righe = (talosResearchPdfSpec(report(), 'dossier').blocks
+            .find((b) => b.t === 'table') as { rows: string[][] }).rows
+        expect(righe.map((riga) => riga[3]))
+            .toEqual(['Percy Spencer', 'Percy Spencer', 'altro.example.org', 'Percy Spencer'])
+    })
+
+    it('un numero salvato che non porta a una fonte lo DICE, e non ne inventa una', () => {
+        // Zero, assente, scritto come testo, oltre l elenco: records of an earlier release or damaged ones.
+        for (const numero of [0, -1, 1.5, 3, null, undefined, '1']) {
+            const record = report({ claims: [claim('una frase', 'yes', numero)] as never })
+            // `undefined` would fall back to the default of the helper above.
+            if (numero === undefined) delete (record.claims[0] as { sourceIndex?: number }).sourceIndex
+            const riga = (talosResearchPdfSpec(record, 'dossier').blocks
+                .find((b) => b.t === 'table') as { rows: string[][] }).rows[0]!
+            expect(riga[3], String(numero)).toBe('citata ma mai raccolta')
+            expect(testo(talosResearchPdfSpec(record, 'report')), String(numero))
+                .toContain('fonte: citata ma mai raccolta')
+        }
     })
 
     it('dice CHI ha giudicato — o che nessuno l ha fatto', () => {

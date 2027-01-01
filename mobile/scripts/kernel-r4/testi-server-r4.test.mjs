@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
-    PERCORSO_REGISTRO_FORNITORI, PERCORSO_REGOLE_ERRORI, PERCORSO_TESTI_SERVER, PERCORSO_TESTI_VARIE, SCHEMA_FORNITORI_R4,
-    estraiFornitoriR4, estraiPercorsiSegretiR4, estraiRegoleR4, estraiTestiR4, estraiTestiServerR4, fornitoriDalRegistro,
+    PERCORSO_REGISTRO_FORNITORI, PERCORSO_REGOLE_ERRORI, PERCORSO_TESTI_SERVER, PERCORSO_TESTI_VARIE, PERCORSO_TURNI_CHAT, SCHEMA_FORNITORI_R4,
+    conVociDelTelefono, copiaDelTelefono, estraiFornitoriR4, estraiPercorsiSegretiR4, estraiRegoleDelGiroR4, estraiRegoleR4, estraiTestiR4, estraiTestiServerR4, fornitoriDalRegistro,
 } from './testi-server-r4.mjs'
 
 /* il nucleo vuole le sue dipendenze (`eventsource-parser`): senza `npm ci` in harness-ui TSR4-14 non può girare, e lo dice */
@@ -180,6 +180,42 @@ describe('testi del server r4 (K3-C3a2)', () => {
     })
 
     /*
+     * Riga 156: the rules and the words of the errors of a turn (`errori-giro-r4.json`) are the PC's: at the commit they declare, and
+     * still TODAY. Red when a rule of the PC is added, moved or changed and nobody regenerates (`--area errori-giro`).
+     */
+    it('TSR4-19 errori-giro-r4.json: the rules and the words are those of the PC, at its commit and at HEAD', async (t) => {
+        const qui = dirname(fileURLToPath(import.meta.url))
+        const json = JSON.parse(readFileSync(join(qui, '..', '..', 'src', 'lib', 'harness', 'r4', 'testi', 'errori-giro-r4.json'), 'utf8'))
+        const radice = git(qui, 'rev-parse', '--show-toplevel')
+        const { percorso, tabella } = json.origineRegole
+        const commits = ['HEAD']
+        try {
+            git(radice, 'cat-file', '-e', `${json.origineRegole.commit}^{commit}`)
+            commits.push(json.origineRegole.commit)
+        } catch {
+            t.diagnostic(`il commit ${json.origineRegole.commit.slice(0, 9)} non è in questo clone`)
+        }
+        for (const commit of commits) {
+            const { origine, regole } = estraiRegoleDelGiroR4({ r4: radice, commit, percorso, tabella })
+            if (commit !== 'HEAD') assert.deepEqual(origine, json.origineRegole)
+            assert.deepEqual(regole, json.regole)
+            const pc = await estraiTestiR4({ r4: radice, commit, percorso: json.origine.percorso, prefisso: json.origine.prefisso })
+            for (const l of ['it', 'en']) {
+                assert.deepEqual(Object.keys(json[l]), Object.keys(pc[l]))
+                assert.deepEqual(Object.keys(json[l]).filter((k) => json[l][k] !== pc[l][k]), Object.keys(json.vociDelTelefono))
+            }
+        }
+        // the shapes the phone relies on: a code, a code with its text, an open prefix, a text
+        const regola = (id) => json.regole.find((r) => r.id === id)
+        assert.deepEqual(regola('giri-esauriti').codici, ['giri-esauriti'])
+        assert.equal(regola('credito-basso').insieme, true)
+        assert.deepEqual(regola('piano-chatgpt').prefissi, ['CHATGPT_'])
+        assert.match('fetch failed', new RegExp(regola('rete').testi[0].sorgente, regola('rete').testi[0].flag))
+        // «telefono», «computer» and «server» are not words of the phone's sentences
+        for (const l of ['it', 'en']) for (const [k, v] of Object.entries(json[l])) assert.doesNotMatch(v, /telefono|computer|\bserver\b|\bphone\b/iu, k)
+    })
+
+    /*
      * ⛔ Riga 281 (owner v3058, giudice v3059): i fornitori del telefono vengono dal registro di r4, non da un elenco a mano.
      * `fornitori-r4.json` è il registro al commit dichiarato (TSR4-06) ed è ancora quello che il registro dice OGGI (TSR4-07): se un
      * record del telefono cambia e nessuno rigenera, qui si vede.
@@ -206,6 +242,8 @@ describe('testi del server r4 (K3-C3a2)', () => {
         const oggi = await estraiFornitoriR4({ r4: radice, commit: 'HEAD' })
         assert.deepEqual(oggi.fonti, json.fonti)
         assert.deepEqual(oggi.telefono, json.telefono)
+        // the chat offers the providers of the engine only when this engine can answer it (`NUCLEO_CON_LA_CHAT`)
+        assert.equal(oggi.chatTurns, json.chatTurns, 'regenerate fornitori-r4.json: the chat turns of the engine changed')
     })
 
     it('TSR4-08 riga 281: solo i record col segno; il motore ospite diventa `local`; un registro senza segno si ferma', async () => {
@@ -233,6 +271,7 @@ describe('testi del server r4 (K3-C3a2)', () => {
             assert.deepEqual(dati, {
                 schema: SCHEMA_FORNITORI_R4,
                 origine: { commit, percorso: PERCORSO_REGISTRO_FORNITORI, sha256: createHash('sha256').update(registro).digest('hex') },
+                chatTurns: false,
                 fonti: ['a', 'b', 'locale-ospite', 'l'],
                 telefono: [
                     { id: 'a', app: 'a', nome: { en: 'A', it: 'A' }, chiave: true, indirizzo: false, paginaChiavi: 'https://a.invalid/keys', modelli: [{ id: 'm1', nome: 'M uno' }, { id: 'm2', nome: 'm2' }] },
@@ -289,12 +328,14 @@ describe('testi del server r4 (K3-C3a2)', () => {
             scrivi('harness-ui/src/fornitori/dentro/nome.mjs', "import '../uno.mjs'\nexport { NOME } from \"../../comune.mjs\"\n")
             scrivi('harness-ui/src/comune.mjs', "export const NOME = 'Uno'\n")
             scrivi(PERCORSO_TESTI_SERVER, 'export default { it: {}, en: {} };\n')
+            scrivi(PERCORSO_TURNI_CHAT, 'export {}\n')
             const buono = salva('uno')
             scrivi('harness-ui/src/comune.mjs', "export { NOME } from '../fuori.mjs'\n")
             scrivi('harness-ui/fuori.mjs', "export const NOME = 'Fuori'\n")
             const fuori = salva('due')
 
             const dati = await estraiFornitoriR4({ r4: radice, commit: buono })
+            assert.equal(dati.chatTurns, true)
             assert.deepEqual(dati.telefono.map((r) => [r.id, r.nome.it]), [['uno', 'Uno']])
             assert.equal(dati.origine.sha256, createHash('sha256').update(registro).digest('hex'))
             await assert.rejects(estraiFornitoriR4({ r4: radice, commit: fuori }), /harness-ui\/src\/comune\.mjs: l'import «\.\.\/fuori\.mjs» esce da harness-ui\/src\//u)
@@ -339,7 +380,7 @@ describe('testi del server r4 (K3-C3a2)', () => {
             [String.raw`^\s*([A-Z][A-Z0-9_]+):\s*${S}`, (m) => [m[1], 'message', m[2] ?? m[3]], 40],
         ]
         const tabelle = [...readFileSync(join(cartellaTesti, '..', 'fraseErroreR4.ts'), 'utf8').matchAll(/from '\.\/testi\/([\w-]+\.json)'/gu)].map((m) => leggiTesti(m[1]))
-        assert.ok(tabelle.length >= 11, 'non trovo più le tabelle di fraseErroreR4.ts')
+        assert.ok(tabelle.length >= 2 && tabelle.reduce((n, t) => n + Object.keys(t.en).length, 0) >= 600, 'non trovo più le tabelle di fraseErroreR4.ts')
         const staccate = []
         for (const [forma, campi, minimo] of forme) {
             const frasi = new Map()
@@ -404,18 +445,69 @@ describe('testi del server r4 (K3-C3a2)', () => {
         assert.deepEqual(fuori, [])
     })
 
+    /* The phone keeps the server's English when a key is missing: so every reason and every `.message` of the PC of TODAY must be here. */
+    it('TSR4-16 every reason and every .message of errori.js of HEAD is on the phone, same words and same placeholders in it and en', async () => {
+        const radice = git(cartellaTesti, 'rev-parse', '--show-toplevel')
+        const json = leggiTesti('errori-r4.json')
+        const { default: pc } = await import(`data:text/javascript;base64,${execFileSync('git', ['-C', radice, 'show', `HEAD:${json.origine.percorso}`]).toString('base64')}`)
+        // the rule is written here again on purpose: the test must not trust the filter it checks
+        const volute = Object.keys(pc.en).filter((k) => k.split('.').length === 2 && /^[A-Z]/u.test(k) && !['title', 'explanation', 'action'].includes(k.split('.')[1]))
+        assert.ok(volute.length >= 600, `only ${volute.length} keys read from the PC`)
+        const segnaposto = (frase) => [...new Set(frase.match(/\{\w+\}/gu) ?? [])].sort().join()
+        const diverse = volute.filter((k) => !json.it[k] || !json.en[k] || json.it[k] !== pc.it[k] || json.en[k] !== pc.en[k] || segnaposto(json.it[k]) !== segnaposto(json.en[k]))
+        assert.deepEqual(diverse, [])
+        for (const l of ['it', 'en']) assert.deepEqual(Object.keys(json[l]).sort(), [...volute].sort())
+    })
+
     /* Nucleo 0.2.9: i nomi dei flussi stanno in un file piccolo a parte. L'estrattore li unisce e scrive da dove vengono, senza coprire una chiave. */
     it('TSR4-15 le voci di un secondo file si uniscono con la loro provenienza; una chiave in tutti e due è un errore', async (t) => {
         const r4 = git(cartellaTesti, 'rev-parse', '--show-toplevel')
-        for (const [nome, chiave] of [['varie-attrezzi', 'tools.name.workflowRun'], ['app-attivita', 'activity.arg.programma']]) {
+        const flussi = 'attrezzi-flussi.js'
+        for (const [nome, chiave, secondo] of [['varie-attrezzi', 'tools.name.workflowRun', flussi], ['app-attivita', 'activity.arg.programma', flussi], ['app-approvazione', 'approval.severalAreas', 'several-areas.js']]) {
             const json = JSON.parse(readFileSync(join(cartellaTesti, `${nome}-r4.json`), 'utf8'))
             const { commit, percorso, prefisso } = json.origine
             try { git(r4, 'cat-file', '-e', `${commit}^{commit}`) } catch { t.skip(`commit ${commit.slice(0, 9)} non in questo clone`); return }
-            const anche = 'harness-ui/frontend/src/i18n/testi/attrezzi-flussi.js'
-            assert.deepEqual(await estraiTestiR4({ r4, commit, percorso, prefisso, anche }), json)
+            const anche = `harness-ui/frontend/src/i18n/testi/${secondo}`
+            assert.deepEqual(conVociDelTelefono(await estraiTestiR4({ r4, commit, percorso, prefisso, anche }), json), json)
             assert.ok(json.origineVoci[0].voci.includes(chiave) && json.origineVoci[0].percorso === anche)
             await assert.rejects(estraiTestiR4({ r4, commit, percorso, prefisso, anche: percorso }), /chiavi già in/u)
         }
+    })
+
+    /* Row 135: the area itself names the second file, so the next regeneration keeps the words of the card with several reasons. */
+    it('TSR4-18 the area app-approvazione reads the words of the card with several reasons from its own file', (t) => {
+        const { origine, origineVoci, it: ita, en } = leggiTesti('app-approvazione-r4.json')
+        const r4 = git(cartellaTesti, 'rev-parse', '--show-toplevel'), script = fileURLToPath(new URL('./testi-server-r4.mjs', import.meta.url))
+        try { git(r4, 'cat-file', '-e', `${origine.commit}^{commit}`) } catch { t.skip(`commit ${origine.commit.slice(0, 9)} not in this clone`); return }
+        const cartella = mkdtempSync(join(tmpdir(), 'testi-approvazione-'))
+        try {
+            const uscita = join(cartella, 'fresh.json')
+            execFileSync(process.execPath, [script, '--r4', r4, '--commit', origine.commit, '--area', 'app-approvazione', '--uscita', uscita])
+            const fresco = JSON.parse(readFileSync(uscita, 'utf8'))
+            assert.deepEqual(fresco.origineVoci, origineVoci)
+            assert.deepEqual(origineVoci[0].voci, ['approval.severalAreas', 'approval.severalTrust', 'approval.severalGit', 'approval.severalComputerUse'])
+            for (const k of origineVoci[0].voci) assert.deepEqual([ita[k], en[k]], [fresco.it[k], fresco.en[k]], k)
+        } finally {
+            rmSync(cartella, { recursive: true, force: true })
+        }
+    })
+
+    /* Row 133 (22/12/2026): `server-r4.json` was left behind the PC and nothing went red, because TSR4-13 only looks at its own commit. */
+    it('TSR4-16 server-r4.json has the keys and the texts of TODAY\'s PC dictionary (HEAD), in Italian and in English', async () => {
+        const oggi = await estraiTestiServerR4({ r4: git(cartellaTesti, 'rev-parse', '--show-toplevel'), commit: 'HEAD' })
+        const { it: ita, en } = leggiTesti('server-r4.json')
+        const diverse = (qui, la) => [...new Set([...Object.keys(qui), ...Object.keys(la)])].filter((k) => qui[k] !== la[k])
+        assert.deepEqual({ it: diverse(ita, oggi.it), en: diverse(en, oggi.en) }, { it: [], en: [] }, 'regenerate it with testi-server-r4.mjs')
+    })
+
+    it('TSR4-17 a regeneration keeps the entries the phone says in its own way, and nothing else of the old copy', () => {
+        const prima = { origine: { commit: 'old' }, vociDelTelefono: { 'a.pc': 'why', 'a.solo': 'why' }, it: { 'a.pc': 'telefono', 'a.solo': 'solo', 'a.x': 'v' }, en: { 'a.pc': 'phone', 'a.solo': 'only', 'a.x': 'v' } }
+        const nuovi = { origine: { commit: 'new' }, it: { 'a.pc': 'PC', 'a.x': 'n' }, en: { 'a.pc': 'PC', 'a.x': 'n' } }
+        assert.deepEqual(conVociDelTelefono(nuovi, prima), { origine: { commit: 'new' }, vociDelTelefono: prima.vociDelTelefono,
+            it: { 'a.pc': 'telefono', 'a.x': 'n', 'a.solo': 'solo' }, en: { 'a.pc': 'phone', 'a.x': 'n', 'a.solo': 'only' } })
+        assert.equal(conVociDelTelefono(nuovi, {}), nuovi)
+        assert.ok(copiaDelTelefono('app-approvazione-r4.json').vociDelTelefono, 'the copy at HEAD is read from git')
+        assert.deepEqual(copiaDelTelefono('never-made-r4.json'), {})
     })
 
     /* ⛔ Nucleo 0.2.9: «Chiede sempre» sulla pillola del permesso è una promessa. Con Accesso pieno il telefono diceva di chiedere per i
@@ -426,7 +518,7 @@ describe('testi del server r4 (K3-C3a2)', () => {
         const uscita = execFileSync(process.execPath, ['--input-type=module', '-e', `await (${sondaDelCancello})(${JSON.stringify(nucleo)})`], { encoding: 'utf8' })
         const righe = JSON.parse(uscita.slice(uscita.lastIndexOf('\n@@') + 3))
         const { build } = await import('esbuild')
-        const pacco = await build({ entryPoints: [join(mobile, 'src/lib/harness/r4/permessiR4.ts')], bundle: true, write: false, format: 'esm', platform: 'node', alias: { '@': join(mobile, 'src') }, logLevel: 'silent' })
+        const pacco = await build({ entryPoints: [join(mobile, 'src/lib/harness/r4/permessiR4.ts')], bundle: true, write: false, format: 'esm', platform: 'node', alias: { '@': join(mobile, 'src') }, external: ['./riposoR4'], logLevel: 'silent' }) // the rest of the engine is loaded later, with the screens behind it
         const { riassuntoSenzaChiedereR4, LIVELLO_DELLA_POLITICA_R4, GRUPPI_SENZA_CHIEDERE_R4 } = await import(`data:text/javascript;base64,${Buffer.from(pacco.outputFiles[0].text).toString('base64')}`)
         const testi = JSON.parse(readFileSync(join(mobile, 'src/lib/harness/r4/testi/chat-permessi-r4.json'), 'utf8')).it
         const voci = Object.keys(testi).filter((k) => k.startsWith('foot.permission.always.'))

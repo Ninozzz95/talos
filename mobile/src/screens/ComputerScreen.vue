@@ -3,7 +3,7 @@
  * ⛔ CLIENT DEL CONTROLLO REMOTO, fetta R-M3 (ledger `LEDGER-CLIENT-REMOTO-MOBILE-2026-10-20.md`): la sezione «Computer» — owner
  * 20/10/2026, nome e testi del mockup v5 approvato il 17/10 (`MOCKUP-ACCOPPIAMENTO-TELEFONO-2026-10-17.html`).
  *
- * I computer collegati a questo telefono e il collegamento di uno nuovo in tre gesti: «Collega un computer» apre lo scanner di Google
+ * I computer collegati a questo telefono e il collegamento di uno nuovo in tre gesti: «Collega un computer» spiega dove trovare il QR, poi la persona apre lo scanner di Google
  * (niente permesso della fotocamera) · il telefono mostra il numero che deve comparire anche sul PC · la conferma si dà SUL PC, il
  * telefono può solo annullare. Il numero lo calcola il telefono (`accoppiamentoRemoto.ts`): se quello del PC è diverso, annulla da sé.
  * Fuori dall'app Android non c'è il plugin, e la sezione lo dice invece di offrire tasti che non farebbero niente.
@@ -15,10 +15,11 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Laptop, Plus } from '@lucide/vue'
+import { CodeXml, Laptop, Plus, ScanLine, TimerOff, TriangleAlert, X } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
 import { Button } from '@/components/ui/button'
 import TalosMobilePageHeader from '@/components/talos/ui/TalosMobilePageHeader.vue'
+import TalosAssociazioneIllustrazione from '@/components/remoto/TalosAssociazioneIllustrazione.vue'
 import TalosComputerNotifiche from '@/components/remoto/TalosComputerNotifiche.vue'
 import TalosRowActions, { type TalosRowAction } from '@/components/talos/ui/TalosRowActions.vue'
 import TalosMobileConfirmDialog from '@/components/shell/TalosMobileConfirmDialog.vue'
@@ -38,6 +39,7 @@ const router = useRouter()
 const remoti = useComputerRemoti()
 const onda = useTalosTouchWave()
 const { isTablet } = useTalosTabletLayout()
+const istruzioni = ref(false)
 
 const fase = computed(() => remoti?.fase.value ?? { tipo: 'inattivo' as const })
 const elenco = computed(() => remoti?.elenco.value ?? [])
@@ -60,14 +62,22 @@ const accoppiamentoInCorso = computed(() => fase.value.tipo === 'collego' || fas
  */
 watch([qrRemotoInAttesa, accoppiamentoInCorso], ([qr, inCorso]) => {
     if (!qr || !remoti || inCorso) return
+    istruzioni.value = false
     void remoti.accoppia(prendiQrInAttesa()!)
 }, { immediate: true })
+
+function scansiona(): void {
+    if (!remoti || !istruzioni.value || occupato.value) return
+    istruzioni.value = false
+    void remoti.collegaUnComputer()
+}
 
 /** «627 584»: due gruppi da tre, come lo mostra il PC; chi ascolta lo schermo sente le cifre una per una. */
 const codiceInGruppi = computed(() => (fase.value.tipo === 'conferma' ? `${fase.value.codice.slice(0, 3)} ${fase.value.codice.slice(3)}` : ''))
 const codiceLetto = computed(() => (fase.value.tipo === 'conferma' ? fase.value.codice.split('').join(' ') : ''))
 
 const nomeDelPc = (nome: string | null | undefined) => nome || t('computer.unnamed')
+const nomeInElenco = (pc: ComputerRicordato) => nomeConCodice(pc, elenco.value, t('computer.unnamed'))
 
 function quando(ms: number): string {
     return new Intl.DateTimeFormat(String(locale.value ?? 'it'), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(ms)
@@ -245,10 +255,10 @@ async function dimentica(): Promise<void> {
 
 <template>
     <div
-        class="flex min-h-full flex-col px-[var(--talos-space-page)] pb-[max(var(--talos-space-page),env(safe-area-inset-bottom))] pt-[var(--talos-space-section)]"
+        class="computer flex min-h-full flex-col px-[var(--talos-space-page)] pb-[max(var(--talos-space-page),env(safe-area-inset-bottom))] pt-[var(--talos-space-section)]"
         data-testid="talos-computer-screen"
     >
-        <TalosMobilePageHeader :title="t('computer.title')" :subtitle="t('computer.subtitle')">
+        <TalosMobilePageHeader :title="t('computer.title')" :subtitle="elenco.length && !occupato ? t('computer.subtitle') : undefined">
             <template #action>
                 <!-- ⛔ UI-111 «Liste coerenti» (mockup v2.1 approvato dall'owner il 29/10 sera): la scritta «Collega» diventa il «+»
                      quadrato delle altre sezioni (`ContextScreen.vue:1146-1156`), col suo nome per chi ascolta. Stesse condizioni.
@@ -262,7 +272,8 @@ async function dimentica(): Promise<void> {
                         'talos-pressable talos-wave-host shrink-0 rounded-[var(--talos-radius-control)] bg-[var(--talos-accent)] text-[var(--talos-accent-text)] hover:bg-[var(--talos-accent-hover)]',
                         isTablet ? 'min-h-12 gap-2 px-5 text-sm font-medium' : 'size-12 p-0',
                     ]"
-                    @click="remoti.collegaUnComputer()"
+                    aria-haspopup="dialog"
+                    @click="istruzioni = true"
                     @pointerdown="onda.onPointerDown"
                 >
                     <Plus class="size-5" aria-hidden="true" />
@@ -276,81 +287,80 @@ async function dimentica(): Promise<void> {
         </p>
 
         <template v-else>
-            <!-- Il collegamento in corso: un pannello solo, che cambia con la fase. Stato annunciato, mai fuoco rubato. -->
-            <section
-                v-if="fase.tipo === 'collego'"
-                role="status"
-                data-testid="talos-computer-connecting"
-                class="mt-[var(--talos-space-section)] rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-panel)] p-[var(--talos-space-card)]"
+            <TalosMobileConfirmDialog
+                v-if="istruzioni && !occupato"
+                :title="t('computer.showQr')"
+                :description="t('computer.emptyHint')"
+                @close="istruzioni = false"
             >
-                <p class="text-sm text-[var(--talos-text)]">{{ t('computer.connecting') }}</p>
-                <Button type="button" variant="outline" class="talos-pressable mt-[var(--talos-space-section)] min-h-touch" @click="remoti.annulla()">
-                    {{ t('common.cancel') }}
-                </Button>
+                <TalosAssociazioneIllustrazione />
+                <template #footer>
+                    <Button type="button" class="talos-pressable min-h-touch w-full" data-testid="talos-computer-scan-qr" @click="scansiona">
+                        <ScanLine class="size-5" aria-hidden="true" />
+                        {{ t('computer.scanQr') }}
+                    </Button>
+                    <Button type="button" variant="outline" class="talos-pressable min-h-touch w-full" @click="istruzioni = false">
+                        {{ t('common.cancel') }}
+                    </Button>
+                </template>
+            </TalosMobileConfirmDialog>
+
+            <!-- Stato annunciato senza spostare il fuoco. La conferma è solo sul computer. -->
+            <section v-if="fase.tipo === 'collego'" role="status" data-testid="talos-computer-connecting" class="associazione">
+                <TalosAssociazioneIllustrazione />
+                <div class="passaggio">
+                    <h2>{{ t('computer.connecting') }}</h2>
+                    <Button type="button" variant="outline" class="talos-pressable min-h-touch" @click="remoti.annulla()">
+                        {{ t('common.cancel') }}
+                    </Button>
+                </div>
             </section>
 
-            <section
-                v-else-if="fase.tipo === 'conferma'"
-                role="status"
-                data-testid="talos-computer-confirm"
-                class="mt-[var(--talos-space-section)] rounded-[var(--talos-radius-card)] border border-[var(--talos-accent-border)] bg-[var(--talos-panel)] p-[var(--talos-space-card)]"
-            >
-                <h2 class="text-base font-semibold text-[var(--talos-text)]">{{ t('computer.confirmTitle') }}</h2>
-                <p class="mt-1 text-xs text-[var(--talos-muted)]">{{ nomeDelPc(fase.pc.nome) }}</p>
-                <p
-                    data-testid="talos-computer-code"
-                    class="my-[var(--talos-space-section)] font-semibold tabular-nums tracking-[0.08em] text-[var(--talos-text)] text-4xl leading-none"
-                    :aria-label="codiceLetto"
-                >{{ codiceInGruppi }}</p>
-                <p class="max-w-[46ch] text-sm leading-[1.7] text-[var(--talos-muted)]">{{ t('computer.confirmHint') }}</p>
-                <p class="mt-[var(--talos-space-inline)] text-xs text-[var(--talos-muted)]">{{ t('computer.waiting') }}</p>
-                <Button
-                    type="button"
-                    variant="outline"
-                    data-testid="talos-computer-code-different"
-                    class="talos-pressable mt-[var(--talos-space-section)] min-h-touch"
-                    @click="remoti.annulla()"
-                >
-                    {{ t('computer.codeDifferent') }}
-                </Button>
+            <section v-else-if="fase.tipo === 'conferma'" role="status" data-testid="talos-computer-confirm" class="associazione conferma">
+                <TalosAssociazioneIllustrazione />
+                <div class="passaggio">
+                    <h2>{{ t('computer.confirmTitle') }}</h2>
+                    <p class="destinazione text-lg font-semibold">{{ nomeDelPc(fase.pc.nome) }}</p>
+                    <p data-testid="talos-computer-code" class="numero" role="img" :aria-label="codiceLetto">{{ codiceInGruppi }}</p>
+                    <p class="indicazioni">{{ t('computer.compareDigits') }}</p>
+                    <p class="destinazione flex items-center justify-center gap-2 text-sm" data-testid="talos-computer-waiting">
+                        <span class="attesa" aria-hidden="true" />
+                        {{ t('computer.waiting') }}
+                    </p>
+                    <Button type="button" variant="outline" data-testid="talos-computer-code-different" class="talos-pressable min-h-touch" @click="remoti.annulla()">
+                        <X class="size-5" aria-hidden="true" />
+                        {{ t('computer.cancelMismatch') }}
+                    </Button>
+                </div>
             </section>
 
-            <section
-                v-else-if="fase.tipo === 'fatto'"
-                role="status"
-                data-testid="talos-computer-paired"
-                class="mt-[var(--talos-space-section)] rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-panel)] p-[var(--talos-space-card)]"
-            >
-                <h2 class="text-base font-semibold text-[var(--talos-text)]">{{ tTesto('computer.pairedTitle', { name: nomeDelPc(fase.pc.nome) }) }}</h2>
-                <p class="mt-1 max-w-[46ch] text-sm leading-[1.7] text-[var(--talos-muted)]">{{ t('computer.pairedHint') }}</p>
-                <!-- R-M5a, owner R-M5 Q3: le notifiche si propongono qui, subito dopo l'accoppiamento, con «Prova la notifica» -->
-                <TalosComputerNotifiche :pc-id="fase.pc.pcId" class="mt-[var(--talos-space-section)] border-t border-[var(--talos-border)] pt-[var(--talos-space-inline)]" />
-                <Button
-                    type="button"
-                    data-testid="talos-computer-paired-done"
-                    class="talos-pressable mt-[var(--talos-space-section)] min-h-touch bg-[var(--talos-accent)] px-5 text-[var(--talos-accent-text)]"
-                    @click="remoti.riposa()"
-                >
-                    {{ t('computer.done') }}
-                </Button>
+            <section v-else-if="fase.tipo === 'fatto'" role="status" data-testid="talos-computer-paired" class="associazione">
+                <TalosAssociazioneIllustrazione />
+                <div class="passaggio">
+                    <h2>{{ tTesto('computer.pairedTitle', { name: nomeDelPc(fase.pc.nome) }) }}</h2>
+                    <p class="indicazioni">{{ t('computer.pairedHint') }}</p>
+                    <TalosComputerNotifiche :key="fase.pc.pcId" :pc-id="fase.pc.pcId" />
+                    <Button type="button" data-testid="talos-computer-paired-done" class="talos-pressable min-h-touch bg-[var(--talos-accent)] text-[var(--talos-accent-text)]" @click="remoti.riposa()">
+                        {{ t('computer.done') }}
+                    </Button>
+                </div>
             </section>
 
-            <section
-                v-else-if="fase.tipo === 'errore'"
-                role="alert"
-                data-testid="talos-computer-error"
-                class="mt-[var(--talos-space-section)] rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-panel)] p-[var(--talos-space-card)]"
-            >
-                <p class="max-w-[46ch] text-sm leading-[1.7] text-[var(--talos-text)]">{{ erroreFrase }}</p>
-                <div class="mt-[var(--talos-space-section)] flex flex-col gap-[var(--talos-space-inline)] sm:flex-row">
+            <section v-else-if="fase.tipo === 'errore'" role="alert" data-testid="talos-computer-error" class="associazione">
+                <div class="problema" aria-hidden="true">
+                    <TimerOff v-if="fase.code === 'PAIR_EXPIRED'" />
+                    <TriangleAlert v-else />
+                </div>
+                <div class="passaggio">
+                    <h2>{{ erroreFrase }}</h2>
                     <Button
                         type="button"
                         data-testid="talos-computer-retry"
-                        class="talos-pressable min-h-touch bg-[var(--talos-accent)] px-5 text-[var(--talos-accent-text)]"
+                        class="talos-pressable min-h-touch bg-[var(--talos-accent)] text-[var(--talos-accent-text)]"
                         @click="remoti.collegaUnComputer()"
                     >
-                        <!-- revisione del Desktop 27/10: un QR scaduto non si riprova, se ne scansiona uno nuovo (lo stesso scanner) -->
-                        {{ t(fase.tipo === 'errore' && fase.code === 'PAIR_EXPIRED' ? 'computer.scanNewQr' : 'computer.retry') }}
+                        <ScanLine class="size-5" aria-hidden="true" />
+                        {{ t(fase.code === 'PAIR_EXPIRED' ? 'computer.scanNewQr' : 'computer.retry') }}
                     </Button>
                     <Button type="button" variant="outline" class="talos-pressable min-h-touch" @click="remoti.riposa()">
                         {{ t('common.close') }}
@@ -358,31 +368,23 @@ async function dimentica(): Promise<void> {
                 </div>
             </section>
 
-            <!-- Nessun computer: un invito ad agire, con il gesto da fare sul PC. -->
-            <div
-                v-if="!elenco.length && !occupato"
-                data-testid="talos-computer-empty"
-                role="status"
-                class="flex flex-1 flex-col items-center justify-center gap-[var(--talos-space-inline)] py-[calc(var(--talos-space-page)*2)] text-center"
-            >
-                <svg class="talos-calm-line-art mb-[var(--talos-space-section)] h-[120px] w-[150px] text-[var(--talos-border-strong)]" viewBox="0 0 150 120" aria-hidden="true">
-                    <g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                        <path data-talos-draw d="M30 22h90v58H30Z" />
-                        <path data-talos-draw d="M16 92h118l-8 8H24Z" />
-                        <path data-talos-draw class="stroke-[var(--talos-accent-border)]" d="M62 51l9 8 17-17" />
-                    </g>
-                </svg>
-                <h2 class="max-w-[27ch] text-xl font-medium leading-[1.5] tracking-[-0.02em] text-[var(--talos-text)]">{{ t('computer.emptyTitle') }}</h2>
-                <p class="max-w-[40ch] text-sm leading-[1.7] text-[var(--talos-muted)]">{{ t('computer.emptyHint') }}</p>
-                <Button
-                    type="button"
-                    data-testid="talos-computer-connect"
-                    class="talos-pressable mt-[var(--talos-space-section)] min-h-touch rounded-[var(--talos-radius-control)] bg-[var(--talos-accent)] px-5 text-xs text-[var(--talos-accent-text)]"
-                    @click="remoti.collegaUnComputer()"
-                >
-                    {{ t('computer.connect') }}
-                </Button>
-            </div>
+            <section v-if="!elenco.length && !occupato" data-testid="talos-computer-empty" role="status" class="associazione">
+                <TalosAssociazioneIllustrazione />
+                <div class="passaggio">
+                    <h2>{{ t('computer.emptyTitle') }}</h2>
+                    <p class="indicazioni">{{ t('computer.startHint') }}</p>
+                    <Button
+                        type="button"
+                        data-testid="talos-computer-connect"
+                        aria-haspopup="dialog"
+                        class="talos-pressable min-h-touch bg-[var(--talos-accent)] text-[var(--talos-accent-text)]"
+                        @click="istruzioni = true"
+                    >
+                        <ScanLine class="size-5" aria-hidden="true" />
+                        {{ t('computer.connect') }}
+                    </Button>
+                </div>
+            </section>
 
             <!-- Fetta C, D-REM-2: le voci vecchie di un PC vivo, proposte UNA volta. Niente sparisce senza il sì. -->
             <section
@@ -450,45 +452,46 @@ async function dimentica(): Promise<void> {
                 class="mt-[var(--talos-space-section)] max-w-[52ch] text-sm leading-[1.7] text-[var(--talos-text)]"
             >{{ tTesto('computer.oldEntriesForgetFailed', { count: nonDimenticate.length, names: nonDimenticate.join(', ') }) }}</p>
 
-            <ul v-if="elenco.length" class="mt-[var(--talos-space-section)] flex flex-col gap-[var(--talos-space-inline)]" :aria-label="t('computer.listLabel')">
+            <ul v-if="elenco.length" class="elenco" :aria-label="t('computer.listLabel')">
                 <li
                     v-for="pc in ordinati"
                     :key="pc.pcId"
                     data-testid="talos-computer-card"
                     :data-pc-id="pc.pcId"
                     :data-computer-stato="statoDi(pc).tipo"
-                    class="rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-panel)] p-[var(--talos-space-card)]"
+                    class="scheda rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-panel)]"
                 >
                     <div class="flex items-center gap-[var(--talos-space-control)]">
-                        <Laptop class="size-5 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" />
-                        <!-- il nome apre le Impostazioni del PC, come «Impostazioni» nel ⋯ (tavola 2) -->
                         <button
                             type="button"
                             data-testid="talos-computer-card-name"
-                            class="talos-pressable min-h-touch min-w-0 flex-1 truncate text-left text-base font-semibold text-[var(--talos-text)]"
+                            class="talos-pressable flex min-h-touch min-w-0 flex-1 items-center gap-3 text-left"
                             @click="apri(pc)"
-                        >{{ nomeConCodice(pc, elenco, t('computer.unnamed')) }}</button>
+                        >
+                            <Laptop class="icona-pc" aria-hidden="true" />
+                            <span class="min-w-0 wrap-anywhere text-base font-semibold text-[var(--talos-text)]">
+                                <bdi>{{ nomeInElenco(pc) }}</bdi>
+                                <span v-if="ricordi[pc.pcId]?.programma || ricordi[pc.pcId]?.effimero" class="mt-1 flex flex-wrap items-center gap-2 text-sm font-normal text-[var(--talos-muted)]">
+                                    <bdi v-if="ricordi[pc.pcId]?.programma" data-testid="talos-computer-card-program">{{ ricordi[pc.pcId]!.programma }}</bdi>
+                                    <span v-if="ricordi[pc.pcId]?.effimero" data-testid="talos-computer-test-tag" class="rounded-full border border-[var(--talos-border)] px-2">
+                                        {{ t('computer.testEntry') }}
+                                    </span>
+                                </span>
+                            </span>
+                        </button>
                         <TalosRowActions
                             :test-id="`talos-computer-actions-${pc.pcId}`"
-                            :label="tTesto('computer.actionsFor', { name: nomeConCodice(pc, elenco, t('computer.unnamed')) })"
+                            :label="tTesto('computer.actionsFor', { name: nomeInElenco(pc) })"
                             :items="azioni"
                             @select="(azione) => agisci(pc, azione)"
                         />
                     </div>
-                    <!-- fetta C, Desktop (3) 24/10: desktop o CLI sullo stesso PC (`pc.programma`), se il dispositivo lo sa -->
-                    <p v-if="ricordi[pc.pcId]?.programma || ricordi[pc.pcId]?.effimero" class="-mt-1 flex min-w-0 items-center gap-2 text-xs text-[var(--talos-muted)]">
-                        <span v-if="ricordi[pc.pcId]?.programma" data-testid="talos-computer-card-program" class="min-w-0 truncate">{{ ricordi[pc.pcId]!.programma }}</span>
-                        <!-- owner 24/10 «Sì, adesso»: PC col portachiavi di prova (desktop f1199ace0), la sua identità non dura -->
-                        <span
-                            v-if="ricordi[pc.pcId]?.effimero"
-                            data-testid="talos-computer-test-tag"
-                            class="shrink-0 rounded-full border border-[var(--talos-border)] px-2 leading-5"
-                        >{{ t('computer.testEntry') }}</span>
-                    </p>
-                    <p data-testid="talos-computer-card-status" class="flex items-center gap-2 text-sm text-[var(--talos-muted)]">
+                    <p data-testid="talos-computer-card-status" role="status" class="flex items-center gap-2 text-sm text-[var(--talos-muted)]">
+                        <span class="punto" aria-hidden="true" />
+                        <span class="sr-only">{{ nomeInElenco(pc) }} · </span>
                         <template v-if="statoDi(pc).tipo === 'leggo'">{{ t('computer.checking') }}</template>
                         <template v-else-if="statoDi(pc).tipo === 'inLinea'">
-                            <span class="size-2 rounded-full bg-[var(--talos-success)]" aria-hidden="true" /><span class="text-[var(--talos-text)]">{{ t('computer.online') }}</span>
+                            <span class="text-[var(--talos-text)]">{{ t('computer.online') }}</span>
                         </template>
                         <template v-else-if="statoDi(pc).tipo === 'tolto'"><span class="text-[var(--talos-text)]">{{ t('computer.removed') }}</span></template>
                         <template v-else-if="ricordi[pc.pcId]?.vistoAlle">{{ tTesto('computer.offlineSeen', { when: quandoVisto(ricordi[pc.pcId]!.vistoAlle!) }) }}</template>
@@ -519,7 +522,8 @@ async function dimentica(): Promise<void> {
                         type="button"
                         variant="outline"
                         data-testid="talos-computer-forget-main"
-                        class="talos-pressable mt-[var(--talos-space-section)] min-h-touch w-full"
+                        :aria-label="t('computer.forgetConfirm') + ' · ' + nomeInElenco(pc)"
+                        class="talos-pressable mt-auto min-h-touch w-full"
                         @click="daDimenticare = pc"
                     >
                         {{ t('computer.forgetConfirm') }}
@@ -529,9 +533,11 @@ async function dimentica(): Promise<void> {
                         type="button"
                         variant="outline"
                         data-testid="talos-computer-open-codice"
-                        class="talos-pressable mt-[var(--talos-space-section)] min-h-touch w-full"
+                        :aria-label="t('computer.openInCodice') + ' · ' + nomeInElenco(pc)"
+                        class="talos-pressable mt-auto min-h-touch w-full"
                         @click="apriNelCodice(pc)"
                     >
+                        <CodeXml class="size-5" aria-hidden="true" />
                         {{ t('computer.openInCodice') }}
                     </Button>
                 </li>
@@ -563,3 +569,93 @@ async function dimentica(): Promise<void> {
     </div>
 </template>
 
+<style scoped>
+.computer {
+    container: computer / inline-size;
+    color: var(--talos-text);
+    overflow-wrap: anywhere;
+}
+.associazione {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    max-width: 62rem;
+    margin: auto;
+    gap: clamp(.875rem, 3vh, 2rem);
+    padding-block: var(--talos-space-section);
+}
+.passaggio {
+    display: flex;
+    flex-direction: column;
+    text-align: center;
+    width: min(100%, 27rem);
+    min-width: 0;
+    container-type: inline-size;
+    gap: var(--talos-space-section);
+}
+.passaggio h2 {
+    font-size: var(--text-2xl);
+    font-weight: 600;
+    letter-spacing: -.03em;
+    line-height: 1.18;
+    text-wrap: balance;
+}
+.indicazioni { font-size: var(--text-base); line-height: 1.55; color: var(--talos-muted); text-wrap: pretty; }
+.destinazione { color: color-mix(in srgb, var(--talos-accent) 52%, var(--talos-text)); }
+.numero {
+    padding: .23em 0;
+    border: 1px solid var(--talos-accent-border);
+    border-radius: var(--talos-radius-card);
+    background: linear-gradient(130deg, var(--talos-accent-soft), var(--talos-panel));
+    font: 600 calc(min(15cqw, 4.25rem) * var(--talos-ui-scale, 1))/1.16 var(--talos-font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: .025em;
+    word-spacing: .2em;
+    white-space: nowrap;
+}
+.attesa, .punto {
+    display: inline-block;
+    flex: none;
+    width: .5rem;
+    height: .5rem;
+    border-radius: 50%;
+    background: currentColor;
+}
+.attesa { box-shadow: 0 0 0 .25rem var(--talos-accent-soft); }
+.problema, .icona-pc {
+    color: color-mix(in srgb, var(--talos-accent) 54%, var(--talos-text));
+    background: var(--talos-accent-soft);
+    border-radius: var(--talos-radius-control);
+}
+.problema { display: grid; place-items: center; width: 5.25rem; height: 5.25rem; }
+.problema svg { width: 50%; height: 50%; }
+.icona-pc { flex: none; width: 2.75rem; height: 2.75rem; padding: .6rem; }
+.elenco {
+    display: grid;
+    width: min(100%, 66rem);
+    margin: var(--talos-space-section) auto 0;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+    gap: var(--talos-space-section);
+}
+.scheda {
+    display: flex;
+    flex-direction: column;
+    gap: var(--talos-space-control);
+    min-width: 0;
+    padding: max(1rem, var(--talos-space-card));
+}
+.scheda[data-computer-stato="inLinea"] .punto { background: var(--talos-success); }
+.scheda[data-computer-stato="tolto"] .punto { background: var(--talos-danger); }
+@container computer (min-width: 42rem) {
+    .associazione { grid-template-columns: 1fr 1.07fr; gap: 4cqw; }
+    .problema { width: 10rem; height: 10rem; }
+}
+@media (max-height: 620px) {
+    .associazione :deep(.dispositivi) { max-width: 17rem; }
+    .passaggio { gap: var(--talos-space-control); }
+    /* Su uno schermo basso a una colonna il disegno spingeva «Annulla» fuori vista: il numero e i suoi comandi vengono prima. */
+    @container computer (max-width: 41.99rem) {
+        .conferma :deep(.dispositivi) { display: none; }
+    }
+}
+</style>

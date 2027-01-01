@@ -1,4 +1,4 @@
-import type { TalosChatRepository } from '@/repositories/chatRepository'
+import type { AppendChatMessageInput, CreateFileAuthorityGrantInput, TalosChatRepository } from '@/repositories/chatRepository'
 
 /**
  * Routes a temporary chat away from the disk.
@@ -75,9 +75,11 @@ const ROUTES: Readonly<Record<keyof TalosChatRepository, Rule>> = {
     // B3-REC: si sposta DENTRO il lato della sessione di partenza (le sessioni del Codice sono sempre sul disco).
     moveMessagesToNewSession: 'session-arg',
     listMessages: 'session-arg',
+    measureSession: 'session-arg',
     rewindUserMessage: 'session-arg',
     deleteMessageTurn: 'session-arg',
     listSessionToolActivities: 'session-arg',
+    readSessionChain: 'session-arg',
     listSessionAttachmentMessageIds: 'session-arg',
     listSessionAttachmentFileIds: 'session-arg',
     // A3-84: l'elenco delle chat è quello durevole (come `listSessions`).
@@ -105,6 +107,7 @@ const ROUTES: Readonly<Record<keyof TalosChatRepository, Rule>> = {
     revokeFileAuthorityGrant: 'durable',
     loadComposerDraft: 'session-arg',
     saveComposerDraft: 'session-arg',
+    forgetComposerDrafts: 'durable',
     loadComposerAttachments: 'session-arg',
     saveComposerAttachments: 'session-arg',
     // B3 / F2: la coda segue la bozza. `'session-arg'` come `loadComposerDraft`:
@@ -115,6 +118,9 @@ const ROUTES: Readonly<Record<keyof TalosChatRepository, Rule>> = {
     loadComposerQueue: 'session-arg',
     saveComposerQueue: 'session-arg',
     listComposerQueues: 'durable',
+    // Riga 319: la risposta a metà di una chat temporanea non tocca il disco, come i suoi messaggi.
+    savePartialReply: 'session-arg',
+    listPartialReplies: 'durable',
     createTask: 'durable',
     listTasks: 'durable',
     setTaskStatus: 'durable',
@@ -138,6 +144,7 @@ const ROUTES: Readonly<Record<keyof TalosChatRepository, Rule>> = {
     appendResearchEvent: 'durable',
     readResearchJournal: 'durable',
     upsertResearchRun: 'durable',
+    restoreBackupRow: 'durable',
     listResearchRuns: 'durable',
     deleteResearchRun: 'durable',
     createNote: 'durable',
@@ -162,6 +169,42 @@ export function createTalosEphemeralRoutingRepository(
     // What we actually sent to memory. A message id does not say which session
     // it belongs to, so the answer comes from what happened rather than a guess.
     const ephemeralMessageIds = new Set<string>()
+
+    // A file and its permission live on the disk side, where they were already
+    // written before the send; the message that uses them lives in memory and
+    // checks both THERE. Memory gets its own copy, and the disk learns nothing.
+    const grants = new Map<string, CreateFileAuthorityGrantInput>()
+    const mirroredGrants = new Set<string>()
+
+    /** Whatever is missing is not copied: memory then refuses the message, as it should. */
+    async function mirrorAttachments(input: AppendChatMessageInput) {
+        for (const attachment of input.attachments ?? []) {
+            const grant = grants.get(attachment.grant_id)
+            const file = grant ? await durable.getVaultFile(attachment.vault_file_id) : null
+            if (!grant || !file) continue
+            if (await ephemeral.getVaultFile(file.id)) await ephemeral.updateVaultFile(file.id, { status: file.status })
+            else await ephemeral.createVaultFile({ ...file, extracted_text: null, metadata: {} })
+            if (mirroredGrants.has(grant.id)) continue
+            await ephemeral.createFileAuthorityGrant(grant)
+            mirroredGrants.add(grant.id)
+        }
+    }
+
+    /** What the disk side has just done to a file or a permission holds for the copy too. */
+    async function followDisk(method: string, input: unknown) {
+        if (method === 'createFileAuthorityGrant') {
+            const grant = input as CreateFileAuthorityGrantInput
+            grants.set(grant.id, grant)
+        } else if (method === 'revokeFileAuthorityGrant') {
+            grants.delete(String(input))
+            if (mirroredGrants.has(String(input))) await ephemeral.revokeFileAuthorityGrant(String(input))
+        } else if (method === 'deleteVaultFile') {
+            const id = String(input)
+            const mirrored = [...mirroredGrants].some((grant) => grants.get(grant)?.vault_file_id === id)
+            for (const grant of [...grants.values()]) if (grant.vault_file_id === id) grants.delete(grant.id)
+            if (mirrored) await ephemeral.deleteVaultFile(id)
+        }
+    }
 
     function pick(method: string, args: readonly unknown[]): TalosChatRepository | 'both' {
         // The table is typed against the interface, so the COMPILER already
@@ -206,10 +249,12 @@ export function createTalosEphemeralRoutingRepository(
                     ])
                     return second
                 }
+                if (target === ephemeral && method === 'appendMessage') await mirrorAttachments(args[0] as AppendChatMessageInput)
                 const result = await (target as never as Record<string, (...a: unknown[]) => Promise<unknown>>)[method]!(...args)
+                if (target === durable) await followDisk(method, args[0])
                 // Remember the ids memory now owns, so later questions about
                 // them are answered by the same side that stored them.
-                if (target === ephemeral && method === 'appendMessage') {
+                if (target === ephemeral && (method === 'appendMessage' || method === 'appendToolActivity')) {
                     const id = (result as { id?: unknown } | null)?.id
                     if (typeof id === 'string') ephemeralMessageIds.add(id)
                 }

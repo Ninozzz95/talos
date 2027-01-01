@@ -129,8 +129,63 @@ function alternaMostra(): void { void settings.setShell({ show_reasoning: !mostr
 <style scoped>
 .talos-effort-foot__riga { display: flex; min-height: 3rem; align-items: center; gap: 0.25rem; }
 .talos-effort-foot__cervello { width: 1.25rem; height: 1.25rem; flex-shrink: 0; color: var(--talos-muted); }
-.talos-effort-foot__pista { flex: 1; min-width: 0; }
-.talos-effort-foot__livello { flex-shrink: 0; min-width: 4.5rem; color: var(--talos-accent); font-size: var(--text-sm); font-weight: 600; text-align: end; }
+.talos-effort-foot__pista {
+    flex: 1;
+    min-width: 0;
+    --talos-segmented-slider-accent: var(--talos-picker-line, var(--talos-accent));
+    --talos-segmented-slider-border: var(--talos-muted);
+}
+/* Una larghezza stabile mantiene le tacche al loro posto anche passando da Alto a Disattivato. */
+.talos-effort-foot__livello {
+    flex: none;
+    min-width: 5.35em;
+    color: var(--talos-picker-ink, var(--talos-accent));
+    font-size: var(--text-sm);
+    font-weight: 600;
+    line-height: 1.15;
+    text-align: end;
+    letter-spacing: -0.01em;
+}
+@media (max-width: 365px) {
+    .talos-effort-foot__riga { gap: 0.125rem; }
+    .talos-effort-foot__livello { font-size: var(--text-xsm); }
+}
+.talos-effort-foot__pista :deep(.talos-segmented-slider__thumb) {
+    width: 1.5rem;
+    height: 1.5rem;
+    border: 3px solid var(--talos-background);
+    box-shadow: 0 0 0 1px var(--talos-segmented-slider-ring);
+}
+.talos-effort-foot__pista:not(.talos-segmented-slider--vuoto) :deep(.talos-segmented-slider__thumb) {
+    background: var(--talos-segmented-slider-accent);
+}
+.talos-effort-foot__pista:not(.talos-segmented-slider--vuoto) :deep(.talos-segmented-slider__thumb i) { display: none; }
+.talos-effort-foot__pista :deep(.talos-segmented-slider__thumb:focus-visible) {
+    outline: 2px solid var(--talos-segmented-slider-ring);
+    outline-offset: 3px;
+}
+.talos-effort-foot__pista :deep(.talos-segmented-slider__range) { box-shadow: none; }
+/* La pista di Reka riceve il tocco sulle tacche vicine, il pollice mantiene la presa verticale. */
+.talos-effort-foot__pista :deep(.talos-segmented-slider__root::before) {
+    position: absolute;
+    inset: 0 -1rem;
+    content: "";
+}
+@media (pointer: coarse) {
+    .talos-effort-foot__pista :deep(.talos-segmented-slider__thumb) { pointer-events: none; }
+    .talos-effort-foot__pista :deep(.talos-segmented-slider__thumb::before) {
+        pointer-events: auto;
+        inset: 50% 40% auto;
+        height: var(--talos-touch-target);
+        transform: translateY(-50%);
+    }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .talos-effort-foot__pista :deep(.talos-segmented-slider__root:not(:active) > span:last-child),
+    .talos-effort-foot__pista :deep(.talos-segmented-slider__root:not(:active) .talos-segmented-slider__range) {
+        transition: left 145ms ease-out, right 145ms ease-out;
+    }
+}
 .talos-effort-foot__nome { flex: 1; min-width: 0; padding-inline: 0.5rem; font-size: var(--text-sm); }
 .talos-effort-foot__tenue { color: var(--talos-muted); font-size: var(--text-xs); }
 .talos-effort-foot__occhio {

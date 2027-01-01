@@ -57,6 +57,7 @@ export const TALOS_DEFAULT_AGENT_TOOL_ENABLED = Object.freeze({
     local_model_inspect: true,
     local_model_download: true,
     local_models_status: true,
+    talos_action: true,
     /**
      * «Che ricerche ho fatto?» — owner 2026-08-03, per chiudere il blocco
      * Ricerca. Acceso di serie come `library_find`: e' una lettura di cose che

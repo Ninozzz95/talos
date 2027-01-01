@@ -1,5 +1,6 @@
 import { expect, test, type FileChooser, type Locator, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
+import { reopenFromResume } from './chatFixtures'
 import { openAiCompletionFulfill } from './completionMock'
 import { closeToolSheet } from './toolSheet'
 
@@ -72,6 +73,11 @@ async function openFileChooser(page: Page): Promise<FileChooser> {
     return chooser
 }
 
+async function openLibraryFromComposer(page: Page): Promise<void> {
+    await page.getByLabel('Add to chat').click()
+    await page.getByTestId('talos-composer-drawer').getByLabel('Choose grounding context').click()
+}
+
 async function expectNoDocumentOverflow(page: Page): Promise<void> {
     const overflow = await page.evaluate(() => (
         document.documentElement.scrollWidth - document.documentElement.clientWidth
@@ -91,25 +97,6 @@ async function expectAndroidTouchTarget(control: Locator): Promise<void> {
 }
 
 test('sends text and image evidence, downloads device copies, reuses Vault files and revokes deleted access', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
     // This is a deliberate end-to-end lifecycle with two persistence reloads,
     // two exports, model delivery, attach, and confirmed delete.
     test.setTimeout(120_000)
@@ -132,8 +119,11 @@ test('sends text and image evidence, downloads device copies, reuses Vault files
         },
     ])
 
-    const imageConsent = page.getByRole('dialog', { name: 'This image leaves the phone' })
+    // Il foglio nuovo dice nel titolo A CHI va l'immagine, e nel corpo che esce
+    // dal telefono: si controllano tutte e due.
+    const imageConsent = page.getByRole('dialog', { name: 'Send the image to OpenAI?', exact: true })
     await expect(imageConsent).toBeVisible()
+    await expect(imageConsent).toContainText('Sent outside this device')
     await imageConsent.getByRole('button', { name: 'Just this once', exact: true }).click()
 
     const tray = page.getByTestId('talos-mobile-attachment-tray')
@@ -165,6 +155,7 @@ test('sends text and image evidence, downloads device copies, reuses Vault files
         .toHaveCount(1)
 
     await page.reload()
+    await reopenFromResume(page, 'Review both attached files and confirm receipt.')
     await expect(page.getByText('I received the release brief and the reference image.', { exact: true })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('list', { name: 'Attached files' })).toContainText('release-brief.txt')
 
@@ -251,6 +242,7 @@ test('sends text and image evidence, downloads device copies, reuses Vault files
     // Persistence is part of the user-visible permission contract.
     await chatMedia.getByTestId('talos-chat-media-close').click()
     await page.reload()
+    await reopenFromResume(page, 'Review both attached files and confirm receipt.')
     await page.getByLabel('Chat options').click()
     await page.getByTestId('talos-chat-options-media').click()
     await expect(chatReleaseRow.getByText('Only available where explicitly attached', { exact: true })).toBeVisible()
@@ -297,14 +289,14 @@ test('sends text and image evidence, downloads device copies, reuses Vault files
     await expect(turnSheet).toHaveCount(0)
     await expect(plusDot).toBeVisible()
 
-    await page.getByLabel('Choose grounding context').click()
+    await openLibraryFromComposer(page)
     await expect(page).toHaveURL(/\/context$/)
-    // The gallery defaults to a grid; switch to the remembered list view to
-    // compare the same canonical filename/glyph row used by chat media.
+    // Grid and list sit beside the search field, outside «Library options».
+    // Use the list to compare the same canonical filename/glyph row used by chat media.
     await expectAndroidTouchTarget(page.getByLabel('Library options'))
-    await page.getByLabel('Library options').click()
     await expectAndroidTouchTarget(page.getByTestId('talos-library-view-list'))
     await page.getByTestId('talos-library-view-list').click()
+    await expect(page.getByTestId('talos-library-view-list')).toHaveAttribute('aria-checked', 'true')
     const vault = page.getByRole('list', { name: 'Library files' })
     await expect(vault).toContainText('release-brief.txt')
     await expect(vault).toContainText('reference.png')
@@ -365,8 +357,7 @@ test('sends text and image evidence, downloads device copies, reuses Vault files
     await page.getByLabel('Remove release-brief.txt').click()
     await expect(page.getByTestId('talos-mobile-attachment-tray')).toHaveCount(0)
 
-    await page.getByLabel('Choose grounding context').click()
-    await page.getByLabel('Library options').click()
+    await openLibraryFromComposer(page)
     await page.getByTestId('talos-library-view-list').click()
     await globalActions.click()
     await page.getByRole('menuitem', { name: 'Delete release-brief.txt' }).click()
@@ -378,6 +369,7 @@ test('sends text and image evidence, downloads device copies, reuses Vault files
     await closeToolSheet(page)
     await expect(page.locator(SHEET)).toHaveCount(0)
     await page.reload()
+    await reopenFromResume(page, 'Review both attached files and confirm receipt.')
     const historicalAttachments = page.getByRole('list', { name: 'Attached files' })
     await expect(historicalAttachments).toContainText('release-brief.txt')
     await expect(historicalAttachments).toContainText('Access revoked')
@@ -394,29 +386,14 @@ test('sends text and image evidence, downloads device copies, reuses Vault files
 })
 
 test('handles an unsupported keyboard-selected file without trapping the composer', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
     await page.setViewportSize({ width: 360, height: 640 })
     await configureVisionModel(page)
 
-    const attachButton = page.getByLabel('Attach a file')
+    // The whole way with the keyboard: «+», then the attach row of its drawer.
+    await page.getByLabel('Add to chat').focus()
+    await page.keyboard.press('Enter')
+    const attachButton = page.getByTestId('talos-composer-drawer').getByLabel('Attach a file')
+    await expect(attachButton).toBeVisible()
     await attachButton.focus()
     await expect(attachButton).toBeFocused()
     const box = await attachButton.boundingBox()

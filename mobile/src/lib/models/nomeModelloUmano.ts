@@ -78,3 +78,22 @@ export function talosNomeBreveTradotto(
 ): string {
     return talosNomeBreveDelProfilo(profilo, (totali, attivi) => t('chat.modelActiveOf', { totali, attivi }))
 }
+
+/**
+ * Il nome scritto nel compositore: il catalogo è la fonte. Il catalogo locale può usare il nome del file anche senza suffisso:
+ * si conservano gli alias, ma al formattatore non passano mai cartelle, neanche per file generici come `model.gguf`.
+ */
+export function talosNomeNelCompositore(
+    profilo: { provider: string, model: string, display_name: string },
+    t: (chiave: string, valori?: Record<string, string>) => string,
+): string {
+    const nome = profilo.display_name?.trim() ?? ''
+    if (profilo.provider !== 'local') return nome || talosNomeBreveTradotto(profilo, t)?.trim()
+    const gguf = /\.gguf$/iu
+    const separatore = /[\\/]|%2f|%5c/iu
+    const file = (gguf.test(nome) ? nome : profilo.model)?.split(/[\\/]/u).pop() ?? ''
+    const base = gguf.test(file) ? file.slice(0, -5) : ''
+    if (nome && nome !== base && !separatore.test(nome) && !gguf.test(nome)) return nome
+    if (!base || separatore.test(base)) return t('chat.localModelLine')
+    return talosNomeBreveTradotto({ provider: 'local', model: file, display_name: base }, t) || base
+}

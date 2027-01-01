@@ -19,8 +19,12 @@ import chatPermessi from './testi/chat-permessi-r4.json'
 import kernel from './testi/kernel-approvazione-r4.json'
 import { testoDelCampoR4, testoDelServerR4 } from './testiServerR4'
 import { nomeDiRipiegoAttrezzoR4, nomeUmanoAttrezzoR4 } from './agentiR4'
+import { modelloLeggibileR4 } from './agentiEsterniR4'
+import { fraseDellaCartaR4 } from './fraseDellaCartaR4'
 import { comandoPerLoSchermoR4 } from './maschereArgomentiR4'
+import { cambiInRigaR4, cartaImpostazioniR4, type CartaImpostazioniR4 } from './cartaImpostazioniR4'
 import type { AzioneApprovazioneR4, EsitoApprovazioneR4 } from './approvazioneChiave'
+import { CODICE_MONDO_CAMBIATO_R4 } from './carteAperteR4'
 
 type Tabella = { it: Record<string, string>; en: Record<string, string> }
 /* Telefono 0.1.49: `app-carte-r4.json` porta solo le parole nuove delle carte del nucleo di oggi (P018), dopo quelle di sempre */
@@ -40,10 +44,10 @@ const PERCHE_DI_FUORI: Readonly<Record<string, string>> = Object.freeze({
 })
 
 /** `fraseDelloStrumentoDiFuori` del PC (`legacy/app.js:18285`): la frase del nucleo coi nomi resi leggibili. */
-function fraseDelloStrumentoDiFuori(a: Record<string, unknown>, lingua: string): string {
+function fraseDelloStrumentoDiFuori(a: Record<string, unknown>, lingua: string, remoto: boolean): string {
     const p = a.fraseParams && typeof a.fraseParams === 'object' ? a.fraseParams as Record<string, unknown> : {}
     const leggibili = Object.fromEntries(Object.entries(p).map(([k, v]) => [k, ['attrezzo', 'server', 'plugin'].includes(k) && typeof v === 'string' ? nomeDiRipiegoAttrezzoR4(v) || v : v]))
-    return testoDelServerR4(typeof a.fraseChiave === 'string' ? a.fraseChiave : null, leggibili, typeof a.frase === 'string' ? a.frase : '', lingua).trim()
+    return testoDelServerR4(typeof a.fraseChiave === 'string' ? a.fraseChiave : null, leggibili, typeof a.frase === 'string' ? a.frase : '', lingua, { remoto }).trim()
 }
 
 /** Il bersaglio della carta di uno strumento di fuori (`legacy/app.js:18650-18652`): «create issue (github)», «check (lint)», «daily note». */
@@ -152,6 +156,8 @@ export interface CartaApprovazioneR4 {
     badge: string
     bersaglio: string
     perche: string
+    /** Row 135: two or three reasons, one per line under `perche`; absent when the card has one reason. */
+    motivi?: readonly string[]
     codice: string
     motivo: string
     nota: string
@@ -160,6 +166,8 @@ export interface CartaApprovazioneR4 {
     unaVolta: string
     terzo: { etichetta: string; scelta: 'sessione' | 'cartella' | 'percorso' } | null
     negaEtichetta: string
+    /** `app_settings`: which settings change, from which value to which value. */
+    impostazioni?: CartaImpostazioniR4
 }
 
 const stringa = (v: unknown) => (typeof v === 'string' ? v : '')
@@ -170,16 +178,40 @@ const CONTROLLO_FIGLIE: Readonly<Record<string, readonly [string, string]>> = Ob
     retry_child: ['app.approval.wantsRetryAgent', 'app.approval.wantsRetryAllAgents'],
 })
 
-function perche(a: Record<string, unknown>, lingua: string): string {
+/*
+ * Row 135 (owner 27/12/2026): one card for a shell command that touches several protected areas, same rule as the page
+ * (`components/several-areas.js`): only these names, once each, in this order, together with the real `true` marks of the card. Fewer than
+ * two (an older core, a list missing or malformed) and the card is the one of before.
+ */
+const MOTIVI_DI_CONTROLLO = [
+    { nome: 'fiducia', segno: 'daFiducia', testo: 'app.approval.severalTrust' },
+    { nome: 'git', segno: 'ganciDiGit', testo: 'app.approval.severalGit' },
+    { nome: 'computer-use', segno: null, testo: 'app.approval.severalComputerUse' },
+] as const
+/** The PC says «on this computer»: right for the session of a connected PC (`remoto`); the core of the phone says «on this phone». */
+const doveGira = (chiave: string, remoto: boolean) => (remoto ? chiave : `${chiave}OnPhone`)
+
+function motiviDiControllo(a: Record<string, unknown>, lingua: string, remoto: boolean): string[] {
+    const lista = a.motiviDiControllo
+    if (a.tipo !== 'shell' || a.fileDiControllo !== true || !Array.isArray(lista)) return []
+    const noti = MOTIVI_DI_CONTROLLO.filter(({ nome, segno }) => lista.includes(nome) || (segno !== null && a[segno] === true))
+    return noti.length < 2 ? [] : noti.map(({ nome, testo }) => testoApprovazioneR4(nome === 'computer-use' ? doveGira(testo, remoto) : testo, lingua))
+}
+
+function perche(a: Record<string, unknown>, lingua: string, remoto: boolean, inCodice = false): string {
     const tr = (k: string, v?: Record<string, unknown>) => testoApprovazioneR4(k, lingua, v)
+    // the reasons follow, one per line (`motivi` of the card)
+    if (motiviDiControllo(a, lingua, remoto).length > 0) return tr('app.approval.severalAreas')
     if (a.tipo === 'scrivi' && a.fileDiControllo) return tr('app.approval.wantsWriteControlFile')
     if (a.tipo === 'scrivi') return tr('app.approval.wantsWriteFile')
     if (a.tipo === 'file_edit') return tr('app.approval.wantsEditFile')
     if (a.tipo === 'leggi') return tr('app.approval.wantsReadFile')
     if (a.tipo === 'elenca') return tr('app.approval.wantsListFolder')
+    // 22/12/2026: il comando che dà fiducia a un connettore, a un gancio o a un'estensione, come il PC (`azione.daFiducia`)
+    if (a.tipo === 'shell' && a.daFiducia) return tr('app.approval.wantsRunCommandTrust')
     // lavoro 06g-bis: il comando che cambia i ganci o la configurazione di git, come il PC (`legacy/app.js`, `azione.ganciDiGit`)
     if (a.tipo === 'shell' && a.ganciDiGit) return tr('app.approval.wantsRunCommandGitHooks')
-    if (a.tipo === 'shell' && a.fileDiControllo) return tr('app.approval.wantsRunCommandControlFile')
+    if (a.tipo === 'shell' && a.fileDiControllo) return tr(doveGira('app.approval.wantsRunCommandControlFile', remoto))
     if (a.tipo === 'shell' && a.gitEsegue) return tr('app.approval.wantsRunCommandGitRuns')
     if (a.tipo === 'shell') return tr('app.approval.wantsRunCommand')
     if (a.tipo === 'document_create') return tr('app.approval.wantsCreateDocument', { formato: stringa(a.formato) || '?' })
@@ -194,12 +226,14 @@ function perche(a: Record<string, unknown>, lingua: string): string {
         return tn('app.approval.wantsGoOnRepeatingOne', 'app.approval.wantsGoOnRepeatingMany', Number(a.volte) || 5, lingua, { strumento: nomeAttrezzo(stringa(a.strumento), lingua) })
     }
     if (typeof a.tipo === 'string' && Object.hasOwn(PERCHE_DI_FUORI, a.tipo)) return tr(PERCHE_DI_FUORI[a.tipo])
-    return tr('app.approval.wantsChangeSomething')
+    return fraseDellaCartaR4(a, lingua, { remoto, inCodice }) || tr('app.approval.wantsChangeSomething')
 }
 
-/** `descriviAzioneApprovazione` del desktop (`legacy/app.js:15019`): cosa vuole fare il modello, detto per la carta e per la trascrizione. */
-export function descriviAzioneApprovazioneR4(azione: unknown, lingua: string): string {
-    return perche(azione && typeof azione === 'object' ? azione as Record<string, unknown> : {}, lingua)
+/** `descriviAzioneApprovazione` del desktop (`legacy/app.js:15019`): cosa vuole fare il modello, detto per la carta e per la trascrizione (`inCodice`: Markdown). */
+export function descriviAzioneApprovazioneR4(azione: unknown, lingua: string, { remoto = false, inCodice = false }: { remoto?: boolean; inCodice?: boolean } = {}): string {
+    const impostazioni = cartaImpostazioniR4(azione, lingua, { remoto })
+    if (impostazioni) return cambiInRigaR4(impostazioni)
+    return perche(azione && typeof azione === 'object' ? azione as Record<string, unknown> : {}, lingua, remoto, inCodice)
 }
 
 /*
@@ -223,13 +257,13 @@ function codice(a: Record<string, unknown>): string {
     return ''
 }
 
-function motivo(a: Record<string, unknown>, politica: PoliticaSessioneR4, lingua: string, senzaPolitica = false): string {
+function motivo(a: Record<string, unknown>, politica: PoliticaSessioneR4, lingua: string, remoto: boolean, senzaPolitica = false): string {
     const tr = (k: string, v?: Record<string, unknown>) => testoApprovazioneR4(k, lingua, v)
     const regola = typeof a.tipo === 'string' ? politica.perAttrezzo?.[a.tipo] : null
     const nomePolitica = etichettaPermessoR4(politica.permessi, lingua)
     const frasiVere: string[] = []
     if (a.contenutoSospetto) frasiVere.push(domandaContenutoSospetto(a.contenutoSospetto, lingua))
-    const fraseDiCampo = (o: unknown) => { const f = o ? testoDelCampoR4(o, 'frase', lingua) : null; return typeof f === 'string' && f.trim() ? f.trim() : null }
+    const fraseDiCampo = (o: unknown) => { const f = o ? testoDelCampoR4(o, 'frase', lingua, { remoto }) : null; return typeof f === 'string' && f.trim() ? f.trim() : null }
     // Telefono 0.1.49: anche la cancellazione critica (decisione 155 del PC, `legacy/app.js:18346`): che cosa cancella e perché chiede sempre
     for (const campo of ['segreto', 'wslRoot', 'fuoriDalProgetto', 'percorsoDiRete', 'cancellazioneCritica']) {
         const f = fraseDiCampo(a[campo])
@@ -237,10 +271,12 @@ function motivo(a: Record<string, unknown>, politica: PoliticaSessioneR4, lingua
     }
     // P018 (`legacy/app.js:18350`): chi e quale strumento; in «Solo lettura» la frase `…ReadOnly` dice perché chiede
     if (typeof a.tipo === 'string' && TIPI_STRUMENTO_DI_FUORI.has(a.tipo) && typeof a.fraseChiave === 'string') {
-        const f = fraseDelloStrumentoDiFuori(a, lingua)
+        const f = fraseDelloStrumentoDiFuori(a, lingua, remoto)
         if (f) frasiVere.push(f)
     }
-    const trifecta = typeof a.trifecta === 'string' ? a.trifecta.trim() : (a.trifecta === true ? `${tr('app.approval.trifectaTitle')} ${tr('app.approval.trifecta')}` : '')
+    // The PC writes this one as a title, with no full stop; here it is the first sentence of the reason.
+    const titolo = tr(doveGira('app.approval.trifectaTitle', remoto)).replace(/\.?$/u, '.')
+    const trifecta = typeof a.trifecta === 'string' ? a.trifecta.trim() : (a.trifecta === true ? `${titolo} ${tr('app.approval.trifecta')}` : '')
     if (trifecta) frasiVere.push(trifecta)
     if (frasiVere.length) return frasiVere.join(' ')
     if (a.tipo === CHIAVE_COORDINAZIONE) {
@@ -264,11 +300,20 @@ const BADGE: Record<string, string> = {
 }
 
 /** La carta di `ApprovalRequested.azione` con la politica della sessione che chiede. Un'azione storta è la carta generica. */
-export function cartaApprovazioneR4(azione: unknown, politica: PoliticaSessioneR4, lingua: string, { senzaPolitica = false }: { senzaPolitica?: boolean } = {}): CartaApprovazioneR4 {
+export function cartaApprovazioneR4(azione: unknown, politica: PoliticaSessioneR4, lingua: string, { senzaPolitica = false, remoto = false }: { senzaPolitica?: boolean; remoto?: boolean } = {}): CartaApprovazioneR4 {
     const a: AzioneApprovazioneR4 = azione && typeof azione === 'object' && !Array.isArray(azione) ? azione as AzioneApprovazioneR4 : {}
     const tr = (k: string) => testoApprovazioneR4(k, lingua)
+    // `app_settings`: its own card on the PC too; two answers only, a yes is worth once (`creaBloccoCartaImpostazioni`)
+    const impostazioni = cartaImpostazioniR4(a, lingua, { remoto })
+    if (impostazioni) {
+        return {
+            badge: impostazioni.badge, bersaglio: '', perche: impostazioni.perche, codice: '', nota: impostazioni.nota,
+            motivo: a.contenutoSospetto || a.trifecta ? motivo(a, politica, lingua, remoto, senzaPolitica) : '',
+            notaDi: 'unaVolta', unaVolta: impostazioni.applica, terzo: null, negaEtichetta: impostazioni.nonOra, impostazioni,
+        }
+    }
     const bersaglio = stringa(a.percorso) || comandoSullaCarta(a.comando) || stringa(a.question) || stringa(a.title)
-        || (a.tipo === CHIAVE_COORDINAZIONE ? stringa(a.modello) : '') || bersaglioDiFuori(a) || ''
+        || (a.tipo === CHIAVE_COORDINAZIONE ? modelloLeggibileR4(stringa(a.modello)) : '') || bersaglioDiFuori(a) || ''
     let unaVolta = tr('chat.approval.allowOnce')
     let terzo: CartaApprovazioneR4['terzo'] = { etichetta: tr('chat.approval.forThisSession'), scelta: 'sessione' }
     let nota = tr('app.approval.appliesOnce')
@@ -307,11 +352,14 @@ export function cartaApprovazioneR4(azione: unknown, politica: PoliticaSessioneR
         terzo = cartellaConsentibile && terzo ? { etichetta: tr('app.approval.allowFolderSession'), scelta: 'cartella' } : null
     }
     if (a.sempreNonBasta && !percorsoConsentibile && !cartellaConsentibile) terzo = null
+    // row 135: with several reasons the yes is worth once, whatever else the card says
+    const motivi = motiviDiControllo(a, lingua, remoto)
+    if (motivi.length > 0) terzo = null
     // UI-160: se una regola qui sopra ha tolto il pulsante del percorso, il sì vale di nuovo una volta e la frase lo dice
     if (percorsoConsentibile && terzo?.scelta !== 'percorso') nota = tr('app.approval.appliesOnce')
     return {
         badge: tr(typeof a.tipo === 'string' && Object.hasOwn(BADGE, a.tipo) ? BADGE[a.tipo] : 'app.approval.badgePermission'),
-        bersaglio, perche: perche(a, lingua), codice: codice(a), motivo: motivo(a, politica, lingua, senzaPolitica), nota,
+        bersaglio, perche: perche(a, lingua, remoto), ...(motivi.length > 0 ? { motivi } : {}), codice: codice(a), motivo: motivo(a, politica, lingua, remoto, senzaPolitica), nota,
         // UI-160: col percorso del segreto la frase spiega il terzo pulsante; ogni altra frase spiega «Consenti una volta» o l'unico sì
         notaDi: terzo?.scelta === 'percorso' ? 'terzo' : 'unaVolta', unaVolta, terzo,
         negaEtichetta: tr('chat.approval.deny'),
@@ -348,9 +396,20 @@ export function esitoApprovazioneR4(esito: EsitoApprovazioneR4, { altrove }: { a
     return tr('chat.approval.outcomeWithOrigin', { esito: e, altrove: altrove && esito.motivo !== 'nessuna-interfaccia' ? tr('chat.common.fromAnotherWindow') : '' })
 }
 
-/** Il corpo esatto di `POST /:id/approve` (`requireApprovaBody` di r4). «Per questa sessione» è un sì: il «sempre» va in settings. */
-export function corpoApprovazioneR4(requestId: string, scelta: SceltaApprovazioneR4): Record<string, unknown> {
+/**
+ * Il corpo esatto di `POST /:id/approve` (`requireApprovaBody` di r4). «Per questa sessione» è un sì: il «sempre» va in settings.
+ * Riga 316, P5: `altroLavoroVisto` lo decide la carta (la nota era a schermo) e viaggia solo con un sì.
+ */
+export function corpoApprovazioneR4(requestId: string, scelta: SceltaApprovazioneR4, altroLavoroVisto = false): Record<string, unknown> {
     if (scelta === 'nega') return { requestId, approvato: false }
-    if (scelta === 'cartella' || scelta === 'percorso') return { requestId, approvato: true, ambito: scelta }
-    return { requestId, approvato: true }
+    const visto = altroLavoroVisto ? { altroLavoroVisto: true } : {}
+    if (scelta === 'cartella' || scelta === 'percorso') return { requestId, approvato: true, ambito: scelta, ...visto }
+    return { requestId, approvato: true, ...visto }
+}
+
+/** I rifiuti che la carta spiega da sé, senza la riga d'errore del Codice, e come li legge. */
+export const RIFIUTI_DELLA_CARTA_R4: readonly string[] = [MOTIVO_SOLO_SUL_PC_R4, CODICE_MONDO_CAMBIATO_R4]
+export function rifiutoDellaCartaR4(atteso: string | undefined): { soloSulPC?: true; mondoCambiato?: true } {
+    if (atteso === MOTIVO_SOLO_SUL_PC_R4) return { soloSulPC: true }
+    return atteso === CODICE_MONDO_CAMBIATO_R4 ? { mondoCambiato: true } : {}
 }

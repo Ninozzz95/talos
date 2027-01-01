@@ -130,3 +130,55 @@ describe('TalosToolForgeDetailSheet — eliminazione', () => {
         expect(wrapper.emitted('deleted')).toHaveLength(1)
     })
 })
+
+describe('B19-FORGE-HISTORY', () => {
+    it('spiega quale versione sarà sostituita e che lo strumento tornerà disabilitato', async () => {
+        const wrapper = await mountSheet({
+            manifest: manifest({ title: "Today's A/B" }, 8), enabled: true,
+            installedAt: new Date().toISOString(), previousVersions: [manifest({}, 1), manifest({}, 3)],
+        })
+        button('talos-tool-forge-rollback-cta').click()
+        await flushPromises()
+        const dialog = document.querySelector('[data-testid="talos-confirm-dialog"]')!
+        expect(dialog.textContent).toContain("Today's A/B")
+        expect(dialog.textContent).toContain('v3')
+        expect(dialog.textContent).toContain('v8')
+        expect(dialog.textContent).toContain('disabled')
+        expect(document.activeElement?.textContent).toBe('Cancel')
+        ;(document.activeElement as HTMLElement).click()
+        await flushPromises()
+        expect(rollbackForgeTool).not.toHaveBeenCalled()
+        expect(document.activeElement).toBe(button('talos-tool-forge-rollback-cta'))
+        wrapper.unmount()
+    })
+
+    it('distingue cronologia non leggibile da nessun evento', async () => {
+        listForgeAudit.mockRejectedValueOnce(new Error('READ_FAILED'))
+        const wrapper = await mountSheet({ manifest: manifest(), enabled: false, installedAt: new Date().toISOString(), previousVersions: [] })
+        expect(document.querySelector('[role="alert"]')?.textContent).toContain('Could not load the history')
+        expect(document.querySelector('[data-testid="talos-tool-forge-no-audit"]')).toBeNull()
+        wrapper.unmount()
+    })
+})
+
+describe('B19-FORGE-HISTORY · errore dopo la conferma', () => {
+    it.each(['rollback', 'delete'] as const)('ritorna al comando %s senza annunciare successo', async (action) => {
+        const rollback = action === 'rollback'
+        const operation = rollback ? rollbackForgeTool : removeForgeTool
+        operation.mockRejectedValueOnce(new Error('SAVE_FAILED'))
+        const wrapper = await mountSheet({
+            manifest: manifest({}, 3), enabled: true,
+            installedAt: new Date().toISOString(), previousVersions: [manifest({}, 1)],
+        })
+        const opener = button(rollback ? 'talos-tool-forge-rollback-cta' : 'talos-tool-forge-detail-delete')
+        opener.click()
+        await flushPromises()
+        button(rollback ? 'talos-tool-forge-rollback-confirm' : 'talos-tool-forge-detail-delete-confirm').click()
+        await flushPromises()
+        expect(wrapper.emitted('deleted')).toBeUndefined()
+        expect(wrapper.emitted('rolled-back')).toBeUndefined()
+        expect(document.querySelector('[role="alert"]')?.textContent).toContain(rollback ? 'Could not roll back' : 'Could not delete')
+        expect(document.activeElement).toBe(opener)
+        wrapper.unmount()
+    })
+})

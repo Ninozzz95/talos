@@ -1,7 +1,13 @@
-import type { TalosChatRepository } from '@/repositories/chatRepository'
+import type { TalosBackupRestoreRow, TalosChatRepository } from '@/repositories/chatRepository'
 import type { TalosBackupSection } from '@/lib/backup/bundle'
 import type { TalosBackupSources } from '@/services/backupExport'
-import type { TalosBackupSinks } from '@/services/backupImport'
+import {
+    talosLegamiDi,
+    talosRigheRipristinabili,
+    type TalosBackupRigheVagliate,
+    type TalosBackupSinks,
+} from '@/services/backupImport'
+import { RIPRISTINO_INTERO, RIPRISTINO_PARTE } from '@/services/ripristinoInterrotto'
 import { ID_APP_DEL_TELEFONO_R4 } from '@/lib/harness/r4/fornitoriR4'
 
 /**
@@ -119,9 +125,81 @@ async function idsEsistenti(
     }
 }
 
+/** Un file della Libreria sta sempre e solo qui, e i nomi provvisori sono del ripristino. */
+function percorsoDiLibreria(percorso: string): boolean {
+    return /^talos-vault\/files\/[^/\\]+$/.test(percorso)
+        && !percorso.includes('..')
+        && !percorso.endsWith('/.')
+        && !percorso.endsWith(RIPRISTINO_INTERO)
+        && !percorso.endsWith(RIPRISTINO_PARTE)
+}
+
+/**
+ * ⛔ La copia viene da fuori, e il percorso di un file lo dichiara lei. Una voce
+ * con un id nuovo e il percorso di un file già presente ne sovrascriverebbe il
+ * contenuto anche con «Unisci», che promette di non toccare niente.
+ */
+async function vagliaFile(repository: TalosChatRepository, voci: readonly unknown[]): Promise<TalosBackupRigheVagliate> {
+    const conContenuto = talosRigheRipristinabili('vaultFiles', voci)
+    const padroni = new Map((await repository.listVaultFileSummaries()).map((file) => [file.private_uri, file.id]))
+    const righe = conContenuto.filter((riga) => {
+        const { id, private_uri: percorso } = riga as { id: string, private_uri: string }
+        if (!percorsoDiLibreria(percorso) || (padroni.get(percorso) ?? id) !== id) return false
+        padroni.set(percorso, id)
+        return true
+    })
+    return {
+        righe,
+        nonRiportate: voci.length - conContenuto.length,
+        percorsoRifiutato: conContenuto.length - righe.length,
+    }
+}
+
+/** I legami della copia che su questo dispositivo mancano: quelli già presenti non si perdono. */
+async function legamiMancanti(repository: TalosChatRepository, righe: readonly unknown[]): Promise<number> {
+    let mancanti = 0
+    for (const riga of righe) {
+        const legami = talosLegamiDi(riga)
+        if (legami.length === 0) continue
+        const presenti = new Set<unknown>(
+            await repository.listSessionAttachmentFileIds(String((riga as { sessionId?: unknown }).sessionId)),
+        )
+        mancanti += legami.filter((id) => !presenti.has(id)).length
+    }
+    return mancanti
+}
+
+/** Una ricerca si legge dai suoi passaggi, che la copia non porta: senza, la voce non si vedrebbe da nessuna parte. */
+async function vagliaRicerche(repository: TalosChatRepository, voci: readonly unknown[]): Promise<TalosBackupRigheVagliate> {
+    const righe: unknown[] = []
+    for (const voce of voci) {
+        const id = (voce as { id?: unknown } | null)?.id
+        if (typeof id === 'string' && (await repository.readResearchJournal(id)).length > 0) righe.push(voce)
+    }
+    return { righe, nonRiportate: voci.length - righe.length }
+}
+
+/** Dove stanno sul dispositivo i messaggi di queste chat. */
+async function postiPresenti(repository: TalosChatRepository, righe: readonly unknown[]): Promise<Map<string, number>> {
+    const posti = new Map<string, number>()
+    for (const chat of new Set(righe.map((riga) => (riga as { session_id: string }).session_id))) {
+        for (const messaggio of await repository.listMessages(chat)) posti.set(messaggio.id, messaggio.ordinal)
+    }
+    return posti
+}
+
 export function talosBackupSinksFrom(deps: TalosBackupWiringDeps): TalosBackupSinks {
     const repository = deps.repository
     return {
+        async vaglia(section, voci) {
+            if (section === 'vaultFiles') return vagliaFile(repository, voci)
+            if (section === 'researchRuns') return vagliaRicerche(repository, voci)
+            if (section === 'attachments') {
+                return { righe: [], nonRiportate: await legamiMancanti(repository, voci) }
+            }
+            const righe = talosRigheRipristinabili(section, voci)
+            return { righe, nonRiportate: voci.length - righe.length }
+        },
         async countExisting(section) {
             return (await idsEsistenti(repository, section)).size
         },
@@ -134,30 +212,30 @@ export function talosBackupSinksFrom(deps: TalosBackupWiringDeps): TalosBackupSi
             const presenti = await idsEsistenti(repository, section)
             return ids.filter((id) => presenti.has(id))
         },
-        async write(section, rows) {
+        async write(section, rows, _strategy, tutte = rows) {
+            /*
+             * ⛔ Mai le create del repository: sono INSERT, e su una voce che c'è
+             * già falliscono. «Sostituisci» si fermava alla prima chat presente.
+             * Ogni voce è una transazione: entra intera, o resta quella di prima.
+             */
+            const ultimi = new Map<string, number>()
+            const rimetti = async (riga: unknown): Promise<void> => {
+                if (!repository.restoreBackupRow) throw new Error('TALOS_BACKUP_RESTORE_UNSUPPORTED')
+                await repository.restoreBackupRow({ section, row: riga, ultimi } as TalosBackupRestoreRow)
+            }
             switch (section) {
-                case 'sessions':
-                    for (const riga of rows) await repository.createSession(riga as never)
-                    return
-                case 'messages':
-                    for (const riga of rows) await repository.appendMessage(riga as never)
-                    return
                 case 'vaultFiles':
-                    for (const riga of rows) {
-                        const file = riga as Record<string, unknown>
+                    // Si rivaglia qui, un attimo prima di toccare il disco: chi scrive non si fida di chi chiama.
+                    for (const riga of (await vagliaFile(repository, rows)).righe) {
+                        const file = riga as { bytesBase64: string, private_uri: string }
                         /*
                          * ⛔ Un file esportato senza byte non si ricrea a vuoto.
                          *
                          * Una riga di Libreria che punta a un contenuto che non
                          * c'è è peggio della sua assenza: compare nell'elenco,
-                         * si tocca, e non si apre. Meglio che manchi e si veda.
-                         */
-                        const contenuto = file.bytesBase64
-                        const percorso = file.private_uri
-                        if (typeof contenuto !== 'string' || contenuto.length === 0) continue
-                        if (typeof percorso !== 'string' || percorso.length === 0) continue
-
-                        /*
+                         * si tocca, e non si apre. Meglio che manchi e si veda:
+                         * il vaglio qui sopra l'ha già lasciato fuori.
+                         *
                          * ⛔ PRIMA i byte, POI la riga — e l'ordine è la metà
                          * che conta.
                          *
@@ -167,21 +245,35 @@ export function talosBackupSinksFrom(deps: TalosBackupWiringDeps): TalosBackupSi
                          * non si apre. Invertendo i due passi si otterrebbe
                          * esattamente il difetto che stiamo togliendo.
                          */
-                        await deps.writeVaultBytes(percorso, contenuto)
-                        await repository.createVaultFile(riga as never)
+                        await deps.writeVaultBytes(file.private_uri, file.bytesBase64)
+                        await rimetti(riga)
                     }
                     return
+                case 'messages': {
+                    /*
+                     * Un messaggio saltato perché c'è già tiene l'ordine degli
+                     * altri: dopo un ripristino interrotto la domanda può essere
+                     * finita in coda, e la risposta deve venirle dopo.
+                     */
+                    const daScrivere = new Set(rows)
+                    const posti = tutte.length > rows.length ? await postiPresenti(repository, tutte) : null
+                    for (const riga of tutte) {
+                        if (daScrivere.has(riga)) {
+                            await rimetti(riga)
+                            continue
+                        }
+                        const { id, session_id: chat } = riga as { id: string, session_id: string }
+                        const suo = posti?.get(id)
+                        if (suo !== undefined) ultimi.set(chat, suo)
+                    }
+                    return
+                }
+                case 'sessions':
                 case 'notes':
-                    for (const riga of rows) await repository.createNote(riga as never)
-                    return
                 case 'tasks':
-                    for (const riga of rows) await repository.createTask(riga as never)
-                    return
                 case 'memories':
-                    for (const riga of rows) await repository.upsertMemory(riga as never)
-                    return
                 case 'researchRuns':
-                    for (const riga of rows) await repository.upsertResearchRun(riga as never)
+                    for (const riga of rows) await rimetti(riga)
                     return
                 case 'providerKeys': {
                     const { setProviderKey } = await import('@/services/secureKeyStore')
@@ -202,8 +294,8 @@ export function talosBackupSinksFrom(deps: TalosBackupWiringDeps): TalosBackupSi
                      * sono già stati scritti dalla loro sezione; le impostazioni
                      * le possiede lo store, non il repository. Entrambe hanno il
                      * loro posto e lo avranno — ma **dichiarare che non si
-                     * scrivono è meglio che scriverle a metà**, e il piano lo
-                     * mostra all'utente prima che tocchi qualcosa.
+                     * scrivono è meglio che scriverle a metà**: il piano le
+                     * conta a zero e lo dice prima (talosRigheRipristinabili).
                      */
                     return
             }

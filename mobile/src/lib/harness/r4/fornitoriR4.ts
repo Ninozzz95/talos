@@ -36,6 +36,12 @@ export const ID_APP_DEL_TELEFONO_R4: readonly string[] = Object.freeze(FORNITORI
 /** Le fonti che r4 riconosce davanti ai due punti (`ID_DESTINAZIONE_CHAT`): anche quelle che il telefono non offre. */
 export const FONTI_R4: readonly string[] = Object.freeze([...estratto.fonti])
 
+/**
+ * The engine inside this app can answer the chat (`/api/v1/chat-turns`). The engine travels in the app, so this is known when the
+ * app is built: without it the chat offers what it always did, and nothing on screen promises more.
+ */
+export const NUCLEO_CON_LA_CHAT: boolean = estratto.chatTurns
+
 const PER_APP = new Map(FORNITORI_DEL_TELEFONO_R4.map((f) => [f.app, f]))
 
 /** Il fornitore del telefono per un id dell'app; `null` per chi non è dei 26. */

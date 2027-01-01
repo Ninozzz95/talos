@@ -23,6 +23,7 @@ import { talosIntentiTools } from '@/lib/tools/intentiTools'
 import { createTalosCalendarTools } from '@/lib/tools/calendarioTools'
 import { createTalosForgeCreateTool } from '@/lib/tools/dynamic/forgeCreateTool'
 import {
+    talosToolCallActions,
     talosToolRequiredActions,
     talosToolsForAnthropic,
     talosToolsForGemini,
@@ -34,6 +35,7 @@ import {
     isTalosAgentToolEnabled,
     parseTalosAgentToolEnabled,
 } from '@/lib/tools/toolControls'
+import { createTalosAzioniTools } from '@/lib/tools/azioniTalos/attrezzi'
 import { TALOS_AGENT_TOOL_CONTROLS } from '@/lib/tools/toolControlCatalog'
 
 function everyExecutableTool() {
@@ -76,6 +78,7 @@ function everyExecutableTool() {
             setStatus: vi.fn(async () => ({ id: 't1', title: 'x' })),
             remove: vi.fn(async () => {}),
         }),
+        ...createTalosAzioniTools(vi.fn() as never),
         ...createTalosWebTools({
             search: vi.fn(async () => []),
             read: vi.fn(async () => null),
@@ -187,7 +190,8 @@ describe('Agent Tools control registry', () => {
         expect(ids).toEqual(executable.map((tool) => tool.name))
         for (const tool of executable) {
             const control = TALOS_AGENT_TOOL_CONTROLS.find((entry) => entry.id === tool.name)
-            expect(control?.actions, tool.name).toEqual(talosToolRequiredActions(tool))
+            // Chi decide per chiamata dichiara in catalogo il massimo che può chiedere.
+            expect(control?.actions, tool.name).toEqual(talosToolCallActions(tool, { op: 'run', name: 'chat.delete' }))
             expect(isTalosAgentToolId(tool.name), tool.name).toBe(true)
             if (isTalosAgentToolId(tool.name)) {
                 expect(typeof TALOS_DEFAULT_AGENT_TOOL_ENABLED[tool.name], tool.name).toBe('boolean')
@@ -390,6 +394,8 @@ describe('Agent Tools control registry', () => {
              * non il contratto.
              */
             'device_screenshot',
+            // 2026-12-30: le azioni dell'app stessa. L'impronta storica qui sotto torna uguale: è cresciuta la lista, non il contratto.
+            'talos_action',
             /*
              * ⭐⭐ 2026-08-14, LA POSTA NON LETTA: `device_unread_mail`.
              *
@@ -648,8 +654,11 @@ describe('Agent Tools control registry', () => {
          * WebView/Activity Android separata (mai il ponte Capacitor, mai
          * la rete — verificato sul Pad). Gesto deliberato, dichiarato qui.
          */
-        expect(digestOf(controlPlane))
+        // 2026-12-30, `talos_action`: senza di lui l'impronta è quella di prima.
+        expect(digestOf(controlPlane.filter((riga) => riga.name !== 'talos_action')))
             .toBe('14a3b1d00afa6c89eabe57b18e0c71d44a078b4e8ed35b06241e8f6108461f48')
+        expect(digestOf(controlPlane))
+            .toBe('ff2075c5f6c1cd824bdfe0a5f4a1a30ea9485a11e118cf75e85628cd14e2fdf9')
         /*
          * ⭐ Ri-fissato 2026-08-08 per i TRE tool delle NOTIFICHE:
          * `device_notifications_list`, `device_notification_reply`,
@@ -1048,11 +1057,19 @@ describe('Agent Tools control registry', () => {
          * i nomi vicini; `device_screen_drive` dice che serve per i compiti DENTRO un'app quando nessun attrezzo diretto basta.
          * Solo descrizioni: si muovono i tre dialetti insieme; le storiche sopra restano ferme (nome, titolo e azioni uguali).
          */
-        expect(digestOf(talosToolsForAnthropic(tools as never)))
+        // 2026-12-30, `talos_action`: senza di lui i tre dialetti sono quelli di prima, byte per byte; con lui si aggiunge solo la sua voce.
+        const primaDelleAzioni = tools.filter((tool) => tool.name !== 'talos_action')
+        expect(digestOf(talosToolsForAnthropic(primaDelleAzioni as never)))
             .toBe('e299be7a5a70c4eef50fd4ba282e1262e70fc54ec565e7abaa5213e506f6746f')
-        expect(digestOf(talosToolsForOpenAi(tools as never)))
+        expect(digestOf(talosToolsForOpenAi(primaDelleAzioni as never)))
             .toBe('4c1b06c9ed2efd17238505b5f8e1e6416fbaf0c31e7509d8d4abaf097250eef9')
-        expect(digestOf(talosToolsForGemini(tools as never)))
+        expect(digestOf(talosToolsForGemini(primaDelleAzioni as never)))
             .toBe('25e672a94de3b10f6a9e52b9c69546a1b3d3ce7f6c2c78a2b678bdb2b80a6695')
+        expect(digestOf(talosToolsForAnthropic(tools as never)))
+            .toBe('a0941adc54aa1696acaa84945c6d77827f63171f2e2bdaa2b211b37479fa6bcc')
+        expect(digestOf(talosToolsForOpenAi(tools as never)))
+            .toBe('b6d8c8ea69e8b5c21a0db59f22febc24578c7c86db347987291984703a82cad0')
+        expect(digestOf(talosToolsForGemini(tools as never)))
+            .toBe('5b9540fc87f51fa2c71da9ee08bb5041a1eb44aec908dcd98b66ea48aac28d70')
     })
 })

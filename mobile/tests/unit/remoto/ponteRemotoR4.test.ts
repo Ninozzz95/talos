@@ -52,6 +52,9 @@ describe('il ponte r4 sopra il canale remoto', () => {
             ['GET', `/api/v1/sessions/${id}/file-undo/7`, 'session.undo.preview', { sessionId: 'sess:1', turn: 7 }],
             ['POST', `/api/v1/sessions/${id}/file-undo/redo`, 'session.undo.redo', { sessionId: 'sess:1' }],
             ['POST', `/api/v1/sessions/${id}/file-undo/7`, 'session.undo', { sessionId: 'sess:1', turn: 7, corpo: { a: 1 } }],
+            // row 188: «Undo» on a full access notice carries its id, not a turn number
+            ['GET', `/api/v1/sessions/${id}/file-undo/git-0a1b2c3d-0a1b-4a1b-8a1b-0a1b2c3d4e5f`, 'session.undo.preview', { sessionId: 'sess:1', turn: 'git-0a1b2c3d-0a1b-4a1b-8a1b-0a1b2c3d4e5f' }],
+            ['POST', `/api/v1/sessions/${id}/file-undo/git-0a1b2c3d-0a1b-4a1b-8a1b-0a1b2c3d4e5f`, 'session.undo', { sessionId: 'sess:1', turn: 'git-0a1b2c3d-0a1b-4a1b-8a1b-0a1b2c3d4e5f', corpo: { a: 1 } }],
             ['POST', `/api/v1/sessions/${id}/close`, 'session.close', { sessionId: 'sess:1' }],
             ['GET', `/api/v1/sessions/${id}/mcp`, 'session.mcp.list', { sessionId: 'sess:1' }],
             ['POST', `/api/v1/sessions/${id}/mcp/srv-1/test`, 'session.mcp.test', { sessionId: 'sess:1', serverId: 'srv-1' }],
@@ -69,6 +72,8 @@ describe('il ponte r4 sopra il canale remoto', () => {
             // r4 2297237fd (R-M4 bis): i modelli di un fornitore del PC e i modelli locali del PC, ridotti dal PC
             ['GET', '/api/v1/providers/anthropic/models', 'provider.models', { provider: 'anthropic' }],
             ['GET', '/api/v1/local-models', 'local-models.list', {}],
+            // righe 321 e 322: Claude e Antigravity sul computer, in sola lettura (l'interruttore è solo lì)
+            ['GET', '/api/v1/external-agents', 'external-agents.list', {}],
             // IMPOSTAZIONI-DAL-VIVO (owner 27/10/2026, r4 f573cdc93 e 115cdc671): ogni impostazione anche dal dispositivo
             ['POST', `/api/v1/sessions/${id}/dove-girano-i-comandi`, 'session.commands-location', { sessionId: 'sess:1', corpo: { a: 1 } }],
             ['POST', `/api/v1/sessions/${id}/comandi-nella-conversazione`, 'session.commands-in-chat', { sessionId: 'sess:1', corpo: { a: 1 } }],
@@ -80,6 +85,11 @@ describe('il ponte r4 sopra il canale remoto', () => {
             // ci sono già (r4 ca94ffa1c `operazioni.mjs:191-207`), mancava la mappa
             ['POST', `/api/v1/sessions/${id}/queue/invia`, 'session.queue.send', { sessionId: 'sess:1', corpo: { a: 1 } }],
             ['POST', `/api/v1/sessions/${id}/queue/annulla`, 'session.queue.cancel', { sessionId: 'sess:1', corpo: { a: 1 } }],
+            ['POST', `/api/v1/sessions/${id}/queue/modifica`, 'session.queue.edit', { sessionId: 'sess:1', corpo: { a: 1 } }],
+            ['POST', `/api/v1/sessions/${id}/queue/riordina`, 'session.queue.reorder', { sessionId: 'sess:1', corpo: { a: 1 } }],
+            // riga 316, N1f-P4: «Messaggi mentre TALOS lavora», la lettura e la scrittura del PC
+            ['GET', '/api/v1/message-during-run-settings', 'message-during-run.settings', {}],
+            ['POST', '/api/v1/app-settings/apply', 'app-settings.apply', { corpo: { a: 1 } }],
             ['POST', `/api/v1/sessions/${id}/compaction/skip`, 'session.compact.skip', { sessionId: 'sess:1', corpo: { a: 1 } }],
             ['POST', `/api/v1/sessions/${id}/compaction/${encodeURIComponent('2026-10-27T15:00:00.000Z')}/undo`, 'session.compact.undo', { sessionId: 'sess:1', compactionAt: '2026-10-27T15:00:00.000Z' }],
             ['POST', `/api/v1/sessions/${id}/fork`, 'session.fork', { sessionId: 'sess:1' }],
@@ -175,10 +185,10 @@ describe('il ponte r4 sopra il canale remoto', () => {
         const f = clienteFinto()
         // la frase la sceglie chi apre il ponte, nella lingua dell'app (`computer.onlyFromPc`): è quella che la riga d'errore mostra
         const p = creaPonteRemotoR4(f.cliente, { soloDalPc: () => 'Solo dal computer' })
-        // restano solo dal PC (r4 c6aff0362): /export, terminali, albero dei file, politica di compattazione, azioni sui
+        // restano solo dal PC (r4 c6aff0362): /export, terminali, albero dei file, azioni sui
         // processi e sugli hook, risorse dei processi, e ogni rotta d'accesso o di chiave dei fornitori
         const casi: Array<['GET' | 'POST', string]> = [['GET', '/api/v1/sessions/x/export'],
-            ['GET', '/api/v1/sessions/x/compaction-policy'], ['GET', '/api/v1/sessions/x/processes/resources'],
+            ['GET', '/api/v1/sessions/x/processes/resources'],
             ['POST', '/api/v1/sessions/x/processes/t1/stop'], ['POST', '/api/v1/sessions/x/hooks/h1/trust'],
             ['GET', '/api/v1/sessions/x/../settings'], ['POST', '/api/v1/providers/chatgpt/access'], ['GET', '/api/v1/providers/ollama'],
             ['POST', '/api/v1/providers'], ['POST', '/api/v1/sessions/x/children'], ['GET', '/api/v1/sessions/x/compact'],
@@ -192,6 +202,24 @@ describe('il ponte r4 sopra il canale remoto', () => {
             expect(JSON.parse(r.corpo).error.message, percorso).toBe('Solo dal computer')
         }
         expect(f.chiamate).toEqual([])
+    })
+
+    it('PRR-16 the compaction policy (working window) is read from the PC; writing it stays on the PC; an older PC answers 403', async () => {
+        const f = clienteFinto(() => ({ triggerTokens: 200000, windowSource: 'working-window', workingWindowTokens: 250000 }))
+        const p = creaPonteRemotoR4(f.cliente, { soloDalPc: () => 'Solo dal computer' })
+        const percorso = '/api/v1/sessions/sess%3A1/compaction-policy'
+        const letta = await p.richiesta({ metodo: 'GET', percorso })
+        expect(letta.stato).toBe(200)
+        expect(JSON.parse(letta.corpo).data).toEqual({ triggerTokens: 200000, windowSource: 'working-window', workingWindowTokens: 250000 })
+        expect(f.chiamate).toEqual([{ op: 'session.compaction-policy', args: { sessionId: 'sess:1' } }])
+        for (const metodo of ['POST', 'PATCH'] as Array<'POST'>) {
+            const r = await p.richiesta({ metodo, percorso, corpo: '{"workingWindowTokens":1}' })
+            expect(r.stato, metodo).toBe(403)
+            expect(JSON.parse(r.corpo).error, metodo).toEqual({ code: 'NOT_AVAILABLE_REMOTELY', message: 'Solo dal computer' })
+        }
+        expect(f.chiamate).toHaveLength(1)
+        const vecchio = clienteFinto(() => Object.assign(new Error('no'), { code: 'UNKNOWN_OPERATION' }))
+        expect((await creaPonteRemotoR4(vecchio.cliente).richiesta({ metodo: 'GET', percorso })).stato).toBe(403)
     })
 
     it('PRR-09 un id di soli punti, anche codificato, o con caratteri fuori regola non parte (la regola del PC, ID_SESSIONE)', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { TALOS_OPENROUTER_MODELS_URL, talosLoadOpenRouterPriceList, talosParseOpenRouterPrices, type TalosPriceListPorts } from '@/services/openRouterPriceList'
+import { TALOS_OPENROUTER_MODELS_URL, talosLoadOpenRouterPriceList, talosParseOpenRouterPrices, talosSavedOpenRouterPriceList, type TalosPriceListPorts } from '@/services/openRouterPriceList'
 
 /**
  * Owner 2026-09-13 — il listino per la stima: anonimo, al massimo una volta al giorno,
@@ -32,6 +32,23 @@ describe('talosParseOpenRouterPrices', () => {
         expect(prezzi.get('z-ai/glm-5.3-flash')).toEqual({ prompt: 0.00000015, completion: 0.0000005, cacheRead: 0.00000003 })
         expect(prezzi.get('anthropic/claude-fable-5.1')?.cacheRead).toBeNull()
         expect(prezzi.has('senza-prezzo')).toBe(false)
+    })
+})
+
+describe('talosSavedOpenRouterPriceList', () => {
+    it('legge il listino gia\' salvato, anche vecchio, senza una richiesta; niente salvato o rotto = null', async () => {
+        const { ports, request, orologio } = porte(async () => ({ status: 200, data: LISTINO }))
+        expect(await talosSavedOpenRouterPriceList(ports.storage)).toBeNull()
+        expect(request).not.toHaveBeenCalled()
+
+        await talosLoadOpenRouterPriceList(ports)
+        orologio.t += 5 * GIORNO
+        const salvato = await talosSavedOpenRouterPriceList(ports.storage)
+        expect(salvato?.date).toBe('2026-09-13')
+        expect(salvato?.prices.get('z-ai/glm-5.3-flash')?.completion).toBe(0.0000005)
+        expect(request).toHaveBeenCalledTimes(1)
+
+        expect(await talosSavedOpenRouterPriceList({ get: async () => '{rotto' })).toBeNull()
     })
 })
 

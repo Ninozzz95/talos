@@ -8,7 +8,7 @@
  * terminale»), il menu della linguetta diventa il «…» nella testa del diff con le stesse tre voci vere, le copie dicono l'esito
  * nei toast dell'app. Le azioni «fase 3» del desktop (Accetta, Apri nell'editor, Scarta) sono nascoste anche lì: qui non ci sono.
  */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { Copy, FileDiff, EllipsisVertical } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
 import type { FileR4 } from '@/lib/harness/r4/pannelloR4'
@@ -41,8 +41,22 @@ const voce = computed(() => props.file.find((f) => f.path === scelto.value) ?? p
 const testa = computed(() => (voce.value ? testaDiffR4(voce.value, locale.value) : null))
 const avviso = computed(() => (voce.value ? avvisoSimboliR4(voce.value, locale.value) : null))
 const riassunto = computed(() => (props.file.length ? riassuntoReviewR4(props.file, locale.value) : ''))
+const idDiff = useId()
+const pulsanteMenu = ref<HTMLButtonElement | null>(null)
+const menu = ref<HTMLElement | null>(null)
 const menuAperto = ref(false)
-watch(scelto, () => { menuAperto.value = false })
+watch(() => voce.value?.path, () => { menuAperto.value = false })
+
+// Il margine è già nel testo di formattaRigheConNumeroR4. Non ricostruire i numeri, neppure per le cancellazioni.
+const righe = computed(() => {
+    const script = /\.(?:[cm]?[jt]sx?|vue)$/iu.test(voce.value?.path ?? '')
+    return (voce.value?.code ?? []).map(([tipo, riga]) => {
+        const margine = /^(?:[ 0-9]{4}|[0-9]{5,}) [ +\-] /u.exec(riga)?.[0] ?? ''
+        const testo = riga.slice(margine.length)
+        const parola = script ? /^\s*(?:export|import|async|const|let|function|class|type|interface|return|if|else|await|throw|new)\b/u.exec(testo)?.[0] : null
+        return { tipo, margine, parola, codice: testo.slice(parola?.length ?? 0) }
+    })
+})
 
 const linguette = ref<HTMLElement | null>(null)
 const linguettaDi = (percorso: string) => [...(linguette.value?.querySelectorAll<HTMLElement>('[data-file]') ?? [])].find((b) => b.dataset.file === percorso)
@@ -52,7 +66,7 @@ watch(() => voce.value?.path, async (percorso) => {
     if (!percorso) return
     await nextTick()
     linguettaDi(percorso)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-}, { flush: 'post' })
+}, { flush: 'post', immediate: true })
 async function scegli(percorso: string, fuoco = false): Promise<void> {
     scelto.value = percorso
     if (!fuoco) return
@@ -61,9 +75,10 @@ async function scegli(percorso: string, fuoco = false): Promise<void> {
 }
 /** La tastiera delle schede (APG «Tabs»): frecce, Inizio e Fine; il file scelto segue il fuoco. */
 function tasto(evento: KeyboardEvent, indice: number): void {
+    if (evento.altKey || evento.ctrlKey || evento.metaKey) return
     const n = props.file.length
     const verso: Record<string, number> = { ArrowRight: indice + 1, ArrowLeft: indice - 1, Home: 0, End: n - 1 }
-    if (!(evento.key in verso)) return
+    if (!Object.hasOwn(verso, evento.key)) return
     evento.preventDefault()
     void scegli(props.file[(verso[evento.key] + n) % n].path, true)
 }
@@ -86,9 +101,32 @@ const azioni = computed(() => {
         { id: 'copia-diff', testo: tr('varie.review.menu.copyDiff'), attiva: (v.code?.length ?? 0) > 0, fai: () => copia(testoDiffDiUnFileR4(v, locale.value), tr('app.review.diffCopied', { nome: nomeDi(v.path) })) },
     ]
 })
+async function apriMenu(indice = 0) {
+    menuAperto.value = true
+    await nextTick()
+    menu.value?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[indice]?.focus()
+}
+function chiudiMenu() {
+    menuAperto.value = false
+    pulsanteMenu.value?.focus()
+}
+function tastoMenu(evento: KeyboardEvent, indice: number) {
+    const n = azioni.value.length
+    const verso: Record<string, number> = { ArrowDown: indice + 1, ArrowUp: indice - 1, Home: 0, End: n - 1 }
+    if (!Object.hasOwn(verso, evento.key)) return
+    evento.preventDefault()
+    void apriMenu((verso[evento.key] + n) % n)
+}
+function esciMenu(evento: FocusEvent) {
+    if (!menuAperto.value) return
+    const prossimo = evento.relatedTarget
+    // Un tocco su un punto che non prende il fuoco non dice dove va: il menu si chiude e il fuoco torna al pulsante.
+    if (!prossimo) chiudiMenu()
+    else if (prossimo instanceof Node && prossimo !== pulsanteMenu.value && !menu.value?.contains(prossimo)) menuAperto.value = false
+}
 function scegliAzione(a: { attiva: boolean; fai: () => unknown }): void {
     if (!a.attiva) return
-    menuAperto.value = false
+    chiudiMenu()
     void a.fai()
 }
 const copiaTutti = () => copia(testoDiffCompletoR4(props.file, locale.value), testoCopiatiR4(props.file.length, locale.value))
@@ -103,6 +141,17 @@ const copiaTutti = () => copia(testoDiffCompletoR4(props.file, locale.value), te
         </div>
         <template v-else>
             <div class="talos-codice-r4-terminale-testa">
+                <h3 data-testid="talos-codice-r4-revisione-sommario" class="talos-codice-r4-revisione-sommario" :title="riassunto">{{ riassunto }}</h3>
+                <button
+                    type="button"
+                    data-azione="copia-tutti"
+                    class="talos-codice-r4-terminale-piu"
+                    :aria-label="tr('modello.review.copyTheDiffs')"
+                    :title="tr('modello.review.copyAllDiffsTo')"
+                    @click="copiaTutti"
+                >
+                    <Copy class="size-[1.125rem]" aria-hidden="true" />
+                </button>
                 <div ref="linguette" class="talos-codice-r4-terminale-schede" role="tablist" :aria-label="tr('modello.review.changedFiles')">
                     <div
                         v-for="(f, i) in file"
@@ -116,59 +165,76 @@ const copiaTutti = () => copia(testoDiffCompletoR4(props.file, locale.value), te
                             :data-file="f.path"
                             :aria-selected="f.path === voce?.path"
                             :tabindex="f.path === voce?.path ? 0 : -1"
-                            aria-controls="talos-codice-r4-revisione-diff"
+                            :id="`${idDiff}-file-${i}`"
+                            :aria-controls="idDiff"
                             :title="suggerimentoFileR4(f, locale)"
                             class="talos-codice-r4-terminale-scheda talos-codice-r4-revisione-scheda"
                             @click="scegli(f.path)"
                             @keydown="tasto($event, i)"
                         >
                             <span data-parte="nome" class="truncate font-mono">{{ etichettaFileReviewR4(f, file) }}</span>
-                            <span class="talos-codice-r4-revisione-piu">+{{ f.aggiunte }}</span>
-                            <span v-if="f.rimozioni > 0" class="talos-codice-r4-revisione-meno">−{{ f.rimozioni }}</span>
+                            <span class="talos-codice-r4-revisione-contatori">
+                                <span class="talos-codice-r4-revisione-piu">+{{ f.aggiunte }}</span>
+                                <span v-if="f.rimozioni > 0" class="talos-codice-r4-revisione-meno">−{{ f.rimozioni }}</span>
+                            </span>
                         </button>
                     </div>
                 </div>
-                <span data-testid="talos-codice-r4-revisione-sommario" class="talos-codice-r4-revisione-sommario" :title="riassunto">{{ riassunto }}</span>
-                <button
-                    type="button"
-                    data-azione="copia-tutti"
-                    class="talos-codice-r4-terminale-piu"
-                    :aria-label="tr('modello.review.copyTheDiffs')"
-                    :title="tr('modello.review.copyAllDiffsTo')"
-                    @click="copiaTutti"
-                >
-                    <Copy class="size-4" aria-hidden="true" />
-                </button>
             </div>
 
-            <article v-if="voce && testa" id="talos-codice-r4-revisione-diff" role="tabpanel" class="talos-codice-r4-revisione-diff">
+            <article
+                v-if="voce && testa"
+                :id="idDiff"
+                :key="voce.path"
+                role="tabpanel"
+                :aria-labelledby="`${idDiff}-file-${file.indexOf(voce)}`"
+                tabindex="0"
+                class="talos-codice-r4-revisione-diff"
+            >
                 <header data-testid="talos-codice-r4-revisione-testa" class="talos-codice-r4-revisione-testa">
-                    <span data-parte="percorso" class="min-w-0 flex-1 truncate font-mono" :title="testa.percorso">{{ testa.percorso }}</span>
-                    <span data-parte="piu" class="talos-codice-r4-revisione-piu">{{ testa.piu }}</span>
-                    <span v-if="testa.meno" data-parte="meno" class="talos-codice-r4-revisione-meno">{{ testa.meno }}</span>
-                    <span v-if="testa.giro" data-parte="giro" class="shrink-0 font-mono text-[var(--talos-muted)]">{{ testa.giro }}</span>
+                    <div class="min-w-0 flex-1">
+                        <span data-parte="percorso" class="font-mono" :title="testa.percorso">{{ testa.percorso }}</span>
+                        <div class="talos-codice-r4-revisione-contatori">
+                            <span data-parte="piu" class="talos-codice-r4-revisione-piu">{{ testa.piu }}</span>
+                            <span v-if="testa.meno" data-parte="meno" class="talos-codice-r4-revisione-meno">{{ testa.meno }}</span>
+                            <span v-if="testa.giro" data-parte="giro" class="font-mono text-[var(--talos-muted)]">{{ testa.giro }}</span>
+                        </div>
+                    </div>
                     <button
+                        ref="pulsanteMenu"
                         type="button"
                         data-azione="menu"
                         class="talos-codice-r4-icona-azione"
                         :aria-label="tr('varie.review.menu.label')"
                         aria-haspopup="menu"
                         :aria-expanded="menuAperto"
-                        @click="menuAperto = !menuAperto"
+                        @click="menuAperto ? chiudiMenu() : apriMenu()"
+                        @keydown.down.prevent="apriMenu()"
+                        @keydown.up.prevent="apriMenu(azioni.length - 1)"
                     >
                         <EllipsisVertical class="size-4" aria-hidden="true" />
                     </button>
                 </header>
-                <div v-if="menuAperto" role="menu" :aria-label="tr('varie.review.menu.label')" class="talos-codice-r4-processo-azioni">
+                <div
+                    v-if="menuAperto"
+                    ref="menu"
+                    role="menu"
+                    :aria-label="tr('varie.review.menu.label')"
+                    class="talos-codice-r4-processo-azioni"
+                    @keydown.esc.stop.prevent="chiudiMenu"
+                    @focusout="esciMenu"
+                >
                     <button
-                        v-for="a in azioni"
+                        v-for="(a, i) in azioni"
                         :key="a.id"
                         type="button"
                         role="menuitem"
+                        tabindex="-1"
                         :data-azione="a.id"
                         :aria-disabled="a.attiva ? undefined : 'true'"
                         class="talos-codice-r4-azione"
                         :class="a.attiva ? '' : 'opacity-50'"
+                        @keydown="tastoMenu($event, i)"
                         @click="scegliAzione(a)"
                     >{{ a.testo }}</button>
                 </div>
@@ -180,11 +246,112 @@ const copiaTutti = () => copia(testoDiffCompletoR4(props.file, locale.value), te
                     </div>
                 </div>
                 <div data-testid="talos-codice-r4-revisione-righe" class="talos-codice-r4-revisione-righe">
-                    <div class="talos-codice-r4-revisione-righe-dentro">
-                        <div v-for="(r, i) in voce.code ?? []" :key="i" :data-tipo="r[0]" class="talos-codice-r4-revisione-riga">{{ r[1] }}</div>
+                    <div v-for="(r, i) in righe" :key="i" :data-tipo="r.tipo" class="talos-codice-r4-revisione-riga">
+                        <span>{{ r.margine }}</span><code><b v-if="r.parola">{{ r.parola }}</b>{{ r.codice }}</code>
                     </div>
                 </div>
             </article>
         </template>
     </section>
 </template>
+
+<style scoped>
+.talos-codice-r4-revisione {
+    --bersaglio: max(48px, var(--talos-touch-target, 3rem));
+    --aggiunta: color-mix(in srgb, var(--talos-success) 72%, var(--talos-text));
+    --rimozione: color-mix(in srgb, var(--talos-danger) 72%, var(--talos-text));
+    min-width: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.talos-codice-r4-revisione button { min-width: var(--bersaglio); min-height: var(--bersaglio); }
+.talos-codice-r4-revisione :focus-visible { outline: 2px solid var(--talos-ring); outline-offset: -2px; }
+.talos-codice-r4-revisione-vuoto { justify-content: flex-start; overflow-y: auto; text-wrap: pretty; }
+.talos-codice-r4-revisione-vuoto > svg { flex: none; margin: auto 0 0.375rem; }
+.talos-codice-r4-revisione-vuoto > p { max-width: 34ch; margin-bottom: auto; line-height: 1.5; }
+.talos-codice-r4-terminale-testa { flex: none; flex-wrap: wrap; gap: 0; }
+.talos-codice-r4-revisione .talos-codice-r4-revisione-sommario {
+    flex: 1;
+    max-width: none;
+    border: 0;
+    color: var(--talos-text);
+    font-family: inherit;
+    font-size: calc(1rem * var(--talos-ui-scale, 1));
+    font-weight: 620;
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+}
+.talos-codice-r4-terminale-schede { flex-basis: 100%; gap: 0.25rem; overscroll-behavior-x: contain; }
+.talos-codice-r4-terminale-linguetta { flex: 1 0 max-content; min-width: 48px; border-radius: 0.75rem 0.75rem 0 0; }
+.talos-codice-r4-terminale-linguetta[data-attiva="true"] { background: var(--talos-accent-soft); }
+.talos-codice-r4-revisione-scheda {
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    max-width: none;
+    padding: 0.5rem 0.375rem;
+    gap: 0.25rem;
+    line-height: 1.35;
+}
+.talos-codice-r4-revisione-scheda [data-parte="nome"] { max-width: min(16rem, 55cqi); font: 550 calc(.84rem * var(--talos-ui-scale, 1))/1.35 var(--talos-font-ui); }
+.talos-codice-r4-revisione-scheda[aria-selected="true"] [data-parte="nome"] { font-weight: 650; }
+.talos-codice-r4-revisione-contatori {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.5rem;
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+}
+.talos-codice-r4-revisione-piu { color: var(--aggiunta); font-weight: 650; }
+.talos-codice-r4-revisione-meno { color: var(--rimozione); font-weight: 650; }
+.talos-codice-r4-revisione-diff {
+    display: block;
+    overflow-y: auto;
+    min-height: 6rem;
+    overflow-wrap: anywhere;
+}
+.talos-codice-r4-revisione-testa { padding: 0.5rem 0.375rem 0.5rem 1rem; line-height: 1.5; }
+.talos-codice-r4-revisione-testa [data-parte="percorso"] { font-weight: 500; }
+.talos-codice-r4-revisione-testa button[aria-expanded="true"] { background: var(--talos-accent-soft); color: var(--talos-text); }
+.talos-codice-r4-processo-azioni {
+    padding: 0.375rem;
+    border-top: 0;
+    border-bottom: 1px solid var(--talos-border);
+    background: var(--talos-panel, var(--talos-window-bg));
+}
+.talos-codice-r4-revisione-avviso { flex-wrap: wrap; margin-bottom: 0.5rem; }
+.talos-codice-r4-revisione-righe {
+    overflow: visible;
+    font-size: calc(0.8125rem * var(--talos-ui-scale, 1));
+    font-variant-ligatures: none;
+    tab-size: 2;
+    user-select: text;
+}
+.talos-codice-r4-revisione-righe .talos-codice-r4-revisione-riga {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    min-height: 1.75em;
+    padding: 0.125rem 0.625rem 0.125rem 0.375rem;
+    color: var(--talos-text);
+    white-space: pre-wrap;
+}
+.talos-codice-r4-revisione-riga code { font: inherit; overflow-wrap: anywhere; }
+.talos-codice-r4-revisione-riga b { color: color-mix(in srgb, var(--talos-accent) 24%, var(--talos-text)); font-weight: 650; }
+.talos-codice-r4-revisione-riga > span { white-space: pre; color: var(--talos-muted); font-weight: 600; }
+.talos-codice-r4-revisione-riga[data-tipo="add"] { box-shadow: inset 3px 0 var(--aggiunta); }
+.talos-codice-r4-revisione-riga[data-tipo="del"] { box-shadow: inset 3px 0 var(--rimozione); }
+.talos-codice-r4-revisione-riga[data-tipo="add"] > span { color: var(--aggiunta); }
+.talos-codice-r4-revisione-riga[data-tipo="del"] > span { color: var(--rimozione); }
+@media (max-height: 450px) {
+    .talos-codice-r4-revisione-scheda { flex-direction: row; gap: 0.5rem; }
+    .talos-codice-r4-revisione-diff { flex: none; overflow: visible; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .talos-codice-r4-terminale-schede, .talos-codice-r4-revisione-diff { scroll-behavior: auto; }
+    .talos-codice-r4-revisione button { transition: none; }
+}
+</style>

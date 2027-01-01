@@ -78,8 +78,12 @@ export function ricordaEffimero(pcId: string, effimero: boolean): void {
     aggiorna(pcId, (r) => ({ ...r, effimero: effimero === true }))
 }
 
-/** «Dimentica»: col PC se ne vanno anche i suoi ricordi, e la sua domanda dei doppi (revisione del blocco 4, S4). */
+/**
+ * «Dimentica»: col PC se ne vanno anche i suoi ricordi, e la sua domanda dei doppi (revisione del blocco 4, S4). Riga 319: e le
+ * bozze del Codice delle sue conversazioni, che nessuno potrebbe più riaprire.
+ */
 export function dimenticaRicordo(pcId: string): void {
+    void import('@/composables/useBozzaCodiceR4').then((modulo) => modulo.dimenticaBozzeDelPc(pcId)).catch(() => undefined)
     dimenticaDomandaDoppi(pcId)
     const tutti = leggiTutti()
     if (!(pcId in tutti)) return

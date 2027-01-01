@@ -320,7 +320,7 @@ defineExpose({ close, show })
         aria-haspopup="menu"
         :aria-expanded="open"
         :aria-controls="open ? menuId : undefined"
-                class="talos-pressable talos-wave-host inline-flex size-12 shrink-0 items-center justify-center rounded-full text-[var(--talos-muted)] focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
+        class="talos-pressable talos-wave-host inline-flex size-12 shrink-0 items-center justify-center rounded-full text-[var(--talos-muted)] aria-expanded:bg-[var(--talos-active)] aria-expanded:text-[var(--talos-text)] focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
         @click.stop.prevent="open ? close() : show()"
         @keydown="onTriggerKey"
         @pointerdown="onda.onPointerDown"
@@ -358,14 +358,14 @@ defineExpose({ close, show })
                 role="menu"
                 :aria-label="props.label"
                 data-testid="talos-row-actions-menu"
-                class="talos-holdable absolute w-max min-w-44 max-w-[min(20rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-12px)] overflow-y-auto rounded-xl border border-[var(--talos-border)] bg-[var(--talos-card)] p-1 shadow-[0_8px_30px_rgba(0,0,0,0.28)]"
+                class="talos-holdable absolute w-max min-w-44 max-w-[min(20rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-12px)] overflow-y-auto overscroll-y-contain rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-card)] p-1 shadow-[0_8px_30px_rgba(0,0,0,0.28)]"
                 data-talos-motion-intent="menu-open"
                 data-talos-calm-menu
                 :style="{ top: `${at.top}px`, right: `${at.right}px`, '--talos-motion-surface-rise': at.flipped ? '-8px' : '8px' }"
                 @click.stop
                 @keydown="onMenuKey"
             >
-                <div v-if="props.titolo" data-testid="talos-row-actions-title" class="px-3 pt-2 pb-1 text-xs text-[var(--talos-muted)]">{{ props.titolo }}</div>
+                <div v-if="props.titolo" data-testid="talos-row-actions-title" class="px-3 pt-2 pb-1 wrap-anywhere text-xs font-medium text-[var(--talos-muted)]">{{ props.titolo }}</div>
                 <template v-for="(item, index) in props.items" :key="item.id">
                     <div v-if="item.separata && !item.danger && index > 0" role="separator" class="my-1 h-px bg-[var(--talos-border)]" />
                     <div
@@ -390,16 +390,16 @@ defineExpose({ close, show })
                         :disabled="item.disabled === true"
                         :role="item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'"
                         :aria-checked="item.checked === undefined ? undefined : item.checked"
-                        class="talos-pressable talos-wave-host flex min-h-12 w-full items-center gap-2 rounded-lg px-3 text-left text-sm focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)] disabled:opacity-50"
+                        class="talos-pressable talos-wave-host flex min-h-12 w-full items-center gap-[var(--talos-space-control)] rounded-[var(--talos-radius-control)] px-3 py-2 text-left text-sm focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)] disabled:opacity-50"
                         :class="item.danger
                             ? 'bg-[var(--talos-danger-soft)] text-[var(--talos-danger)]'
-                            : 'text-[var(--talos-text)] hover:bg-[var(--talos-active)]'"
+                            : 'text-[var(--talos-text)] hover:bg-[var(--talos-active)] aria-checked:bg-[var(--talos-active)] aria-checked:font-medium'"
                         @click="choose(item)"
                         @focus="active = index"
                         @pointerdown="onda.onPointerDown"
                     >
                         <component :is="item.icon" v-if="item.icon" class="size-4 shrink-0" :class="item.danger ? '' : 'text-[var(--talos-accent)]'" aria-hidden="true" />
-                        <span class="min-w-0 flex-1">{{ item.label }}</span>
+                        <span class="min-w-0 flex-1 wrap-anywhere">{{ item.label }}</span>
                         <!-- La spunta e' un segno, non un colore: resta leggibile
                              anche dove il colore non arriva. -->
                         <Check v-if="item.checked === true" class="size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />

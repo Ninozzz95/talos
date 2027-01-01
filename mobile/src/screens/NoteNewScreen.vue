@@ -1,43 +1,6 @@
 <script setup lang="ts">
-/**
- * Il modulo di una nota — lo stesso per scriverne una nuova e per correggerne
- * una che c'è.
- *
- * ## ⛔ U-11 — perché «Modifica» apre QUESTA pagina, non un editor suo
- *
- * Perché sono la stessa cosa: due campi e un salvataggio. Due schermate per lo
- * stesso gesto divergono — una prende un `maxlength`, l'altra no; una impedisce
- * di salvare una nota vuota, l'altra la lascia passare — e chi ha imparato a
- * scrivere una nota dovrebbe imparare una seconda volta per correggerla.
- * Cambiano tre cose e sono tutte parole: il titolo della cornice, il verbo del
- * pulsante, e dove si torna dopo.
- *
- * ## Perché non più un modulo dentro l'elenco
- *
- * Visto sul tablet il 2026-08-06: la schermata Note teneva titolo, corpo e
- * pulsante **sempre aperti sopra la lista**, e su un riquadro alto occupavano un
- * terzo dello schermo — permanentemente, anche per chi era entrato solo per
- * rileggere una nota. Il gesto raro rubava spazio a quello frequente.
- *
- * ## Perché una pagina e non una finestra
- *
- * Perché è la grammatica dell'app: ogni voce è una PAGINA e Indietro è lineare
- * ([[navigation-linear-page-mapping]]). La Ricerca fa già esattamente questo —
- * `/research/new` con la sua schermata — e copiare quella forma vuol dire che
- * chi ha imparato a creare una ricerca sa già creare una nota.
- *
- * Una pagina ha anche un vantaggio che una finestra non ha: il corpo di una nota
- * può essere lungo, e qui ha tutta l'altezza dello schermo invece di tre righe.
- *
- * ## ⛔ Perché NON c'è un `<h1>` come nel mockup
- *
- * Il mockup ha «Nuova nota» in grande sopra il modulo. Qui la cornice del
- * foglio lo dice già — è la decisione scritta in `App.vue`: «le pagine di
- * creazione dicono cosa STANNO creando… la cornice è l'unica cosa che
- * distingue una nota nuova dall'elenco che sta dietro». Ripeterlo darebbe due
- * titoli identici a due centimetri di distanza. Vince la regola dell'owner.
- */
-import { computed, onMounted, ref, watch } from 'vue'
+import '@/components/talos/notes/notePresentation.css'
+import { computed, onMounted, ref, useId, watch } from 'vue'
 import TalosMobilePageHeader from '@/components/talos/ui/TalosMobilePageHeader.vue'
 import { useTalosTouchWave } from '@/composables/useTalosTouchWave'
 import { useRoute, useRouter } from 'vue-router'
@@ -64,8 +27,12 @@ const saving = ref(false)
 const loading = ref(false)
 const error = ref<string | null>(null)
 
+/** The note could not be read: saving this form would replace its text with whatever is typed here. */
+const unread = ref(false)
+
 const canSave = computed(() =>
-    title.value.trim().length > 0 && content.value.trim().length > 0 && !saving.value && !loading.value)
+    title.value.trim().length > 0 && content.value.trim().length > 0
+    && !saving.value && !loading.value && !unread.value)
 
 /**
  * ⛔ COD-G1-STATO-01 (Pad, 14/10/2026) — il modulo si RIEMPIE da capo a ogni rotta.
@@ -87,6 +54,7 @@ async function caricaModulo(id: string): Promise<void> {
     title.value = ''
     content.value = ''
     error.value = null
+    unread.value = false
     loading.value = id.length > 0
     if (!id) return
     try {
@@ -103,6 +71,7 @@ async function caricaModulo(id: string): Promise<void> {
         content.value = found.content
     } catch (cause) {
         if (mio !== giro) return
+        unread.value = true
         error.value = cause instanceof Error && cause.message ? cause.message : String(cause)
     } finally {
         if (mio === giro) loading.value = false
@@ -191,88 +160,71 @@ function cancel(): void {
     router.back()
 }
 
-/**
- * U-14 — l'onda che parte dal dito.
- *
- * Nel mockup la ricevono TUTTI i bottoni: `Motion.enhance` (`app.js:2228`)
- * marca `button,.row-main,summary` a ogni render. Qui la si mette a mano, sulle
- * azioni di questa pagina, perché l'app non ha ancora un punto unico dove
- * applicarla a tutti — una direttiva globale registrata in `main.ts`, che
- * questo giro di lavoro non poteva toccare. Debito scritto nell'inventario.
- */
 const onda = useTalosTouchWave()
+const hintId = useId()
 </script>
 
 <template>
     <TalosMobileScreen
         :title="editing ? t('notes.editTitle') : t('notes.add')"
         data-testid="talos-note-new-screen"
+        edge-to-edge
     >
-        <!-- ⛔ G1 (14/10/2026, owner «Titolo + un solo riquadro»): il titolo con l'intestazione delle stazioni, nella colonna
-             del modulo. Dentro il foglio TalosMobileScreen nasconde il suo e `data-talos-sheet-title` quello del foglio. -->
-        <TalosMobilePageHeader
-            class="mx-auto w-full max-w-[46rem] pb-[var(--talos-space-section)] pt-[var(--talos-space-section)]"
-            :title="editing ? t('notes.editTitle') : t('notes.add')"
-        />
-        <form
-            class="mx-auto flex w-full max-w-[46rem] flex-col gap-[var(--talos-space-section)] rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-panel)]/60 p-[var(--talos-space-page)]"
-            :data-editing="editing"
-            @submit.prevent="submit"
-        >
-            <!-- Etichette VISIBILI, come nel mockup: un campo senza etichetta si
-                 capisce finché è vuoto, e diventa un rettangolo di testo senza
-                 nome appena qualcuno ci scrive dentro. -->
-            <label class="flex flex-col gap-[var(--talos-space-inline)]">
-                <span class="text-sm font-medium text-[var(--talos-text)]">{{ t('notes.fieldTitle') }}</span>
-                <input
-                    v-model="title"
-                    data-testid="talos-note-title"
-                    maxlength="255"
-                    :aria-label="t('notes.title')"
-                    class="min-h-touch rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-background)] px-3 text-sm text-[var(--talos-text)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
-                >
-            </label>
-
-            <!-- Alto quanto lo schermo lo permette: il corpo di una nota è la
-                 cosa che si sta scrivendo, e tre righe erano il limite imposto
-                 dal fatto di stare sopra un elenco. -->
-            <label class="flex flex-col gap-[var(--talos-space-inline)]">
-                <span class="text-sm font-medium text-[var(--talos-text)]">{{ t('notes.fieldContent') }}</span>
-                <textarea
-                    v-model="content"
-                    data-testid="talos-note-content"
-                    :aria-label="t('notes.content')"
-                    rows="12"
-                    class="min-h-[16rem] rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-background)] px-3 py-2 text-sm leading-6 text-[var(--talos-text)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
+        <form class="notes-view note-editor" :data-editing="editing" @submit.prevent="submit">
+            <div class="note-editor-scroll">
+                <TalosMobilePageHeader
+                    class="note-editor-head"
+                    :title="editing ? t('notes.editTitle') : t('notes.add')"
                 />
-            </label>
-
-            <p v-if="error" role="alert" data-testid="talos-note-new-error" class="text-xs text-[var(--talos-danger)]">
-                {{ error }}
-            </p>
-
-            <!-- Due soli bottoni, e il verbo dice esattamente cosa succede. -->
-            <div class="flex flex-wrap items-center justify-end gap-[var(--talos-space-card)]">
-                <Button
-                    type="button"
-                    variant="outline"
-                    data-testid="talos-note-cancel"
-                    class="talos-pressable talos-wave-host min-h-touch flex-1 rounded-[var(--talos-radius-control)] text-sm"
-                    @click="cancel"
-                    @pointerdown="onda.onPointerDown"
-                >
-                    {{ t('common.cancel') }}
-                </Button>
-                <Button
-                    type="submit"
-                    data-testid="talos-note-save"
-                    :disabled="!canSave"
-                    class="talos-pressable talos-wave-host min-h-touch flex-1 rounded-[var(--talos-radius-control)] bg-[var(--talos-accent)] text-sm text-[var(--talos-accent-text)] disabled:opacity-50"
-                    @pointerdown="onda.onPointerDown"
-                >
-                    {{ t('notes.save') }}
-                </Button>
+                <div class="note-fields">
+                    <label>
+                        {{ t('notes.fieldTitle') }}
+                        <input
+                            v-model="title"
+                            data-testid="talos-note-title"
+                            maxlength="255"
+                            :aria-label="t('notes.title')"
+                            aria-required="true"
+                        />
+                    </label>
+                    <label>
+                        {{ t('notes.fieldContent') }}
+                        <textarea
+                            v-model="content"
+                            data-testid="talos-note-content"
+                            :aria-label="t('notes.content')"
+                            :aria-describedby="hintId"
+                            aria-required="true"
+                            rows="12"
+                        />
+                    </label>
+                    <p :id="hintId">{{ t('notes.checkHint') }}</p>
+                </div>
             </div>
+            <footer class="note-editor-footer">
+                <p v-if="error" role="alert" data-testid="talos-note-new-error" class="note-error">{{ error }}</p>
+                <div class="note-buttons">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        data-testid="talos-note-cancel"
+                        class="note-button talos-pressable talos-wave-host"
+                        @click="cancel"
+                        @pointerdown="onda.onPointerDown"
+                    >
+                        {{ t('common.cancel') }}
+                    </Button>
+                    <Button
+                        type="submit"
+                        data-testid="talos-note-save"
+                        :disabled="!canSave"
+                        class="note-button note-primary talos-pressable talos-wave-host"
+                        @pointerdown="onda.onPointerDown"
+                    >
+                        {{ t('notes.save') }}
+                    </Button>
+                </div>
+            </footer>
         </form>
     </TalosMobileScreen>
 </template>

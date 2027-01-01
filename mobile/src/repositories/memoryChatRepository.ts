@@ -1,12 +1,15 @@
+import { taskRunFields } from '@/repositories/taskRunFields'
 import { TALOS_CONTENT_ORIGIN_FALLBACK } from '@/lib/tools/security'
 import { normalizeTalosLibrarySearchText } from '@/lib/librarySearchText'
 import { talosMessageSearchExcerpt, talosMessageSearchLimit } from '@/lib/chat/messageSearch'
+import { catenaDalleRighe } from '@/repositories/catenaDellaChat'
 import {
     cloneJsonObject,
     normalizeChatTitle,
     normalizeChatSurface,
     normalizeComposerDraft,
     normalizeComposerDraftScope,
+    composerAsideScope,
     normalizeComposerAttachments,
     normalizeFileAuthorityPermissions,
     normalizeRepositoryId,
@@ -30,6 +33,8 @@ import {
     type TalosChatAttachmentBinding,
     type TalosChatRepository,
     type TalosLocalChatMessage,
+    type TalosMessageSearchHit,
+    type TalosSessionMeasure,
     type TalosLocalChatSession,
     type TalosLocalListedLastMessage,
     type TalosLocalToolActivity,
@@ -127,6 +132,28 @@ function parseComposerQueue(raw: string | undefined): unknown {
     }
 }
 
+const testoDellaChat = ({ role }: TalosLocalChatMessage) => role === 'user' || role === 'assistant'
+
+function cercaInMemoria(tutti: readonly TalosLocalChatMessage[], term: string, tetto: number | undefined): TalosMessageSearchHit[] {
+    const needle = normalizeTalosLibrarySearchText(term)
+    const limit = talosMessageSearchLimit(tetto)
+    if (!needle || limit === 0) return []
+    return tutti
+        .filter((message) => testoDellaChat(message) && normalizeTalosLibrarySearchText(message.content).includes(needle))
+        // Binary ordering, exactly like SQLite (localeCompare differs on punctuation).
+        .sort((a, b) => a.created_at === b.created_at
+            ? (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
+            : (a.created_at < b.created_at ? 1 : -1))
+        .slice(0, limit)
+        .map((message) => ({ sessionId: message.session_id, messageId: message.id,
+            excerpt: talosMessageSearchExcerpt(message.content, needle) }))
+}
+
+function misuraInMemoria(righe: readonly TalosLocalChatMessage[]): TalosSessionMeasure {
+    const date = righe.filter(testoDellaChat).map(({ created_at }) => created_at).sort()
+    return { messages: date.length, last_at: date.at(-1) ?? null }
+}
+
 export function createMemoryChatRepository(options: ChatRepositoryOptions = {}): TalosChatRepository {
     const sessions = new Map<string, TalosLocalChatSession>()
     const messages = new Map<string, TalosLocalChatMessage[]>()
@@ -153,9 +180,9 @@ export function createMemoryChatRepository(options: ChatRepositoryOptions = {}):
         return session
     }
 
-    function requireVaultFile(id: string): TalosLocalVaultFile {
+    function requireVaultFile(id: string, stato?: TalosLocalVaultFile['status']): TalosLocalVaultFile {
         const file = vaultFiles.get(id)
-        if (!file || file.status === 'revoked') throw new Error('TALOS_VAULT_FILE_NOT_FOUND')
+        if (!file || file.status === 'revoked' || file.status !== (stato ?? file.status)) throw new Error('TALOS_VAULT_FILE_NOT_FOUND')
         return file
     }
 
@@ -191,7 +218,7 @@ export function createMemoryChatRepository(options: ChatRepositoryOptions = {}):
             return [...sessions.values()].sort(byMostRecent).map((session) => ({
                 ...copySession(session),
                 has_messages: (messages.get(session.id) ?? []).length > 0,
-                has_draft: composerDrafts.has(session.id) || composerAttachments.has(session.id),
+                has_draft: composerDrafts.has(session.id) || composerDrafts.has(composerAsideScope(session.id)) || composerAttachments.has(session.id),
                 last_message: lastMessageOf(messages.get(session.id)),
             }))
         },
@@ -251,6 +278,7 @@ export function createMemoryChatRepository(options: ChatRepositoryOptions = {}):
                 if (activity.session_id === sessionId) toolActivities.delete(activityId)
             }
             composerDrafts.delete(sessionId)
+            composerDrafts.delete(composerAsideScope(sessionId))
             composerAttachments.delete(sessionId)
             composerQueues.delete(sessionId)
             if (activeSessionId === sessionId) {
@@ -299,23 +327,19 @@ export function createMemoryChatRepository(options: ChatRepositoryOptions = {}):
                 perChat.set(session.id, perChat.get(sourceSessionId))
                 perChat.delete(sourceSessionId)
             }
+            const kept = composerDrafts.get(composerAsideScope(sourceSessionId))
+            if (kept !== undefined) {
+                composerDrafts.set(composerAsideScope(session.id), kept)
+                composerDrafts.delete(composerAsideScope(sourceSessionId))
+            }
             if (activeSessionId === sourceSessionId) activeSessionId = session.id
             return copySession(session)
         },
         async searchMessages(term, options) {
-            const needle = normalizeTalosLibrarySearchText(term)
-            const limit = talosMessageSearchLimit(options?.limit)
-            if (!needle || limit === 0) return []
-            return [...messages.values()].flat()
-                .filter((message) => (message.role === 'user' || message.role === 'assistant')
-                    && normalizeTalosLibrarySearchText(message.content).includes(needle))
-                // Binary ordering, exactly like SQLite (localeCompare differs on punctuation).
-                .sort((a, b) => a.created_at === b.created_at
-                    ? (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
-                    : (a.created_at < b.created_at ? 1 : -1))
-                .slice(0, limit)
-                .map((message) => ({ sessionId: message.session_id, messageId: message.id,
-                    excerpt: talosMessageSearchExcerpt(message.content, needle) }))
+            return cercaInMemoria([...messages.values()].flat(), term, options?.limit)
+        },
+        async measureSession(sessionId: string) {
+            return misuraInMemoria(messages.get(sessionId) ?? [])
         },
         async listMessages(sessionId: string, options?: { limit?: number; before?: { ordinal: number; id: string } }) {
             const all = (messages.get(sessionId) ?? [])
@@ -398,7 +422,7 @@ export function createMemoryChatRepository(options: ChatRepositoryOptions = {}):
                 return validatedBinding(binding, message)
             })
             sessionMessages.push(message)
-            messages.set(input.session_id, sessionMessages)
+            messages.set(input.session_id, sessionMessages.filter((riga) => !input.replaces?.includes(riga.id)))
             if (bindings.length > 0) attachmentBindings.set(message.id, bindings)
             session.updated_at = input.created_at
             return copyMessage(message)
@@ -445,6 +469,7 @@ export function createMemoryChatRepository(options: ChatRepositoryOptions = {}):
                 .sort((left, right) => left.created_at.localeCompare(right.created_at) || left.id.localeCompare(right.id))
                 .map(copyToolActivity)
         },
+        readSessionChain: async (id: string) => catenaDalleRighe([...toolActivities.values()].filter((riga) => riga.session_id === id)),
         async listVaultFiles() {
             return [...vaultFiles.values()]
                 .filter((file) => file.status !== 'revoked')
@@ -502,7 +527,7 @@ export function createMemoryChatRepository(options: ChatRepositoryOptions = {}):
             return copyVaultFile(file)
         },
         async updateVaultFile(fileId: string, input: UpdateVaultFileInput) {
-            const file = requireVaultFile(fileId)
+            const file = requireVaultFile(fileId, input.only_if_status)
             if (input.display_name !== undefined) file.display_name = input.display_name
             if (input.status !== undefined) file.status = input.status
             if (input.private_uri !== undefined) file.private_uri = input.private_uri
@@ -586,9 +611,10 @@ export function createMemoryChatRepository(options: ChatRepositoryOptions = {}):
                 })
             })
         },
-        async loadComposerDraft(scopeId: string) {
-            return composerDrafts.get(normalizeComposerDraftScope(scopeId)) ?? ''
-        },
+        loadComposerDraft: async (scopeId) => composerDrafts.get(normalizeComposerDraftScope(scopeId)) ?? '',
+        forgetComposerDrafts: async (prefisso) => composerDrafts.forEach((_, scope) => { if (scope.startsWith(prefisso)) composerDrafts.delete(scope) }),
+        savePartialReply: async () => undefined, // la memoria muore con l'app: non c'è niente da ritrovare
+        listPartialReplies: async () => [],
         async saveComposerDraft(scopeId: string, draft: string) {
             const scope = normalizeComposerDraftScope(scopeId)
             const value = normalizeComposerDraft(draft)
@@ -604,9 +630,7 @@ export function createMemoryChatRepository(options: ChatRepositoryOptions = {}):
             if (value.length === 0) composerAttachments.delete(scope)
             else composerAttachments.set(scope, value)
         },
-        async loadComposerQueue(scopeId: string) {
-            return parseComposerQueue(composerQueues.get(normalizeComposerDraftScope(scopeId)))
-        },
+        loadComposerQueue: async (scopeId) => parseComposerQueue(composerQueues.get(normalizeComposerDraftScope(scopeId))),
         async saveComposerQueue(scopeId: string, value: unknown) {
             const scope = normalizeComposerDraftScope(scopeId)
             const encoded = composerQueueIsEmpty(value) ? undefined : JSON.stringify(value)
@@ -668,7 +692,7 @@ export function createMemoryChatRepository(options: ChatRepositoryOptions = {}):
                 ...(patch.title === undefined ? {} : { title: normalizeStationTitle(patch.title) }),
                 ...(patch.description === undefined ? {} : { description: patch.description }),
                 ...(patch.priority === undefined ? {} : { priority: patch.priority }),
-                ...(patch.schedule_json === undefined ? {} : { schedule_json: patch.schedule_json }),
+                ...taskRunFields(patch),
                 ...(patch.instruction === undefined ? {} : { instruction: patch.instruction }),
                 ...(patch.paused === undefined ? {} : { paused: patch.paused }),
                 updated_at: now(),

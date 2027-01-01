@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, ref, useId, watch, type Component, type Ref } from 'vue'
 import { NavigationFailureType, isNavigationFailure, useRouter, type RouteLocationRaw } from 'vue-router'
 import {
-    BookMarked, BrainCircuit, ChevronRight, Cpu, DatabaseBackup, Download, Globe2, Languages, Library, ListTodo, MessageSquareText, Palette, Scale, Search, Shield, ShieldCheck, Smartphone, StickyNote, User, Volume2,
+    BookMarked, BrainCircuit, ChevronRight, Cpu, DatabaseBackup, Download, Globe2, Languages, Library, ListTodo, MessageSquareText, Palette, Scale, Search, Shield, ShieldCheck, Smartphone, StickyNote, User, Volume2, X,
 } from '@lucide/vue'
 import TalosMobileComposerSheet from '@/components/chat/TalosMobileComposerSheet.vue'
 import { TALOS_MOBILE_SETTINGS_TABS, type TalosMobileSettingsTabId } from '@/components/talos/settings/settingsTabs'
@@ -10,6 +10,7 @@ import { useTalosI18n } from '@/i18n'
 import { useChatController } from '@/stores/chatController'
 import { talosDaIntitolare } from '@/stores/chat'
 import { useTalosMessageSearch } from '@/composables/useTalosMessageSearch'
+import { useTalosTemporaryExit } from '@/composables/useTalosTemporaryExit'
 import { normalizeTalosLibrarySearchText, scoreTalosLibrarySearchFields, type TalosLibrarySearchField } from '@/lib/librarySearchText'
 import type { TalosLocalMemory, TalosLocalNote, TalosLocalTask, TalosLocalVaultFileSummary } from '@/repositories/chatRepository'
 
@@ -17,6 +18,7 @@ const emit = defineEmits<{ close: [opened?: boolean] }>()
 const { t } = useTalosI18n()
 const controller = useChatController()
 const router = useRouter()
+const requestExit = useTalosTemporaryExit()
 const query = ref('')
 const input = ref<HTMLInputElement | null>(null)
 const listId = `talos-search-${useId()}`
@@ -94,6 +96,10 @@ const pending = computed(() => loading.value || messages.pending.value)
 const failed = computed(() => loadFailed.value || messages.failed.value)
 const activeId = computed(() => results.value[activeIndex.value] ? `${listId}-${activeIndex.value}` : undefined)
 watch(results, () => { activeIndex.value = 0 })
+watch(query, () => {
+    const list = document.getElementById(listId)
+    if (list) list.scrollTop = 0
+}, { flush: 'post' })
 watch(activeId, async (id) => {
     await nextTick()
     if (id) document.getElementById(id)?.scrollIntoView({ block: 'nearest' })
@@ -113,9 +119,15 @@ onMounted(async () => {
     loading.value = false
 })
 
-async function open(entry: SearchEntry | undefined): Promise<void> {
+function open(entry: SearchEntry | undefined): void {
     if (!entry || opening.value) return
     input.value?.focus()
+    if (!entry.sessionId) return void openResult(entry)
+    requestExit({ kind: 'open', id: entry.sessionId, title: entry.title }, () => { void openResult(entry) })
+}
+
+async function openResult(entry: SearchEntry): Promise<void> {
+    if (opening.value) return
     opening.value = true
     openFailed.value = false
     try {
@@ -127,6 +139,18 @@ async function open(entry: SearchEntry | undefined): Promise<void> {
         openFailed.value = true
     } finally { opening.value = false }
 }
+function clearQuery(): void {
+    query.value = ''
+    input.value?.focus()
+}
+
+// Highlight only a literal match. Ranking, message hits and the result limit stay in the shared search.
+function titleParts(title: string): string[] {
+    const term = query.value.trim()
+    const pos = term ? title.toLowerCase().indexOf(term.toLowerCase()) : -1
+    return pos < 0 ? [title] : [title.slice(0, pos), title.slice(pos, pos + term.length), title.slice(pos + term.length)]
+}
+
 function keydown(event: KeyboardEvent): void {
     if (event.isComposing) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -143,30 +167,47 @@ function keydown(event: KeyboardEvent): void {
 
 <template>
     <TalosMobileComposerSheet :title="t('shell.searchTalos')" testid="talos-global-search" @close="emit('close')">
-        <div class="relative">
-            <Search class="pointer-events-none absolute left-3 top-3 size-5 text-[var(--talos-muted)]" aria-hidden="true" />
+        <div class="flex min-h-touch items-center gap-2 rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-panel)] pl-3 focus-within:border-[var(--talos-ring)]">
+            <Search class="size-5 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" />
             <input
                 ref="input" v-model="query" type="text" role="combobox" autocomplete="off" maxlength="256"
                 :aria-label="t('shell.searchTalos')" :placeholder="t('globalSearch.placeholder')"
                 aria-autocomplete="list" aria-haspopup="listbox" :aria-expanded="results.length > 0"
                 :aria-controls="listId" :aria-activedescendant="activeId"
-                class="min-h-touch w-full rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] py-3 pl-10 pr-3 text-sm outline-none focus:border-[var(--talos-ring)]"
+                class="min-h-touch min-w-0 flex-1 bg-transparent py-2 pr-2 text-base outline-none"
                 @keydown="keydown"
             >
+            <button
+                v-if="query" type="button" data-testid="talos-global-search-clear" :aria-label="t('globalSearch.clear')"
+                class="talos-pressable grid min-h-touch min-w-touch shrink-0 place-items-center rounded-full text-[var(--talos-muted)]"
+                @mousedown.prevent @click="clearQuery"
+            >
+                <X class="size-5" aria-hidden="true" />
+            </button>
         </div>
         <p v-if="failed" role="alert" class="text-sm text-[var(--talos-muted)]">{{ t('globalSearch.loadFailed') }}</p>
         <p v-if="openFailed" role="alert" class="text-sm text-[var(--talos-muted)]">{{ t('globalSearch.openFailed') }}</p>
-        <p role="status" class="sr-only">{{ pending ? t('globalSearch.searching') : t('globalSearch.resultCount', { count: results.length }) }}</p>
-        <ul :id="listId" role="listbox" :aria-label="t('globalSearch.results')" :aria-busy="pending" class="talos-action-options">
+        <p role="status" class="text-xs font-medium text-[var(--talos-muted)]">
+            {{ pending ? t('globalSearch.searching') : results.length === 1 ? t('globalSearch.resultOne') : t('globalSearch.resultCount', { count: results.length }) }}
+        </p>
+        <ul :id="listId" role="listbox" :aria-label="t('globalSearch.results')" :aria-busy="pending" class="talos-action-options max-h-[50dvh] overflow-y-auto overscroll-contain">
             <li
                 v-for="(entry, index) in results" :id="`${listId}-${index}`" :key="entry.id"
                 role="option" :aria-selected="index === activeIndex" :aria-disabled="opening || undefined"
-                :data-result-id="entry.id" class="talos-action-row cursor-pointer"
+                :data-result-id="entry.id" class="talos-action-row shrink-0 cursor-pointer"
                 :class="index === activeIndex ? 'bg-[var(--talos-active)]' : ''"
-                @mousedown.prevent @click="open(entry)"
+                @pointerdown.stop @mousedown.prevent @click="open(entry)"
             >
                 <span class="talos-action-row-icon"><component :is="entry.icon" class="size-5" aria-hidden="true" /></span>
-                <span class="min-w-0 flex-1"><strong class="truncate">{{ entry.title }}</strong><small>{{ entry.subtitle }}</small></span>
+                <span class="min-w-0 flex-1 wrap-anywhere">
+                    <strong>
+                        <template v-for="(part, n) in titleParts(entry.title)" :key="n">
+                            <mark v-if="n === 1" class="rounded-sm bg-[var(--talos-active)] font-semibold text-[var(--talos-text)] underline decoration-[var(--talos-accent)] underline-offset-2">{{ part }}</mark>
+                            <template v-else>{{ part }}</template>
+                        </template>
+                    </strong>
+                    <small>{{ entry.subtitle }}</small>
+                </span>
                 <ChevronRight class="size-4 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" />
             </li>
         </ul>

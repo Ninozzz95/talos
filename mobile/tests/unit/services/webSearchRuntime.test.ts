@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const bridge = vi.hoisted(() => ({
     safeRead: vi.fn(),
@@ -19,6 +19,7 @@ vi.mock('@capacitor/core', () => ({
     },
 }))
 
+import { talosWebFailureCode } from '@/lib/search/webTools'
 import { readTalosPage, readTalosWebImage, runTalosSearch } from '@/services/webSearchRuntime'
 
 const ARTICLE = `
@@ -88,6 +89,14 @@ describe('webSearchRuntime: le foto della pagina (riga 160)', () => {
  * layer no other source needed until now.
  */
 describe('webSearchRuntime search — DuckDuckGo block detection', () => {
+    // 31/12/2026: a refusal makes DuckDuckGo rest for 10 minutes; each case here starts a day after the one before.
+    let day = Date.parse('2030-01-01T10:00:00Z')
+    beforeEach(() => {
+        bridge.capacitorRequest.mockReset()
+        vi.useFakeTimers({ toFake: ['Date'], now: day += 86_400_000 })
+    })
+    afterEach(() => vi.useRealTimers())
+
     it('DDG-RUNTIME-01 a real results page (HTTP 200 HTML) parses into results, no key needed', async () => {
         bridge.capacitorRequest.mockResolvedValueOnce({
             status: 200,
@@ -102,8 +111,10 @@ describe('webSearchRuntime search — DuckDuckGo block detection', () => {
         for (const status of [403, 429, 202]) {
             bridge.capacitorRequest.mockResolvedValueOnce({ status, data: '' })
             await expect(runTalosSearch('duckduckgo', {}, 'x', 5))
-                .rejects.toThrow(/TALOS_SEARCH_BLOCKED/)
+                .rejects.toThrow(`TALOS_SEARCH_BLOCKED: DuckDuckGo refused the request (HTTP ${status})`)
+            vi.setSystemTime(Date.now() + 3_600_000)
         }
+        expect(bridge.capacitorRequest).toHaveBeenCalledTimes(3)
     })
 
     it('DDG-RUNTIME-03 a 200 CAPTCHA page is ALSO TALOS_SEARCH_BLOCKED, not silently zero results', async () => {
@@ -123,6 +134,59 @@ describe('webSearchRuntime search — DuckDuckGo block detection', () => {
         bridge.capacitorRequest.mockResolvedValueOnce({ status: 403, data: '' })
         await expect(runTalosSearch('tavily', { apiKey: 'tvly-x' }, 'x', 5))
             .rejects.toThrow(/TALOS_SEARCH_KEY_REJECTED/)
+    })
+})
+
+/** 31/12/2026: one refusal, then ten minutes without a single request to DuckDuckGo. */
+describe('webSearchRuntime search — DuckDuckGo rests after a refusal', () => {
+    const MINUTE = 60_000
+    const refusal = { status: 202, data: '<html><body>anomaly</body></html>' }
+    const page = { status: 200, data: '<html><body>no matches</body></html>' }
+    let start = Date.parse('2031-01-01T10:00:00Z')
+    beforeEach(async () => {
+        bridge.capacitorRequest.mockReset()
+        vi.useFakeTimers({ toFake: ['Date'], now: start += 86_400_000 })
+        bridge.capacitorRequest.mockResolvedValue(refusal)
+        await expect(runTalosSearch('duckduckgo', {}, 'height of the tower', 5)).rejects.toThrow('TALOS_SEARCH_BLOCKED')
+        expect(bridge.capacitorRequest).toHaveBeenCalledTimes(1)
+        bridge.capacitorRequest.mockResolvedValue(page)
+    })
+    afterEach(() => vi.useRealTimers())
+
+    it('DDG-REST-01 other questions in the meantime send nothing and get the same code, saying it is resting', async () => {
+        for (const query of ['tower height metres', 'how tall is the tower', 'tower']) {
+            const error = await runTalosSearch('duckduckgo', {}, query, 5).then(() => null, (cause: unknown) => cause)
+            expect(talosWebFailureCode(error)).toBe('TALOS_SEARCH_BLOCKED:202')
+            expect(String(error)).toMatch(/resting: no request was sent/u)
+            expect(String(error)).toContain('about 10 min')
+        }
+        expect(bridge.capacitorRequest).toHaveBeenCalledTimes(1)
+    })
+
+    it('DDG-REST-02 attempts stopped here do not renew the rest: ten minutes after the refusal it searches again', async () => {
+        for (const minute of [3, 6, 9]) {
+            vi.setSystemTime(start + minute * MINUTE)
+            await expect(runTalosSearch('duckduckgo', {}, 'tower', 5)).rejects.toThrow('TALOS_SEARCH_BLOCKED')
+        }
+        vi.setSystemTime(start + 10 * MINUTE - 1)
+        await expect(runTalosSearch('duckduckgo', {}, 'tower', 5)).rejects.toThrow('about 1 min')
+        expect(bridge.capacitorRequest).toHaveBeenCalledTimes(1)
+        vi.setSystemTime(start + 10 * MINUTE)
+        await expect(runTalosSearch('duckduckgo', {}, 'tower', 5)).resolves.toEqual([])
+        expect(bridge.capacitorRequest).toHaveBeenCalledTimes(2)
+    })
+
+    it('DDG-REST-03 another source chosen in Settings works at once', async () => {
+        bridge.capacitorRequest.mockResolvedValue({
+            status: 200, data: { results: [{ title: 'T', url: 'https://example.org/r', content: 'S' }] },
+        })
+        const results = await runTalosSearch('tavily', { apiKey: 'tvly-x' }, 'tower', 5)
+        expect(results.map((result) => result.url)).toEqual(['https://example.org/r'])
+    })
+
+    it('DDG-REST-04 the phone clock moved back does not stretch the rest', async () => {
+        vi.setSystemTime(start - 5 * 60 * MINUTE)
+        await expect(runTalosSearch('duckduckgo', {}, 'tower', 5)).resolves.toEqual([])
     })
 })
 

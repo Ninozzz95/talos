@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, reactive } from 'vue'
 import { createTalosI18n } from '@/i18n'
 import TalosMobileAttivitaDelTurno from '@/components/chat/TalosMobileAttivitaDelTurno.vue'
 import { handleTalosOverlayBack, __resetTalosOverlayBackForTests } from '@/composables/useTalosOverlayBack'
@@ -129,6 +129,54 @@ describe('riepilogo dei passi — schermata 2: il pannello della chat', () => {
         expect(passiNelFoglio()).toHaveLength(6)
     })
 
+    it('RPS-B8-01 frecce, Home ed End selezionano il filtro e spostano il focus sulla sola scheda raggiungibile con Tab', async () => {
+        const w = monta({ salvata: CHAT, testo: '' })
+        await pronto()
+        await clic(w.get('[data-testid="talos-riepilogo-pillola"]').element)
+        const filtri = [...sheet()!.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+        filtri[0]!.focus()
+        for (const [key, indice, quanti] of [['ArrowRight', 1, 5], ['End', 2, 1], ['Home', 0, 6], ['ArrowLeft', 2, 1]] as const) {
+            document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+            await pronto()
+            const attivo = filtri[indice]!
+            expect(document.activeElement).toBe(attivo)
+            expect(attivo.getAttribute('aria-selected')).toBe('true')
+            expect(filtri.map((el) => el.tabIndex)).toEqual(filtri.map((_, i) => i === indice ? 0 : -1))
+            const pannello = document.getElementById(attivo.getAttribute('aria-controls')!)
+            expect(pannello?.getAttribute('role')).toBe('tabpanel')
+            expect(passiNelFoglio()).toHaveLength(quanti)
+        }
+    })
+
+    it('RPS-B8-02 tornando dal dettaglio conserva il filtro e riporta il focus sul passo aperto', async () => {
+        const w = monta({ salvata: CHAT, testo: '' })
+        await pronto()
+        await clic(w.get('[data-testid="talos-riepilogo-pillola"]').element)
+        await clic(sheet()!.querySelector('[data-filtro="web"]'))
+        const passo = passiNelFoglio()[2]!.querySelector('button')!
+        passo.focus()
+        await clic(passo)
+        expect(handleTalosOverlayBack()).toBe(true)
+        await pronto()
+        expect(sheet()!.querySelector('[aria-selected="true"]')?.getAttribute('data-filtro')).toBe('web')
+        expect(passiNelFoglio()).toHaveLength(5)
+        expect(document.activeElement).toBe(passiNelFoglio()[2]!.querySelector('button'))
+    })
+
+    it('RPS-B8-04 se il filtro con il focus scompare, il focus segue la selezione su Tutti', async () => {
+        const turno = reactive({ salvata: CHAT, testo: '' })
+        const w = monta(turno)
+        await pronto()
+        await clic(w.get('[data-testid="talos-riepilogo-pillola"]').element)
+        const errori = sheet()!.querySelector<HTMLButtonElement>('[data-filtro="non-riusciti"]')!
+        errori.focus()
+        await clic(errori)
+        turno.salvata = [giro([{ name: 'web_read', detail: 'medium.com' }])]
+        await pronto()
+        expect(sheet()!.querySelector('[data-filtro="non-riusciti"]')).toBeNull()
+        expect(document.activeElement).toBe(sheet()!.querySelector('[data-filtro="tutti"][aria-selected="true"]'))
+    })
+
     it('RPS-04 il passo in corso è colorato e dice «in corso»', async () => {
         const confini = [{ testo: 0, ragionamento: 0, attrezzi: [{ name: 'web_read', detail: 'github.com' }] }]
         const w = monta({ confini, testo: '', ragionamento: '', vivo: true })
@@ -235,6 +283,34 @@ describe('riepilogo dei passi — schermata 3: il pannello del Codice', () => {
         await clic(sheet()!.querySelector('[data-testid="talos-sheet-indietro"]'))
         expect(document.querySelector('[data-testid="talos-riepilogo-dettaglio"]')).toBeNull()
         expect(sheet()!.querySelector('h2')!.textContent).toBe('Riepilogo')
+    })
+
+    it('RPS-B8-03 indica le ultime 40 righe prima del log e porta il focus sul testo dopo «Mostra tutto»', async () => {
+        const w = monta({ salvata: CODICE, testo: '' })
+        await pronto()
+        await clic(w.get('[data-testid="talos-riepilogo-pillola"]').element)
+        await clic(passiNelFoglio()[3]!.querySelector('button'))
+        const dettaglio = sheet()!.querySelector('[data-testid="talos-riepilogo-dettaglio"]')!
+        const mostra = dettaglio.querySelector<HTMLButtonElement>('button[data-testid="talos-riepilogo-mostra-tutto"]')!
+        const risposta = () => dettaglio.querySelector('[data-testid="talos-riepilogo-risposta"]')!
+        expect(dettaglio.textContent).toContain('Ultime 40 righe')
+        expect(mostra.compareDocumentPosition(risposta()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        mostra.focus()
+        await clic(mostra)
+        expect(dettaglio.textContent).not.toContain('Ultime 40 righe')
+        expect(document.activeElement).toBe(risposta())
+    })
+
+    it('RPS-B8-05 il titolo lungo rimane leggibile nel dettaglio e lo stato viene annunciato una volta', async () => {
+        const comando = 'npm run build && npm run verify:mobile-export-compatibility'
+        const w = monta({ salvata: [giro([{ name: 'shell', detail: comando, esito: 'interrotta' }])], testo: '' })
+        await pronto()
+        await clic(w.get('[data-testid="talos-riepilogo-pillola"]').element)
+        await clic(passiNelFoglio()[0]!.querySelector('button'))
+        const regione = sheet()!.querySelector('[role="region"]')!
+        expect(regione.querySelector('h3')?.textContent).toContain(comando)
+        expect(regione.querySelector('[role="status"]')?.textContent).toBe('interrotto')
+        expect(regione.querySelector('[data-testid="talos-riepilogo-stato"]')?.getAttribute('aria-hidden')).toBe('true')
     })
 
     it('RPS-08 dettaglio di un file: il diff intero e «Apri il file», che porta il percorso della sessione e chiude il pannello', async () => {

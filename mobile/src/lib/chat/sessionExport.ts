@@ -1,5 +1,6 @@
 import { sha256 } from 'js-sha256'
 import { talosMessageReasoning } from '@/lib/chat/messageReasoning'
+import { talosRuoloMostrato, talosTestoMostrato } from '@/lib/chat/testoMostrato'
 import type {
     TalosChatAttachmentBinding,
     TalosLocalChatMessage,
@@ -150,6 +151,18 @@ function contextManifest(input: TalosMobileSessionExportInput): TalosMobileConte
     }
 }
 
+/**
+ * What was attached to a message, by name and size only. Without it a message
+ * that is just a file came out empty (OnePlus, 31/12). A name is not ours: on
+ * one line and as code, so it cannot add headings or messages to the document.
+ */
+function attachmentLines(attachments: readonly TalosMobileExportAttachment[]): string[] {
+    return attachments.map(({ display_name: name, media_type: type, size_bytes: size }) => {
+        const clean = (text: string) => text.replace(/[\p{C}\u2028\u2029`]+/gu, ' ').trim()
+        return `- Attachment: \`${clean(name) || 'file'}\` (${clean(type)}, ${size < 1024 ? `${size} B` : `${Math.round(size / 1024)} KB`})`
+    })
+}
+
 function markdownTranscript(input: TalosMobileSessionExportInput): string {
     const lines = [
         '# TALOS Session Export',
@@ -161,8 +174,13 @@ function markdownTranscript(input: TalosMobileSessionExportInput): string {
         '## Messages',
     ]
     for (const message of input.messages) {
-        lines.push('', `### ${message.role.toUpperCase()} - ${message.created_at}`, '', message.content)
-        const reasoning = talosMessageReasoning(message.metadata)?.trim() ?? ''
+        // The reading copy says what the screen says; the evidence pack keeps the saved record as it is
+        const mostrato = talosTestoMostrato(message.content, talosRuoloMostrato(message))
+        lines.push('', `### ${message.role.toUpperCase()} - ${message.created_at}`, '')
+        const attached = attachmentLines(input.attachments.filter((attachment) => attachment.message_id === message.id))
+        if (mostrato.text || attached.length === 0) lines.push(mostrato.text)
+        if (attached.length > 0) lines.push(...(mostrato.text ? [''] : []), ...attached)
+        const reasoning = [talosMessageReasoning(message.metadata)?.trim(), mostrato.reasoning.trim()].filter(Boolean).join('\n\n')
         if (reasoning) {
             // Quoted, and after the answer: in a document the conclusion leads
             // and the working is shown below it.

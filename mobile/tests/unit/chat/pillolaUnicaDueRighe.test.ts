@@ -77,7 +77,15 @@ describe('la fila del compositore sta in due righe a 360 px', () => {
     it('PILL-RIGHE-01 la fila sta su una riga: niente a capo, il chip cede lo spazio, e a 360 px resta posto per il nome', () => {
         expect(regola(css, '.talos-composer-tools')).not.toContain('flex-wrap: wrap')
         expect(css).toContain('.talos-composer-tools > .talos-model-chip { flex-wrap: nowrap; min-width: 0; }')
-        expect(css).toContain('.talos-composer-tools .talos-model-chip__nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }')
+        const nome = regola(css, '.talos-composer-tools .talos-model-chip__nome')
+        expect(nome).toContain('white-space: normal')
+        expect(nome).toContain('min-width: 0')
+        // Owner 27/12/2026 («Massimo due righe»): two lines at most, then an ellipsis, whatever the length and the text size.
+        expect(nome).toContain('display: -webkit-box')
+        expect(nome).toContain('-webkit-box-orient: vertical')
+        expect(nome).toContain('-webkit-line-clamp: 2')
+        expect(nome).toContain('overflow: hidden')
+        expect(css).not.toContain('talos-model-chip--esteso')
         expect(codice).not.toContain('.talos-composer-tools .talos-codice-r4-permesso')
         // seconda riga a 360 px: «+» · fila · microfono · invio, tre spazi fra le quattro colonne
         const fila = LARGO - 3 * TOCCO - 3 * SPAZIO
@@ -85,9 +93,9 @@ describe('la fila del compositore sta in due righe a 360 px', () => {
         expect(fila - SPAZIO - TOCCO).toBeGreaterThanOrEqual(6 * REM)
     })
 
-    it('PILL-RIGHE-02 nel chip si accorcia il nome, mai il livello', () => {
+    it('PILL-RIGHE-02 nel chip va a capo il nome, il livello resta visibile', () => {
         const compositore = leggi('components/chat/TalosMobileComposer.vue')
         expect(compositore).toContain('<span class="talos-model-chip__nome">')
-        expect(compositore).toContain('data-testid="talos-composer-model-level"\n                        class="shrink-0 text-[var(--talos-muted)]"')
+        expect(compositore).toContain('data-testid="talos-composer-model-level"\n                        class="talos-model-chip__livello shrink-0 text-[var(--talos-muted)]"')
     })
 })

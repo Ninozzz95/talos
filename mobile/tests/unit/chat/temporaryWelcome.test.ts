@@ -8,6 +8,15 @@ import { talosTemporaryWelcome } from '@/lib/chat/temporaryWelcome'
  * rather than the app talking.
  */
 describe('what a temporary chat says when it is empty', () => {
+    it.each(['it', 'en'])('limits every %s greeting to TALOS chat history', (locale) => {
+        const history = locale === 'it' ? /cronologia/i : /history/i
+        for (let i = 0; i < 40; i++) {
+            const text = talosTemporaryWelcome(`tmp-${i}`, locale)
+            expect(text).toContain('TALOS')
+            expect(text).toMatch(history)
+        }
+    })
+
     it('says something about being unseen, not a generic greeting', () => {
         const line = talosTemporaryWelcome('tmp-abc', 'it')
 

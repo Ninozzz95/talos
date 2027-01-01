@@ -28,7 +28,7 @@ const props = defineProps<{
 }>()
 
 const open = ref(false)
-const { locale } = useTalosI18n()
+const { tTesto, locale } = useTalosI18n()
 
 function siteOf(source: TalosMobileWebSource): string {
     if (source.site) return source.site
@@ -70,7 +70,7 @@ async function openSource(source: TalosMobileWebSource): Promise<void> {
             data-testid="talos-sources-chip"
             aria-haspopup="dialog"
             :aria-label="$t('chat.sourceCount', sources.length)"
-            class="talos-pressable inline-flex min-h-9 items-center gap-2 rounded-full border border-[var(--talos-border)] px-3 text-xs text-[var(--talos-muted)] transition-colors duration-150 hover:text-[var(--talos-text)]"
+            class="talos-sources-chip talos-pressable inline-flex min-h-9 items-center gap-2 rounded-full border border-[var(--talos-border)] px-3 text-xs text-[var(--talos-muted)] transition-colors duration-150 hover:text-[var(--talos-text)]"
             @click="open = true"
         >
             <span>{{ $t('chat.sources') }}</span>
@@ -102,16 +102,16 @@ async function openSource(source: TalosMobileWebSource): Promise<void> {
             testid="talos-sources-drawer"
             @close="open = false"
         >
-            <ul class="space-y-2 pb-2">
+            <ul class="divide-y divide-[var(--talos-border)] pb-2">
                 <li v-for="source in sources" :key="source.url">
                     <button
                         type="button"
-                        class="talos-pressable block w-full rounded-xl border border-[var(--talos-border)] px-3 py-2 text-left"
+                        class="talos-pressable flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 rounded-[10px] px-2 py-3.5 text-left text-xs leading-[1.45] text-[var(--talos-muted)] [overflow-wrap:anywhere] hover:bg-[var(--talos-active)] focus-visible:bg-[var(--talos-active)]"
                         :data-testid="`talos-source-open`"
-                        :aria-label="$t('chat.openSource', { title: source.title || siteOf(source) })"
+                        :aria-label="tTesto('chat.openSource', { title: source.title || siteOf(source) })"
                         @click="openSource(source)"
                     >
-                    <p class="flex min-w-0 items-center gap-1.5 text-xs text-[var(--talos-text)]">
+                    <p class="flex w-full min-w-0 items-start gap-[0.55rem] text-base leading-[1.32] font-semibold text-[var(--talos-text)]">
                         <!--
                             Owner 2026-07-30: the drawer was left with letters
                             while the chip in front of it got real marks. The
@@ -124,22 +124,32 @@ async function openSource(source: TalosMobileWebSource): Promise<void> {
                             data-testid="talos-source-drawer-favicon"
                             :src="icons[source.url]"
                             alt=""
-                            class="size-4 shrink-0 rounded-sm object-contain"
+                            class="mt-[0.15rem] size-[1em] shrink-0 rounded-sm object-contain"
                         >
-                        <Globe v-else class="size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
-                        <span class="min-w-0 flex-1 truncate">{{ source.title || siteOf(source) }}</span>
+                        <Globe v-else class="mt-[0.15rem] size-[1em] shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
+                        <span class="min-w-0 flex-1">{{ source.title || siteOf(source) }}</span>
                     </p>
-                    <p class="mt-0.5 truncate text-2xs text-[var(--talos-muted)]">{{ siteOf(source) }}</p>
+                    <p class="me-auto min-w-0 font-medium text-[var(--talos-text)]">{{ siteOf(source) }}</p>
                     <!-- D7 all the way to the surface: a page that declares no
                          date says so, rather than leaving a blank the reader
                          fills in with "recent". -->
-                    <p class="mt-0.5 text-3xs text-[var(--talos-muted)]">
+                    <p class="min-w-0">
                         {{ source.publishedAt ? talosPublishedOn(source.publishedAt, locale) : $t('chat.dateUnknown') }}
                     </p>
-                    <p class="mt-1 truncate text-3xs text-[var(--talos-muted)] opacity-80">{{ source.url }}</p>
+                    <p class="w-full min-w-0">{{ source.url }}</p>
                     </button>
                 </li>
             </ul>
         </TalosMobileComposerSheet>
     </div>
 </template>
+
+<style scoped>
+.talos-calm-thread .talos-sources-chip {
+    min-height: var(--talos-touch-target);
+    border-radius: 14px;
+    color: var(--talos-text);
+    font-size: var(--text-sm);
+    font-weight: 500;
+}
+</style>

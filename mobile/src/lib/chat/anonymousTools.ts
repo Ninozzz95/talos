@@ -61,7 +61,7 @@ export const TALOS_TOOLS_HIDDEN_WHEN_ANONYMOUS: readonly string[] = Object.freez
     'research_pause', 'research_resume', 'research_cancel', 'research_delete',
     'memory_write', 'memory_update', 'memory_delete',
     'notes_create', 'notes_update', 'notes_delete',
-    'tasks_create', 'tasks_complete', 'tasks_update', 'tasks_delete',
+    'tasks_create', 'tasks_complete', 'tasks_update', 'tasks_delete', 'talos_action',
     'library_export', 'library_rename', 'library_delete',
     'library_context_policy_update',
     'calendar_read', 'calendar_write',

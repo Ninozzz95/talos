@@ -20,25 +20,6 @@ test.describe('fresh-install defaults (owner #15)', () => {
     test.use({ storageState: EMPTY_STATE })
 
     test('boots with immersive chrome and the drawer-mode composer', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
         await page.goto('/')
         const intro = page.locator(INTRO)
         await expect(intro).toBeVisible({ timeout: 15000 })
@@ -47,6 +28,8 @@ test.describe('fresh-install defaults (owner #15)', () => {
         await expect(page.locator('[data-testid="talos-mobile-immersive-chrome"]')).toBeVisible({ timeout: 15000 })
         await expect(page.locator(HEADER)).toHaveCount(0)
         await expect(page.locator('[aria-label="Add to chat"]')).toBeVisible()
+        // At rest the composer is one line; the model chip comes with the focus (mockup of 2026-10-27).
+        await page.getByLabel('Message TALOS').click()
         await expect(page.locator('[data-testid="talos-composer-model-chip"]')).toBeVisible()
     })
 })
@@ -71,25 +54,6 @@ test.describe('intro first-run (fresh install)', () => {
     test.use({ storageState: EMPTY_STATE })
 
     test('runs language, story, identity, PIN and model in one modal', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
         await page.goto('/')
         const intro = page.locator(INTRO)
         await expect(intro).toBeVisible({ timeout: 15000 })
@@ -98,7 +62,9 @@ test.describe('intro first-run (fresh install)', () => {
         await intro.locator('[data-testid="talos-language-continue"]').click()
         // It opens by saying what TALOS is, with the claim made against itself.
         await expect(intro).toContainText('no us to reach')
-        await expect(intro).toContainText('Zethos')
+        await expect(intro).toContainText('you pay only the providers you choose')
+        // Owner 2026-12-02: the «Coming soon» section is gone, the introduction only tells what exists.
+        await expect(intro).not.toContainText('Zethos')
         await page.locator('[data-testid="talos-setup-begin"]').click()
         await expect(intro.locator('[data-testid="talos-setup-step"]')).toHaveCount(5)
         await intro.locator('[data-testid="talos-setup-name"]').fill('Nino')
@@ -112,8 +78,11 @@ test.describe('intro first-run (fresh install)', () => {
         await expect(intro).toContainText('Keystore')
         await page.locator('[data-testid="talos-setup-next"]').click()
         // Autonomy is an explicit decision, not a hidden default.
-        await expect(intro.locator('[data-testid="talos-setup-autonomy-list"]')).toBeVisible()
-        await intro.locator('[data-testid="talos-setup-autonomy-ask"]').click()
+        await expect(intro.getByTestId('talos-tool-permissions-board')).toBeVisible()
+        await expect(intro.getByTestId('talos-tool-permissions-all-allow')).toHaveAttribute('aria-pressed', 'false')
+        await intro.getByTestId('talos-tool-permissions-all-ask').click()
+        await expect(intro.getByTestId('talos-tool-permissions-all-ask')).toHaveAttribute('aria-pressed', 'true')
+        await page.locator('[data-testid="talos-setup-next"]').click()
         // Background is the fifth and final step; only here can setup finish.
         await expect(intro.locator(
             '[data-testid="talos-setup-background"], [data-testid="talos-setup-background-done"]',
@@ -146,29 +115,18 @@ test.describe('first-run setup checklist', () => {
     test.use({ storageState: SEEN_NOT_DISMISSED })
 
     test('shows honest steps, routes to Models, and dismissal persists', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
+        // The checklist stays hidden while a catalogue could not be read (ChatScreen.vue, cataloghiNonLetti). A browser has
+        // no `TalosLlama` plugin, so the local catalogue would never be read: this stands in for a phone with no local models.
+        await page.addInitScript(() => {
+            (window as unknown as { Capacitor: unknown }).Capacitor = {
+                PluginHeaders: [{ name: 'TalosLlama', methods: [{ name: 'installed', rtype: 'promise' }] }],
+                nativePromise: async () => ({ models: [], unreadable: [] }),
+            }
+        })
         await page.goto('/')
         const checklist = page.locator(CHECKLIST)
         await expect(checklist).toBeVisible({ timeout: 15000 })
-        await expect(checklist).toContainText('Add a provider key')
+        await expect(checklist).toContainText('Add a profile')
         await expect(checklist).toContainText('Choose your model')
         await page.locator('[data-testid="talos-setup-step-key"]').click()
         await expect(page).toHaveURL(/\/settings\/models\/providers$/)

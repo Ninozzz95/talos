@@ -1,0 +1,22 @@
+{
+    "en": [
+        "Before you update: with Ollama and on-device models that have native tools, an action written only as text no longer runs. Other on-device models ask before every action except reading and listing, even with \"always\".",
+        "In the chat, ask TALOS for what its own buttons do, such as settings, scheduled tasks, chats, memory and Forge tools; it never gives itself permissions and never touches your keys. Scheduled tasks now really start at their time.",
+        "Code with your computer: Claude and Google Antigravity can work from this device too, with your own plan (needs the next computer version, 0.2.11), and you can save or share a file of the computer.",
+        "New layout for almost every screen, a Resume screen with your recent work, all the providers in one list, and a new opening with no empty screen before it.",
+        "Notifications name the chat, show the first words of the reply and open that chat; they also tell you if a reply fails or a permission waits. Replies survive when Android closes the app, and a backup restored with \"Replace\" really replaces.",
+        "Code: edit and reorder waiting messages, answer a permission or a plan late, choose another model from the error card; the engine on the device rests after ten idle minutes to save battery.",
+        "Web search uses the one your model's provider offers, when it has one, and shows the sources; the provider may charge for it. You can always allow searches with one tap, or choose DuckDuckGo in Settings.",
+        "Safer: your choices about permissions and images hold in the app and in the assistant bar. With Full access, Code asks less, but critical deletions and credentials still ask."
+    ],
+    "it": [
+        "Prima di aggiornare: con Ollama e i modelli sul dispositivo con strumenti nativi, un'azione scritta solo nel testo non parte più. Gli altri modelli sul dispositivo chiedono per ogni azione tranne leggere ed elencare, anche con «sempre».",
+        "In chat puoi chiedere a TALOS quello che fanno i suoi pulsanti, come impostazioni, attività, chat, memoria e strumenti di Forge; non si dà permessi e non tocca le tue chiavi. Le attività pianificate ora partono davvero all'ora scelta.",
+        "Codice col tuo computer: anche dal dispositivo possono lavorare Claude e Google Antigravity, col tuo piano (serve la prossima versione per computer, 0.2.11), e puoi salvare o condividere un file del computer.",
+        "Nuova disposizione per quasi tutte le schermate, una schermata Riprendi con i tuoi lavori recenti, tutti i fornitori in un solo elenco e una nuova apertura senza schermo vuoto prima.",
+        "Le notifiche dicono la chat, mostrano le prime parole e aprono quella chat; avvisano anche se una risposta fallisce o un permesso aspetta. Una risposta resta se Android chiude l'app, e un backup con «Sostituisci» sostituisce davvero.",
+        "Codice: modifica e riordina i messaggi in attesa, rispondi in ritardo a un permesso o a un piano, scegli un altro modello dalla carta dell'errore; il motore sul dispositivo si riposa dopo dieci minuti fermo, per la batteria.",
+        "La ricerca web usa quella del fornitore del tuo modello, quando ce l'ha, e mostra le fonti; il fornitore può farla pagare. Puoi consentire sempre le ricerche con un tocco, o scegliere DuckDuckGo nelle Impostazioni.",
+        "Più sicuro: le tue scelte su permessi e immagini valgono nell'app e nella barra dell'assistente. In Accesso pieno il Codice chiede meno, ma eliminazioni critiche e credenziali chiedono ancora."
+    ]
+}

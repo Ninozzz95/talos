@@ -1,29 +1,5 @@
 <script setup lang="ts">
-/**
- * I punti di un'attività, e qui si SPUNTANO.
- *
- * ## ⛔ La differenza con le note, scritta per intero
- *
- * `TalosMobileNoteChecklist.vue` dice, in testa al file, perché le sue caselle
- * non sono premibili: spuntarle vorrebbe dire riscrivere il contenuto della
- * nota a ogni tocco, ed era una funzione a sé con le sue domande. Per le
- * attività l'owner ha deciso il contrario (12/09/2026): **qui sono azioni**, e
- * la ragione è nella cosa stessa — un appunto si rilegge, un'attività si porta
- * a termine, e portarla a termine un punto alla volta è letteralmente cosa fa
- * chi ce l'ha davanti.
- *
- * ⇒ Le caselle sono `role="checkbox"` vere. La riscrittura della riga vive in
- * `taskShape.ts` (`talosTaskToggleCheck`), dove si prova come un calcolo; qui
- * c'è il disegno e il tocco.
- *
- * ## Perché anche il testo NON spuntabile passa da qui
- *
- * Perché una descrizione è quasi sempre una frase seguita da un elenco — «apri
- * le sei slide e controlla i contenuti», poi i tre punti — e mostrare solo le
- * caselle butterebbe via la frase che dice di cosa si tratta. È il mockup
- * (`pChecklistFull`, `app.js:217`): le righe che non sono caselle restano
- * paragrafi, e le righe vuote spariscono invece di lasciare buchi.
- */
+import { talosTaskChecklist } from '@/components/talos/tasks/taskShape'
 import { computed, ref } from 'vue'
 import { talosAnimaSpunta, TALOS_CHECK_DASH } from '@/components/talos/tasks/useTalosTaskCheckMotion'
 
@@ -38,30 +14,15 @@ const props = defineProps<{
 
 const emit = defineEmits<{ (event: 'toggle', index: number): void }>()
 
-const CASELLA = /^\s*[-*]\s+\[([ xX])\]\s+(.+)$/
-
-/**
- * Le righe, come si disegnano: o una casella, o un paragrafo, o niente.
- *
- * L'indice è quello della RIGA nel testo, non della casella: è quello che serve
- * per riscriverla, e contare le caselle produrrebbe un indice che sbaglia
- * appena qualcuno scrive una frase in mezzo all'elenco.
- */
-interface TalosTaskDetailLine {
-    kind: 'check' | 'text'
-    index: number
-    done: boolean
-    text: string
-}
-
-const righe = computed<TalosTaskDetailLine[]>(() => (
-    props.description.split('\n').flatMap((riga, index): TalosTaskDetailLine[] => {
-        const m = CASELLA.exec(riga)
-        if (m) return [{ kind: 'check', index, done: m[1] !== ' ', text: m[2]! }]
-        const testo = riga.replace(/^#{1,3}\s+/, '').trim()
-        return testo ? [{ kind: 'text', index, done: false, text: testo }] : []
+// Keep blank lines and indentation. The stored line index identifies the
+// checkbox, even when two of them share the same label.
+const righe = computed(() => {
+    const points = new Map(talosTaskChecklist(props.description).map(point => [point.index, point]))
+    return props.description.split('\n').map((text, index) => {
+        const point = points.get(index)
+        return point ? { ...point, kind: 'check' as const } : { index, text, kind: 'text' as const }
     })
-))
+})
 
 /** I nodi del segno, per indice di riga: l'animazione ne tocca uno solo. */
 const strokes = ref<Record<number, SVGPathElement | null>>({})
@@ -97,6 +58,7 @@ function alterna(index: number, done: boolean): void {
 
 <template>
     <div
+        role="group"
         data-testid="talos-task-checklist"
         :aria-label="props.stateLabel"
         class="flex min-w-0 flex-col"
@@ -105,7 +67,7 @@ function alterna(index: number, done: boolean): void {
             <p
                 v-if="riga.kind === 'text'"
                 data-testid="talos-task-detail-text"
-                class="py-[var(--talos-space-inline)] text-sm leading-[1.8] text-[var(--talos-text)]"
+                class="task-prose task-detail-line"
             >{{ riga.text }}</p>
 
             <!-- Una casella vera: larga tutta la riga, alta quanto un bersaglio

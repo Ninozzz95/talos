@@ -40,7 +40,7 @@ describe('A3-OSS-2 — la pillola «Controlla azioni» sta accanto al selettore 
         const campo = wrapper.get('[data-testid="talos-composer-prompt"]')
         expect(pillola.element.compareDocumentPosition(campo.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
         expect(pillola.element.closest('[data-testid="talos-composer-tools"]')).toBeNull()
-        expect(pillola.text()).toBe('Review tool actions (1)')
+        expect(pillola.findAll('span').map((s) => s.text())).toEqual(['Review request', '1'])
         // il compositore resta a riposo: la riga si vede senza aprirlo
         expect(wrapper.get('[data-talos-composer-compact]').attributes('data-talos-composer-compact')).toBe('true')
         // e non è sotto Ferma: durante il giro Ferma resta nella riga del campo, la richiesta sopra
@@ -49,6 +49,7 @@ describe('A3-OSS-2 — la pillola «Controlla azioni» sta accanto al selettore 
 
     it('OSS2-02 toccarla chiede di riaprire la richiesta', async () => {
         const wrapper = mountComposer({ toolReviewCount: 2 })
+        expect(wrapper.get('[data-testid="talos-composer-tool-review"]').findAll('span').map((s) => s.text())).toEqual(['Review requests', '2'])
         await wrapper.get('[data-testid="talos-composer-tool-review"]').trigger('click')
         expect(wrapper.emitted('reviewTools')).toHaveLength(1)
     })

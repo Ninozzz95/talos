@@ -65,6 +65,24 @@ describe('la ricerca web tiene il «consenti sempre»', () => {
     })
 })
 
+describe('leggere una pagina: un sempre basta anche dopo un allegato e una ricerca (owner 31/12)', () => {
+    const richiesta = async (grants: unknown) => {
+        const { resolveTalosToolAuthorization } = await import('@/lib/tools/toolAuthorizations')
+        const { TALOS_TOOL_SECURITY } = await import('@/lib/tools/securityCatalog')
+        const catalogo = TALOS_TOOL_SECURITY as Record<string, { sempreConsentibile?: boolean }>
+        return resolveTalosToolAuthorization({
+            tool: 'naviga', callId: 'c1', inputDigest: 'a'.repeat(64), requiredActions: ['outbound', 'write'],
+            permissions: { read: 'allow', write: 'allow', outbound: 'ask' }, grants,
+            forceConfirmation: true, sempreConsentibile: catalogo.naviga?.sempreConsentibile,
+        } as never)
+    }
+    it('la prima volta chiede; col sempre salvato non chiede piu', async () => {
+        expect((await richiesta(undefined)).status).toBe('ask')
+        const dato = { schema_version: 1, revision: 1, grants: { naviga: { schema_version: 1, tool: 'naviga', actions: ['write', 'outbound'], scope: 'device', granted_at: '2026-12-31T12:00:00.000Z' } } }
+        expect(await richiesta(dato)).toMatchObject({ status: 'allowed', source: 'persistent' })
+    })
+})
+
 describe('⛔ e la dichiarazione è nel catalogo, non in una regola', () => {
     it('web_search la porta', async () => {
         const { TALOS_TOOL_SECURITY } = await import('@/lib/tools/securityCatalog')

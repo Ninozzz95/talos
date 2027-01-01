@@ -43,7 +43,7 @@ describe('TalosMobileSettingsBrowserPanel', () => {
                 { value: 'confirm_sensitive', label: 'Confirm sensitive only' },
                 { value: 'confirm_every_interaction', label: 'Confirm every interaction' },
             ])
-        expect(wrapper.text()).toContain('payments, credentials, uploads, downloads and external writes')
+        expect(wrapper.text()).toContain('Payments, credentials, uploads, downloads and changes to external services are always subject to mandatory checks.')
         expect(wrapper.text()).toContain('Trusted node not paired')
         expect(wrapper.text()).not.toContain('Never confirm')
     })

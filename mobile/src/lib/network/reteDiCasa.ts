@@ -24,11 +24,20 @@ export function talosHostDellaReteDiCasa(hostname: string): boolean {
     return /^f[cd][0-9a-f]{0,2}:/.test(host) || /^fe[89ab][0-9a-f]?:/.test(host)
 }
 
+/** The list of models with nobody answering: the sheet says who is silent, never «Failed to connect to /127.0.0.1:11434». The raw text stays in `message`. */
+function ollamaMuto(errore: unknown, endpoint: string, host: string): unknown {
+    const qui = /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/i.test(host)
+    return Object.assign(new TalosMobileProviderError({
+        provider: 'ollama', operation: 'list_models', message: errore instanceof Error ? errore.message : String(errore),
+        ...(qui ? { uiMessageKey: 'models.ollamaSilentHere' } : { uiMessageKey: 'models.ollamaSilentThere', uiMessageParameters: { endpoint } }),
+    }), { cause: errore })
+}
+
 /** L'errore da lanciare al posto di un errore di RETE: la causa vera se la rete di casa è bloccata dal permesso, se no quello di prima. */
 export async function talosErroreDellaReteDiCasa(errore: unknown, endpoint: string, operation: TalosMobileProviderOperation): Promise<unknown> {
     let host = ''
     try { host = new URL(endpoint).hostname } catch { return errore }
-    if (!talosHostDellaReteDiCasa(host) || !await talosReteLocaleBloccata()) return errore
+    if (!talosHostDellaReteDiCasa(host) || !await talosReteLocaleBloccata()) return operation === 'list_models' ? ollamaMuto(errore, endpoint, host) : errore
     // la causa di rete vera resta attaccata, per i registri e la copia della diagnostica (nota del Desktop, 29/10)
     return Object.assign(new TalosMobileProviderError({ provider: 'ollama', operation, message: 'TALOS_PROVIDER_LOCAL_NETWORK_BLOCKED' }), { cause: errore })
 }

@@ -12,6 +12,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { talosSorgenteDellaLingua } from '../../helpers/talosSorgentiLocali'
 import {
     TALOS_VIEW_SURFACES,
     talosDefaultViewOf,
@@ -91,8 +92,8 @@ describe('the view register', () => {
     it('names every view through the message catalogues, never with a literal', () => {
         // A register holding English would have to be edited to add a language,
         // and the mobile app already ships two.
-        const italian = readFileSync(join(process.cwd(), 'src/i18n/locales/it.ts'), 'utf8')
-        const english = readFileSync(join(process.cwd(), 'src/i18n/locales/en.ts'), 'utf8')
+        const italian = talosSorgenteDellaLingua('it')
+        const english = talosSorgenteDellaLingua('en')
 
         const missing: string[] = []
         for (const surface of TALOS_VIEW_SURFACES) {

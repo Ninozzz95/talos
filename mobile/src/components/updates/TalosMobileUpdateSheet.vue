@@ -14,7 +14,7 @@
  * («Scarica e installa»); per rimandare c'è solo «Domani»; «Salta la X» manca per le versioni di sicurezza, e lo si dice.
  */
 import { computed, ref, watch } from 'vue'
-import { Check, CircleAlert, ShieldCheck } from '@lucide/vue'
+import { Check, CircleAlert, ExternalLink, LogOut, RotateCcw, ShieldCheck, Smartphone, TriangleAlert } from '@lucide/vue'
 import TalosMobileComposerSheet from '@/components/chat/TalosMobileComposerSheet.vue'
 import { talosCurrentLocale, useTalosI18n } from '@/i18n'
 import {
@@ -217,6 +217,10 @@ watch(() => talosAggiornamenti.permessoConcesso, (concesso) => {
     }
 })
 
+// Il pulsante di riavvio può essere molto più in basso del nuovo avviso.
+const avviso = ref<HTMLElement | null>(null)
+watch(vista, () => avviso.value?.focus(), { flush: 'post' })
+
 const primario = 'talos-pressable inline-flex min-h-touch w-full items-center justify-center rounded-full bg-[var(--talos-accent)] px-4 text-sm font-semibold text-[var(--talos-accent-contrast)] disabled:opacity-60'
 const secondario = 'talos-pressable inline-flex min-h-touch w-full items-center justify-center rounded-full border border-[var(--talos-border)] px-4 text-sm font-semibold text-[var(--talos-text)]'
 /** «Salta»: un'azione che si può fare, non quella che si suggerisce. */
@@ -226,10 +230,10 @@ const sottoTesto = '-mt-1 text-center text-xs text-[var(--talos-muted)]'
 
 <template>
     <TalosMobileComposerSheet :title="titolo" testid="talos-update-sheet" @close="chiudi">
-        <div class="flex flex-col gap-4 px-4 pb-4" :data-update-state="stato" :data-update-view="vista">
+        <div class="offer flex min-w-0 flex-col gap-3.5 pb-1" :data-update-state="stato" :data-update-view="vista">
             <!-- aggiornata (tavola 5) -->
             <template v-if="stato === 'aggiornata'">
-                <p class="flex items-center gap-2 text-base font-semibold text-[var(--talos-text)]">
+                <p role="status" class="flex items-center gap-2 text-base font-semibold text-[var(--talos-text)]">
                     <Check class="size-5 text-[var(--talos-accent)]" aria-hidden="true" />
                     {{ t('updates.updatedTo', { version: versione }) }}
                 </p>
@@ -244,11 +248,15 @@ const sottoTesto = '-mt-1 text-center text-xs text-[var(--talos-muted)]'
 
             <!-- scartata (tavola 7) -->
             <template v-else-if="stato === 'fallita'">
-                <p class="flex items-start gap-2 text-base font-semibold text-[var(--talos-text)]">
+                <p role="status" class="flex items-start gap-2 text-base font-semibold text-[var(--talos-danger)]">
                     <CircleAlert class="mt-0.5 size-5 shrink-0 text-[var(--talos-danger)]" aria-hidden="true" />
                     {{ titoloScarto }}
                 </p>
                 <p data-testid="talos-update-failed-body" class="text-sm text-[var(--talos-muted)]">{{ corpoScarto }}</p>
+                <p v-if="talosAggiornamenti.installata" class="note">
+                    <Smartphone class="size-5 shrink-0" aria-hidden="true" />
+                    {{ t('updates.installedVersion') }} · {{ talosAggiornamenti.installata }}
+                </p>
                 <div class="flex flex-col gap-2">
                     <!-- niente di più nuovo: riprovare non serve, resta solo «Chiudi», che allora è l'azione principale -->
                     <button v-if="!nonPiuNuova" type="button" data-testid="talos-update-retry" :class="primario" :disabled="inCorso" @click="riprova">{{ t('updates.retry') }}</button>
@@ -263,35 +271,51 @@ const sottoTesto = '-mt-1 text-center text-xs text-[var(--talos-muted)]'
                     <ShieldCheck class="size-4 text-[var(--talos-accent)]" aria-hidden="true" />
                     {{ t('updates.signatureVerified') }}
                 </p>
-                <p class="text-sm text-[var(--talos-muted)]">{{ t('updates.installingHint') }}</p>
+                <p class="text-sm text-[var(--talos-muted)]">{{ t('b20Versioni.wait') }}</p>
             </template>
 
             <!-- permesso una volta (tavola 3) -->
             <template v-else-if="vista === 'permesso'">
                 <p class="text-base font-semibold text-[var(--talos-text)]">{{ t('updates.permissionReady', { version: versione }) }}</p>
-                <p class="text-sm text-[var(--talos-muted)]">{{ t('updates.permissionBody') }}</p>
+                <p class="text-sm text-[var(--talos-muted)]">{{ t('b20Versioni.permission') }}</p>
+                <p id="talos-update-resume" ref="avviso" tabindex="-1" class="note">
+                    <RotateCcw class="size-5 shrink-0" aria-hidden="true" />
+                    {{ t('b20Versioni.resume') }}
+                </p>
                 <ol class="space-y-2 text-sm text-[var(--talos-text)]">
-                    <li v-for="(passo, indice) in [t('updates.permissionStep1'), t('updates.permissionStep2'), t('updates.permissionStep3')]" :key="indice" class="flex gap-3">
-                        <span class="grid size-6 shrink-0 place-items-center rounded-full border border-[var(--talos-border)] text-xs tabular-nums" aria-hidden="true">{{ indice + 1 }}</span>
+                    <li v-for="(passo, indice) in [t('updates.permissionStep1'), t('b20Versioni.allow'), t('b20Versioni.back')]" :key="indice" class="flex gap-3">
+                        <span class="grid size-6 shrink-0 place-items-center rounded-full bg-[var(--talos-accent-soft)] text-xs font-semibold tabular-nums text-[var(--talos-accent)]" aria-hidden="true">{{ indice + 1 }}</span>
                         <span>{{ passo }}</span>
                     </li>
                 </ol>
                 <p class="text-xs text-[var(--talos-muted)]">{{ t('updates.permissionSafety') }}</p>
                 <div class="flex flex-col gap-2">
-                    <button type="button" data-testid="talos-update-open-permission" :class="primario" @click="talosApriPermessoAggiornamenti()">{{ t('updates.openAndroidSettings') }}</button>
+                    <button type="button" data-testid="talos-update-open-permission" aria-describedby="talos-update-resume" :class="primario" @click="talosApriPermessoAggiornamenti()">
+                        <ExternalLink class="mr-2 size-4 shrink-0" aria-hidden="true" />
+                        {{ t('updates.openAndroidSettings') }}
+                    </button>
                     <button type="button" data-testid="talos-update-not-now" :class="secondario" @click="chiudi">{{ t('updates.notNow') }}</button>
                 </div>
             </template>
 
             <!-- pronta (tavola 1) e trovata (variante B, 02/12/2026), con la conferma se qualcosa lavora -->
             <template v-else>
-                <div class="min-w-0">
-                    <p data-testid="talos-update-version" class="break-words text-base font-semibold text-[var(--talos-text)]">{{ t('updates.readyVersion', { version: versione }) }}</p>
-                    <p
-                        v-if="talosAggiornamenti.installata"
-                        data-testid="talos-update-from-to"
-                        class="mt-0.5 break-words font-mono text-xs tabular-nums text-[var(--talos-muted)]"
-                    >{{ t('updates.fromTo', { from: talosAggiornamenti.installata, version: versione }) }}</p>
+                <p v-if="vista === 'conferma'" id="talos-update-interruption" ref="avviso" tabindex="-1" data-testid="talos-update-busy" class="caution" role="status">
+                    <TriangleAlert class="size-5 shrink-0" aria-hidden="true" />
+                    {{ avvisoLavori }}
+                </p>
+                <div class="flex items-center gap-3">
+                    <span aria-hidden="true" class="talos-short-logo rounded-2xl border border-[var(--talos-border)] bg-[var(--talos-background)]">
+                        <span class="talos-short-logo-mark"></span>
+                    </span>
+                    <div class="min-w-0">
+                        <p data-testid="talos-update-version" class="text-lg font-semibold tracking-tight text-[var(--talos-text)]">{{ t('updates.readyVersion', { version: versione }) }}</p>
+                        <p
+                            v-if="talosAggiornamenti.installata"
+                            data-testid="talos-update-from-to"
+                            class="mt-0.5 font-mono text-xs tabular-nums text-[var(--talos-muted)]"
+                        >{{ t('updates.fromTo', { from: talosAggiornamenti.installata, version: versione }) }}</p>
+                    </div>
                 </div>
                 <p class="flex items-center gap-2 text-sm text-[var(--talos-text)]">
                     <ShieldCheck class="size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
@@ -312,10 +336,29 @@ const sottoTesto = '-mt-1 text-center text-xs text-[var(--talos-muted)]'
                     rel="noopener noreferrer"
                     class="talos-pressable inline-flex min-h-touch items-center self-start text-sm font-semibold text-[var(--talos-accent)]"
                 >{{ t('updates.allNotes') }}</a>
-                <p v-if="vista === 'conferma'" data-testid="talos-update-busy" class="text-sm font-medium text-[var(--talos-text)]" role="status">{{ avvisoLavori }}</p>
-                <p v-else-if="stato === 'pronta' && talosAggiornamenti.allUscita" data-testid="talos-update-next-launch-set" class="text-sm text-[var(--talos-muted)]">{{ t('updates.nextLaunchSet') }}</p>
-                <p v-if="sicurezza" data-testid="talos-update-security" class="avvisoSicurezza rounded-lg px-3 py-2 text-sm">{{ t('updates.securityNote') }}</p>
-                <p v-if="avanzamento" data-testid="talos-update-progress" class="text-sm tabular-nums text-[var(--talos-text)]">{{ avanzamento }}</p>
+                <p v-if="vista !== 'conferma' && stato === 'pronta' && talosAggiornamenti.allUscita" data-testid="talos-update-next-launch-set" class="note">
+                    <LogOut class="size-5 shrink-0" aria-hidden="true" />
+                    {{ t('b20Versioni.exitHint') }}
+                </p>
+                <p v-if="sicurezza" data-testid="talos-update-security" class="caution">
+                    <ShieldCheck class="size-5 shrink-0" aria-hidden="true" />
+                    {{ t('updates.securityNote') }}
+                </p>
+                <div v-if="avanzamento" class="text-sm tabular-nums">
+                    <div class="flex items-start justify-between gap-2">
+                        <p data-testid="talos-update-progress">{{ avanzamento }}</p>
+                        <strong v-if="talosAggiornamenti.dimensione && talosAggiornamenti.dimensione > 0" aria-hidden="true">
+                            {{ Math.min(100, Math.round(100 * (talosAggiornamenti.scaricati ?? 0) / talosAggiornamenti.dimensione)) }}%
+                        </strong>
+                    </div>
+                    <progress
+                        v-if="talosAggiornamenti.dimensione && talosAggiornamenti.dimensione > 0"
+                        class="mt-2 block h-2 w-full accent-[var(--talos-accent)]"
+                        :aria-label="t('b20Versioni.download', { version: versione })"
+                        :max="talosAggiornamenti.dimensione"
+                        :value="talosAggiornamenti.scaricati ?? 0"
+                    />
+                </div>
                 <div class="flex flex-col gap-2">
                     <button
                         v-if="stato === 'trovata'"
@@ -327,10 +370,13 @@ const sottoTesto = '-mt-1 text-center text-xs text-[var(--talos-muted)]'
                         @click="scarica"
                     >{{ peso ? t('updates.downloadInstall', { size: peso }) : t('updates.downloadInstallPlain') }}</button>
                     <template v-else>
-                        <button type="button" data-testid="talos-update-restart" :class="primario" :disabled="inCorso" :aria-busy="inCorso || undefined" @click="riavviaOra">
+                        <button type="button" data-testid="talos-update-restart" :aria-describedby="vista === 'conferma' ? 'talos-update-interruption' : undefined" :class="primario" :disabled="inCorso" :aria-busy="inCorso || undefined" @click="riavviaOra">
                             {{ vista === 'conferma' ? t('updates.restartAnyway') : t('updates.restartNow') }}
                         </button>
-                        <button v-if="!talosAggiornamenti.allUscita" type="button" data-testid="talos-update-next-launch" :class="secondario" @click="alProssimoAvvio">{{ t('updates.nextLaunch') }}</button>
+                        <template v-if="!talosAggiornamenti.allUscita">
+                            <button type="button" data-testid="talos-update-next-launch" aria-describedby="talos-update-exit-hint" :class="secondario" @click="alProssimoAvvio">{{ t('b20Versioni.exit') }}</button>
+                            <span id="talos-update-exit-hint" :class="sottoTesto">{{ t('b20Versioni.exitHint') }}</span>
+                        </template>
                     </template>
                     <button type="button" data-testid="talos-update-later" :class="secondario" aria-describedby="talos-update-later-hint" @click="domani">{{ t('updates.later') }}</button>
                     <span id="talos-update-later-hint" :class="sottoTesto">{{ t('updates.laterHint') }}</span>
@@ -346,11 +392,25 @@ const sottoTesto = '-mt-1 text-center text-xs text-[var(--talos-muted)]'
 </template>
 
 <style scoped>
-/* Colori da :root (owner 02/12/2026, domanda 5): `--destructive` è rosso scuro nel chiaro e rosa chiaro nello scuro, così il testo
-   resta leggibile su un fondo appena tinto in tutti e due i temi. */
-.avvisoSicurezza {
-    border: 1px solid color-mix(in srgb, var(--destructive) 40%, transparent);
-    background: color-mix(in srgb, var(--destructive) 8%, transparent);
-    color: var(--destructive);
+.offer {
+    overflow-wrap: anywhere;
+    color: var(--talos-text);
+}
+.offer button { padding-block: .625rem; line-height: 1.3; }
+.offer li::marker, .note svg { color: var(--talos-accent); }
+.note, .caution {
+    display: flex;
+    gap: .625rem;
+    padding: .75rem;
+    border-radius: .875rem;
+    font-size: var(--text-sm);
+    line-height: 1.4;
+    font-weight: 500;
+    background: var(--talos-accent-soft);
+}
+.caution {
+    color: var(--talos-warning);
+    background: var(--talos-warning-soft);
+    border: 1px solid var(--talos-warning-border);
 }
 </style>

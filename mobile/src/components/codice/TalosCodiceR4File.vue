@@ -10,7 +10,8 @@
  * K3-C Allegati A1 (owner 16/10): «Allega alla chat» dal menu di un file e dalla selezione (la casella `ft-check` e la barra del desktop,
  * `legacy/app.js:18270-18330`): il percorso sale alla schermata (`allega`), che lo mette nel campo come `@percorso `.
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { entraRighe } from '@/composables/talosMovimenti'
 import { ArrowLeft, Check, ChevronDown, ChevronRight, File as IconaFile, FileCode, Folder, FolderOpen, Paperclip, RefreshCw, Square, SquareCheck, X } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
 import { Button } from '@/components/ui/button'
@@ -69,8 +70,14 @@ async function tocca(percorso: string, cartella: boolean): Promise<void> {
     if (nuove.has(percorso)) { nuove.delete(percorso); aperte.value = nuove; return }
     nuove.add(percorso)
     aperte.value = nuove
+    const primaDi = new Set(righeDisegnate())
     if (!livelli.value.has(percorso)) await leggiLivello(percorso)
+    await nextTick()
+    if (aperte.value.has(percorso)) entraRighe(righeDisegnate().filter((r) => !primaDi.has(r) && r.dataset.percorso?.startsWith(`${percorso}/`)))
 }
+/** Il contenuto di una cartella appena aperta arriva come le righe delle liste dell'app. */
+const albero = ref<HTMLElement | null>(null)
+const righeDisegnate = () => [...albero.value?.querySelectorAll<HTMLElement>('[data-percorso]') ?? []]
 const erroreRadice = computed(() => (livelli.value.has('') ? null : errori.value.get('') ?? null))
 
 // ---- l'anteprima ----
@@ -314,7 +321,7 @@ async function spostaQui(): Promise<void> {
                     @select="(id: string) => scegli('', true, id)"
                 />
             </div>
-            <div v-if="!erroreRadice" data-testid="talos-codice-r4-albero" role="tree" class="flex flex-col" :aria-label="tr('app.files.treeLabel')">
+            <div v-if="!erroreRadice" ref="albero" data-testid="talos-codice-r4-albero" role="tree" class="flex flex-col" :aria-label="tr('app.files.treeLabel')">
                 <template v-for="r in righe" :key="r.percorso">
                     <div class="talos-codice-r4-file-voce">
                     <button

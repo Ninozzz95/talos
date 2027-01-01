@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createTalosEphemeralRoutingRepository } from '@/repositories/ephemeralRoutingRepository'
+import { createMemoryChatRepository } from '@/repositories/memoryChatRepository'
 
 /**
  * F-14, the temporary chat. Owner request; industry research first.
@@ -36,6 +37,8 @@ function repo(name: string) {
             messages.push(input)
             return { ...input, from: name }
         }),
+        appendToolActivity: vi.fn(async (input: { id: string }) => ({ ...input, from: name })),
+        updateToolActivity: vi.fn(async () => {}),
         listMessageAttachments: vi.fn(async () => [{ from: name }]),
         listVaultFiles: vi.fn(async () => [{ from: name }]),
         listMemories: vi.fn(async () => [{ from: name }]),
@@ -61,6 +64,18 @@ describe('routing a temporary chat away from the disk', () => {
 
         expect(ephemeral.appendMessage).toHaveBeenCalledOnce()
         expect(durable.appendMessage).not.toHaveBeenCalled()
+    })
+
+    it('closes a tool activity on the side that opened it', async () => {
+        const { routed, durable, ephemeral } = router()
+
+        await routed.appendToolActivity({ id: 'a1', session_id: 'temp-1' } as never)
+        await routed.updateToolActivity('a1', { status: 'succeeded' })
+        await routed.appendToolActivity({ id: 'a2', session_id: 'kept-1' } as never)
+        await routed.updateToolActivity('a2', { status: 'succeeded' })
+
+        expect(ephemeral.updateToolActivity).toHaveBeenCalledExactlyOnceWith('a1', { status: 'succeeded' })
+        expect(durable.updateToolActivity).toHaveBeenCalledExactlyOnceWith('a2', { status: 'succeeded' })
     })
 
     it('leaves an ordinary chat exactly where it was', async () => {
@@ -147,5 +162,68 @@ describe('routing a temporary chat away from the disk', () => {
 
         await expect((routed as never as Record<string, () => Promise<unknown>>)
             .aMethodAddedNextYear()).rejects.toThrow('TALOS_EPHEMERAL_ROUTE_MISSING')
+    })
+})
+
+/** The file and its permission live on the disk side; the message lives in memory and looks for both there. */
+describe('an attachment in a temporary chat', () => {
+    const NOW = '2026-12-30T10:00:00.000Z'
+    async function withAFile() {
+        const durable = createMemoryChatRepository()
+        const ephemeral = createMemoryChatRepository()
+        const routed = createTalosEphemeralRoutingRepository({ durable, ephemeral, isEphemeral: (id) => id === 'temp-1' })
+        const newSession = { title: 'Temporary', surface: 'chat', created_at: NOW } as const
+        await routed.createSession({ ...newSession, id: 'temp-1' } as never)
+        await routed.createVaultFile({
+            id: 'photo', display_name: 'photo.png', media_type: 'image/png', size_bytes: 3, private_uri: 'vault://photo', status: 'available',
+            trust: 'untrusted', sha256: null, extracted_text: 'words in the photo', failure_code: null, metadata: { origin: 'uploaded' }, created_at: NOW,
+        })
+        const grant = (id: string) => routed.createFileAuthorityGrant({
+            id, vault_file_id: 'photo', permissions: ['model.read'], label: 'photo.png', created_at: NOW,
+        })
+        const send = (id: string, grantId: string) => routed.appendMessage({
+            id, session_id: 'temp-1', role: 'user', content: 'look', state: 'complete', created_at: NOW,
+            attachments: [{ id: `${id}-photo`, vault_file_id: 'photo', grant_id: grantId }],
+        })
+        return { durable, ephemeral, routed, grant, send }
+    }
+
+    it('is saved with its message, twice too, and the disk side never hears of the chat', async () => {
+        const { durable, ephemeral, routed, grant, send } = await withAFile()
+        await grant('grant-1')
+        await send('m1', 'grant-1')
+        await grant('grant-2')
+        await send('m2', 'grant-2')
+
+        expect(await routed.listMessageAttachments('m1')).toMatchObject([{ vault_file_id: 'photo', grant_status: 'active' }])
+        expect(await routed.listSessionAttachmentMessageIds('temp-1')).toEqual(['m1', 'm2'])
+        expect(await durable.listSessions()).toEqual([])
+        expect(await durable.listSessionIdsWithAttachments()).toEqual([])
+        // Memory keeps only what the binding needs, not the text of the file.
+        expect(await ephemeral.getVaultFile('photo')).toMatchObject({ extracted_text: null, metadata: {} })
+    })
+
+    it('stops being readable when the permission is revoked', async () => {
+        const { routed, grant, send } = await withAFile()
+        await grant('grant-1')
+        await send('m1', 'grant-1')
+        await routed.revokeFileAuthorityGrant('grant-1')
+        expect(await routed.listMessageAttachments('m1')).toMatchObject([{ grant_status: 'revoked' }])
+    })
+
+    it('stops being readable when the file is deleted', async () => {
+        const { routed, grant, send } = await withAFile()
+        await grant('grant-1')
+        await send('m1', 'grant-1')
+        await routed.deleteVaultFile('photo')
+        expect(await routed.listMessageAttachments('m1')).toMatchObject([{ grant_status: 'revoked' }])
+    })
+
+    it('is refused with a permission revoked before the send', async () => {
+        const { routed, grant, send } = await withAFile()
+        await grant('grant-1')
+        await routed.revokeFileAuthorityGrant('grant-1')
+        await expect(send('m1', 'grant-1')).rejects.toThrow('TALOS_')
+        expect(await routed.listMessages('temp-1')).toEqual([])
     })
 })

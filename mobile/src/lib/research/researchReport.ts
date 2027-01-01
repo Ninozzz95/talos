@@ -1,9 +1,11 @@
+import { citationSource } from '@/lib/research/citationSource'
 import type { TalosResearchSource } from '@/lib/research/researchCollector'
 import {
     talosResearchVerifiedStanding,
     type TalosResearchChecks,
     type TalosResearchVerifiedClaim,
 } from '@/lib/research/researchVerification'
+import { useTalosI18n, type TalosI18nAdapter } from '@/i18n'
 
 /**
  * The report, written once for two readers — and carrying its own verdict.
@@ -63,16 +65,17 @@ export interface TalosResearchReportRecord {
 const FENCE_OPEN = '```talos-research-report'
 const FENCE_CLOSE = '```'
 
+/** The words follow the language of the app; `tTesto` keeps names and passages as they are, because neither file is HTML. */
+const tTesto: TalosI18nAdapter['tTesto'] = (key, parameters) => useTalosI18n().tTesto(key, parameters)
+
 /** How a verdict reads to a person. Words, not symbols: this file is read outside the app too. */
 export function talosResearchSupportLabel(checks: TalosResearchChecks): string {
     switch (checks.claimSupported) {
-        case 'yes': return 'sostenuta dalla fonte'
-        case 'partial': return 'sostenuta solo in parte'
-        case 'no': return 'NON sostenuta dalla fonte'
-        // ⛔ CONTESA-01: la parola dice anche PERCHÉ, se no «contesa» da sola
-        // si legge come una sfumatura di «parziale», che è ciò che non è.
-        case 'contested': return 'contesa — le fonti non concordano'
-        default: return 'non verificata'
+        case 'yes': return tTesto('research.reportFile.verdictYes')
+        case 'partial': return tTesto('research.reportFile.verdictPartial')
+        case 'no': return tTesto('research.reportFile.verdictNo')
+        case 'contested': return tTesto('research.reportFile.verdictContested')
+        default: return tTesto('research.reportFile.verdictUnchecked')
     }
 }
 
@@ -105,13 +108,13 @@ export function talosResearchReportDocument(input: {
         })),
     }
 
-    const verdictLine = [
-        `Affermazioni: ${standing.total}`,
-        `sostenute: ${standing.supported}`,
-        `in parte: ${standing.partial}`,
-        `non sostenute: ${standing.unsupported}`,
-        `non verificate: ${standing.unchecked}`,
-    ].join(' · ')
+    const verdictLine = tTesto('research.reportFile.tally', {
+        total: standing.total,
+        supported: standing.supported,
+        partial: standing.partial,
+        unsupported: standing.unsupported,
+        unchecked: standing.unchecked,
+    })
 
     const prose = [
         `# ${input.question}`,
@@ -120,31 +123,31 @@ export function talosResearchReportDocument(input: {
         '',
         verdictLine,
         input.judge
-            ? `Verifica eseguita da: ${input.judge} — mai dal modello che ha scritto il rapporto.`
-            : 'Verifica non eseguita: nessun giudice indipendente era disponibile.',
+            ? tTesto('research.reportFile.checkedBy', { judge: input.judge })
+            : tTesto('research.reportFile.notChecked'),
         '',
-        '## Le affermazioni',
+        `## ${tTesto('research.reportFile.claims')}`,
         ...input.claims.map((entry, index) => {
-            const source = input.sources[entry.claim.sourceIndex - 1]
+            const source = citationSource(input.sources, entry.claim.sourceIndex)?.source
             return [
                 '',
                 `### ${index + 1}. ${entry.claim.text}`,
-                `Esito: ${talosResearchSupportLabel(entry.checks)}${entry.checks.supportReason ? ` — ${entry.checks.supportReason}` : ''}`,
+                `${tTesto('research.reportFile.verdictLine', { verdict: talosResearchSupportLabel(entry.checks) })}${entry.checks.supportReason ? ` — ${entry.checks.supportReason}` : ''}`,
                 entry.passage
                     ? `\n> ${entry.passage}`
-                    : `\n> (il passaggio citato non è nel testo della fonte: "${entry.claim.quote}")`,
+                    : `\n> ${tTesto('research.reportFile.passageMissing', { quote: entry.claim.quote })}`,
                 '',
                 source
-                    ? `Fonte: ${source.title} — ${source.url}${source.obtained === 'snippet' ? ' (solo estratto dal motore di ricerca)' : ''}`
-                    : 'Fonte: citata ma mai raccolta.',
+                    ? `${tTesto('research.reportFile.sourceLine', { source: `${source.title} — ${source.url}` })}${source.obtained === 'snippet' ? ` (${tTesto('research.reportFile.searchSnippet')})` : ''}`
+                    : `${tTesto('research.reportFile.sourceLine', { source: tTesto('research.reportFile.sourceMissing') })}.`,
             ].join('\n')
         }),
         '',
-        `## Fonti (${input.sources.length})`,
+        `## ${tTesto('research.reportFile.sourcesCount', { count: input.sources.length })}`,
         ...input.sources.map((source, index) => [
             `${index + 1}. ${source.title} — ${source.url}`,
-            `   ${source.publishedAt ? `data dichiarata: ${source.publishedAt}` : 'data non dichiarata'}`,
-            `   ${source.obtained === 'page' ? 'pagina letta' : 'solo estratto dal motore di ricerca'}`,
+            `   ${source.publishedAt ? tTesto('research.reportFile.dated', { date: source.publishedAt }) : tTesto('research.reportFile.undated')}`,
+            `   ${source.obtained === 'page' ? tTesto('research.reportFile.pageRead') : tTesto('research.reportFile.searchSnippet')}`,
         ].join('\n')),
     ].join('\n')
 

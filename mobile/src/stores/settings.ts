@@ -15,7 +15,6 @@ import {
 } from '@/lib/chat/promptEnhancerDepth'
 import type { TalosSpeechEngine } from '@/lib/voice/personalVoiceContracts'
 import type { PreferenzaStopR4 } from '@/lib/harness/r4/fermaTuttoR4'
-import { Preferences } from '@capacitor/preferences'
 import type { TalosSearchSourceId } from '@/lib/search/searchSources'
 import type { TalosLibrarySort } from '@/lib/libraryGrouping'
 import {
@@ -75,10 +74,11 @@ import {
     revokeTalosToolAuthorizationGrant,
     type TalosToolAuthorizationGrantsV1,
 } from '@/lib/tools/toolAuthorizations'
+import { creaDocumentoCondiviso, fondiModelLab, fondiScelte } from '@/lib/settingsSync'
 import { talosBridgeCall } from '@/lib/talosBridge'
 import {
     TALOS_DEFAULT_MODEL_LAB_PREFERENCES,
-    parseTalosMobileModelLabPreferences,
+    parseTalosMobileModelLabPreferences, talosModelLabForDisk, talosModelLabUnknownRows,
     type TalosMobileModelLabPreferences,
 } from '@/lib/modelLabContracts'
 import {
@@ -651,12 +651,17 @@ export interface TalosMobileSearchPreferences {
     endpoint: string | null
     /** R-03 bookkeeping only — see the class comment. Never patched directly. */
     touched: boolean
+    /**
+     * Owner 31/12/2026: this file already knows the provider's own search. Without the mark, a saved DuckDuckGo moves to it ONCE:
+     * the old default was re-read as a choice, so the two cannot be told apart. With the mark, DuckDuckGo is a choice and stays.
+     */
+    provider_ready: true
+    /** Providers whose first-use notice (who receives the query, that it is paid) was already shown. */
+    provider_notices: readonly string[]
 }
 
-const TALOS_DEFAULT_SEARCH_PREFERENCES: TalosMobileSearchPreferences = {
-    source: null,
+const TALOS_DEFAULT_SEARCH_PREFERENCES: Pick<TalosMobileSearchPreferences, 'endpoint'> = {
     endpoint: null,
-    touched: false,
 }
 
 /**
@@ -694,9 +699,15 @@ function parseResearchModels(value: unknown): TalosResearchModelPreferences {
 
 function parseSearchPreferences(value: unknown): TalosMobileSearchPreferences {
     const record = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
-    const source = record.source
-    const known = source === 'tavily' || source === 'brave' || source === 'searxng'
+    const source = record.source === 'duckduckgo' && record.provider_ready !== true ? 'provider' : record.source
+    const known = source === 'provider' || source === 'tavily' || source === 'brave' || source === 'searxng'
         || source === 'custom' || source === 'duckduckgo'
+    const mark = {
+        provider_ready: true as const,
+        provider_notices: Array.isArray(record.provider_notices)
+            ? record.provider_notices.filter((id): id is string => typeof id === 'string').slice(0, 20)
+            : [],
+    }
     const endpoint = typeof record.endpoint === 'string' && record.endpoint.trim() !== ''
         ? record.endpoint.trim()
         : TALOS_DEFAULT_SEARCH_PREFERENCES.endpoint
@@ -705,11 +716,11 @@ function parseSearchPreferences(value: unknown): TalosMobileSearchPreferences {
     // which by D3 means the web tools are not offered at all — never as a
     // half-configured source the model would try and fail to use. Choosing a
     // REAL source is unambiguously an act of touching this control.
-    if (known) return { source: source as TalosSearchSourceId, endpoint, touched: true }
+    if (known) return { source: source as TalosSearchSourceId, endpoint, touched: true, ...mark }
     /*
-     * R-03 parity with the desktop (`search-source-store.mjs`): an install
-     * that has NEVER touched this control starts on DuckDuckGo, so the model
-     * can search before anyone opens a settings screen. One that has —
+     * Owner 31/12/2026: an install that has NEVER touched this control starts
+     * on the search of the model's own provider (DuckDuckGo where there is
+     * none), so the model can search before anyone opens a settings screen. One that has —
      * even down to explicitly "Turn web search off" — keeps null meaning
      * OFF: resurrecting a deliberate refusal is worse than never shipping
      * the keyless default.
@@ -721,7 +732,7 @@ function parseSearchPreferences(value: unknown): TalosMobileSearchPreferences {
      * from "opened it and turned search off" — this can only mis-fire once,
      * for a file that predates today, and never again afterwards.
      */
-    return { source: touched ? null : 'duckduckgo', endpoint, touched }
+    return { source: touched ? null : 'provider', endpoint, touched, ...mark }
 }
 
 function parseSecurityPreferences(value: unknown): TalosMobileSecurityPreferences {
@@ -825,6 +836,8 @@ function parseVoicePreferences(value: unknown): TalosMobileVoicePreferences {
     }
 }
 export interface TalosMobileSettingsState {
+    /** Le scelte erano illeggibili e sono ripartite chiuse: la persona non lo sa ancora. */
+    scelte_da_rifare?: boolean
     /** Owner 2026-07-25: tool permissions per ACTION TYPE, user-configured. */
     tools: TalosToolPermissions
     /**
@@ -870,7 +883,7 @@ export type TalosMotionPreferencePatch = Partial<Omit<TalosMotionV6Preferences, 
 // THE default, mobile included — TALOS_MOTION_V6_DEFAULTS.intensity now
 // carries that value directly, so mobile and the engine contract read the
 // same number again. Persisted user values still win as usual.
-function createMobileDefaultMotionPreferences(): TalosMotionV6Preferences {
+export function createMobileDefaultMotionPreferences(): TalosMotionV6Preferences {
     const defaults = createDefaultTalosMotionV6Preferences()
     // Owner #15: the complex renderer ships ON by default.
     defaults.mode = 'complex'
@@ -1087,6 +1100,7 @@ export function parseTalosMobileSettings(raw: string | null): TalosMobileSetting
         }
     }
     return {
+        ...(value.scelte_da_rifare === true ? { scelte_da_rifare: true } : {}),
         shell: shellParsed,
         onboarding: parseOnboarding(value.onboarding),
         security: parseSecurityPreferences(value.security),
@@ -1119,6 +1133,10 @@ export interface SettingsStore {
     /** What is in force, as opposed to what is stored. See the implementation. */
     effectiveToolPermissions(): TalosToolPermissions
     hydrate(): Promise<void>
+    /** Rilegge il disco: l'altra pagina (app o barra) può aver tolto un permesso. Rifiuta se il disco non si legge. */
+    rileggi(): Promise<void>
+    /** Chiama `dici` una volta sola, dopo un documento illeggibile ripartito dai valori prudenti. */
+    avvisaScelteDaRifare(dici: () => void): Promise<void>
     setChatLayout(patch: Partial<TalosChatLayoutPreferences>): Promise<void>
     setShell(patch: Partial<TalosMobileShellPreferences>): Promise<void>
     setLibraryContextPolicy(
@@ -1145,7 +1163,7 @@ export interface SettingsStore {
         actions: readonly TalosToolAction[],
     ): Promise<void>
     revokeToolAuthorization(tool: string): Promise<void>
-    setSearchPreferences(patch: Partial<Omit<TalosMobileSearchPreferences, 'touched'>>): Promise<void>
+    setSearchPreferences(patch: Partial<Omit<TalosMobileSearchPreferences, 'touched' | 'provider_ready'>>): Promise<void>
     setResearchModels(patch: Partial<TalosResearchModelPreferences>): Promise<void>
     setTone(preset: TalosToneId): Promise<void>
     setAiDefaults(patch: Partial<TalosAiDefaults>): Promise<void>
@@ -1183,134 +1201,90 @@ export const TALOS_RIPULITURA_INCLUSIONI_KEY = 'library_model_global_includes_v1
 /** Il segno del secondo passo (0.1.55, R1 e R2): quanti id tornati fra gli esclusi e quando, mai i nomi. */
 export const TALOS_RIPULITURA_POLICY_V2_KEY = 'library_model_policy_v2'
 
-function leggiSegno(raw: string | null, chiave: string, conto: string): Record<string, number | string> | null {
-    if (raw === null) return null
-    try {
-        const segno = (JSON.parse(raw) as Record<string, unknown> | null)?.[chiave]
-        if (!segno || typeof segno !== 'object') return null
-        const { [conto]: numero, at } = segno as Record<string, unknown>
-        return Number.isSafeInteger(numero) && typeof at === 'string' ? { [conto]: numero as number, at } : null
-    } catch {
-        return null
+function segnoFatto(documento: Record<string, unknown>, chiave: string, conto: string): boolean {
+    const segno = documento[chiave]
+    if (!segno || typeof segno !== 'object') return false
+    const { [conto]: numero, at } = segno as Record<string, unknown>
+    return Number.isSafeInteger(numero) && typeof at === 'string'
+}
+
+/** Dal più prudente al meno prudente: chi vince quando app e barra hanno cambiato la stessa voce in due modi diversi. */
+const PRUDENZA_PERMESSI = ['deny', 'ask', 'allow'] as const
+const PRUDENZA_STRUMENTI = Object.fromEntries(TALOS_TOOL_ACTIONS.map((action) => [action, PRUDENZA_PERMESSI]))
+const PRUDENZA_SHELL = {
+    library_access: PRUDENZA_PERMESSI, memory_write_access: PRUDENZA_PERMESSI, image_attachment_consent: PRUDENZA_PERMESSI,
+}
+const PRUDENZA_BROWSER = { hmi_mode: ['read_only', 'confirm_every_interaction', 'confirm_sensitive'] }
+
+/** Un documento illeggibile non dice cosa la persona aveva chiuso: si riparte tutto chiuso, e resta da dirglielo. */
+function scelteTutteChiuse(s: TalosMobileSettingsState): TalosMobileSettingsState {
+    return {
+        ...s,
+        tools: Object.fromEntries(TALOS_TOOL_ACTIONS.map((azione) => [azione, 'deny'])) as TalosToolPermissions,
+        // Decisi, non ereditati: un rifiuto ereditato tornerebbe una domanda appena c'è una fonte di ricerca.
+        tools_chosen: [...TALOS_TOOL_ACTIONS],
+        agent_tools: Object.fromEntries(Object.keys(s.agent_tools).map((nome) => [nome, false])) as TalosAgentToolEnabled,
+        shell: {
+            ...s.shell, library_access: 'deny', memory_write_access: 'deny', image_attachment_consent: 'deny',
+            library_context_enabled: false,
+        },
+        browser: { ...s.browser, hmi_mode: 'read_only' },
+        scelte_da_rifare: true,
     }
 }
 
-function leggiRipulituraInclusioni(raw: string | null): { tolti: number; at: string } | null {
-    return leggiSegno(raw, TALOS_RIPULITURA_INCLUSIONI_KEY, 'tolti') as { tolti: number; at: string } | null
+/** Il PIN sta nel portachiavi, non nel documento rovinato: se c'è, o se non si sa, il blocco e lo schermo protetto tornano accesi. */
+async function daRifarePrudente(s: TalosMobileSettingsState): Promise<TalosMobileSettingsState> {
+    const chiuso = scelteTutteChiuse(s)
+    const conPin = await talosBridgeCall(
+        'TALOS_KEYSTORE_GET', async () => (await import('@/services/appLock')).hasAppLockPin(),
+    ).catch(() => true)
+    return conPin ? { ...chiuso, security: { ...chiuso.security, app_lock_enabled: true, screen_secure: true } } : chiuso
+}
+
+/** Le migrazioni una tantum già fatte: senza il suo segno, una migrazione girerebbe a ogni avvio sopra una scelta deliberata. */
+const MIGRAZIONI_FATTE = {
+    presentation_v2: true, defaults_v3: true, library_defaults_v1: true, library_autosave_defaults_v2: true,
+    type_defaults_v1: true, font_v2: true, composer_split_v1: true,
+}
+
+/**
+ * Il documento da scrivere: il disco di adesso, con dentro solo le sezioni toccate da questa scrittura. Una sezione non toccata
+ * resta com'è, anche se questa versione non la sa leggere. Solo la prima scrittura dopo una migrazione le riscrive tutte.
+ */
+function componiDocumento(
+    grezzo: Record<string, unknown>, testo: string | null, next: TalosMobileSettingsState, toccate: ReadonlySet<string>,
+): Record<string, unknown> {
+    const migrato = Object.keys(MIGRAZIONI_FATTE).every((segno) => grezzo[segno] === true)
+    const documento: Record<string, unknown> = { ...grezzo, ...MIGRAZIONI_FATTE }
+    for (const [sezione, valore] of Object.entries(next)) {
+        if (migrato && sezione in grezzo && !toccate.has(sezione)) continue
+        // Model rows of a provider this version does not know stay on disk: outside `state`, written back at every save.
+        documento[sezione] = sezione === 'model_lab'
+            ? talosModelLabForDisk(next.model_lab, talosModelLabUnknownRows(testo))
+            : valore
+    }
+    return documento
 }
 
 let singleton: SettingsStore | null = null
+let documentoAperto: { chiudi(): void } | null = null
 
 export function useSettingsStore(): SettingsStore {
     if (singleton) return singleton
     const state = reactive<TalosMobileSettingsState>(parseTalosMobileSettings(null))
     /**
-     * I-08: ONE queue, not one per domain. Every setter writes the same stored
-     * document, so two domains persisting at once each serialise the other's
-     * unpublished value and whichever native write lands last silently reverts
-     * the other. Separate lanes cannot order writes that share a document.
+     * I-08: ONE queue for the whole document, never one per domain, and every write rereads the disk: the app and the bar each
+     * have a store like this one. Every `build` below reads `s`, the state just read, never `state`.
      */
-    let settingsMutationTail: Promise<void> = Promise.resolve()
-    /** B3: fuori da `state` perché non è una preferenza; viaggia nello stesso documento, così la scrittura resta una. */
-    let ripulituraInclusioni: { tolti: number; at: string } | null = null
-    let ripulituraV2: { riesclusi: number; at: string } | null = null
-    let lette = false
-
-    async function persist(
-        overrides: Partial<TalosMobileSettingsState> = {},
-    ): Promise<void> {
-        const next = { ...state, ...overrides } as TalosMobileSettingsState
-        // R1-6: fenced — a hung Preferences bridge must reject, not freeze.
-        await talosBridgeCall('TALOS_SETTINGS_PERSIST', () => Preferences.set({
-            key: TALOS_MOBILE_SETTINGS_KEY,
-            value: JSON.stringify({
-                presentation_v2: true,
-                defaults_v3: true,
-                library_defaults_v1: true,
-                // ⛔ La bandiera del giro che RIMETTE il salvataggio automatico
-                // al suo default: senza, girerebbe a ogni avvio e una scelta
-                // deliberata di spegnerlo non reggerebbe mai.
-                library_autosave_defaults_v2: true,
-                type_defaults_v1: true,
-                font_v2: true,
-                composer_split_v1: true,
-                shell: next.shell,
-                onboarding: next.onboarding,
-                security: next.security,
-                local_engine_probe: next.local_engine_probe,
-                tools: next.tools,
-                tools_chosen: next.tools_chosen,
-                agent_tools: next.agent_tools,
-                tool_authorizations: next.tool_authorizations,
-                search: next.search,
-                research_models: next.research_models,
-                tone: next.tone,
-                chat_layout: next.chat_layout,
-                ai_defaults: next.ai_defaults,
-                composer_defaults: next.composer_defaults,
-                motion_v6: next.motion_v6,
-                model_lab: next.model_lab,
-                browser: next.browser,
-                voice: next.voice,
-                ...(ripulituraInclusioni ? { [TALOS_RIPULITURA_INCLUSIONI_KEY]: ripulituraInclusioni } : {}),
-                ...(ripulituraV2 ? { [TALOS_RIPULITURA_POLICY_V2_KEY]: ripulituraV2 } : {}),
-            }),
-        }))
-    }
-
-    /**
-     * I-08. The shape `setAgentToolEnabled` already had, made the only way to
-     * change a setting.
-     *
-     * `build` runs INSIDE the queue, so it always reads the latest committed
-     * state rather than whatever was on screen when the user tapped. The write
-     * happens first and the live state is published only once it has landed:
-     * a capability that is live but not durable authorises the action now and
-     * denies ever having done so after a restart, which is the worst of both.
-     *
-     * A rejected write must not poison the lane — the next setting still saves.
-     */
-    function commit<T = void>(
-        build: () => { overrides: Partial<TalosMobileSettingsState>; result?: T } | null,
-        { optimistic = false } = {},
-    ): Promise<T> {
-        if (optimistic) {
-            // Presentation answers the tap on the SAME tick, exactly as it did
-            // before any of this existed. Deferring it even by a microtask is
-            // visible: the surface redraws after the gesture instead of with
-            // it, and tears down whatever that redraw races.
-            const plan = build()
-            if (!plan) return Promise.resolve(undefined as T)
-            const previous = Object.fromEntries(
-                Object.keys(plan.overrides).map((key) => [key, state[key as keyof TalosMobileSettingsState]]),
-            )
-            Object.assign(state, plan.overrides)
-            const snapshot = { ...plan.overrides }
-            // The WRITE still goes through the shared queue — that is what
-            // stops two domains clobbering one another inside the stored
-            // document. Only the publish is early.
-            const write = settingsMutationTail.then(async () => {
-                try {
-                    await persist(snapshot)
-                } catch (error) {
-                    Object.assign(state, previous)
-                    throw error
-                }
-            })
-            settingsMutationTail = write.then(() => undefined, () => undefined)
-            return write.then(() => plan.result as T)
-        }
-        const operation = settingsMutationTail.then(async () => {
-            const plan = build()
-            // `null` means the candidate matched what is already committed.
-            if (!plan) return undefined as T
-            await persist(plan.overrides)
-            Object.assign(state, plan.overrides)
-            return plan.result as T
-        })
-        settingsMutationTail = operation.then(() => undefined, () => undefined)
-        return operation
-    }
+    const documento = creaDocumentoCondiviso<TalosMobileSettingsState>({
+        chiave: TALOS_MOBILE_SETTINGS_KEY, stato: state, leggi: parseTalosMobileSettings, componi: componiDocumento,
+        prudente: daRifarePrudente,
+    })
+    const { commit } = documento
+    documentoAperto = documento
+    const ripulituraFatta = () => segnoFatto(documento.grezzo(), TALOS_RIPULITURA_INCLUSIONI_KEY, 'tolti')
+    const ripulituraV2Fatta = () => segnoFatto(documento.grezzo(), TALOS_RIPULITURA_POLICY_V2_KEY, 'riesclusi')
 
     /**
      * `shell` mixes a capability with presentation: `library_context_enabled`
@@ -1342,58 +1316,28 @@ export function useSettingsStore(): SettingsStore {
                 chosen: state.tools_chosen,
             })
         },
-        async hydrate() {
-            lette = false
-            const { value } = await talosBridgeCall('TALOS_SETTINGS_HYDRATE',
-                () => Preferences.get({ key: TALOS_MOBILE_SETTINGS_KEY }))
-            const parsed = parseTalosMobileSettings(value ?? null)
-            ripulituraInclusioni = leggiRipulituraInclusioni(value ?? null)
-            ripulituraV2 = leggiSegno(value ?? null, TALOS_RIPULITURA_POLICY_V2_KEY, 'riesclusi') as typeof ripulituraV2
-            state.chat_layout = parsed.chat_layout
-            state.ai_defaults = parsed.ai_defaults
-            state.composer_defaults = parsed.composer_defaults
-            state.motion_v6 = parsed.motion_v6
-            state.model_lab = parsed.model_lab
-            state.browser = parsed.browser
-            state.voice = parsed.voice
-            state.shell = parsed.shell
-            state.onboarding = parsed.onboarding
-            state.security = parsed.security
-            state.local_engine_probe = parsed.local_engine_probe
-            // SF-MAJOR: this line was missing, so every tool-permission choice
-            // was discarded on the next launch and the gate silently reverted
-            // to its defaults. A user who set "never read my things" got
-            // "always allow" back after one restart — a silent escalation.
-            state.tools = parsed.tools
-            // Same reason, and the consequence is worse here: forget this line
-            // and every restart erases the fact that the user CHOSE their
-            // refusal, so the app would start promoting it to a question again
-            // — the exact escalation the comment above was written about.
-            state.tools_chosen = parsed.tools_chosen
-            state.agent_tools = parsed.agent_tools
-            state.tool_authorizations = parsed.tool_authorizations
-            // Rehydrated for the same reason `tools` is: a choice that vanishes
-            // on restart is a setting that lies, and that defect already shipped
-            // once on the tool permissions.
-            state.search = parsed.search
-            state.research_models = parsed.research_models
-            state.tone = parsed.tone
-            lette = true
+        // Every section comes back from disk, by construction: a tool-permission choice discarded at launch once shipped (SF-MAJOR).
+        hydrate: documento.idrata,
+        rileggi: documento.rileggi,
+        async avvisaScelteDaRifare(dici) {
+            // Nel lucchetto: fra app e barra lo dice una sola. Prima si dice, poi si toglie il segno: chiusa in mezzo, l'app lo ridice.
+            await commit((s) => (s.scelte_da_rifare ? { overrides: { scelte_da_rifare: false }, prima: dici } : null))
         },
         setShell(patch) {
             // A patch that can widen what leaves the device is never optimistic.
             const touchesCapability = SHELL_CAPABILITY_KEYS.some((key) => key in patch)
+            const visto = documento.visto()?.shell
             return commit(
-                () => ({ overrides: { shell: parseShellPreferences({ ...state.shell, ...patch }) } }),
+                (s) => ({ overrides: { shell: parseShellPreferences(fondiScelte(visto, patch, s.shell, { prudenza: PRUDENZA_SHELL })) } }),
                 { optimistic: !touchesCapability },
             )
         },
         setLibraryContextPolicy(patch, expectedRevision) {
-            return commit(() => {
-                const current = state.shell.library_context_policy ?? {
+            return commit((s) => {
+                const current = s.shell.library_context_policy ?? {
                     schema_version: 1 as const,
                     revision: 0,
-                    enabled: state.shell.library_context_enabled,
+                    enabled: s.shell.library_context_enabled,
                     mode: 'broad_compat_v1' as const,
                     included_file_ids: [],
                     excluded_file_ids: [],
@@ -1408,7 +1352,7 @@ export function useSettingsStore(): SettingsStore {
                 return {
                     overrides: {
                         shell: parseShellPreferences({
-                            ...state.shell,
+                            ...s.shell,
                             library_context_enabled: candidate.enabled,
                             library_context_policy: candidate,
                         }),
@@ -1417,16 +1361,12 @@ export function useSettingsStore(): SettingsStore {
                 }
             })
         },
-        inclusioniGlobaliDelModelloTolte() {
-            return ripulituraInclusioni !== null
-        },
-        impostazioniLette() {
-            return lette
-        },
-        togliInclusioniGlobaliDelModelloUnaVolta(daTogliere) {
-            const operation = settingsMutationTail.then(async () => {
-                if (ripulituraInclusioni !== null) return null
-                const current = state.shell.library_context_policy
+        inclusioniGlobaliDelModelloTolte: ripulituraFatta,
+        impostazioniLette: documento.lette,
+        async togliInclusioniGlobaliDelModelloUnaVolta(daTogliere) {
+            return await commit<{ tolti: number; revisione: number }>((s) => {
+                if (ripulituraFatta()) return null
+                const current = s.shell.library_context_policy
                 const via = new Set(current ? daTogliere(current.included_file_ids) : [])
                 const restano = current ? current.included_file_ids.filter((id) => !via.has(id)) : []
                 const tolti = current ? current.included_file_ids.length - restano.length : 0
@@ -1435,29 +1375,20 @@ export function useSettingsStore(): SettingsStore {
                     ? applyTalosLibraryContextPolicyPatch(current, { included_file_ids: restano }, current.revision, at)
                     : null
                 const overrides: Partial<TalosMobileSettingsState> = candidate
-                    ? { shell: parseShellPreferences({ ...state.shell, library_context_enabled: candidate.enabled, library_context_policy: candidate }) }
+                    ? { shell: parseShellPreferences({ ...s.shell, library_context_enabled: candidate.enabled, library_context_policy: candidate }) }
                     : {}
-                const prima = ripulituraInclusioni
-                ripulituraInclusioni = { tolti, at }
-                try {
-                    await persist(overrides)
-                } catch (error) {
-                    ripulituraInclusioni = prima
-                    throw error
+                return {
+                    overrides,
+                    segni: { [TALOS_RIPULITURA_INCLUSIONI_KEY]: { tolti, at } },
+                    result: { tolti, revisione: candidate?.revision ?? current?.revision ?? 0 },
                 }
-                Object.assign(state, overrides)
-                return { tolti, revisione: candidate?.revision ?? current?.revision ?? 0 }
-            })
-            settingsMutationTail = operation.then(() => undefined, () => undefined)
-            return operation
+            }) ?? null
         },
-        ripulituraPolicyV2Fatta() {
-            return ripulituraV2 !== null
-        },
-        alzaRevisioneERiescludiUnaVolta(daRiescludere) {
-            const operation = settingsMutationTail.then(async () => {
-                if (ripulituraV2 !== null) return null
-                const current = state.shell.library_context_policy
+        ripulituraPolicyV2Fatta: ripulituraV2Fatta,
+        async alzaRevisioneERiescludiUnaVolta(daRiescludere) {
+            return await commit<{ riesclusi: number; revisione: number }>((s) => {
+                if (ripulituraV2Fatta()) return null
+                const current = s.shell.library_context_policy
                 const presenti = new Set([...(current?.included_file_ids ?? []), ...(current?.excluded_file_ids ?? [])])
                 const tornano = current ? [...new Set(daRiescludere)].filter((id) => !presenti.has(id)) : []
                 const at = new Date().toISOString()
@@ -1466,37 +1397,30 @@ export function useSettingsStore(): SettingsStore {
                         { excluded_file_ids: [...current.excluded_file_ids, ...tornano] }, current.revision, at)
                     : null
                 const overrides: Partial<TalosMobileSettingsState> = candidate
-                    ? { shell: parseShellPreferences({ ...state.shell, library_context_enabled: candidate.enabled, library_context_policy: candidate }) }
+                    ? { shell: parseShellPreferences({ ...s.shell, library_context_enabled: candidate.enabled, library_context_policy: candidate }) }
                     : {}
-                const prima = ripulituraV2
-                ripulituraV2 = { riesclusi: tornano.length, at }
-                try {
-                    await persist(overrides)
-                } catch (error) {
-                    ripulituraV2 = prima
-                    throw error
+                return {
+                    overrides,
+                    segni: { [TALOS_RIPULITURA_POLICY_V2_KEY]: { riesclusi: tornano.length, at } },
+                    result: { riesclusi: tornano.length, revisione: candidate?.revision ?? 0 },
                 }
-                Object.assign(state, overrides)
-                return { riesclusi: tornano.length, revisione: candidate?.revision ?? 0 }
-            })
-            settingsMutationTail = operation.then(() => undefined, () => undefined)
-            return operation
+            }) ?? null
         },
         setOnboarding(patch) {
-            return commit(() => ({
-                overrides: { onboarding: parseOnboarding({ ...state.onboarding, ...patch }) },
+            return commit((s) => ({
+                overrides: { onboarding: parseOnboarding({ ...s.onboarding, ...patch }) },
             }))
         },
         setSecurity(patch) {
-            return commit(() => ({
-                overrides: { security: parseSecurityPreferences({ ...state.security, ...patch }) },
+            return commit((s) => ({
+                overrides: { security: parseSecurityPreferences({ ...s.security, ...patch }) },
             }))
         },
         setLocalEngineProbeConsent(patch) {
-            return commit(() => ({
+            return commit((s) => ({
                 overrides: {
                     local_engine_probe: parseTalosLocalEngineProbePreferences({
-                        ...state.local_engine_probe,
+                        ...s.local_engine_probe,
                         ...patch,
                     }),
                 },
@@ -1530,37 +1454,29 @@ export function useSettingsStore(): SettingsStore {
              * niente. I VALORI intanto si salvano tutti: `execute` resta `ask`
              * nei dati, e' solo la SCELTA che non si inventa.
              */
-            const chosen = [...state.tools_chosen]
-            for (const action of TALOS_TOOL_ACTIONS) {
-                const value = patch?.[action]
-                if (
-                    (value === 'allow' || value === 'ask' || value === 'deny')
-                    && !chosen.includes(action)
-                ) {
-                    chosen.push(action)
-                }
-            }
-            return commit(() => ({
+            const toccate = TALOS_TOOL_ACTIONS.filter((action) => PRUDENZA_PERMESSI.some((valore) => valore === patch?.[action]))
+            const visto = documento.visto()?.tools
+            return commit((s) => ({
                 overrides: {
-                    tools: parseToolPermissions({ ...state.tools, ...patch }),
-                    tools_chosen: chosen,
+                    tools: parseToolPermissions(fondiScelte(visto, patch, s.tools, { prudenza: PRUDENZA_STRUMENTI })),
+                    tools_chosen: [...s.tools_chosen, ...toccate.filter((action) => !s.tools_chosen.includes(action))],
                 },
             }))
         },
         async setAgentToolEnabled(tool, enabled) {
             if (!isTalosAgentToolId(tool) || typeof enabled !== 'boolean') return
-            await commit(() => {
+            await commit((s) => {
                 const candidate = parseTalosAgentToolEnabled({
-                    ...state.agent_tools,
+                    ...s.agent_tools,
                     [tool]: enabled,
                 })
-                if (candidate[tool] === state.agent_tools[tool]) return null
+                if (candidate[tool] === s.agent_tools[tool]) return null
                 return { overrides: { agent_tools: candidate } }
             })
         },
         async grantToolAuthorization(tool, actions) {
-            await commit(() => {
-                const current = state.tool_authorizations
+            await commit((s) => {
+                const current = s.tool_authorizations
                 return {
                     overrides: {
                         tool_authorizations: applyTalosToolAuthorizationGrant(
@@ -1575,27 +1491,27 @@ export function useSettingsStore(): SettingsStore {
             })
         },
         async revokeToolAuthorization(tool) {
-            await commit(() => {
-                const current = state.tool_authorizations
+            await commit((s) => {
+                const current = s.tool_authorizations
                 const candidate = revokeTalosToolAuthorizationGrant(current, tool, current.revision)
                 if (candidate === current) return null
                 return { overrides: { tool_authorizations: candidate } }
             })
         },
         setSearchPreferences(patch) {
-            return commit(() => ({
+            return commit((s) => ({
                 // R-03: `touched: true` wins regardless of `patch` (it is
                 // excluded from the patch type above, but this is the line
                 // that actually matters) — every call here, including one
                 // that deliberately writes `source: null`, is the seam that
                 // stops `parseSearchPreferences` from re-defaulting an
                 // explicit "off" back to DuckDuckGo on its own round trip.
-                overrides: { search: parseSearchPreferences({ ...state.search, ...patch, touched: true }) },
+                overrides: { search: parseSearchPreferences({ ...s.search, ...patch, touched: true }) },
             }))
         },
         setResearchModels(patch) {
-            return commit(() => ({
-                overrides: { research_models: parseResearchModels({ ...state.research_models, ...patch }) },
+            return commit((s) => ({
+                overrides: { research_models: parseResearchModels({ ...s.research_models, ...patch }) },
             }))
         },
         setTone(preset) {
@@ -1606,59 +1522,63 @@ export function useSettingsStore(): SettingsStore {
         },
         setChatLayout(patch) {
             return commit(
-                () => ({
-                    overrides: { chat_layout: sanitizeTalosChatLayout({ ...state.chat_layout, ...patch }) },
+                (s) => ({
+                    overrides: { chat_layout: sanitizeTalosChatLayout({ ...s.chat_layout, ...patch }) },
                 }),
                 { optimistic: true },
             )
         },
         setAiDefaults(patch) {
-            return commit(() => ({
-                overrides: { ai_defaults: parseAiDefaults({ ...state.ai_defaults, ...patch }) },
+            return commit((s) => ({
+                overrides: { ai_defaults: parseAiDefaults({ ...s.ai_defaults, ...patch }) },
             }))
         },
         setComposerDefaults(patch) {
+            // The composer always hands over all three: only the ones that moved are a choice.
+            const visto = documento.visto()?.composer_defaults
             return commit(
-                () => ({
+                (s) => ({
                     overrides: {
-                        composer_defaults: parseComposerDefaults({ ...state.composer_defaults, ...patch }),
+                        composer_defaults: parseComposerDefaults(fondiScelte(visto, patch, s.composer_defaults)),
                     },
                 }),
                 { optimistic: true },
             )
         },
         setModelLabPreferences(value) {
+            const visto = documento.visto()?.model_lab
+            const mio = parseTalosMobileModelLabPreferences(value)
             return commit(
-                () => ({ overrides: { model_lab: parseTalosMobileModelLabPreferences(value) } }),
+                (s) => ({ overrides: { model_lab: parseTalosMobileModelLabPreferences(fondiModelLab(visto, mio, s.model_lab)) } }),
                 { optimistic: true },
             )
         },
         setBrowserPreferences(value) {
-            return commit(() => ({
+            const visto = documento.visto()?.browser
+            return commit((s) => ({
                 overrides: {
                     browser: parseTalosMobileBrowserPreferences({
-                        ...state.browser,
-                        ...value,
+                        ...fondiScelte(visto, value, s.browser, { prudenza: PRUDENZA_BROWSER }),
                         schema_version: 1,
                     }),
                 },
             }))
         },
         setVoicePreferences(patch) {
-            return commit(() => ({
-                overrides: { voice: parseVoicePreferences({ ...state.voice, ...patch }) },
+            return commit((s) => ({
+                overrides: { voice: parseVoicePreferences({ ...s.voice, ...patch }) },
             }))
         },
         async setMotionPreferences(patch) {
-            await commit(() => {
+            await commit((s) => {
                 const candidate: TalosMotionV6Preferences = {
-                    ...state.motion_v6,
+                    ...s.motion_v6,
                     ...patch,
                     interface: {
-                        ...state.motion_v6.interface,
+                        ...s.motion_v6.interface,
                         ...patch.interface,
                         categories: {
-                            ...state.motion_v6.interface.categories,
+                            ...s.motion_v6.interface.categories,
                             ...patch.interface?.categories,
                         },
                     },
@@ -1679,5 +1599,6 @@ export function useSettingsStore(): SettingsStore {
 }
 
 export function __resetSettingsStoreForTests(): void {
+    documentoAperto?.chiudi()
     singleton = null
 }

@@ -46,6 +46,7 @@ afterEach(() => { vi.unstubAllGlobals() })
 
 async function scena(opzioni: {
     accesso?: 'allow' | 'ask' | 'deny', voci?: ReturnType<typeof libreria>, ambito?: () => { sessionId: string, includedFileIds: string[] }
+    ferme?: TalosToolsetDeps['immaginiFerme']
 } = {}) {
     const righe = opzioni.voci ?? libreria()
     let accesso = opzioni.accesso ?? 'allow'
@@ -89,6 +90,7 @@ async function scena(opzioni: {
         privileged: () => null,
         notifications: () => null,
     }
+    if (opzioni.ferme) deps.immaginiFerme = opzioni.ferme
     const toolset = await createTalosToolset(deps)
     const tutti = Object.fromEntries(TALOS_AGENT_TOOL_IDS.map((id) => [id, true])) as never
     const attrezzi = () => toolset.offer({ read: 'allow', write: 'allow', outbound: 'allow' } as never, tutti)
@@ -106,6 +108,55 @@ async function scena(opzioni: {
             attrezzo(nome).altraChat!(input as never, { sessionId: 'chat-oggi' }),
     }
 }
+
+describe('«mai» sulle immagini vale anche per gli strumenti', () => {
+    const FERMA = '[Image not sent: the user does not allow images to leave this device.]'
+
+    it('library_read non legge i byte della foto e lo dice; un documento si legge come prima', async () => {
+        const ferme = vi.fn(async (_chi: 'modello' | 'disegno') => true)
+        const s = await scena({ ferme })
+        expect(await s.corri('library_read', { id: 'qui-img' })).toEqual({ ok: false, code: 'TALOS_IMAGE_EXIT_DENIED', content: FERMA })
+        expect(s.readVaultFileBytes).not.toHaveBeenCalled()
+        expect(ferme).toHaveBeenCalledWith('modello', ['qui-img'])
+        expect(await s.corri('library_read', { id: 'qui-doc' })).toMatchObject({ ok: true })
+    })
+
+    it('generate_image non manda la foto né la maschera al suo fornitore; dal solo testo disegna', async () => {
+        const ferme = vi.fn(async (_chi: 'modello' | 'disegno') => true)
+        const s = await scena({ ferme })
+        for (const input of [{ prompt: 'uguale', from_image: 'gatto.png' }, { prompt: 'uguale', from_image: 'gatto.png', mask: 'gatto.png' }]) {
+            expect(await s.corri('generate_image', input)).toEqual({ ok: false, code: 'TALOS_IMAGE_EXIT_DENIED', content: FERMA })
+        }
+        expect(s.generate).not.toHaveBeenCalled()
+        expect(s.readVaultFileBytes).not.toHaveBeenCalled()
+        expect(ferme.mock.calls.every(([chi]) => chi === 'disegno')).toBe(true)
+        expect(await s.corri('generate_image', { prompt: 'un gatto' })).toMatchObject({ ok: true })
+        expect(s.generate).toHaveBeenCalledTimes(1)
+    })
+
+    it('al contrario: con «sempre» la foto si legge e si disegna come prima', async () => {
+        const s = await scena({ ferme: async () => false })
+        expect(await s.corri('library_read', { id: 'qui-img' })).toMatchObject({ ok: true })
+        expect(await s.corri('generate_image', { prompt: 'uguale', from_image: 'gatto.png' })).toMatchObject({ ok: true })
+        expect(s.generate).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([['un sì', false], ['un no', true]] as const)('con «chiedi» e %s: si chiede per quella foto, e chi disegna lo si chiede una volta con immagine e maschera', async (_nome, no) => {
+        // «Mai» non è: senza una foto da mandare non c'è niente da fermare.
+        const ferme = vi.fn(async (_chi: 'modello' | 'disegno', file: readonly string[] = []) => file.length > 0 && no)
+        const s = await scena({ ferme })
+        const letta = await s.corri('library_read', { id: 'qui-img' })
+        expect(ferme.mock.calls).toEqual([['modello', ['qui-img']]])
+        expect(letta.ok).toBe(!no)
+        expect(s.readVaultFileBytes).toHaveBeenCalledTimes(no ? 0 : 1)
+        ferme.mockClear()
+        const disegno = await s.corri('generate_image', { prompt: 'uguale', from_image: 'gatto.png', mask: 'gatto.png' })
+        expect(ferme.mock.calls.filter(([, file]) => file?.length)).toEqual([['disegno', ['qui-img', 'qui-img']]])
+        expect(disegno.ok).toBe(!no)
+        if (no) expect([letta.content, disegno.content]).toEqual([FERMA, FERMA])
+        expect(s.generate).toHaveBeenCalledTimes(no ? 0 : 1)
+    })
+})
 
 describe('A1: un immagine di un altra chat non parte mai verso il fornitore senza il sì', () => {
     it('CANC-A1-01 per nome e per id: la scheda si alza col file vero; senza sì niente byte, niente disegno, niente rete', async () => {
@@ -487,5 +538,47 @@ describe('Sesta revisione: policy, sì legato al file, schede, finestre di tempo
         const disegno = await preflightTalosToolExecution(s.attrezzo('generate_image') as never, { prompt: 'uguale', from_image: 'foto-Rossi.png' }, esecutore())
         if (disegno.status !== 'authorization_required') throw new Error('serve la scheda')
         expect(disegno.request.cardDetail).toEqual({ provider: 'openai' })
+    })
+
+    const chiede: Partial<TalosToolExecutionDeps> = { permissions: { read: 'allow', write: 'ask', outbound: 'ask' } }
+
+    it('CANC-B4-02 la scheda di una eliminazione nomina il file; se il nome non si legge non si chiede alla cieca', async () => {
+        const s = await scena()
+        const cancella = s.attrezzo('library_delete')
+        const qui = await preflightTalosToolExecution(cancella as never, { id: 'qui-doc' }, esecutore(chiede))
+        if (qui.status !== 'authorization_required') throw new Error('serve la scheda')
+        expect(qui.request.cardDetail).toEqual({ file_names: ['appunti.md'] })
+        // il file di un altra chat lo nomina già la scheda dell altra chat
+        const altra = await preflightTalosToolExecution(cancella as never, { id: 'altra-doc' }, esecutore(chiede))
+        if (altra.status !== 'authorization_required') throw new Error('serve la scheda')
+        expect(altra.request.altraChat).toEqual({ fileId: 'altra-doc', fileName: 'referto-Rossi.md' })
+        const muto = { ...cancella, perLaScheda: async () => { throw new Error('deposito chiuso') } }
+        const cieca = await preflightTalosToolExecution(muto as never, { id: 'qui-doc' }, esecutore(chiede))
+        expect(cieca).toMatchObject({ status: 'terminal', result: { ok: false, code: 'TALOS_TOOL_CARD_UNAVAILABLE' } })
+        expect(s.remove).not.toHaveBeenCalled()
+    })
+
+    it('CANC-B4-03 un controllo che non risponde non tiene appesa la chiamata: la premessa resta ignota, l altra chat chiude', async ({ signal }) => {
+        const s = await scena()
+        const maiPiu = () => new Promise<never>(() => {})
+        const cancella = { ...s.attrezzo('library_delete'), altraChat: undefined, premesse: undefined }
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        const entro = async (tool: object) => {
+            let esito: unknown = 'appesa'
+            void preflightTalosToolExecution(tool as never, { id: 'qui-doc' }, esecutore(chiede)).then((valore) => { esito = valore })
+            // Il digest dell'input gira fuori dal filo di JavaScript: finché nessun tempo è armato si aspetta lui, e quell'attesa
+            // non conta fra i 30 secondi finti. Se nessuno arma niente, ferma tutto il limite della prova.
+            for (let giro = 0; giro < 60 && esito === 'appesa' && !signal.aborted;) {
+                if (vi.getTimerCount() === 0) { await new Promise<void>((avanti) => { setImmediate(avanti) }); continue }
+                await vi.advanceTimersByTimeAsync(500)
+                giro++
+            }
+            return esito
+        }
+        try {
+            expect(await entro({ ...cancella, premesse: maiPiu, premiseUnknownPolicy: 'reject' })).toMatchObject({ status: 'terminal' })
+            expect(await entro({ ...cancella, premesse: maiPiu })).toMatchObject({ status: 'authorization_required' })
+            expect(await entro({ ...cancella, altraChat: maiPiu })).toMatchObject({ status: 'terminal', result: { code: 'TALOS_TOOL_LIBRARY_SCOPE_UNAVAILABLE' } })
+        } finally { vi.useRealTimers() }
     })
 })

@@ -212,4 +212,7 @@ if (typeof document !== 'undefined') {
     afterEach(async () => {
         await vi.dynamicImportSettled()
     })
+    // Dal 30/12/2026 (riga 319) il Codice legge la sua bozza dal disco. Nel browser il disco è `jeep-sqlite`, un componente che in jsdom
+    // muore fuori da ogni `catch` (niente `adoptedStyleSheets`, niente wasm): prove verdi e uscita 1. Qui il disco web non c'è e lo dice.
+    vi.doMock('jeep-sqlite/loader', () => ({ defineCustomElements: () => Promise.reject(new Error('no web store in jsdom')) }))
 }

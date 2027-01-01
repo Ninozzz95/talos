@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -65,6 +65,7 @@ function createFixture(options: FixtureOptions = {}): string {
      */
     const localMetricsRowKey = 'src/components/chat/TalosMobileLocalMetricsRow.vue'
     const documentGeneratorKey = 'src/lib/documents/documentGenerator.ts'
+    const researchReportKey = 'src/stores/ricercaRapporto.ts'
     const launcherIconDialogKey = 'src/components/talos/settings/TalosLauncherIconDialog.vue'
     const chatScreenKey = 'src/screens/ChatScreen.vue'
     const welcomeEnglishKey = 'src/lib/welcome/catalogs/en.json'
@@ -155,6 +156,7 @@ function createFixture(options: FixtureOptions = {}): string {
                 chatMediaKey,
                 speechKey,
                 localMetricsRowKey,
+                researchReportKey,
                 ...(documentsAreDynamic ? [documentGeneratorKey] : []),
                 ...(launcherIconDialogIsDynamic ? [launcherIconDialogKey] : []),
                 chatScreenKey,
@@ -231,6 +233,10 @@ function createFixture(options: FixtureOptions = {}): string {
         },
         [localMetricsRowKey]: {
             file: 'assets/local-metrics-row.js',
+            isDynamicEntry: true,
+        },
+        [researchReportKey]: {
+            file: 'assets/research-report.js',
             isDynamicEntry: true,
         },
         [documentGeneratorKey]: {
@@ -413,6 +419,22 @@ describe('initial JavaScript chunk contract', () => {
             .toBeDefined()
         expect(report.dynamic_entries['src/components/shell/TalosMobileChatOptionsMenu.vue'])
             .toBeDefined()
+    })
+
+    it('accepts the intro as a second tiny entry and rejects it when it pulls the app in', () => {
+        const root = createFixture()
+        const file = join(root, '.vite', 'manifest.json')
+        const manifest = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
+        writeFileSync(join(root, 'assets', 'intro.js'), 'i'.repeat(900))
+        writeFileSync(join(root, 'assets', 'start.js'), 's'.repeat(900))
+        manifest['_start.js'] = { file: 'assets/start.js' }
+        manifest['src/avvio/intro.ts'] = { file: 'assets/intro.js', isEntry: true, imports: ['_start.js'] }
+        writeFileSync(file, JSON.stringify(manifest))
+        expect(verify(root).status).toBe(0)
+        writeFileSync(join(root, 'assets', 'start.js'), 's'.repeat(9_000))
+        const pesante = verify(root)
+        expect(pesante.status).not.toBe(0)
+        expect(pesante.stderr).toContain('TALOS_INTRO_NOT_ALONE')
     })
 
     it('rejects SQLite when it enters the static initial graph', () => {

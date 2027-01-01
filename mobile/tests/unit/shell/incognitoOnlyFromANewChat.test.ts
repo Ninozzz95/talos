@@ -55,18 +55,34 @@ async function openItems(props: { incognito: boolean; canGoIncognito: boolean })
     return wrapper.findAll('[role="menuitem"]').map((item) => item.text().toLowerCase())
 }
 
+it('Up goes to the last entry when no entry has the focus yet', async () => {
+    const wrapper = mount(TalosMobileChatOptionsMenu, {
+        attachTo: document.body,
+        props: { activeTitle: 'Chat', busy: false, incognito: false, canGoIncognito: true },
+        global: { plugins: [await createTalosI18n()] },
+    })
+    mounted.push(wrapper)
+    await wrapper.get('[aria-haspopup="menu"]').trigger('click')
+    await nextTick()
+    const items = wrapper.findAll('[role="menuitem"]:not(:disabled)')
+    expect(items.length).toBeGreaterThan(1)
+    ;(document.activeElement as HTMLElement).blur()
+    await wrapper.get('[role="menu"]').trigger('keydown', { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(items.at(-1)!.element)
+})
+
 describe('the incognito entry in the chat menu', () => {
     it('is offered on a chat that has nothing in it yet', async () => {
         const items = await openItems({ incognito: false, canGoIncognito: true })
 
-        expect(items.some((item) => item.includes('incognito'))).toBe(true)
+        expect(items.some((item) => item === 'chat temporanea' || item === 'temporary chat')).toBe(true)
     })
 
     /** The report: he was chatting normally and it was still there. */
     it('is gone once the conversation has started', async () => {
         const items = await openItems({ incognito: false, canGoIncognito: false })
 
-        expect(items.some((item) => item.includes('incognito'))).toBe(false)
+        expect(items.some((item) => item === 'chat temporanea' || item === 'temporary chat')).toBe(false)
         // and the menu still does everything else it did
         expect(items.length).toBeGreaterThan(3)
     })

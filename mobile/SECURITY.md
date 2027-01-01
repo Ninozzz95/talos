@@ -40,14 +40,15 @@ a reason that is written next to the code that uses it.
 | Accessibility service | read the whole screen, press buttons in other apps | `TalosOcchio.kt` |
 | ADB bridge | run shell commands with `adb` privileges | `TalosPonteAdb.kt` |
 | Assistant role | be summoned from anywhere, receive the screen context | `TalosAssistente.kt` |
-| Microphone | always-on wake word, and dictation | `TalosParola.kt` |
+| Microphone | optional wake word (off by default), and dictation | `TalosParola.kt` |
 | Location | answer questions about places near you | `posizione.ts` |
 
 Three rules the codebase holds itself to, and a report that shows one of them
 broken is a security issue even without an exploit:
 
-1. **Nothing acts without a gate.** Every tool call passes the consent sheet or
-   a saved grant the person made.
+1. **Nothing acts without a gate.** Every tool call passes the permission
+   level you chose: a consent card, a saved grant, or an access level that
+   allows it.
 2. **Nothing claims what it did not verify.** «Sent» is said only when
    independent checks on the screen agree — see `TalosObiettivoFinito.kt`.
 3. **Nothing is enabled on the person's behalf.** Where TALOS repairs a broken

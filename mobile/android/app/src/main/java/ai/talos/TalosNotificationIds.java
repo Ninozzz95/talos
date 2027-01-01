@@ -29,7 +29,7 @@ public final class TalosNotificationIds {
     /** L'aggiornamento dell'app: «pronta» e poi «aggiornata», la stessa notifica che cambia. */
     public static final int AGGIORNAMENTO = 4803;
 
-    /** Le attività pianificate: 4900 + |hash % 1000|. */
+    /** Le attività pianificate: il numero salvato con ognuna (`TalosTaskRules.number`). */
     public static final int[] TASKS = {4900, 5899};
     /** La barra di un download: il suo jobId (`TalosTransferJournal`, 100000 + 800000). */
     public static final int[] TRANSFER_BARS = {100_000, 899_999};
@@ -60,7 +60,8 @@ public final class TalosNotificationIds {
 
     private TalosNotificationIds() {}
 
-    /** La formula di sempre (revisione avversaria 7): cambiarla lascerebbe due notifiche della stessa attività dopo l'aggiornamento. */
+    /** Solo il punto da cui si cerca un numero libero, e il numero delle attività scritte prima che si salvasse: da solo NON è unico.
+     *  La formula di sempre (revisione avversaria 7): cambiarla lascerebbe due notifiche della stessa attività dopo l'aggiornamento. */
     public static int task(String id) {
         return TASKS[0] + Math.abs((id == null ? 0 : id.hashCode()) % (TASKS[1] - TASKS[0] + 1));
     }

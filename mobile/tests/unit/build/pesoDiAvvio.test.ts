@@ -121,4 +121,13 @@ describe('AVVIO — ciò che serve solo dopo non viaggia nel pezzo d’avvio', (
             expect(padre.has(file) ? catena.join(' -> ') : 'fuori dall’avvio').toBe('fuori dall’avvio')
         }
     })
+    it('AVVIO-06 i passi di una ricerca e il suo rapporto non entrano nel pezzo d’avvio', () => {
+        const { radice, padre } = grafoDAvvio()
+        expect(padre.has(join(radice, 'stores', 'chatController.ts'))).toBe(true)
+        for (const nome of ['ricercaRapporto.ts', 'ricercaPassi.ts']) {
+            const file = join(radice, 'stores', nome)
+            expect(existsSync(file), nome).toBe(true)
+            expect(padre.has(file), nome).toBe(false)
+        }
+    })
 })

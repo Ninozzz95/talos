@@ -78,9 +78,9 @@ describe('local-first Settings panels', () => {
         const selects = wrapper.findAllComponents({ name: 'TalosThemedSelect' })
         expect(selects.some((select) => /model mode/i.test(String(select.props('ariaLabel'))))).toBe(false)
         // E al loro posto c'è il rimando a dove la scelta vive davvero.
-        expect(wrapper.text()).toContain('chosen in the composer')
+        expect(wrapper.text()).toContain('Choose a model in chat')
 
-        await tapSwitch(wrapper, 'Vision routing preference')
+        await tapSwitch(wrapper, 'Image analysis')
         expect(settings.setAiDefaults).toHaveBeenCalledWith({ vision_enabled: false })
     })
 

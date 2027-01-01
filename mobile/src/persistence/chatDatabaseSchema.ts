@@ -484,7 +484,7 @@ const VERSION_10_STATEMENTS = [
     `ALTER TABLE talos_tasks ADD COLUMN paused INTEGER NOT NULL DEFAULT 0;`,
 ] as const
 
-export const TALOS_CHAT_DATABASE_UPGRADES: readonly capSQLiteVersionUpgrade[] = Object.freeze([
+const SCALINI: readonly capSQLiteVersionUpgrade[] = [
     Object.freeze({
         toVersion: 1,
         statements: [...VERSION_1_STATEMENTS],
@@ -525,4 +525,21 @@ export const TALOS_CHAT_DATABASE_UPGRADES: readonly capSQLiteVersionUpgrade[] = 
         toVersion: 10,
         statements: [...VERSION_10_STATEMENTS],
     }),
-])
+]
+
+/**
+ * ⛔ Ogni scalino finisce scrivendo il PROPRIO numero, nella sua transazione.
+ *
+ * Il plugin lo scrive solo dopo il commit (`UtilsUpgrade.java:50-53`): un
+ * processo ucciso in mezzo rifaceva al riavvio uno scalino che non si può
+ * rifare, e il database non si apriva più. Con il numero qui dentro o ci sono
+ * tutti e due o nessuno. È la stessa istruzione che esegue il plugin, quindi
+ * la sua scrittura dopo non cambia niente. Chi è già alla versione corrente non
+ * passa di qui.
+ */
+export const TALOS_CHAT_DATABASE_UPGRADES: readonly capSQLiteVersionUpgrade[] = Object.freeze(
+    SCALINI.map(({ toVersion, statements }) => Object.freeze({
+        toVersion,
+        statements: [...statements, `PRAGMA user_version = ${toVersion};`],
+    })),
+)

@@ -2,6 +2,8 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { config, flushPromises, mount } from '@vue/test-utils'
+import TalosMobileToastRegion from '@/components/shell/TalosMobileToastRegion.vue'
+import { __resetToastsForTests, useTalosMobileToasts } from '@/stores/toasts'
 import { Capacitor } from '@capacitor/core'
 import type { TalosLocalChatSession } from '@/repositories/chatRepository'
 import TalosMobileSidebar from '@/components/shell/TalosMobileSidebar.vue'
@@ -191,14 +193,7 @@ describe('TalosMobileSidebar (F1-T3)', () => {
         expect(wrapper.emitted('update:open')).toContainEqual([false])
     })
 
-    /**
-     * U-1 (11/09/2026): la struttura e' quella del mockup «Talos Calm Finale»,
-     * `renderNav` — marchio con «+» e chiudi · cerca · le SEZIONI · «Recenti»
-     * col conteggio · Doctor e Impostazioni fissi · il piede con l'account.
-     * L'ordine chat-first di prima (Recenti sopra le sezioni) era una scelta
-     * nostra; l'owner ha scelto il disegno approvato cosi' com'e'.
-     */
-    it('opens as a native dialog with the mockup section order: sections, then Recents, then the foot', async () => {
+    it('B10 opens a native dialog with Recents before tools, then the account', async () => {
         mountSidebar()
         await flushPromises()
         const sidebar = document.querySelector('[data-testid="talos-mobile-sidebar"]') as HTMLDialogElement
@@ -212,9 +207,160 @@ describe('TalosMobileSidebar (F1-T3)', () => {
         const settings = html.indexOf('data-testid="talos-sidebar-settings"')
         expect(html.indexOf('data-testid="talos-sidebar-new-chat"')).toBe(-1)
         expect(fab).toBeGreaterThanOrEqual(0)
-        expect(tools).toBeGreaterThan(fab)      // il «+» sta nel marchio, in alto
-        expect(recents).toBeGreaterThan(tools)  // le sezioni prima dei Recenti
-        expect(settings).toBeGreaterThan(recents)
+        expect(recents).toBeGreaterThan(fab)
+        expect(tools).toBeGreaterThan(recents)
+        expect(settings).toBeGreaterThan(tools)
+    })
+
+    it.each([false, true])('B10 jumps within one list without changing the route (fixed=%s)', async (fixed) => {
+        const wrapper = mountSidebar({ fixed, sessions: Array.from({ length: 9 }, (_, i) => ({ ...sessions[0], id: String(i) })) })
+        await flushPromises()
+        const root = document.querySelector<HTMLElement>('[data-testid="talos-mobile-sidebar"]')!
+        const list = root.querySelector<HTMLElement>('[data-testid="talos-sidebar-scroll-surface"]')!
+        const tools = list.querySelector<HTMLElement>('[data-testid="talos-sidebar-tools"]')!
+        const recent = root.querySelector<HTMLButtonElement>('[data-testid="talos-sidebar-jump-recent"]')!
+        const jump = root.querySelector<HTMLButtonElement>('[data-testid="talos-sidebar-jump-tools"]')!
+        const all = list.querySelector<HTMLButtonElement>('[data-testid="talos-sidebar-chats-entry"]')!
+        expect(list.querySelectorAll('.recent-row')).toHaveLength(6)
+        expect(all.textContent).toContain('All chats')
+        expect(all.textContent).toContain('9')
+        expect(jump.getAttribute('aria-controls')).toBe(tools.id)
+        expect(recent.getAttribute('aria-pressed')).toBe('true')
+        Object.defineProperties(list, { scrollHeight: { value: 970 }, clientHeight: { value: 500 } })
+        Object.defineProperty(tools, 'offsetTop', { value: 410 })
+        const scroll = vi.spyOn(list, 'scrollTo')
+        jump.click()
+        expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 410 }))
+        list.scrollTop = 410
+        list.dispatchEvent(new Event('scroll'))
+        await flushPromises()
+        expect(jump.getAttribute('aria-pressed')).toBe('true')
+        recent.click()
+        expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({ top: 0 }))
+        list.scrollTop = 0
+        list.dispatchEvent(new Event('scroll'))
+        await flushPromises()
+        expect(recent.getAttribute('aria-pressed')).toBe('true')
+        expect(wrapper.emitted('navigate')).toBeUndefined()
+        expect(wrapper.emitted('select')).toBeUndefined()
+        all.click()
+        expect(wrapper.emitted('navigate')).toEqual([['chats']])
+    })
+
+    it('B10 indicates the chosen section even if both groups fit on the tablet', async () => {
+        mountSidebar({ fixed: true, sessions: [] })
+        await flushPromises()
+        const tools = document.querySelector<HTMLButtonElement>('[data-testid="talos-sidebar-jump-tools"]')!
+        const recent = document.querySelector<HTMLButtonElement>('[data-testid="talos-sidebar-jump-recent"]')!
+        tools.click()
+        await flushPromises()
+        expect(tools.getAttribute('aria-pressed')).toBe('true')
+        recent.click()
+        await flushPromises()
+        expect(recent.getAttribute('aria-pressed')).toBe('true')
+    })
+
+    it('B10 does not add a direct exit from a temporary chat to the empty state', async () => {
+        mountSidebar({ activeSessionId: 'tmp-1', sessions: [] })
+        await flushPromises()
+        expect(document.querySelector('[data-testid="talos-sidebar-empty-new"]')).toBeNull()
+    })
+
+    it('with the chats closed it says so, never «no chats»', async () => {
+        const chat = { state: { sending: false, persistenceError: 'TALOS_CHAT_DB_KEY_MISSING: x' }, activeSession: { value: null } }
+        mountSidebar({ sessions: [], fontiStato: { chat } as never })
+        await flushPromises()
+        const recents = document.querySelector('[data-testid="talos-sidebar-recents"]')!
+        expect(recents.textContent).toContain('Your chats stay closed')
+        expect(recents.textContent).not.toMatch(/TALOS_|No chats/)
+    })
+
+    it('B10 keeps the existing new chat action reachable when history is empty', async () => {
+        const wrapper = mountSidebar({ sessions: [] })
+        await flushPromises()
+        document.querySelector<HTMLButtonElement>('[data-testid="talos-sidebar-empty-new"]')!.click()
+        expect(wrapper.emitted('newChat')).toEqual([[]])
+        await wrapper.setProps({ creatingSession: true })
+        expect(document.querySelector<HTMLButtonElement>('[data-testid="talos-sidebar-empty-new"]')!.disabled).toBe(true)
+    })
+
+    it('B10 releases drawer compositing after vertical scrolling', async () => {
+        mountSidebar()
+        await flushPromises()
+        const surface = document.querySelector<HTMLElement>('[data-testid="talos-sidebar-scroll-surface"]')!
+        const dialog = surface.closest('dialog')!
+        const dispatch = (type: string, clientY: number) => {
+            const event = new Event(type, { bubbles: true })
+            Object.defineProperty(event, 'touches', { value: [{ clientX: 140, clientY }] })
+            surface.dispatchEvent(event)
+        }
+        dispatch('touchstart', 330)
+        dispatch('touchmove', 220)
+        expect(dialog.hasAttribute('data-gesture-active')).toBe(false)
+        expect(dialog.style.transform).toBe('')
+    })
+
+    it('B10 leaves horizontal touches on the creation menu to the menu', async () => {
+        const wrapper = mountSidebar()
+        await flushPromises()
+        document.querySelector<HTMLButtonElement>('[data-testid="talos-speed-dial-trigger"]')!.click()
+        await flushPromises()
+        const menu = document.querySelector<HTMLElement>('[data-testid="talos-speed-dial-menu"]')!
+        for (const [type, x] of [['touchstart', 290], ['touchmove', 50], ['touchend', 50]] as const) {
+            const event = new Event(type, { bubbles: true, cancelable: true })
+            const touches = [{ clientX: x, clientY: 210 }]
+            Object.defineProperties(event, { touches: { value: touches }, changedTouches: { value: touches } })
+            menu.dispatchEvent(event)
+        }
+        await flushPromises()
+        expect(wrapper.emitted('update:open') ?? []).not.toContainEqual([false])
+        expect(menu.closest('dialog')?.style.transform).toBe('')
+    })
+
+    it('B10 offers Undo for the latest archive first inside the drawer without reordering the store', async () => {
+        montate.push(mount(TalosMobileToastRegion, { attachTo: document.body }))
+        mountSidebar()
+        const store = useTalosMobileToasts()
+        const first = vi.fn()
+        const last = vi.fn()
+        try {
+            store.push({ message: 'First', action: { label: 'Undo', run: first } })
+            await flushPromises()
+            store.push({ message: 'Last', action: { label: 'Undo', run: last } })
+            await flushPromises()
+            expect(store.items.value.map(item => item.message)).toEqual(['First', 'Last'])
+            const undo = () => document.querySelector<HTMLButtonElement>('dialog [data-testid="talos-toast-action"]')!.click()
+            undo()
+            expect(last).toHaveBeenCalledTimes(1)
+            expect(first).not.toHaveBeenCalled()
+            await flushPromises()
+            undo()
+            expect(first).toHaveBeenCalledTimes(1)
+        } finally {
+            __resetToastsForTests()
+        }
+    })
+
+    it('B10 keeps a single accessible Undo action in the open native drawer and returns it to body on close', async () => {
+        const region = mount(TalosMobileToastRegion, { attachTo: document.body })
+        montate.push(region)
+        const sidebar = mountSidebar()
+        const undo = vi.fn()
+        try {
+            useTalosMobileToasts().push({ message: 'Archived', action: { label: 'Undo', run: undo } })
+            await flushPromises()
+            const action = () => document.querySelector<HTMLButtonElement>('[data-testid="talos-toast-action"]')!
+            expect(document.querySelectorAll('[data-testid="talos-toast-action"]')).toHaveLength(1)
+            expect(action().closest('dialog[open]')).not.toBeNull()
+            await sidebar.setProps({ open: false })
+            await flushPromises()
+            expect(action().closest('dialog')).toBeNull()
+            expect(undo).not.toHaveBeenCalled()
+            action().click()
+            expect(undo).toHaveBeenCalledTimes(1)
+        } finally {
+            __resetToastsForTests()
+        }
     })
 
     it('lists the sessions in Recents and forwards select', async () => {
@@ -604,12 +750,7 @@ describe('TalosMobileSidebar — lo stato di ogni chat (B3 / F4-B)', () => {
         __talosNovitaPerLeProve(null)
     })
 
-    /**
-     * ⛔ SIDEBAR-NOVITA-02 — MISURATO sul Pad il 12/10/2026 (barra fissa del tablet, 2 chat con risposta nuova): la
-     * pastiglia «nuova risposta» stringeva il titolo fino a «C.». Owner 12/10: curarlo. Nella barra la novità diventa un
-     * PUNTO: si vede il pallino, la parola resta per i lettori di schermo (e per `aria-describedby`).
-     */
-    it('SIDEBAR-NOVITA-02 nella barra la novità è un punto: il titolo non perde spazio, la parola resta a chi non vede', async () => {
+    it('SIDEBAR-NOVITA-02 keeps the visible reply label on its own line below the full title', async () => {
         const { __talosNovitaPerLeProve, talosCaricaNovita } = await import('@/stores/chatNovita')
         __talosNovitaPerLeProve({ leggi: async () => JSON.stringify({ base: '2026-07-01T00:00:00.000Z', viste: {} }), scrivi: async () => undefined })
         await talosCaricaNovita()
@@ -621,8 +762,10 @@ describe('TalosMobileSidebar — lo stato di ogni chat (B3 / F4-B)', () => {
         await flushPromises()
         const riga = document.body.querySelector<HTMLElement>('[data-chat-id="chat-1"]')!
         const novita = riga.querySelector<HTMLElement>('[data-testid="talos-chat-new"]')!
-        expect(novita.dataset.forma).toBe('punto')
-        expect(novita.querySelector('.sr-only')?.textContent?.trim()).toBe('new reply')
+        expect(novita.dataset.forma).toBe('riga')
+        expect(novita.textContent?.trim()).toBe('new reply')
+        expect(novita.closest('.recent-meta')?.previousElementSibling).toBe(riga.querySelector('.recent-title'))
+        expect(riga.querySelector('.recent-title')!.classList.contains('line-clamp-2')).toBe(true)
         expect(riga.querySelector('.recent-row')!.getAttribute('aria-describedby')).toBe(novita.id)
         wrapper.unmount()
         __talosNovitaPerLeProve(null)

@@ -97,7 +97,7 @@ describe('la stazione Attività', () => {
         // fra loro è un dettaglio dell'ordinamento, non la cosa in prova.
         const per = (titolo: string) => righe
             .find((riga) => riga.text().includes(titolo))!
-            .get('[data-testid="talos-task-schedule"]').text()
+            .find('[data-testid="talos-task-schedule"]')
         /*
          * Si controlla l'ORA, non la parola: questo file non sostituisce l'i18n
          * — legge le traduzioni vere — e un'asserzione sul testo italiano
@@ -106,10 +106,11 @@ describe('la stazione Attività', () => {
          *
          * ⛔ Il verso contrario conta quanto il dritto: una riga che scrivesse
          * un orario su tutte passerebbe la prima metà di questa prova.
+         * Row 319: the new rows show the plan line only where there is a plan;
+         * the status pill, checked below, says the other case in words.
          */
-        expect(per('Notizie del mattino')).toContain('07:30')
-        expect(per('Comprare il pane')).not.toContain('07:30')
-        expect(per('Comprare il pane').trim().length).toBeGreaterThan(0)
+        expect(per('Notizie del mattino').text()).toContain('07:30')
+        expect(per('Comprare il pane').exists()).toBe(false)
     })
 
     /**
@@ -124,7 +125,7 @@ describe('la stazione Attività', () => {
 
         const stati = Object.fromEntries(wrapper.findAll('[data-testid="talos-task-row"]')
             .map((riga) => [
-                riga.get('h2').text(),
+                riga.get('[data-testid="talos-task-open"] strong').text(),
                 riga.get('[data-testid="talos-task-state"]').attributes('data-state'),
             ]))
         expect(stati).toEqual({

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { Blocks, BookOpen, ChevronDown, Cpu, Package, Smartphone } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
 import { talosNpuTermsText } from '@/lib/models/npuTerms'
 import { TALOS_NATIVE_COMPONENTS } from '@/lib/legal/nativeComponents'
@@ -30,7 +31,7 @@ import {
 interface NpmVoce { package: string, license: string, repository: string | null, note: string | null, text: string | null }
 interface AndroidVoce { uniqueId: string, name: string, artifactVersion?: string, licenses?: string[] }
 
-const { t, locale } = useTalosI18n()
+const { t, tTesto, locale } = useTalosI18n()
 const termini = computed(() => talosNpuTermsText(String(locale.value ?? 'it')))
 const terminiAperti = ref(false)
 
@@ -79,107 +80,169 @@ ${rust}`
 </script>
 
 <template>
-    <div class="flex flex-col gap-[var(--talos-space-section)]" data-testid="talos-legal-panel">
-        <section
-            data-testid="talos-legal-qualcomm"
-            class="rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-panel)] p-[var(--talos-space-card)]"
-        >
-            <h3 class="text-sm font-semibold text-[var(--talos-text)]">{{ t('legal.qualcommTitle') }}</h3>
-            <p class="mt-1 text-xs leading-5 text-[var(--talos-muted)]">{{ t('legal.qualcommBody') }}</p>
+    <div class="legal" data-testid="talos-legal-panel">
+        <section data-testid="talos-legal-qualcomm">
+            <h3><Cpu aria-hidden="true" />{{ t('legal.qualcommTitle') }}</h3>
+            <p>{{ t('legal.qualcommBody') }}</p>
+            <p class="notice"><BookOpen aria-hidden="true" />{{ t('b20Dati.readOnly') }}</p>
             <button
                 type="button"
+                class="talos-pressable"
                 data-testid="talos-legal-qualcomm-terms-toggle"
-                class="talos-pressable mt-1 min-h-touch text-xs font-medium text-[var(--talos-accent)] underline-offset-2 hover:underline"
                 :aria-expanded="terminiAperti"
                 @click="terminiAperti = !terminiAperti"
-            >{{ terminiAperti ? t('legal.hideTerms') : t('legal.readTerms') }}</button>
-            <div
-                v-if="terminiAperti"
-                data-testid="talos-legal-qualcomm-terms"
-                class="mt-1 flex flex-col gap-2 text-xs leading-5 text-[var(--talos-muted)]"
             >
-                <p class="font-semibold text-[var(--talos-text)]">{{ termini.title }}</p>
+                {{ terminiAperti ? t('legal.hideTerms') : t('legal.readTerms') }}
+                <ChevronDown aria-hidden="true" />
+            </button>
+            <div v-if="terminiAperti" data-testid="talos-legal-qualcomm-terms">
+                <h4>{{ termini.title }}</h4>
                 <p>{{ termini.intro }}</p>
-                <p v-for="(voce, indice) in termini.items" :key="indice">
-                    <span class="font-semibold text-[var(--talos-text)]">{{ indice + 1 }}. {{ voce.title }}</span>
-                    {{ voce.body }}
-                </p>
+                <ol>
+                    <li v-for="voce in termini.items" :key="voce.title">
+                        <strong>{{ voce.title }}</strong> {{ voce.body }}
+                    </li>
+                </ol>
             </div>
         </section>
 
         <section data-testid="talos-legal-native">
-            <h3 class="text-sm font-semibold text-[var(--talos-text)]">{{ t('legal.nativeTitle') }}</h3>
-            <ul class="mt-2 flex flex-col divide-y divide-[var(--talos-border)]">
-                <li v-for="voce in TALOS_NATIVE_COMPONENTS" :key="voce.name" class="py-2">
-                    <p class="text-xs text-[var(--talos-text)]">
-                        {{ voce.nameKey ? t(voce.nameKey) : voce.name }} <span v-if="voce.version" class="text-[var(--talos-muted)]">{{ voce.version }}</span>
-                    </p>
-                    <p class="font-mono text-3xs text-[var(--talos-muted)]">{{ voce.licenseKey ? t(voce.licenseKey) : voce.license }} · {{ voce.source }}</p>
-                    <p v-if="voce.noteKey" class="text-3xs leading-4 text-[var(--talos-muted)]">{{ t(voce.noteKey) }}</p>
+            <h3><Blocks aria-hidden="true" />{{ t('legal.nativeTitle') }}</h3>
+            <p>{{ t('legal.count', { count: TALOS_NATIVE_COMPONENTS.length }) }}</p>
+            <ul>
+                <li v-for="voce in TALOS_NATIVE_COMPONENTS" :key="voce.name">
+                    <div><strong>{{ voce.nameKey ? t(voce.nameKey) : voce.name }}</strong> {{ voce.version }}</div>
+                    <p class="meta">{{ voce.licenseKey ? t(voce.licenseKey) : voce.license }} · {{ voce.source }}</p>
+                    <p v-if="voce.noteKey">{{ t(voce.noteKey) }}</p>
                     <template v-if="nativi">
                         <button
                             type="button"
-                            class="talos-pressable min-h-touch text-3xs font-medium text-[var(--talos-accent)] underline-offset-2 hover:underline"
+                            class="talos-pressable"
                             :data-testid="`talos-legal-native-toggle-${voce.name}`"
                             :aria-expanded="testoAperto === `native:${voce.name}`"
+                            :aria-label="`${testoAperto === `native:${voce.name}` ? t('legal.hideText') : t('legal.showText')} · ${voce.nameKey ? t(voce.nameKey) : voce.name}`"
                             @click="apri(`native:${voce.name}`)"
-                        >{{ testoAperto === `native:${voce.name}` ? t('legal.hideText') : t('legal.showText') }}</button>
+                        >
+                            {{ testoAperto === `native:${voce.name}` ? t('legal.hideText') : t('legal.showText') }}
+                            <ChevronDown aria-hidden="true" />
+                        </button>
                         <pre
                             v-if="testoAperto === `native:${voce.name}`"
                             :data-testid="`talos-legal-native-text-${voce.name}`"
-                            class="mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-[var(--talos-active)] p-2 font-mono text-3xs leading-4 text-[var(--talos-muted)]"
+                            tabindex="0"
+                            role="region"
+                            :aria-label="tTesto('b20Dati.license', { name: voce.nameKey ? t(voce.nameKey) : voce.name })"
                         >{{ nativi[voce.name] ?? t('legal.noText') }}</pre>
                     </template>
                 </li>
             </ul>
         </section>
 
-        <p v-if="!android || !npm" role="status" class="text-xs text-[var(--talos-muted)]">{{ t('legal.loading') }}</p>
+        <p v-if="!android || !npm" role="status">{{ t('legal.loading') }}</p>
 
         <section v-if="android" data-testid="talos-legal-android">
-            <h3 class="text-sm font-semibold text-[var(--talos-text)]">{{ t('legal.androidTitle') }}</h3>
-            <p class="text-3xs text-[var(--talos-muted)]">{{ t('legal.count', { count: android.length }) }}</p>
-            <p data-testid="talos-legal-mlkit" class="mt-1 text-3xs leading-4 text-[var(--talos-muted)]">{{ t('legal.mlkitNote') }}</p>
-            <ul class="mt-2 flex flex-col divide-y divide-[var(--talos-border)]">
-                <li v-for="voce in android" :key="voce.id" class="py-1.5">
-                    <p class="text-xs text-[var(--talos-text)]">{{ voce.id }} <span class="text-[var(--talos-muted)]">{{ voce.version }}</span></p>
-                    <p class="font-mono text-3xs text-[var(--talos-muted)]">{{ voce.licenses }}</p>
+            <h3><Smartphone aria-hidden="true" />{{ t('legal.androidTitle') }}</h3>
+            <p>{{ t('legal.count', { count: android.length }) }}</p>
+            <p data-testid="talos-legal-mlkit">{{ t('legal.mlkitNote') }}</p>
+            <ul>
+                <li v-for="voce in android" :key="voce.id">
+                    <div><strong>{{ voce.id }}</strong> {{ voce.version }}</div>
+                    <p class="meta">{{ voce.licenses }}</p>
                     <button
                         type="button"
-                        class="talos-pressable min-h-touch text-3xs font-medium text-[var(--talos-accent)] underline-offset-2 hover:underline"
+                        class="talos-pressable"
                         :data-testid="`talos-legal-android-toggle-${voce.id}`"
                         :aria-expanded="testoAperto === `android:${voce.id}`"
+                        :aria-label="`${testoAperto === `android:${voce.id}` ? t('legal.hideText') : t('legal.showText')} · ${voce.id}`"
                         @click="apri(`android:${voce.id}`)"
-                    >{{ testoAperto === `android:${voce.id}` ? t('legal.hideText') : t('legal.showText') }}</button>
+                    >
+                        {{ testoAperto === `android:${voce.id}` ? t('legal.hideText') : t('legal.showText') }}
+                        <ChevronDown aria-hidden="true" />
+                    </button>
                     <pre
                         v-if="testoAperto === `android:${voce.id}`"
                         :data-testid="`talos-legal-android-text-${voce.id}`"
-                        class="mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-[var(--talos-active)] p-2 font-mono text-3xs leading-4 text-[var(--talos-muted)]"
+                        tabindex="0"
+                        role="region"
+                        :aria-label="tTesto('b20Dati.license', { name: voce.id })"
                     >{{ voce.text ?? (voce.termsUrl ? `${t('legal.termsAt')} ${voce.termsUrl}` : t('legal.noText')) }}</pre>
                 </li>
             </ul>
         </section>
 
         <section v-if="npm" data-testid="talos-legal-npm">
-            <h3 class="text-sm font-semibold text-[var(--talos-text)]">{{ t('legal.npmTitle') }}</h3>
-            <p class="text-3xs text-[var(--talos-muted)]">{{ t('legal.count', { count: npm.length }) }}</p>
-            <ul class="mt-2 flex flex-col divide-y divide-[var(--talos-border)]">
-                <li v-for="voce in npm" :key="voce.package" class="py-1.5">
-                    <p class="text-xs text-[var(--talos-text)]">{{ voce.package }}</p>
-                    <p class="font-mono text-3xs text-[var(--talos-muted)]">{{ voce.license }}<template v-if="voce.repository"> · {{ voce.repository }}</template></p>
-                    <p v-if="voce.note" class="text-3xs leading-4 text-[var(--talos-muted)]">{{ voce.note }}</p>
+            <h3><Package aria-hidden="true" />{{ t('legal.npmTitle') }}</h3>
+            <p>{{ t('legal.count', { count: npm.length }) }}</p>
+            <ul>
+                <li v-for="voce in npm" :key="voce.package">
+                    <div><strong>{{ voce.package }}</strong></div>
+                    <p class="meta">{{ voce.license }}<template v-if="voce.repository"> · {{ voce.repository }}</template></p>
+                    <p v-if="voce.note">{{ voce.note }}</p>
                     <button
                         type="button"
-                        class="talos-pressable min-h-touch text-3xs font-medium text-[var(--talos-accent)] underline-offset-2 hover:underline"
+                        class="talos-pressable"
                         :aria-expanded="testoAperto === voce.package"
+                        :aria-label="`${testoAperto === voce.package ? t('legal.hideText') : t('legal.showText')} · ${voce.package}`"
                         @click="apri(voce.package)"
-                    >{{ testoAperto === voce.package ? t('legal.hideText') : t('legal.showText') }}</button>
+                    >
+                        {{ testoAperto === voce.package ? t('legal.hideText') : t('legal.showText') }}
+                        <ChevronDown aria-hidden="true" />
+                    </button>
                     <pre
                         v-if="testoAperto === voce.package"
-                        class="mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-[var(--talos-active)] p-2 font-mono text-3xs leading-4 text-[var(--talos-muted)]"
+                        tabindex="0"
+                        role="region"
+                        :aria-label="tTesto('b20Dati.license', { name: voce.package })"
                     >{{ voce.text ?? t('legal.noText') }}</pre>
                 </li>
             </ul>
         </section>
     </div>
 </template>
+
+<style scoped>
+.legal {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    container-type: inline-size;
+    font-size: var(--text-sm);
+    line-height: 1.45;
+    color: var(--talos-text);
+    overflow-wrap: anywhere;
+}
+section { background: var(--talos-panel); border: 1px solid var(--talos-border); border-radius: 18px; padding: 16px; }
+h3, .notice, button { display: flex; align-items: center; gap: 10px; }
+h3 { font-size: var(--text-lg); font-weight: 600; line-height: 1.22; letter-spacing: -.025em; }
+svg { width: 18px; height: 18px; color: var(--talos-accent); flex: none; }
+h3 svg { width: 40px; height: 40px; padding: 10px; border-radius: 14px; background: var(--talos-accent-soft); }
+h4, strong { font-weight: 600; color: var(--talos-text); }
+p, ul li > div { color: var(--talos-muted); }
+p { margin-top: 9px; font-size: var(--text-xs); }
+.notice { padding: 12px; align-items: flex-start; background: var(--talos-accent-soft); color: var(--talos-text); border-radius: 13px; }
+button {
+    min-height: 48px; max-width: 100%; gap: 6px; border-radius: 10px; color: var(--talos-accent);
+    font-size: var(--text-sm); font-weight: 600; text-align: left;
+}
+button[aria-expanded="true"] svg { transform: rotate(180deg); }
+ol { padding-left: 1.65em; list-style: decimal; }
+ol li { margin-top: 9px; color: var(--talos-muted); }
+ol li::marker { font-weight: 600; color: var(--talos-accent); }
+ul { margin-top: 12px; }
+ul li { padding: 13px 0 6px; border-top: 1px solid var(--talos-border); }
+ul li:last-child { padding-bottom: 0; }
+.meta, pre { margin-top: 5px; font: var(--text-xs)/1.5 var(--talos-font-mono); }
+pre {
+    max-height: min(34dvh, 292px); overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap;
+    background: var(--talos-background); padding: 12px; border-radius: 12px; color: var(--talos-text);
+}
+:focus-visible { outline: 2px solid var(--talos-ring); outline-offset: 2px; }
+@container (min-width: 620px) {
+    section { padding: 20px; }
+    ul li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, 30%); column-gap: 18px; align-items: center; padding: 16px 0; }
+    ul li > :is(div, p) { grid-column: 1; }
+    ul button { grid-column: 2; grid-row: 1 / 3; justify-self: end; }
+    pre { grid-column: 1 / -1; margin-top: 12px; }
+}
+@container (max-width: 330px) { section { padding: 13px; } }
+</style>

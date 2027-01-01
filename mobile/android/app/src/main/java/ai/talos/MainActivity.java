@@ -209,6 +209,7 @@ public class MainActivity extends BridgeActivity {
         long tSuper = android.os.SystemClock.uptimeMillis();
         super.onCreate(savedInstanceState);
         Log.i("TalosAvvio", "super.onCreate: " + (android.os.SystemClock.uptimeMillis() - tSuper) + " ms");
+        tieniIlLogo();
         // P012 (0.1.54): il processo che disegna è uno per l'app; se cade, una ricarica e poi un errore, mai l'app giù (TalosRendererCaduto)
         getBridge().addWebViewListener(new TalosRendererCaduto(this));
     }
@@ -237,6 +238,91 @@ public class MainActivity extends BridgeActivity {
 
 
     /**
+     * Il logo resta a schermo dalla schermata di Android alla pagina (owner 30/12/2026: «c'è uno schermo grigio vuoto all'inizio»).
+     * La schermata di sistema se ne va al primo fotogramma della finestra, quando la WebView non ha ancora disegnato niente: qui sopra
+     * sta lo STESSO disegno, finché la pagina, che comincia con lo stesso logo (`index.html`), non è davvero visibile.
+     * Il limite di tempo serve se quel segnale non arriva: il logo non deve mai coprire un'app viva.
+     */
+    private android.view.View logo;
+
+    private void tieniIlLogo() {
+        if (getBridge() == null) return;
+        // Senza la dissolvenza di Android fra i due loghi uguali: era un attimo di buio.
+        if (android.os.Build.VERSION.SDK_INT >= 31) getSplashScreen().setOnExitAnimationListener(android.window.SplashScreenView::remove);
+        paginaATuttoSchermo();
+        final android.widget.FrameLayout velo = new android.widget.FrameLayout(this);
+        final Boolean scuro = temaDellApp();
+        velo.setBackgroundResource(scuro == null ? R.color.splashBackground : scuro ? R.color.splashScuro : R.color.splashChiaro);
+        velo.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        final android.widget.ImageView disegno = new android.widget.ImageView(this);
+        disegno.setImageResource(scuro == null ? R.drawable.splash_talos : scuro ? R.drawable.splash_talos_scuro : R.drawable.splash_talos_chiaro);
+        final int lato = Math.round(288 * getResources().getDisplayMetrics().density);
+        velo.addView(disegno, new android.widget.FrameLayout.LayoutParams(lato, lato, android.view.Gravity.CENTER));
+        addContentView(velo, new android.view.ViewGroup.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        logo = velo;
+        velo.postDelayed(this::togliIlLogo, 4000);
+    }
+
+    /**
+     * Capacitor stringe la pagina fra le barre di sistema finché non legge, a pagina finita, che lei le gestisce da sola
+     * (`viewport-fit=cover` in `index.html`): il logo dell'intro saltava di 18 punti. La nostra pagina lo dichiara sempre, quindi
+     * lo si dice subito. Il campo è privato: se una versione nuova lo cambia lo dice `TalosAvvioLogoTest`, e qui resta il saltino.
+     */
+    private void paginaATuttoSchermo() {
+        try {
+            final com.getcapacitor.PluginHandle barre = getBridge().getPlugin("SystemBars");
+            if (barre == null) return;
+            final java.lang.reflect.Field campo = com.getcapacitor.plugin.SystemBars.class.getDeclaredField("hasViewportCover");
+            campo.setAccessible(true);
+            campo.setBoolean(barre.getInstance(), true);
+            getBridge().getWebView().requestApplyInsets();
+        } catch (ReflectiveOperationException | RuntimeException errore) {
+            Log.w("TalosAvvio", "bordi della pagina: resta il comportamento di Capacitor", errore);
+        }
+    }
+
+    /** Lo chiama l'unico ascolto della WebView (`TalosRendererCaduto`) quando la pagina è visibile, o quando non si apre. */
+    void togliIlLogo() {
+        final android.view.View velo = logo;
+        logo = null;
+        if (velo != null && velo.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) velo.getParent()).removeView(velo);
+    }
+
+    private Boolean temaDellApp() {
+        return TalosTemaAvvio.scuro(getSharedPreferences(TalosTemaAvvio.ARCHIVIO, MODE_PRIVATE).getString(TalosTemaAvvio.CHIAVE, null));
+    }
+
+    /** Lo stile già consegnato ad Android da questa attività; -1: nessuno. */
+    private int temaDAvvio = -1;
+
+    /**
+     * La schermata di sistema segue il tema del dispositivo: con l'app scura su un tablet chiaro era un lampo bianco (31/12/2026).
+     * Android 12+ ricorda da sé lo stile per il PROSSIMO avvio, senza ricreare l'attività e senza toccare il tema del dispositivo
+     * né quello che legge la pagina (`UiModeManager.setApplicationNightMode` cambierebbe anche quello). Si chiama quando l'app è
+     * davanti e quando la lascia, dopo un eventuale cambio: durante `onCreate` Android non conosce ancora l'attività e non salva.
+     */
+    private void ricordaIlTemaDAvvio() {
+        if (android.os.Build.VERSION.SDK_INT < 31) return;
+        try {
+            final Boolean scuro = temaDellApp();
+            final int stile = scuro == null ? android.content.res.Resources.ID_NULL
+                : scuro ? R.style.AppTheme_SplashScuro : R.style.AppTheme_SplashChiaro;
+            if (stile == temaDAvvio) return;
+            getSplashScreen().setSplashScreenTheme(stile);
+            temaDAvvio = stile;
+        } catch (RuntimeException errore) {
+            Log.w("TalosAvvio", "tema della schermata iniziale: resta quello del dispositivo", errore);
+        }
+    }
+
+    @Override
+    public void onStop() {
+        ricordaIlTemaDAvvio();
+        super.onStop();
+    }
+
+    /**
      * ⭐⭐ «HEY TALOS» TORNA VIVA QUANDO L'APP TORNA DAVANTI.
      *
      * ⛔ Il difetto, MISURATO il 12 agosto con `dumpsys activity services`: il
@@ -260,6 +346,7 @@ public class MainActivity extends BridgeActivity {
         super.onResume();
         ai.talos.parola.TalosParola.riprendiSeVoluta(this);
         riparaCioCheIlSistemaHaSpento();
+        ricordaIlTemaDAvvio();
     }
 
     /**

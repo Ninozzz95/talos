@@ -41,6 +41,15 @@ describe('la coda del Codice su r4 (K3-C Accoda)', () => {
         ])
     })
 
+    it('CODA-03b un messaggio con gli allegati mostra la frase della persona anche alla seconda lettura dello stato; `revisione` solo se il PC la manda', () => {
+        const una = statoCodaR4({ voci: [{ id: 'a', testo: 'Guarda\n\n<file>x</file>', bolla: { testo: 'Guarda', allegati: [{ nome: 'x' }] } }], inPausa: false, revisione: 7 })
+        const due = statoCodaR4(una)
+        expect(due).toEqual(una)
+        expect(vociDellaStrisciaR4(due, { sessioneId: 's', lingua: 'it', ora: '' })[0].testo).toBe('Guarda')
+        expect(una.revisione).toBe(7)
+        for (const revisione of [undefined, null, '7', 1.5]) expect('revisione' in statoCodaR4({ voci: [], revisione })).toBe(false)
+    })
+
     it('CODA-04 l\'azione per voce: «Indirizza ora» a giro vivo, «Invia ora» a giro fermo (il desktop non distingue «ferma e riparti»)', () => {
         expect(azioneCodaR4(true)).toBe('indirizza')
         expect(azioneCodaR4(false)).toBe('invia-ora')

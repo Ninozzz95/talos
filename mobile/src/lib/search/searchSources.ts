@@ -31,7 +31,7 @@ import { talosIndirizzoDiReteBloccato } from '@/lib/network/indirizzoPubblico'
  * same day. It is what makes web search work with nothing configured at all.
  */
 
-export type TalosSearchSourceId = 'tavily' | 'brave' | 'searxng' | 'custom' | 'duckduckgo'
+export type TalosSearchSourceId = 'provider' | 'tavily' | 'brave' | 'searxng' | 'custom' | 'duckduckgo'
 
 export interface TalosSearchResult {
     url: string
@@ -294,7 +294,20 @@ const duckduckgo: TalosSearchSource = {
     },
 }
 
-export const TALOS_SEARCH_SOURCES: readonly TalosSearchSource[] = [tavily, brave, searxng, custom, duckduckgo]
+/**
+ * Owner 31/12/2026: la ricerca del fornitore del modello in uso, la predefinita. Non è una richiesta che si costruisce qui: serve il
+ * modello, e la fa `providerSearchRuntime.ts`. Chi la chiede da questa porta sbaglia strada, e lo sa subito.
+ */
+const provider: TalosSearchSource = {
+    id: 'provider',
+    label: 'The model provider’s own search',
+    needsKey: false,
+    needsEndpoint: false,
+    request() { throw new Error('TALOS_SEARCH_PROVIDER_FAILED: the provider search needs the model in use.') },
+    parse: () => [],
+}
+
+export const TALOS_SEARCH_SOURCES: readonly TalosSearchSource[] = [provider, tavily, brave, searxng, custom, duckduckgo]
 
 export function talosSearchSourceById(id: TalosSearchSourceId): TalosSearchSource {
     const source = TALOS_SEARCH_SOURCES.find((entry) => entry.id === id)

@@ -41,6 +41,8 @@ export interface TalosMobileModelProfileView {
     show_in_composer: boolean
     capabilities: Record<string, unknown> | null
     probe_ok: boolean | null
+    /** Righe 321 e 322: perché un agente sul computer si vede ma non si sceglie (chiave del testo, con `status: 'disabled'`). */
+    unavailable_key?: string
 }
 
 export type TalosMobileRoutingProfileStatus = 'enabled' | 'disabled' | 'degraded'

@@ -171,10 +171,10 @@ describe('la scrittura', () => {
         expect((write.mock.calls[0] as never as [string, unknown[]])[1]).toHaveLength(2)
     })
 
-    /** `settings` è un oggetto solo, senza id: non deve sparire per «collisione». */
+    /** Senza id non si può confrontare: non deve sparire per «collisione». */
     it('una riga senza id passa comunque', async () => {
         const write = vi.fn(async () => undefined)
-        const aperto = await talosOpenBackup(await fileDi({ settings: [{ tone: 'balanced' }] }))
+        const aperto = await talosOpenBackup(await fileDi({ notes: [{ title: 'senza id' }] }))
         await talosApplyBackupRestore(aperto, pozzi({
             findCollisions: vi.fn(async () => ['qualcosa']),
             write,
@@ -203,6 +203,36 @@ describe('la scrittura', () => {
         expect(write.mock.calls.map((chiamata) => chiamata[0])).toEqual(['sessions', 'messages'])
     })
 
+    it.each(['vaglia', 'findCollisions'] as const)('⛔ anche un errore del database in %s dice la sezione: quelle prima sono già scritte', async (quale) => {
+        const write = vi.fn(async () => undefined)
+        const rotto = async (section: TalosBackupSection, righe: readonly unknown[]) => {
+            if (section === 'messages') throw new Error('database is locked')
+            return quale === 'vaglia' ? { righe, nonRiportate: 0 } : []
+        }
+        const aperto = await talosOpenBackup(await fileDi({ sessions: [{ id: 's1' }], messages: [{ id: 'm1' }], notes: [{ id: 'n1' }] }))
+        await expect(talosApplyBackupRestore(aperto, pozzi({ write, [quale]: rotto }), 'merge'))
+            .rejects.toMatchObject({ code: 'TALOS_BACKUP_WRITE_FAILED', section: 'messages' })
+        expect(write).toHaveBeenCalledOnce()
+    })
+
+    it('⛔ mentre un ripristino scrive, un secondo è rifiutato; finito o fallito il primo, si può ripartire', async () => {
+        let rompi!: (guasto: Error) => void
+        const write = vi.fn(async (): Promise<void> => undefined)
+        write.mockImplementationOnce(() => new Promise<void>((_risolvi, rifiuta) => { rompi = rifiuta }))
+        const aperto = await talosOpenBackup(await fileDi({ notes: [{ id: 'n1' }] }))
+        const avvia = () => talosApplyBackupRestore(aperto, pozzi({ write }), 'merge')
+
+        const primo = avvia()
+        await vi.waitFor(() => expect(write).toHaveBeenCalledOnce())
+        await expect(avvia()).rejects.toMatchObject({ code: 'TALOS_BACKUP_RESTORE_RUNNING' })
+        expect(write).toHaveBeenCalledOnce()
+
+        rompi(new Error('disco pieno'))
+        await expect(primo).rejects.toMatchObject({ code: 'TALOS_BACKUP_WRITE_FAILED' })
+        await expect(avvia()).resolves.toEqual({ notes: 1 })
+        await expect(avvia()).resolves.toEqual({ notes: 1 })
+    })
+
     it('e dice quante righe ha scritto per sezione, per confrontarle col piano', async () => {
         const aperto = await talosOpenBackup(await fileDi({
             sessions: [{ id: 's1' }, { id: 's2' }],
@@ -210,6 +240,39 @@ describe('la scrittura', () => {
         }))
         const scritte = await talosApplyBackupRestore(aperto, pozzi(), 'merge')
         expect(scritte).toEqual({ sessions: 2, notes: 1 })
+    })
+})
+
+describe('⛔ il conto dice solo ciò che si scrive davvero', () => {
+    const copia = () => fileDi({
+        sessions: [{ id: 's1' }],
+        // Una riga per chat, anche senza allegati: contano i collegamenti, qui tre.
+        attachments: [{ sessionId: 's1', fileIds: ['f1', 'f2', 'f3'] }, { sessionId: 's2', fileIds: [] }],
+        vaultFiles: [
+            { id: 'f1', private_uri: 'talos-vault/files/f1', bytesBase64: 'YQ==' },
+            { id: 'f2', private_uri: 'talos-vault/files/f2', bytesBase64: null },
+        ],
+        settings: [{ id: 'x', tema: 'scuro' }],
+    })
+
+    it.each(['merge', 'replace', 'skip'] as const)('CONTO-01 %s: il piano non promette impostazioni, legami e file vuoti', async (strategia) => {
+        const piano = await talosPlanBackupRestore(await talosOpenBackup(await copia()), pozzi(), strategia)
+        const conti = Object.fromEntries(piano.steps.map((p) => [p.section, [p.incoming, p.willWrite, p.notRestored]]))
+        expect(conti).toEqual({ sessions: [1, 1, 0], attachments: [2, 0, 3], vaultFiles: [2, 1, 1], settings: [1, 0, 1] })
+    })
+
+    it('CONTO-02 una collisione su un file che non si riporta non conta come sovrascrittura', async () => {
+        const presenti = pozzi({ findCollisions: vi.fn(async (_nome, ids) => ids.filter((id) => id === 'f2')) })
+        const piano = await talosPlanBackupRestore(await talosOpenBackup(await copia()), presenti, 'replace')
+        expect(piano.steps.find((p) => p.section === 'vaultFiles')).toMatchObject({ willWrite: 1, willOverwrite: 0 })
+    })
+
+    it('CONTO-03 il numero finale è quello del piano', async () => {
+        const aperto = await talosOpenBackup(await copia())
+        const piano = await talosPlanBackupRestore(aperto, pozzi(), 'replace')
+        const scritte = await talosApplyBackupRestore(aperto, pozzi(), 'replace')
+        expect(scritte).toEqual({ sessions: 1, attachments: 0, vaultFiles: 1, settings: 0 })
+        expect(Object.values(scritte).reduce((a, b) => a + b, 0)).toBe(piano.steps.reduce((a, p) => a + p.willWrite, 0))
     })
 })
 

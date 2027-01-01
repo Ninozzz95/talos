@@ -10,6 +10,7 @@ import {
 } from '@/lib/tools/toolAuthorizations'
 import {
     parseTalosToolCallArguments,
+    talosToolCallActions,
     talosToolRequiredActions,
     type TalosToolContext,
     type TalosToolDefinition,
@@ -27,6 +28,8 @@ import {
     type TalosToolChainState,
 } from '@/lib/tools/security'
 import { TALOS_TOOL_SECURITY } from '@/lib/tools/securityCatalog'
+import { talosWithTimeout } from '@/lib/talosDeviceLog'
+import { talosLetturaSenzaCarta } from '@/lib/tools/azioneDalTesto'
 import { TALOS_TOOL_RESULT_CODA, TALOS_TOOL_RESULT_TESTA } from '@/lib/chat/sequenzaDelTurno'
 
 /**
@@ -67,7 +70,11 @@ export interface TalosToolConsentRequest {
      * scheda deve DIRLO — una domanda in più senza una ragione in più è solo
      * un'altra finestra da chiudere in fretta.
      */
-    reason?: 'trifecta' | 'altra_chat'
+    reason?: 'trifecta' | 'altra_chat' | 'dal_testo' | 'passo_delicato'
+    /** ⛔ Owner 2026-12-29 17:46: l'azione viene dal testo del modello. Vale anche quando `reason` è `trifecta`. */
+    dalTesto?: true
+    /** ⛔ Il passo chiede ogni volta (`confermaOgniVoltaSe`): nessun piano lo copre e il suo sì non ne apre uno. Vale con ogni `reason`. */
+    passoDelicato?: true
     /** Il rischio EFFETTIVO, catena inclusa. Non quello dichiarato dal tool. */
     risk?: 'R0' | 'R1' | 'R2' | 'R3' | 'R4'
     /**
@@ -105,6 +112,8 @@ export interface TalosToolAuditRow {
     risk?: 'R0' | 'R1' | 'R2' | 'R3' | 'R4'
     /** Vero quando le tre condizioni della trifecta erano tutte presenti. */
     trifecta?: boolean
+    /** Che cosa ha portato nella conversazione QUESTO esito; assente = niente. È il segno che l'altra pagina rilegge dal disco. */
+    chain?: TalosToolChainState
     /**
      * Se una postcondizione e' stata chiesta e cosa ha risposto.
      *
@@ -162,6 +171,11 @@ export interface TalosToolExecutionDeps {
      * stato annunciato (`TalosToolDefinition.perIlMotoreLocale`, oggi solo `artifact_create`). Assente = un fornitore API.
      */
     motoreLocale?: boolean
+    /**
+     * ⛔ Owner 2026-12-29 17:46: la chiamata è stata letta dal TESTO del modello (prompt-json-v1). Chiede sempre conferma, anche
+     * con «consenti» o con un «sempre» salvato, salvo leggere ed elencare (`talosLetturaSenzaCarta`). «Nega» resta «nega».
+     */
+    dalTesto?: boolean
     /** Live revocation gate. It is checked again even after a schema was offered. */
     isToolEnabled(name: string): boolean
     /**
@@ -244,13 +258,43 @@ function wrapUntrusted(content: string): string {
     return [TALOS_TOOL_RESULT_TESTA, content, TALOS_TOOL_RESULT_CODA].join('\n')
 }
 
-async function record(deps: TalosToolExecutionDeps, row: TalosToolAuditRow): Promise<void> {
+/** Vero se la riga è arrivata sul disco. */
+async function record(deps: TalosToolExecutionDeps, row: TalosToolAuditRow): Promise<boolean> {
     try {
         await deps.audit(row)
+        return true
     } catch {
         // A failed audit write must not swallow the tool's answer; the Doctor
-        // ring already carries storage failures.
+        // ring already carries storage failures. One exception, at the caller:
+        // a private or untrusted outcome whose mark could not be saved.
+        return false
     }
+}
+
+/**
+ * ⛔ Dati privati o contenuto non fidato senza il segno sul disco: al modello non arrivano, o l'altra pagina e il riavvio
+ * ripartirebbero puliti. Se però lo strumento ha FATTO qualcosa (un invio, una scrittura), l'esito resta riuscito e lo dice:
+ * un «fallito» farebbe rifare un'azione che non si ritira.
+ */
+function segnoNonSalvato(title: string, fatto: boolean): TalosToolResult {
+    if (fatto) return {
+        ok: true,
+        code: 'TALOS_CHAIN_NOT_SAVED',
+        content: `"${title}" was carried out: the action is done, do not repeat it. What it returned is withheld because this`
+            + ' conversation could not be saved on the device: you have not seen it, so do not describe it.'
+            + ' Tell the user that the action was done and that the storage is not answering.',
+    }
+    return {
+        ok: false,
+        code: 'TALOS_CHAIN_NOT_SAVED',
+        content: `"${title}" ran, but its result was withheld because this conversation could not be saved on the device.`
+            + ' Do not repeat the call: tell the user the storage is not answering.',
+    }
+}
+
+/** Un passo che dichiara di non aver creato niente (`senzaEffetto`, attesa di un blocco) non è un'azione fatta. */
+function haFattoQualcosa(azioni: readonly TalosToolAction[], esito: TalosToolResult): boolean {
+    return azioni.some((azione) => azione !== 'read') && !esito.senzaEffetto && !esito.attesaBlocco
 }
 
 /**
@@ -269,10 +313,28 @@ async function dettaglioDellaScheda(
 ): Promise<{ cardDetail?: TalosToolCardDetail }> {
     if (!tool.perLaScheda) return {}
     try {
-        const dettaglio = await tool.perLaScheda(input as never, deps.context)
+        const dettaglio = await talosWithTimeout(tool.perLaScheda(input as never, { ...deps.context, callId: deps.callId }), ATTESA_DELLA_CARTA_MS, 'TALOS_TOOL_CARD')
         return dettaglio ? { cardDetail: dettaglio } : {}
     } catch {
         return {}
+    }
+}
+
+/** Oltre questo tempo la chiamata non resta appesa in silenzio: la domanda si fa, e senza il dettaglio. */
+const ATTESA_DELLA_CARTA_MS = 5_000
+/** Un controllo che non risponde entro questo tempo vale come rotto: premessa ignota, altra chat chiusa. */
+const ATTESA_DEL_CONTROLLO_MS = 10_000
+
+/** Una carta che non sa dire che cosa si sta per eliminare non si mostra: un sì alla cieca non vale. */
+function fermaSenzaDettaglio(
+    tool: TalosToolDefinition<never>, input: unknown, requiredActions: readonly TalosToolAction[], dettaglio: { cardDetail?: TalosToolCardDetail },
+): Extract<TalosToolExecutionPreflight, { status: 'terminal' }> | null {
+    if (dettaglio.cardDetail || tool.schedaObbligatoriaSe?.(input as never) !== true) return null
+    const error = 'TALOS could not read what this would change, so the user could not be asked properly. Nothing was changed. Tell the user and try again.'
+    return {
+        status: 'terminal',
+        result: { ok: false, content: `Not run: ${error}`, code: 'TALOS_TOOL_CARD_UNAVAILABLE' },
+        audit: { tool: tool.name, action: tool.action, requiredActions, status: 'failed', input, error },
     }
 }
 
@@ -283,7 +345,7 @@ async function talosValutaPremessa(
 ): Promise<TalosPremessaEsito | null> {
     if (!tool.premesse) return null
     try {
-        return await tool.premesse(input as never, deps.context)
+        return await talosWithTimeout(tool.premesse(input as never, deps.context), ATTESA_DEL_CONTROLLO_MS, 'TALOS_TOOL_PREMISE')
     }
     catch {
         /*
@@ -299,7 +361,7 @@ export async function preflightTalosToolExecution(
     rawArguments: unknown,
     deps: TalosToolExecutionDeps,
 ): Promise<TalosToolExecutionPreflight> {
-    const requiredActions = talosToolRequiredActions(tool)
+    let requiredActions = talosToolRequiredActions(tool)
     let enabled = false
     try {
         enabled = deps.isToolEnabled(tool.name)
@@ -347,6 +409,7 @@ export async function preflightTalosToolExecution(
         }
     }
 
+    requiredActions = talosToolCallActions(tool, parsed.value)
     let inputDigest: string
     try {
         inputDigest = await digestTalosToolAuthorizationInput(parsed.value)
@@ -386,15 +449,17 @@ export async function preflightTalosToolExecution(
     const chain = deps.chain ?? TALOS_EMPTY_CHAIN
     let unPassoDelicato = false
     try {
-        unPassoDelicato = tool.confermaOgniVoltaSe?.(parsed.value as never) === true
+        unPassoDelicato = !!tool.confermaOgniVoltaSe
+            && await talosWithTimeout(Promise.resolve(tool.confermaOgniVoltaSe(parsed.value as never)), ATTESA_DELLA_CARTA_MS, 'TALOS_TOOL_CONFIRM') === true
     } catch {
-        // chi non sa dire se il passo è delicato lo tratta come delicato: si chiede
+        // chi non sa dire se il passo è delicato, o non risponde in tempo, lo tratta come delicato: si chiede
         unPassoDelicato = true
     }
     const security = securityOf(tool.name)
     const trifecta = talosTrifectaVerdict(chain, security)
     const effectiveRisk = talosEffectiveRisk(chain, security)
-    const vietaIlSempre = unPassoDelicato || talosForbidsPersistentGrant(
+    const lettaDalTesto = deps.dalTesto === true && !talosLetturaSenzaCarta(tool)
+    const vietaIlSempre = unPassoDelicato || lettaDalTesto || talosForbidsPersistentGrant(
         effectiveRisk,
         requiredActions,
         security.sempreConsentibile,
@@ -408,12 +473,12 @@ export async function preflightTalosToolExecution(
         callId: deps.callId ?? `legacy:${tool.name}`,
         inputDigest,
         request: deps.authorizationRequest,
-        forceConfirmation: tool.confirmation === 'always' || trifecta.closed || unPassoDelicato,
+        forceConfirmation: tool.confirmation === 'always' || trifecta.closed || unPassoDelicato || lettaDalTesto,
         // ⛔ L'eccezione dichiarata viaggia col resto: senza, il risolutore
         // spegne il «sempre» per `confirmation: 'always'` e non sa di doverlo
         // riaccendere. Vedi il commento in `toolAuthorizations.ts`.
         // ⛔ Riga 18: il sì a UN passo delicato non si legge da un «sempre» dato alla corsa (`confermaOgniVoltaSe`).
-        sempreConsentibile: security.sempreConsentibile === true && !unPassoDelicato,
+        sempreConsentibile: security.sempreConsentibile === true && !unPassoDelicato && !lettaDalTesto,
     })
     if (resolution.status === 'denied' && resolution.source === 'policy') {
         const message = `Refused: "${tool.title}" requires ${requiredActions.join(' + ')} permission, and your policy denies ${resolution.actions.join(' + ')}. Ask the user to change it in Settings if it is really needed.`
@@ -523,7 +588,7 @@ export async function preflightTalosToolExecution(
     if (tool.altraChat) {
         let altraChat: { fileId: string; fileName: string } | null
         try {
-            altraChat = await tool.altraChat(parsed.value as never, deps.context)
+            altraChat = await talosWithTimeout(tool.altraChat(parsed.value as never, deps.context), ATTESA_DEL_CONTROLLO_MS, 'TALOS_TOOL_OTHER_CHAT')
         } catch {
             const error = 'The Library of this chat could not be checked, so nothing from other chats was read.'
             return {
@@ -556,6 +621,8 @@ export async function preflightTalosToolExecution(
                 && deps.authorizationRequest?.altra_chat?.file_id === altraChat.fileId) {
                 return { status: 'ready', input: parsed.value, inputDigest, requiredActions, altraChatConsentita: altraChat.fileId }
             }
+            // Qui il dettaglio non è obbligatorio: la scheda nomina già il file o la chat (`altraChat.fileName`).
+            const dettaglio = await dettaglioDellaScheda(tool, parsed.value, deps)
             return {
                 status: 'authorization_required',
                 request: {
@@ -567,7 +634,7 @@ export async function preflightTalosToolExecution(
                     allowPersistent: false,
                     reason: 'altra_chat',
                     altraChat,
-                    ...(await dettaglioDellaScheda(tool, parsed.value, deps)),
+                    ...dettaglio,
                     risk: effectiveRisk,
                 },
             }
@@ -575,6 +642,9 @@ export async function preflightTalosToolExecution(
     }
 
     if (resolution.status === 'ask') {
+        const dettaglio = await dettaglioDellaScheda(tool, parsed.value, deps)
+        const ferma = fermaSenzaDettaglio(tool, parsed.value, requiredActions, dettaglio)
+        if (ferma) return ferma
         return {
             status: 'authorization_required',
             request: {
@@ -591,8 +661,12 @@ export async function preflightTalosToolExecution(
                 // ricerche web nessuno escluso in lettura». Il perché per
                 // esteso, col compromesso, sta su `talosForbidsPersistentGrant`.
                 allowPersistent: resolution.allow_persistent && !vietaIlSempre,
-                ...(trifecta.closed ? { reason: 'trifecta' as const } : {}),
-                ...(await dettaglioDellaScheda(tool, parsed.value, deps)),
+                ...(trifecta.closed ? { reason: 'trifecta' as const }
+                    : lettaDalTesto ? { reason: 'dal_testo' as const }
+                        : unPassoDelicato ? { reason: 'passo_delicato' as const } : {}),
+                ...(lettaDalTesto ? { dalTesto: true as const } : {}),
+                ...(unPassoDelicato ? { passoDelicato: true as const } : {}),
+                ...dettaglio,
                 risk: effectiveRisk,
             },
         }
@@ -610,7 +684,6 @@ export async function executeTalosTool(
     rawArguments: unknown,
     deps: TalosToolExecutionDeps,
 ): Promise<TalosToolResult> {
-    const requiredActions = talosToolRequiredActions(tool)
     const preflight = await preflightTalosToolExecution(tool, rawArguments, deps)
     if (preflight.status === 'terminal') {
         await record(deps, preflight.audit)
@@ -619,6 +692,7 @@ export async function executeTalosTool(
     const input = preflight.status === 'ready'
         ? preflight.input
         : preflight.request.input
+    const requiredActions = talosToolCallActions(tool, input)
     // ⛔ Quarta revisione privacy 0.1.54: il sì al file di un'altra chat raggiunge `run` solo per questa chiamata
     let altraChatConsentita = preflight.status === 'ready' ? preflight.altraChatConsentita : undefined
 
@@ -860,12 +934,10 @@ export async function executeTalosTool(
              * significherebbe contaminare il discorso per una pagina che non si
              * è riusciti a leggere, e far scattare la trifecta su un nulla.
              */
-            const avanzata = talosAdvanceChain(
-                deps.chain ?? TALOS_EMPTY_CHAIN,
-                security,
-                result.contentOrigin,
-            )
-            if (avanzata !== (deps.chain ?? TALOS_EMPTY_CHAIN)) {
+            // Una catena illeggibile è una risposta prudente, non un fatto: non fa da base.
+            const base = deps.chain?.unreadable ? TALOS_EMPTY_CHAIN : deps.chain ?? TALOS_EMPTY_CHAIN
+            const avanzata = talosAdvanceChain(base, security, result.contentOrigin)
+            if (avanzata !== base) {
                 try { deps.onChain?.(avanzata) } catch { /* la catena non rompe il tool */ }
             }
         }
@@ -874,11 +946,13 @@ export async function executeTalosTool(
             // A refusal or an error is OUR text, not the document's: wrapping it
             // would teach the model to distrust our own boundaries.
             : result
-        await record(deps, {
+        const apporto = result.ok ? talosAdvanceChain(TALOS_EMPTY_CHAIN, security, result.contentOrigin) : TALOS_EMPTY_CHAIN
+        const salvata = await record(deps, {
             tool: tool.name,
             action: tool.action,
             requiredActions,
             status: result.ok ? 'succeeded' : 'failed',
+            ...(apporto !== TALOS_EMPTY_CHAIN ? { chain: apporto } : {}),
             ...(result.senzaEffetto ? { senzaEffetto: true } : {}),
             ...(result.scheda ? { scheda: result.scheda } : {}),
             risk: effectiveRisk,
@@ -892,7 +966,7 @@ export async function executeTalosTool(
             //   testo di sistema in un’altra lingua.
             ...(result.ok ? {} : { error: result.content, code: result.code ?? null }),
         })
-        return wrapped
+        return salvata || apporto === TALOS_EMPTY_CHAIN ? wrapped : segnoNonSalvato(tool.title, haFattoQualcosa(requiredActions, result))
     } catch (error) {
         // The app can re-lock mid-run: the key leaves memory and every read
         // throws. That is the storage being closed, not a tool defect, and the

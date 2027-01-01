@@ -48,6 +48,9 @@ export interface TalosMobileAttachmentDraft {
  */
 export type TalosMobileAttachmentDestination = 'chat' | 'library'
 
+/** `unreadable`: la scelta salvata non si legge adesso, quindi la foto non entra. */
+type ImageStance = 'allow' | 'ask' | 'deny' | 'unreadable'
+
 export interface TalosMobileAttachmentsOptions {
     picker: TalosNativeFilePicker
     vault: TalosVaultService
@@ -63,7 +66,7 @@ export interface TalosMobileAttachmentsOptions {
      * galleria — e un cancello messo su una sola di quelle e' un cancello con
      * tre porte accanto.
      */
-    imageConsent?: () => 'allow' | 'ask' | 'deny'
+    imageConsent?: () => ImageStance | Promise<ImageStance>
     askImageConsent?: (count: number) => Promise<'allow' | 'once' | 'deny'>
 }
 
@@ -296,9 +299,9 @@ export function useTalosMobileAttachments(
                 ? pickedFiles.filter((file) => (file.declaredMediaType || '').startsWith('image/'))
                 : []
             if (images.length > 0) {
-                const stance = options.imageConsent?.() ?? 'allow'
-                if (stance === 'deny') {
-                    error.value = options.translate('chat.imageConsentDenied')
+                const stance = await options.imageConsent?.() ?? 'allow'
+                if (stance === 'deny' || stance === 'unreadable') {
+                    error.value = options.translate(stance === 'deny' ? 'chat.imageConsentDenied' : 'chat.imageConsentUnreadable')
                     return
                 }
                 if (stance === 'ask' && options.askImageConsent) {

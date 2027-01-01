@@ -104,7 +104,7 @@ export async function apriPonteRemoto(
         onChiuso: (cb) => { chiusure.add(cb) },
     }, {
         ...(opzioni.soloDalPc ? { soloDalPc: opzioni.soloDalPc } : {}),
-        ...(opzioni.file ? { file: { ...opzioni.file, attendi: () => attendiConnessione(assicura, () => finito) } } : {}),
+        ...(opzioni.file ? { file: { ...opzioni.file, pcId, attendi: () => attendiConnessione(assicura, () => finito) } } : {}),
     })
     return {
         ponte,

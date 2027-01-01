@@ -12,8 +12,8 @@
  * a rimetterla in moto, non i suoi conti. Su una riga c'e' posto per una frase
  * sola, e quella frase deve essere la piu' utile.
  */
-import { computed, ref } from 'vue'
-import { Check, Loader2, Search } from '@lucide/vue'
+import { computed, ref, useId } from 'vue'
+import { Check, LockKeyhole } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
 import TalosRowActions, { type TalosRowAction } from '@/components/talos/ui/TalosRowActions.vue'
 import TalosResearchStatusPill from '@/components/talos/research/TalosResearchStatusPill.vue'
@@ -76,6 +76,7 @@ const detailTestId = computed(() => ({
     state: 'talos-research-row-detail',
 }[voice.value.kind]))
 
+const statusId = useId()
 const menuHost = ref<HTMLElement | null>(null)
 function onContextMenu(event: Event): void {
     event.preventDefault()
@@ -90,15 +91,15 @@ function onContextMenu(event: Event): void {
         data-testid="talos-research-card"
         :data-research-id="props.card.id"
         :data-bucket="props.card.bucket"
-        class="talos-calm-marker flex min-w-0 items-center gap-[var(--talos-space-inline)] border-b border-[var(--talos-border)] pr-[var(--talos-space-inline)] [overflow-wrap:anywhere]"
-        :class="props.busy ? 'opacity-60' : ''"
+        class="talos-calm-marker flex min-w-0 items-center gap-2 rounded-lg border-b border-[var(--talos-border)] wrap-anywhere"
+        :class="{ 'opacity-60': props.busy, 'bg-[var(--talos-accent-soft)]': props.selected }"
         @contextmenu="onContextMenu"
     >
-        <span class="flex size-11 shrink-0 items-center justify-center">
+        <span v-if="props.selectionMode" class="flex size-7 shrink-0 items-center justify-center">
             <span
-                v-if="props.selectionMode && props.selectable"
+                v-if="props.selectable"
                 data-testid="talos-research-card-tick"
-                class="flex size-5 items-center justify-center rounded-full border-2"
+                class="flex size-5 items-center justify-center rounded-md border-2"
                 :class="props.selected
                     ? 'border-[var(--talos-accent)] bg-[var(--talos-accent)] text-[var(--talos-accent-text)]'
                     : 'border-[var(--talos-border)]'"
@@ -106,39 +107,38 @@ function onContextMenu(event: Event): void {
             >
                 <Check v-if="props.selected" class="size-3.5" />
             </span>
-            <Loader2
-                v-else-if="props.selectionMode"
-                class="size-4 animate-spin text-[var(--talos-accent)]"
-                :aria-label="t('research.runningNotSelectable')"
-            />
-            <Search v-else class="size-4 text-[var(--talos-accent)]" aria-hidden="true" />
+            <LockKeyhole v-else class="size-4" :aria-label="t('research.runningNotSelectable')" />
         </span>
 
         <button
             type="button"
             data-testid="talos-research-open"
-            class="talos-pressable talos-pressable-row talos-wave-host flex min-h-touch min-w-0 flex-1 flex-col justify-center gap-[2px] rounded-[var(--talos-radius-control)] py-[var(--talos-space-inline)] text-left focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
-            :disabled="props.busy"
+            class="talos-pressable talos-pressable-row talos-wave-host flex min-h-touch min-w-0 flex-1 flex-col items-start justify-center gap-1.5 rounded-xl py-3 min-[550px]:flex-row min-[550px]:items-center text-left focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
+            :disabled="props.busy || (props.selectionMode && !props.selectable)"
             :aria-label="props.card.question"
+            :aria-describedby="statusId"
             :aria-pressed="props.selectionMode && props.selectable ? props.selected : undefined"
             @click="emit('open')"
             @pointerdown="onda.onPointerDown"
         >
-            <span class="truncate text-sm font-medium text-[var(--talos-text)]">{{ props.card.question }}</span>
-            <span
-                :data-testid="detailTestId"
-                :data-completion="voice.kind === 'incomplete' ? props.card.bucket : undefined"
-                class="truncate text-2xs"
-                :class="voice.kind === 'incomplete' ? 'text-[var(--talos-warning)]' : 'text-[var(--talos-muted)]'"
-            >{{ detail }}</span>
+            <span class="min-w-0 min-[550px]:flex-1">
+                <bdi class="block text-base font-semibold leading-snug text-[var(--talos-text)]">{{ props.card.question }}</bdi>
+                <span
+                    :data-testid="detailTestId"
+                    :data-completion="voice.kind === 'incomplete' ? props.card.bucket : undefined"
+                    class="mt-0.5 block text-xs leading-normal"
+                    :class="voice.kind === 'incomplete' ? 'text-[var(--talos-warning)]' : 'text-[var(--talos-muted)]'"
+                >{{ detail }}</span>
+            </span>
+            <TalosResearchStatusPill
+                :id="statusId"
+                class="dossier-status"
+                :bucket="props.card.bucket"
+                :label="t(talosResearchBucketOneKey(props.card.bucket))"
+                :test-id="`talos-research-card-status-${props.card.id}`"
+            />
         </button>
-
-        <TalosResearchStatusPill
-            :bucket="props.card.bucket"
-            :label="t(talosResearchBucketOneKey(props.card.bucket))"
-            :test-id="`talos-research-card-status-${props.card.id}`"
-        />
-        <span v-if="!props.selectionMode" ref="menuHost" class="shrink-0">
+        <span v-if="!props.selectionMode" ref="menuHost" class="shrink-0 [&_svg]:rotate-90">
             <TalosRowActions
                 :label="t('research.actionsFor', { title: props.card.question })"
                 :items="props.actions"

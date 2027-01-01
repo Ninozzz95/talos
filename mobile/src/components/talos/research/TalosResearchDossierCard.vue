@@ -1,13 +1,7 @@
 <script setup lang="ts">
 /**
- * Una ricerca come DOSSIER, nella forma del mockup «Talos Calm Finale».
- *
- * Il mockup (`pResearchCard`, app.js:194-199) disegna un fascicolo: una
- * linguetta di cartellina che sporge in alto, la parola «Dossier» con lo stato
- * accanto, la domanda, un estratto di cio' che c'e' dentro, le prime fonti, e
- * un piede coi conti. Questa e' quella forma portata sul modello dati vero —
- * dove le fonti sono quelle raccolte davvero, i riscontri sono affermazioni
- * verificate, e uno stato puo' essere una cosa che nel mockup non esiste.
+ * Dossier B15. La data e lo stato precedono il titolo e il riepilogo.
+ * I conteggi e le prime due fonti restano leggibili anche a caratteri grandi.
  *
  * ## Cio' che il mockup NON poteva sapere
  *
@@ -23,8 +17,8 @@
  * verso la pagina della fonte. Tutto il resto sta nel menu ⋯ — uno solo per
  * riga, mai due azioni affiancate — che si apre anche col tasto destro.
  */
-import { computed, ref } from 'vue'
-import { FileText, Folder, FolderCheck, Globe, Loader2, Search, TriangleAlert, Check } from '@lucide/vue'
+import { computed, ref, useId } from 'vue'
+import { Check, ChevronRight, FileText, Folder, FolderCheck, Globe, Loader2, LockKeyhole, TriangleAlert } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
 import TalosRowActions, { type TalosRowAction } from '@/components/talos/ui/TalosRowActions.vue'
 import TalosResearchStatusPill from '@/components/talos/research/TalosResearchStatusPill.vue'
@@ -100,6 +94,7 @@ const excerpt = computed(() => {
 })
 
 /** Il tasto destro apre lo stesso menu dei tre puntini, senza esserne l'unica via. */
+const statusId = useId()
 const menuHost = ref<HTMLElement | null>(null)
 function onContextMenu(event: Event): void {
     event.preventDefault()
@@ -119,93 +114,74 @@ function openSource(index: number): void {
         data-testid="talos-research-card"
         :data-research-id="props.card.id"
         :data-bucket="props.card.bucket"
-        class="talos-calm-marker relative isolate mt-[var(--talos-space-inline)] flex min-w-0 flex-col rounded-[var(--talos-radius-card)] border bg-[var(--talos-panel)] text-left [overflow-wrap:anywhere]"
+        class="talos-calm-marker relative isolate flex min-w-0 flex-col rounded-[22px] border text-left [overflow-wrap:anywhere]"
         :class="[
             props.busy ? 'opacity-60' : '',
-            props.selected ? 'border-[var(--talos-accent)]' : 'border-[var(--talos-border)]',
+            props.selected ? 'border-[var(--talos-accent)] bg-[var(--talos-accent-soft)]' : 'border-[var(--talos-border)] bg-[var(--talos-panel)]',
         ]"
         @contextmenu="onContextMenu"
     >
-        <!-- La linguetta della cartellina. Sporge sopra il bordo e sta DIETRO
-             la scheda (`isolation:isolate` + z negativo, come nel mockup): e'
-             cio' che fa leggere il riquadro come un fascicolo invece che come
-             un altro riquadro qualunque. -->
-        <span
-            aria-hidden="true"
-            data-testid="talos-research-card-tab"
-            class="absolute -top-[9px] left-[var(--talos-space-card)] -z-10 h-[10px] w-16 rounded-t-[6px] border border-b-0 border-[var(--talos-border)] bg-[var(--talos-panel)]"
-        />
-
-        <div class="flex min-h-touch items-center justify-between gap-[var(--talos-space-inline)] px-[calc(var(--talos-space-card)*1.5)] pt-[var(--talos-space-card)]">
-            <span class="inline-flex min-w-0 items-center gap-[var(--talos-space-inline)] text-xs text-[var(--talos-muted)]">
-                <!-- Nel modo selezione la spunta prende il posto della parola
-                     «Dossier»: mentre si sceglie, l'unica cosa che conta di una
-                     riga e' se e' scelta. Una in corso non si elimina — quindi
-                     non si spunta — e lo DICE, invece di lasciare un cerchio
-                     che non risponde al dito. -->
-                <template v-if="props.selectionMode">
-                    <span
-                        v-if="props.selectable"
-                        data-testid="talos-research-card-tick"
-                        class="flex size-5 shrink-0 items-center justify-center rounded-full border-2"
-                        :class="props.selected
-                            ? 'border-[var(--talos-accent)] bg-[var(--talos-accent)] text-[var(--talos-accent-text)]'
-                            : 'border-[var(--talos-border)]'"
-                        aria-hidden="true"
-                    >
-                        <Check v-if="props.selected" class="size-3.5" />
-                    </span>
-                    <template v-else>
-                        <Loader2 class="size-3.5 shrink-0 animate-spin text-[var(--talos-accent)]" aria-hidden="true" />
-                        <span class="truncate">{{ t('research.runningNotSelectable') }}</span>
-                    </template>
-                </template>
-                <template v-else>
-                    <Search class="size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
-                    <span class="truncate">{{ t('research.dossierType') }}</span>
-                </template>
-            </span>
-            <TalosResearchStatusPill
-                :bucket="props.card.bucket"
-                :label="bucketLabel"
-                :test-id="`talos-research-card-status-${props.card.id}`"
-            />
-        </div>
-
         <button
             type="button"
             data-testid="talos-research-open"
-            class="talos-pressable talos-wave-host flex min-w-0 flex-1 flex-col items-stretch gap-[var(--talos-space-control)] rounded-[var(--talos-radius-control)] px-[calc(var(--talos-space-card)*1.5)] pb-[var(--talos-space-control)] pt-[var(--talos-space-section)] text-left focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
-            :disabled="props.busy"
+            class="talos-pressable talos-wave-host flex min-w-0 flex-1 flex-col items-stretch gap-3 rounded-[22px] px-4 pb-3 text-left max-[365px]:px-3 focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
+            :disabled="props.busy || (props.selectionMode && !props.selectable)"
             :aria-label="props.card.question"
+            :aria-describedby="statusId"
             :aria-pressed="props.selectionMode && props.selectable ? props.selected : undefined"
             @click="emit('open')"
             @pointerdown="onda.onPointerDown"
         >
-            <span class="flex items-start gap-[var(--talos-space-inline)]">
-                <h2 class="line-clamp-3 min-w-0 flex-1 text-2xl font-semibold leading-[1.25] tracking-[-0.025em] text-[var(--talos-text)]">
-                    {{ props.card.question }}
-                </h2>
+            <span
+                data-testid="talos-research-card-tab"
+                class="flex min-h-12 flex-wrap items-center gap-x-2 gap-y-1 pt-2 text-xs"
+                :class="props.selectionMode ? '' : 'pr-10'"
+            >
+                <span
+                    v-if="props.selectionMode && props.selectable"
+                    data-testid="talos-research-card-tick"
+                    class="flex size-5 shrink-0 items-center justify-center rounded-md border-2"
+                    :class="props.selected
+                        ? 'border-[var(--talos-accent)] bg-[var(--talos-accent)] text-[var(--talos-accent-text)]'
+                        : 'border-[var(--talos-muted)]'"
+                    aria-hidden="true"
+                >
+                    <Check v-if="props.selected" class="size-3.5" />
+                </span>
+                <LockKeyhole v-else-if="props.selectionMode" class="size-4 shrink-0" :aria-label="t('research.runningNotSelectable')" />
+                <TalosResearchStatusPill
+                    :id="statusId"
+                    class="dossier-status"
+                    :bucket="props.card.bucket"
+                    :label="bucketLabel"
+                    :test-id="`talos-research-card-status-${props.card.id}`"
+                />
+                <span class="ml-auto tabular-nums text-[var(--talos-muted)]">{{ props.dateLabel }}</span>
+            </span>
+            <span class="flex min-w-0 items-center gap-2">
+                <span class="min-w-0 flex-1">
+                    <strong class="block text-2xl leading-[1.16] font-semibold tracking-[-.035em] text-[var(--talos-text)]">
+                        <bdi>{{ props.card.question }}</bdi>
+                    </strong>
+                    <span v-if="props.card.renamed" data-testid="talos-research-card-question" class="mt-1.5 block text-sm leading-normal text-[var(--talos-muted)]">
+                        <bdi>{{ props.card.originalQuestion }}</bdi>
+                    </span>
+                </span>
                 <TriangleAlert
                     v-if="talosResearchNeedsAttention(props.card)"
                     data-testid="talos-research-attention"
-                    class="mt-1 size-4 shrink-0 text-[var(--talos-warning)]"
+                    class="size-4 shrink-0 text-[var(--talos-warning)]"
                     :aria-label="t('research.needsAttention')"
                 />
+                <svg v-if="props.card.bucket === 'done'" class="w-[28%] max-w-[112px] shrink-0 text-[var(--talos-accent)] max-[365px]:hidden" aria-hidden="true" viewBox="0 0 120 90" fill="none">
+                    <circle cx="74" cy="27" r="15" fill="currentColor"/>
+                    <path d="M1 78L115 37V84H1Z" fill="currentColor" opacity=".12"/>
+                    <path d="M3 83H119M3 59L106 18M3 78L119 34M104 88V17M6 48L89 15M28 34V81M52 25V55" stroke="currentColor" stroke-width=".7" opacity=".43"/>
+                    <path fill-rule="evenodd" d="M13 83V30L62 11V83ZM25 83V55C25 36 51 24 51 49V83Z" fill="currentColor" opacity=".55"/>
+                    <path fill="currentColor" opacity=".12" d="M62 11L87 27V83H62Z"/>
+                    <path d="M62 83V11L13 30V83M15 83H109M50 83V48C50 26 25 36 25 55V83M95 69V50M100 67V48M105 65V46M110 63V44" stroke="currentColor" stroke-width="1.25"/>
+                </svg>
             </span>
-
-            <!-- La domanda come e' stata posta, e SOLO se qualcuno ha dato un
-                 nome diverso alla ricerca: senza rinomina il titolo e' gia' la
-                 domanda, e stamparla due volte riempirebbe la scheda di se'
-                 stessa. -->
-            <p
-                v-if="props.card.renamed"
-                data-testid="talos-research-card-question"
-                class="line-clamp-2 text-sm leading-6 text-[var(--talos-muted)]"
-            >
-                {{ props.card.originalQuestion }}
-            </p>
-
             <!-- ⛔ MB-1 — lo stesso riquadro, due contenuti diversi.
                  Quando la ricerca e' finita senza un rapporto che si rilegge,
                  qui non c'e' niente da citare: c'e' da dire cosa e' successo e
@@ -214,7 +190,7 @@ function openSource(index: number): void {
                 v-if="voice.kind === 'incomplete'"
                 data-testid="talos-research-card-incomplete"
                 :data-completion="props.card.bucket"
-                class="flex flex-col gap-[6px] rounded-[var(--talos-radius-control)] border border-[var(--talos-warning-border)] bg-[var(--talos-warning-soft)] p-[var(--talos-space-control)]"
+                class="flex flex-col gap-1 border-l-2 border-[var(--talos-danger-border)] pl-3"
             >
                 <span class="text-xs leading-[1.6] text-[var(--talos-text)]">
                     {{ t(`research.completion.${props.card.bucket}.what`) }}
@@ -233,10 +209,10 @@ function openSource(index: number): void {
             <span
                 v-else
                 data-testid="talos-research-card-excerpt"
-                class="flex flex-col gap-[6px] rounded-[var(--talos-radius-control)] bg-[var(--talos-panel-soft)] p-[var(--talos-space-control)]"
+                class="flex flex-col gap-1 border-l-2 border-[var(--talos-accent)] pl-3"
             >
-                <span class="text-2xs text-[var(--talos-muted)]">{{ excerpt.source }}</span>
-                <span class="line-clamp-3 text-xs leading-[1.7] text-[var(--talos-text)]">{{ excerpt.text }}</span>
+                <span class="text-sm font-semibold text-[var(--talos-text)]">{{ excerpt.source }}</span>
+                <span class="text-sm leading-normal text-[var(--talos-text)]">{{ excerpt.text }}</span>
             </span>
 
             <!-- Il BILANCIO, che e' il differenziatore: quanto regge, non
@@ -244,24 +220,27 @@ function openSource(index: number): void {
             <span
                 v-if="voice.kind === 'pausing'"
                 data-testid="talos-research-card-pausing"
-                class="font-mono text-2xs tabular-nums text-[var(--talos-warning)]"
+                class="text-sm tabular-nums text-[var(--talos-warning)]"
             >
                 {{ t('research.pausing', { done: props.card.done, total: props.card.total }) }}
             </span>
             <span
                 v-else-if="voice.kind === 'running'"
                 data-testid="talos-research-card-progress"
-                class="font-mono text-2xs tabular-nums text-[var(--talos-accent)]"
+                class="text-sm tabular-nums text-[var(--talos-accent)]"
             >
                 {{ t('research.cardRunning', { done: props.card.done, total: props.card.total }) }}
             </span>
             <span
                 v-else-if="voice.kind === 'standing' && props.card.standing"
                 data-testid="talos-research-card-standing"
-                class="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-2xs tabular-nums text-[var(--talos-muted)]"
+                class="mt-auto flex flex-wrap items-center gap-3 rounded-[14px] bg-[var(--talos-panel-soft)] p-3 text-xs leading-normal tabular-nums text-[var(--talos-muted)]"
             >
-                <span class="text-[var(--talos-text)]">{{ solidity }}%</span>
-                <span>{{ t('research.cardStanding', {
+                <span class="border-r border-[var(--talos-border)] pr-3 text-center">
+                    <strong class="block text-xl leading-tight font-semibold tracking-tight text-[var(--talos-text)]">{{ solidity }}%</strong>
+                    {{ t('research.solidity') }}
+                </span>
+                <span class="min-w-[7rem] flex-1">{{ t('research.cardStanding', {
                     supported: props.card.standing.supported,
                     partial: props.card.standing.partial,
                     contested: props.card.standing.contested ?? 0,
@@ -274,7 +253,18 @@ function openSource(index: number): void {
         <!-- Le prime fonti, raggiungibili da qui. Quando non ce ne sono lo si
              dice: una scheda che tace sulle fonti si legge come una ricerca
              senza fonti, ed e' un'altra cosa. -->
-        <div class="flex flex-col px-[calc(var(--talos-space-card)*1.5)]">
+        <div class="flex flex-col px-4 pb-2 max-[365px]:px-3">
+            <span class="flex min-w-0 flex-wrap items-center gap-x-2 border-t border-[var(--talos-border)] pt-3 pb-1 text-xs text-[var(--talos-muted)]">
+                <template v-if="foot.sources">
+                    <span>{{ t(foot.sources.key, { count: foot.sources.count }) }}</span>
+                    <span aria-hidden="true">·</span>
+                </template>
+                <span>{{ t(foot.second.key, { count: foot.second.count }) }}</span>
+                <span v-if="props.busy" class="inline-flex items-center gap-1 text-[var(--talos-accent)]">
+                    <Loader2 class="size-3 animate-spin text-[var(--talos-accent)]" aria-hidden="true" />
+                    {{ t('research.working') }}
+                </span>
+            </span>
             <button
                 v-for="(source, index) in shownSources"
                 :key="`${source.title}-${index}`"
@@ -282,11 +272,12 @@ function openSource(index: number): void {
                 :data-testid="`talos-research-card-source-${index}`"
                 :aria-label="t('research.openSource', { title: source.title })"
                 :disabled="props.selectionMode"
-                class="talos-pressable flex min-h-touch items-center gap-[var(--talos-space-inline)] rounded-[var(--talos-radius-control)] text-left text-xs text-[var(--talos-muted)]"
+                class="talos-pressable flex min-h-touch items-center gap-2.5 rounded-xl py-1 text-left text-sm text-[var(--talos-text)]"
                 @click.stop="openSource(index)"
             >
-                <component :is="source.web ? Globe : FileText" class="size-4 shrink-0" aria-hidden="true" />
-                <span class="truncate">{{ source.title }}</span>
+                <component :is="source.web ? Globe : FileText" class="size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
+                <bdi class="min-w-0 flex-1">{{ source.title }}</bdi>
+                <ChevronRight class="size-4 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" />
             </button>
             <!-- ⛔ Senza elenco ci sono DUE situazioni, e la scheda ne diceva una
                  sola. Vedi `talosResearchSourcesGathered`: le fonti possono
@@ -294,7 +285,7 @@ function openSource(index: number): void {
             <span
                 v-if="sourcesNote === 'gathered'"
                 data-testid="talos-research-card-sources-gathered"
-                class="flex min-h-touch items-center gap-[var(--talos-space-inline)] text-2xs text-[var(--talos-muted)]"
+                class="flex min-h-touch items-center gap-2.5 text-xs text-[var(--talos-muted)]"
             >
                 <FolderCheck class="size-4 shrink-0" aria-hidden="true" />
                 {{ t('research.sourcesGathered') }}
@@ -302,35 +293,20 @@ function openSource(index: number): void {
             <span
                 v-else-if="sourcesNote === 'pending'"
                 data-testid="talos-research-card-sources-pending"
-                class="flex min-h-touch items-center gap-[var(--talos-space-inline)] text-2xs text-[var(--talos-muted)]"
+                class="flex min-h-touch items-center gap-2.5 text-xs text-[var(--talos-muted)]"
             >
                 <Folder class="size-4 shrink-0" aria-hidden="true" />
                 {{ t('research.sourcesPending') }}
             </span>
         </div>
 
-        <div class="mt-[var(--talos-space-card)] flex min-h-touch items-center justify-between gap-[var(--talos-space-inline)] border-t border-[var(--talos-border)] pl-[calc(var(--talos-space-card)*1.5)] pr-[var(--talos-space-control)] text-2xs text-[var(--talos-muted)]">
-            <span class="flex min-w-0 flex-wrap items-center gap-x-[6px] truncate">
-                <template v-if="foot.sources">
-                    <span>{{ t(foot.sources.key, { count: foot.sources.count }) }}</span>
-                    <span aria-hidden="true">·</span>
-                </template>
-                <span>{{ t(foot.second.key, { count: foot.second.count }) }}</span>
-                <span aria-hidden="true">·</span>
-                <span>{{ props.dateLabel }}</span>
-                <span v-if="props.busy" class="inline-flex items-center gap-1 text-[var(--talos-accent)]">
-                    <Loader2 class="size-3 animate-spin text-[var(--talos-accent)]" aria-hidden="true" />
-                    {{ t('research.working') }}
-                </span>
-            </span>
-            <span v-if="!props.selectionMode" ref="menuHost" class="shrink-0">
-                <TalosRowActions
-                    :label="t('research.actionsFor', { title: props.card.question })"
-                    :items="props.actions"
-                    :test-id="`talos-research-menu-${props.card.id}`"
-                    @select="(id) => emit('action', id)"
-                />
-            </span>
-        </div>
+        <span v-if="!props.selectionMode" ref="menuHost" class="absolute top-1 right-1 [&_svg]:rotate-90">
+            <TalosRowActions
+                :label="t('research.actionsFor', { title: props.card.question })"
+                :items="props.actions"
+                :test-id="`talos-research-menu-${props.card.id}`"
+                @select="(id) => emit('action', id)"
+            />
+        </span>
     </article>
 </template>

@@ -34,6 +34,10 @@ export interface TalosNativeComponent {
 
 export const TALOS_NATIVE_COMPONENTS: readonly TalosNativeComponent[] = Object.freeze([
     { name: 'llama.cpp / ggml', version: 'b11312', license: 'MIT', source: 'https://github.com/ggml-org/llama.cpp' },
+    // 30/12/2026: our CMake turns LLAMA_BUILD_COMMON on, so `libllama-common.so` compiles these two copies from llama.cpp `vendor/`.
+    // The rest of `vendor/` stays out: miniaudio, stb and hash are not linked, subprocess.h is off on Android.
+    { name: 'nlohmann/json', version: '3.12.0', license: 'MIT', source: 'https://github.com/nlohmann/json', noteKey: 'legal.nativeNotes.nlohmannJson' },
+    { name: 'cpp-httplib', version: '0.61.0', license: 'MIT', source: 'https://github.com/yhirose/cpp-httplib' },
     { name: 'Node.js', version: '24.18.0', license: 'MIT', source: 'https://nodejs.org', noteKey: 'legal.nativeNotes.node' },
     { name: 'OpenSSL', version: '3.6.3', license: 'Apache-2.0', source: 'https://www.openssl.org' },
     { name: 'ICU', version: '78.3', license: 'Unicode-3.0', source: 'https://icu.unicode.org' },
@@ -52,8 +56,12 @@ export const TALOS_NATIVE_COMPONENTS: readonly TalosNativeComponent[] = Object.f
     // N1-ter: quello della parola di attivazione (`android/app/build.gradle`, onnxruntime-android); la copia dentro sherpa ha la sua nota.
     { name: 'ONNX Runtime', version: '1.29.0', license: 'MIT', source: 'https://github.com/microsoft/onnxruntime' },
     // N1-bis: senza versione dichiarata upstream si mostra il commit fissato in `fonti.json`, corto (7 caratteri).
-    // N1-ter: lettore scritto da noi (`TalosSentencePieceModel.kt`); del progetto si usano solo i numeri dei campi.
-    { name: 'SentencePiece', version: 'bcd4d8c', license: 'Apache-2.0', source: 'https://github.com/google/sentencepiece', noteKey: 'legal.nativeNotes.sentencePiece' },
+    // 30/12/2026: its code IS in the APK, linked statically into `libtalos_pocket_sentencepiece.so` together with
+    // libsamplerate (`android/pocket-tts-runtime/UPSTREAM.md`); it also brings Abseil, at the version listed above. The other
+    // reader, `TalosSentencePieceModel.kt`, is ours and uses only the field numbers.
+    { name: 'SentencePiece', version: '0.2.2', license: 'Apache-2.0', source: 'https://github.com/google/sentencepiece', noteKey: 'legal.nativeNotes.sentencePiece' },
+    { name: 'Pocket TTS', version: '2.1.0', license: 'MIT', source: 'https://github.com/kyutai-labs/pocket-tts', noteKey: 'legal.nativeNotes.pocketTts' },
+    { name: 'libsamplerate', version: '0.2.2', license: 'BSD-2-Clause', source: 'https://github.com/libsndfile/libsamplerate' },
     // N12 — riconoscimento vocale locale. Fonti e impronte: `android/app/src/main/jniLibs/PROVENIENZA-ASR.md` (13/10/2026).
     { name: 'sherpa-onnx', version: '1.13.8', license: 'Apache-2.0', source: 'https://github.com/k2-fsa/sherpa-onnx', noteKey: 'legal.nativeNotes.sherpa' },
     { name: 'Silero VAD', version: '066409f', license: 'MIT', source: 'https://github.com/snakers4/silero-vad', noteKey: 'legal.nativeNotes.silero' },
@@ -68,5 +76,6 @@ export const TALOS_NATIVE_COMPONENTS: readonly TalosNativeComponent[] = Object.f
     // iroh-ffi v1.1.0 (`5e45109`, `kotlin/android/…/IrohAndroid.kt`): stesso progetto, stessa licenza (MIT OR Apache-2.0,
     // © 2025 N0, INC.), stessa fonte. Per questo la dicitura a schermo resta quella (nessuna parola nuova da tradurre).
     { name: 'iroh (iroh-ffi)', version: '1.1.0', license: 'MIT OR Apache-2.0', source: 'https://github.com/n0-computer/iroh-ffi', noteKey: 'legal.nativeNotes.iroh' },
-    { name: 'Classificatore della parola «TALOS»', nameKey: 'legal.nativeNames.talosWakeWord', version: 'cdb82b8', license: 'Apache-2.0', source: 'https://github.com/livekit/livekit-wakeword', noteKey: 'legal.nativeNotes.talosWakeWord' },
+    // Our own model: AGPL-3.0-only like the rest of TALOS (owner, 13/09/2026). The Apache-2.0 text and source are those of livekit-wakeword.
+    { name: 'Classificatore della parola «TALOS»', nameKey: 'legal.nativeNames.talosWakeWord', version: 'cdb82b8', license: 'AGPL-3.0-only', source: 'https://github.com/livekit/livekit-wakeword', noteKey: 'legal.nativeNotes.talosWakeWord' },
 ])

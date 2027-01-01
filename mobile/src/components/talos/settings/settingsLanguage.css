@@ -1,0 +1,80 @@
+/* The language panel is shown by Settings and by the first run (TalosMobileSetupIntro.vue), so it brings its own look. */
+.settings-language [role="radiogroup"] {
+    overflow: hidden;
+    border: 1px solid var(--talos-border);
+    border-radius: 1.125rem;
+    background: var(--talos-panel);
+}
+.settings-language [role="radio"] {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    width: 100%;
+    min-height: 3rem;
+    padding: .875rem;
+    text-align: start;
+    color: var(--talos-text);
+}
+.settings-language [role="radio"] + [role="radio"]::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto .875rem;
+    height: 1px;
+    background: var(--talos-border);
+}
+.settings-language [role="radio"]:focus-visible {
+    outline: 2px solid var(--talos-accent);
+    outline-offset: -3px;
+}
+.settings-language [role="radio"] > svg {
+    width: 1.375rem;
+    height: 1.375rem;
+    flex-shrink: 0;
+    color: var(--talos-muted);
+}
+.settings-language [role="radio"] > span {
+    display: grid;
+    gap: .25rem;
+    flex: 1;
+    min-width: 0;
+}
+.settings-language [role="radio"] strong {
+    font-size: calc(1.025rem * var(--talos-ui-scale, 1));
+    font-weight: 590;
+    letter-spacing: -.012em;
+    line-height: 1.25;
+}
+.settings-language [role="radio"] small {
+    color: var(--talos-muted);
+    font-size: calc(.865rem * var(--talos-ui-scale, 1));
+    line-height: 1.4;
+}
+.settings-language [role="radio"][aria-checked="true"] { background: var(--talos-active); }
+.settings-language [role="radio"][aria-checked="true"] > svg { color: var(--talos-accent); }
+.settings-language > p {
+    margin: 1rem .25rem 1.25rem;
+    color: var(--talos-muted);
+    font-size: calc(.94rem * var(--talos-ui-scale, 1));
+    line-height: 1.5;
+}
+.settings-language > p[role="alert"] { color: var(--talos-danger); }
+.settings-language .language-current {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .3rem .6rem;
+    padding: 1.2rem;
+    background: var(--talos-active);
+    border-radius: 1.25rem;
+}
+.settings-language .language-current span { font-size: var(--text-sm); color: var(--talos-muted); }
+.settings-language .language-current strong {
+    font-size: calc(1.74rem * var(--talos-ui-scale, 1));
+    letter-spacing: -.04em;
+    line-height: 1.15;
+}
+.settings-language .language-current svg { grid-area: 1 / 2 / 3 / 3; color: var(--talos-accent); width: 2.125rem; height: 2.125rem; }
+@media (hover: hover) {
+    .settings-language [role="radio"]:hover { background-color: var(--talos-active); }
+}

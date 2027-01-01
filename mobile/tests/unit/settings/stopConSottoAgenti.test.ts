@@ -68,7 +68,7 @@ describe('FT-SET — «Stop con agenti al lavoro» nelle Preferenze AI', () => {
         await flushPromises()
         expect(settings.state.shell.stop_con_sotto_agenti).toBe('chiedi')
         // dopo il tono: la sezione del tono viene prima nel pannello
-        const html = w.html()
-        expect(html.indexOf('talos-settings-stop-agenti')).toBeGreaterThan(html.indexOf(w.get('label').html().slice(0, 30)))
+        const tono = w.get('[data-testid="talos-ai-tone"]').element
+        expect(tono.compareDocumentPosition(gruppo.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     })
 })

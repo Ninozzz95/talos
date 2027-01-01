@@ -22,9 +22,14 @@ import type { AppendChatAttachmentInput } from '@/repositories/chatRepository'
  * and the returned bytes are persisted. Either policy must be able to stop the
  * operation before the provider or Library is touched.
  */
+const soloByte = (trovata: { base64: string, mediaType: string } | null) =>
+    trovata && { base64: trovata.base64, mediaType: trovata.mediaType }
+
 export interface TalosImageToolSources {
     /** Which provider will draw, for the sentence the model gets back. */
     provider(): string | null
+    /** «Mai», o con «chiedi» nessun sì per queste: disegnare da zero si può, mandare un'immagine di partenza o una maschera no. */
+    immaginiFerme?(file?: readonly string[]): Promise<boolean>
     /**
      * L'immagine da cui partire, presa dalla Libreria per nome o per
      * identificativo.
@@ -41,7 +46,7 @@ export interface TalosImageToolSources {
     findImage(
         reference: string,
         contesto?: { altraChatConsentita?: string },
-    ): Promise<{ base64: string, mediaType: string, name: string } | null>
+    ): Promise<{ id: string, base64: string, mediaType: string, name: string } | null>
     /**
      * I nomi delle immagini disponibili, per l'ERRORE.
      *
@@ -137,10 +142,10 @@ export function createTalosImageTools(sources: TalosImageToolSources): TalosTool
              * Un nome sbagliato deve costare zero: se si chiedesse a disegnare
              * e poi si scoprisse che il file non c'e', la persona avrebbe
              * pagato una generazione che non voleva. E il modello riceve un
-             * motivo su cui puo' agire — chiedere quale file, invece di
-             * riprovare lo stesso.
+             * motivo su cui puo' agire — chiedere quale file, invece di riprovare lo stesso.
              */
-            let source: { base64: string, mediaType: string } | null = null
+            if ((input.from_image || input.mask) && await sources.immaginiFerme?.()) return (await import('@/lib/chat/fotoFuori')).talosFotoFerma()
+            let source: { id: string, base64: string, mediaType: string } | null = null
             if (input.from_image) {
                 // ⛔ Quinta revisione privacy 0.1.54 (A1): dal cancello della Library, col sì della persona se è di un'altra chat
                 const found = await sources.findImage(input.from_image, context).catch(() => null)
@@ -174,7 +179,7 @@ export function createTalosImageTools(sources: TalosImageToolSources): TalosTool
                         content: `No image called «${input.from_image}» is here. ${elenco}`,
                     }
                 }
-                source = { base64: found.base64, mediaType: found.mediaType }
+                source = found
             }
             /*
              * La maschera vive o muore con la sorgente.
@@ -182,9 +187,8 @@ export function createTalosImageTools(sources: TalosImageToolSources): TalosTool
              * Una maschera senza immagine da modificare non ha niente da
              * mascherare: accettarla in silenzio manderebbe un disegno da zero
              * con un file in piu' nel pacco, e OpenAI risponderebbe con un
-             * errore che nomina un campo che la persona non ha mai visto.
-             */
-            let mask: { base64: string, mediaType: string } | null = null
+             * errore che nomina un campo che la persona non ha mai visto. */
+            let mask: { id: string, base64: string, mediaType: string } | null = null
             if (input.mask) {
                 if (!source) {
                     return {
@@ -206,10 +210,11 @@ export function createTalosImageTools(sources: TalosImageToolSources): TalosTool
                                 : 'There are no images here at all, so leave the mask out.'),
                     }
                 }
-                mask = { base64: found.base64, mediaType: found.mediaType }
+                mask = found
             }
+            if (source && await sources.immaginiFerme?.([source.id, ...mask ? [mask.id] : []])) return (await import('@/lib/chat/fotoFuori')).talosFotoFerma()
             try {
-                drawn = await sources.generate(input.prompt, input.shape ?? 'square', context.signal, source, mask)
+                drawn = await sources.generate(input.prompt, input.shape ?? 'square', context.signal, soloByte(source), soloByte(mask))
             } catch (cause) {
                 const message = cause instanceof Error ? cause.message : String(cause)
                 if (context.signal?.aborted) {

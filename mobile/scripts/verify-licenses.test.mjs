@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { licenseVerdict, verifyLicenses } from './verify-licenses.mjs'
+import { licenseVerdict, missingPackages, verifyLicenses } from './verify-licenses.mjs'
 
 /**
  * ⛔ PKLA Qualcomm 3.6 (owner, 01/10/2026): niente codice GPL/LGPL/AGPL nell'app
@@ -48,5 +48,26 @@ describe('verify-licenses — la regola', () => {
         const esito = verifyLicenses({ '@talos-mobile/contracts@0.1.0': { licenses: 'UNLICENSED', private: true } }, {})
         assert.equal(esito.verdict, 'PASS')
         assert.equal(esito.packages.length, 0)
+    })
+})
+
+describe('verify-licenses — nothing left out', () => {
+    const lock = { packages: {
+        '': { version: '1.0.0' },
+        'node_modules/vue': { version: '3.5.0' },
+        'node_modules/a/node_modules/vue': { version: '2.7.0' },
+        'node_modules/alias': { name: 'real-name', version: '1.2.3' },
+        'node_modules/vitest': { version: '4.0.0', dev: true },
+        'node_modules/fsevents': { version: '2.3.3', optional: true },
+        'node_modules/@talos-mobile/contracts': { link: true },
+    } }
+    const onDisk = (place) => place !== 'node_modules/fsevents'
+
+    it('LIC-LOCK-01 an installed production package missing from the report is named, nested copies and aliases too', () => {
+        assert.deepEqual(missingPackages(lock, { 'vue@3.5.0': {} }, onDisk), ['real-name@1.2.3', 'vue@2.7.0'])
+    })
+
+    it('LIC-LOCK-02 a complete report misses nothing: tools, links and packages of other platforms are not asked for', () => {
+        assert.deepEqual(missingPackages(lock, { 'vue@3.5.0': {}, 'vue@2.7.0': {}, 'real-name@1.2.3': {} }, onDisk), [])
     })
 })

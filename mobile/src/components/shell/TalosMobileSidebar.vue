@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { sidebarToastHost } from './sidebarToastHost'
 import { talosSegnaleAggiornamento } from '@/lib/updates/segnaleAggiornamento'
 import { useTalosTouchWave } from '@/composables/useTalosTouchWave'
 import { useTalosI18n } from '@/i18n'
 import {
-    BookMarked, Library, ListTodo, MessageSquareText, Telescope,
+    Archive, BookMarked, ChevronRight, Library, ListTodo, MessageSquarePlus, MessageSquareText, Pencil, Telescope, Trash2,
     Check, Code2, Cpu, Laptop, Search, Settings, StickyNote, Stethoscope, Wrench, X,
 } from '@lucide/vue'
 import { useRoute } from 'vue-router'
@@ -12,6 +13,8 @@ import { Button } from '@/components/ui/button'
 import TalosRowActions, { type TalosRowAction } from '@/components/talos/ui/TalosRowActions.vue'
 import TalosMobileConfirmDialog from '@/components/shell/TalosMobileConfirmDialog.vue'
 import TalosMobileDeleteChatDialog from '@/components/shell/TalosMobileDeleteChatDialog.vue'
+import { talosChatsClosedText } from '@/lib/chat/chatChiuse'
+import { talosIsEphemeralSessionId } from '@/lib/chat/ephemeralSession'
 import { type TalosSessionCleanupPlan } from '@/lib/chat/sessionCleanup'
 import TalosMobileSpeedDial from '@/components/shell/TalosMobileSpeedDial.vue'
 import TalosAccountAvatar from '@/components/talos/TalosAccountAvatar.vue'
@@ -55,13 +58,8 @@ const searchOpen = ref(false)
 const searchButton = ref<HTMLButtonElement | null>(null)
 
 /**
- * ⭐⭐⭐ LA SIDEBAR DEL MOCKUP «TALOS CALM FINALE», portata così com'è — U-1.
- *
- * Decisione owner, 11/09/2026 (`LEDGER-UI-CALM-2026-09-11.md`): struttura e
- * controller del mockup, non i nostri. Struttura (`renderNav` in `src/app.js`
- * del pacchetto): marchio con «+» e chiusura · «Cerca in Talos» · le sezioni ·
- * «Recenti» con il conteggio · Doctor e Impostazioni fissi in fondo · il piede
- * con l'account. Il gesto è in `useTalosDrawerSpring.ts`, numero per numero.
+ * B10 · Un elenco solo. «Recenti» e «Strumenti» spostano la lettura,
+ * senza sostituire le voci o cambiare destinazione.
  *
  * ## Il pannello è un `<dialog>` nativo, come nel mockup
  *
@@ -81,10 +79,6 @@ const searchButton = ref<HTMLButtonElement | null>(null)
  * `navigate`, `openSettings`, `newChat` — è identico: la sidebar è la stessa
  * porta, con un'altra facciata e un altro modo di aprirsi.
  *
- * ⛔ «Modelli» NON entra fra le sezioni, anche se il mockup ce l'ha: la
- * decisione precedente dell'owner (F2-RED-20) tiene il Laboratorio modelli
- * sotto Impostazioni, e una decisione non si cambia di nascosto portando un
- * disegno. Segnato nel ledger UI come domanda per la sezione Chat.
  */
 const props = defineProps<{
     open: boolean
@@ -167,7 +161,7 @@ function fattoreDurata(): number {
     const serie = TALOS_MOTION_V6_DEFAULTS.interface.duration_scale
     return typeof scala === 'number' && scala > 0 ? scala / serie : 1
 }
-const { t } = useTalosI18n()
+const { t, tTesto } = useTalosI18n()
 const harnessAvailable = talosHarnessUiAvailable()
 
 /** Le sezioni, nell'ordine del mockup; le voci gated restano gated. */
@@ -194,6 +188,7 @@ const sezioni = computed<Array<{ route: TalosMobileRouteName, key: string, icon:
 /* ------------------------------------------------------------------ pannello */
 /** `<dialog>` nel cassetto, `<div>` nella forma fissa: i metodi del dialog si usano solo se ci sono. */
 const dialogo = ref<(HTMLElement & Partial<Pick<HTMLDialogElement, 'open' | 'showModal' | 'close'>>) | null>(null)
+const toastHost = ref<HTMLElement | null>(null)
 const LARGHEZZA_PREDEFINITA = 352 // 22rem: la larghezza del cassetto nel mockup
 let larghezza = LARGHEZZA_PREDEFINITA
 let offset = -LARGHEZZA_PREDEFINITA
@@ -222,11 +217,20 @@ function mostra(): void {
     apertore = document.activeElement
     if (typeof d.showModal === 'function') d.showModal()
     else d.setAttribute('open', '')
+    sidebarToastHost.value = toastHost.value
+    aggiornaSezione()
+}
+
+function liberaAvvisi(): void {
+    if (sidebarToastHost.value === toastHost.value) sidebarToastHost.value = null
 }
 
 function nascondi(): void {
     const d = dialogo.value
     if (props.fixed || !d) return
+    liberaAvvisi()
+    gesto = null
+    gestoFinito()
     if (d.open && typeof d.close === 'function') d.close()
     else d.removeAttribute('open')
     d.style.transform = ''
@@ -282,6 +286,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+    liberaAvvisi()
     molla?.cancel()
     molla = null
 })
@@ -321,23 +326,26 @@ let gestoDaTocco = false
 function inizioGesto(pointer: number | null, x: number, y: number, t: number, daTocco: boolean): void {
     if (props.fixed || !props.open) return
     if (gesto && gestoDaTocco && !daTocco) return // il tocco possiede già il gesto
-    if (molla) { molla.cancel(); molla = null } // il dito interrompe la molla dove si trova
     larghezzaAttuale()
     gesto = talosDrawerGestureStart(pointer, x, y, offset, t)
-    // Come nel mockup (`dataset.gestureActive`): `will-change` solo mentre il
-    // dito comanda. A riposo il dialog NON deve essere un contenitore per i
-    // figli `position: fixed` — il menu di riga vive dentro di lui (top layer)
-    // e il suo velo deve coprire lo schermo intero, non il cassetto.
-    dialogo.value?.setAttribute('data-gesture-active', 'true')
     gestoDaTocco = daTocco
 }
 
 function muoviGesto(x: number, y: number, t: number, daTocco: boolean, event?: Event): void {
     const g = gesto
     if (!g || gestoDaTocco !== daTocco) return
+    const agganciato = g.locked
     const esito = talosDrawerGestureMove(g, x, y, t)
     if (esito === 'abandon') { gesto = null; return }
     if (esito === 'ignore') return
+    // Un tocco o uno scorrimento verticale lasciano terminare la molla.
+    // Solo un trascinamento orizzontale prende il controllo del pannello.
+    if (!agganciato) {
+        molla?.cancel()
+        molla = null
+        g.startOffset = offset
+        dialogo.value?.setAttribute('data-gesture-active', 'true')
+    }
     if (event?.cancelable) event.preventDefault()
     dipingi(g.startOffset + g.dx)
 }
@@ -366,7 +374,7 @@ function annullaGesto(daTocco: boolean): void {
 
 function onPointerDown(e: PointerEvent): void {
     if (!e.isPrimary || e.button !== 0) return
-    if ((e.target as Element | null)?.closest('input,textarea,select,[contenteditable=true]')) return
+    if ((e.target as Element | null)?.closest('input,textarea,select,[contenteditable=true],[data-talos-no-drawer-gesture]')) return
     inizioGesto(e.pointerId, e.clientX, e.clientY, e.timeStamp, false)
 }
 function onPointerMove(e: PointerEvent): void { muoviGesto(e.clientX, e.clientY, e.timeStamp, false, e) }
@@ -376,7 +384,7 @@ function onPointerCancel(): void { annullaGesto(false) }
 function onTouchStart(e: TouchEvent): void {
     const tocco = e.touches[0]
     if (!tocco) return
-    if ((e.target as Element | null)?.closest('input,textarea,select,[contenteditable=true]')) return
+    if ((e.target as Element | null)?.closest('input,textarea,select,[contenteditable=true],[data-talos-no-drawer-gesture]')) return
     // Il tocco ha la precedenza sul pointer: sulla WebView Android un
     // `pointercancel` arriva appena la lista scorre, e non deve buttare il gesto.
     gesto = null
@@ -417,23 +425,51 @@ function rigaAperta(id: string): 'page' | undefined {
 const RECENTI_MASSIME = 6
 const recenti = computed(() => props.sessions.slice(0, RECENTI_MASSIME))
 
-/**
- * Le azioni di una chat stanno in UN menu di riga (tre puntini, pressione
- * lunga, tasto destro) e non in due bottoni affiancati: regola owner 10/09
- * («piu' di due azioni ⇒ menu overflow»), e la riga del mockup e' pulita —
- * icona e titolo, nient'altro.
- */
-/*
- * B08 (inventario del mockup, 12/09): il menu di una recente ha le voci del
- * mockup (r. 2991) che hanno una funzione VERA: Apri · Rinomina · Archivia ·
- * Elimina. «Esporta» (per singola chat non esiste: `export_report` e' della
- * Ricerca) e «Preferiti» (nessuno stato) restano fuori — niente voci finte.
- */
+const idElenco = useId()
+const elenco = ref<HTMLElement | null>(null)
+const gruppoRecenti = ref<HTMLElement | null>(null)
+const gruppoStrumenti = ref<HTMLElement | null>(null)
+const strumentiInVista = ref(false)
+
+function aggiornaSezione(): void {
+    const lista = elenco.value
+    const strumenti = gruppoStrumenti.value
+    if (!lista || !strumenti || lista.scrollHeight <= lista.clientHeight + 1) return
+    // Se le ultime voci non riempiono la finestra, il gruppo non può salire fino al bordo.
+    const fondo = lista.scrollTop + lista.clientHeight >= lista.scrollHeight - 1
+    strumentiInVista.value = lista.scrollTop > 1 && (fondo || lista.scrollTop >= strumenti.offsetTop - lista.clientHeight * 0.38)
+}
+
+function vaiAlGruppo(strumenti: boolean, event: MouseEvent): void {
+    const lista = elenco.value
+    const gruppo = strumenti ? gruppoStrumenti.value : gruppoRecenti.value
+    if (!lista || !gruppo) return
+    // Con Invio o Spazio il prossimo Tab deve raggiungere la prima voce del gruppo.
+    if (event.detail === 0) gruppo.focus({ preventScroll: true })
+    if (lista.scrollHeight <= lista.clientHeight + 1) {
+        strumentiInVista.value = strumenti
+        return
+    }
+    lista.scrollTo({ top: strumenti ? gruppo.offsetTop : 0, behavior: talosPrefersReducedMotion() ? 'instant' : 'smooth' })
+}
+
+// Ricontrolla il punto di lettura dopo rotazione, ridimensionamento del tablet
+// o variazioni di altezza di una chat (titolo, stato, archivio).
+let osservatore: ResizeObserver | undefined
+onMounted(() => {
+    if (typeof ResizeObserver === 'undefined') return
+    osservatore = new ResizeObserver(aggiornaSezione)
+    for (const nodo of [elenco.value, gruppoRecenti.value, gruppoStrumenti.value]) {
+        if (nodo) osservatore.observe(nodo)
+    }
+})
+onBeforeUnmount(() => osservatore?.disconnect())
+
 const azioniDiRiga = computed<TalosRowAction[]>(() => [
-    { id: 'open', label: t('common.open'), testId: 'talos-sidebar-chat-open' },
-    { id: 'rename', label: t('common.rename'), testId: 'talos-sidebar-chat-rename' },
-    { id: 'archive', label: t('chats.archive'), testId: 'talos-sidebar-chat-archive' },
-    { id: 'delete', label: t('common.delete'), danger: true, testId: 'talos-sidebar-chat-delete' },
+    { id: 'open', icon: MessageSquareText, label: t('common.open'), testId: 'talos-sidebar-chat-open' },
+    { id: 'rename', icon: Pencil, label: t('common.rename'), testId: 'talos-sidebar-chat-rename' },
+    { id: 'archive', icon: Archive, label: t('chats.archive'), testId: 'talos-sidebar-chat-archive' },
+    { id: 'delete', icon: Trash2, label: t('common.delete'), danger: true, testId: 'talos-sidebar-chat-delete' },
 ])
 function azioneDiRiga(session: TalosLocalChatSession, id: string): void {
     if (id === 'open') emit('select', session.id)
@@ -661,20 +697,112 @@ const onda = useTalosTouchWave()
                     <span>{{ $t('shell.searchTalos') }}</span>
                 </button>
 
-                <div data-testid="talos-sidebar-scroll-surface" class="sidebar-scroll min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain">
-                    <nav data-testid="talos-sidebar-tools" class="nav" :aria-label="$t('shell.tools')">
+                <div class="section-jumps" role="group" :aria-label="$t('navigation.primary')">
+                    <button
+                        type="button" class="min-h-touch" data-testid="talos-sidebar-jump-recent"
+                        :aria-pressed="!strumentiInVista" :aria-controls="idElenco + '-recent'"
+                        @click="vaiAlGruppo(false, $event)"
+                    >{{ $t('shell.recents') }}</button>
+                    <button
+                        type="button" class="min-h-touch" data-testid="talos-sidebar-jump-tools"
+                        :aria-pressed="strumentiInVista" :aria-controls="idElenco + '-tools'"
+                        @click="vaiAlGruppo(true, $event)"
+                    >{{ $t('shell.tools') }}</button>
+                </div>
+
+                <div
+                    ref="elenco" data-testid="talos-sidebar-scroll-surface"
+                    class="sidebar-scroll min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain"
+                    @scroll.passive="aggiornaSezione"
+                >
+                    <section
+                        :id="idElenco + '-recent'" ref="gruppoRecenti" tabindex="-1"
+                        data-testid="talos-sidebar-recents" class="nav-section" :aria-label="$t('shell.recentChats')"
+                    >
+                        <div v-if="!props.sessions.length" class="nav-empty">
+                            <p>{{ talosChatsClosedText(props.fontiStato?.chat.state.persistenceError, t) ?? $t('shell.noChats') }}</p>
+                            <button
+                                v-if="!talosIsEphemeralSessionId(props.activeSessionId ?? '')"
+                                type="button" class="nav-row min-h-touch" data-testid="talos-sidebar-empty-new"
+                                :disabled="props.creatingSession" @click="emit('newChat')"
+                            >
+                                <MessageSquarePlus class="icon" aria-hidden="true" />
+                                {{ $t('chat.newChat') }}
+                            </button>
+                        </div>
+                        <ul v-else :aria-label="$t('shell.chatHistory')">
+                            <li
+                                v-for="session in recenti"
+                                :key="session.id"
+                                class="recent-line"
+                                :data-chat-id="session.id"
+                                @contextmenu.prevent="onTastoDestro(session.id)"
+                            >
+                                <button
+                                    type="button"
+                                    class="recent-row talos-pressable talos-pressable-row talos-wave-host"
+                                    :aria-label="tTesto('chat.openNamed', { title: sessionTitle(session) })"
+                                    :aria-current="rigaAperta(session.id)"
+                                    :aria-describedby="descrizioneDellaRiga(session)"
+                                    @pointerdown="onPressioneInizio(session.id, $event)"
+                                    @pointermove="onPressioneMossa"
+                                    @pointerup="annullaPressione"
+                                    @pointercancel="annullaPressione"
+                                    @pointerleave="annullaPressione"
+                                    @click="emit('select', session.id)"
+                                >
+                                    <span class="recent-title line-clamp-2">{{ sessionTitle(session) }}</span>
+                                    <span class="recent-meta">
+                                        <span v-if="session.has_draft && session.has_messages === false" class="recent-draft" data-testid="talos-chat-draft-marker">
+                                            <Pencil class="size-3" aria-hidden="true" />{{ $t('chat.draftMarker') }}
+                                        </span>
+                                        <TalosMobileStatoChat
+                                            v-if="statoCheParla(session)"
+                                            :id="idDelloStato(session.id)"
+                                            :stato="statoCheParla(session)!"
+                                            forma="riga"
+                                        />
+                                        <TalosMobileNovitaChat
+                                            v-if="talosChatNuova(session)"
+                                            :id="idDellaNovita(session.id)"
+                                            forma="riga"
+                                        />
+                                    </span>
+                                </button>
+                                <div class="recent-menu">
+                                    <TalosRowActions
+                                        :ref="(istanza) => registraMenu(session.id, istanza)"
+                                        :teleport-to="dialogo ?? 'body'"
+                                        :test-id="`talos-sidebar-chat-menu-${session.id}`"
+                                        :label="tTesto('chats.actionsFor', { title: sessionTitle(session) })"
+                                        :titolo="sessionTitle(session)"
+                                        :items="azioniDiRiga"
+                                        @select="(id: string) => azioneDiRiga(session, id)"
+                                    />
+                                </div>
+                            </li>
+                        </ul>
                         <button
                             type="button"
                             data-testid="talos-sidebar-chats-entry"
                             class="nav-row talos-pressable talos-pressable-row talos-wave-host"
-                            :aria-label="$t('shell.openItem', { item: $t('navigation.chats') })"
+                            :aria-label="$t('shell.openItem', { item: $t('shell.allChats') })"
                             :aria-current="attiva('chats')"
                             @pointerdown="onda.onPointerDown"
                             @click="vaiA('chats')"
                         >
                             <MessageSquareText class="icon" aria-hidden="true" />
-                            <span>{{ $t('navigation.chats') }}</span>
+                            <span>{{ $t('shell.allChats') }}</span>
+                            <span class="count">{{ props.sessions.length }}</span>
+                            <ChevronRight class="icon more" aria-hidden="true" />
                         </button>
+                    </section>
+
+                    <nav
+                        :id="idElenco + '-tools'" ref="gruppoStrumenti" tabindex="-1"
+                        data-testid="talos-sidebar-tools" class="nav" :aria-label="$t('shell.tools')"
+                    >
+                        <div class="nav-section-head" aria-hidden="true">{{ $t('shell.tools') }}</div>
                         <button
                             v-for="voce in sezioni"
                             :key="voce.route"
@@ -690,62 +818,6 @@ const onda = useTalosTouchWave()
                         </button>
                     </nav>
 
-                    <section data-testid="talos-sidebar-recents" class="nav-section" :aria-label="$t('shell.recentChats')">
-                        <div class="nav-section-head">{{ $t('shell.recents') }}<span>{{ props.sessions.length }}</span></div>
-                        <p v-if="!props.sessions.length" class="nav-empty">{{ $t('shell.noChats') }}</p>
-                        <ul v-else :aria-label="$t('shell.chatHistory')">
-                            <li
-                                v-for="session in recenti"
-                                :key="session.id"
-                                class="recent-line"
-                                :data-chat-id="session.id"
-                                @contextmenu.prevent="onTastoDestro(session.id)"
-                            >
-                                <button
-                                    type="button"
-                                    class="recent-row talos-pressable talos-pressable-row talos-wave-host"
-                                    :aria-label="$t('chat.openNamed', { title: sessionTitle(session) })"
-                                    :aria-current="rigaAperta(session.id)"
-                                    :aria-describedby="descrizioneDellaRiga(session)"
-                                    @pointerdown="onPressioneInizio(session.id, $event)"
-                                    @pointermove="onPressioneMossa"
-                                    @pointerup="annullaPressione"
-                                    @pointercancel="annullaPressione"
-                                    @pointerleave="annullaPressione"
-                                    @click="emit('select', session.id)"
-                                >
-                                    <MessageSquareText class="icon" aria-hidden="true" />
-                                    <span class="recent-title">{{ sessionTitle(session) }}</span>
-                                    <span v-if="session.has_draft && session.has_messages === false" class="recent-draft" data-testid="talos-chat-draft-marker">{{ $t('chat.draftMarker') }}</span>
-                                    <!-- B3 / F4-B: la pastiglia dello stato, gemella del segno «bozza» (non si
-                                         sovrappongono: una bozza senza messaggi è «vuota», che tace). Il
-                                         titolo è quello che si restringe: `.recent-title` ha flex 1 e min-width 0. -->
-                                    <TalosMobileStatoChat
-                                        v-if="statoCheParla(session)"
-                                        :id="idDelloStato(session.id)"
-                                        :stato="statoCheParla(session)!"
-                                        forma="pastiglia"
-                                    />
-                                    <TalosMobileNovitaChat
-                                        v-if="talosChatNuova(session)"
-                                        :id="idDellaNovita(session.id)"
-                                        forma="punto"
-                                    />
-                                </button>
-                                <div class="recent-menu">
-                                    <TalosRowActions
-                                        :ref="(istanza) => registraMenu(session.id, istanza)"
-                                        :teleport-to="dialogo ?? 'body'"
-                                        :test-id="`talos-sidebar-chat-menu-${session.id}`"
-                                        :label="$t('chats.actionsFor', { title: sessionTitle(session) })"
-                                        :items="azioniDiRiga"
-                                        @select="(id: string) => azioneDiRiga(session, id)"
-                                    />
-                                </div>
-                            </li>
-                        </ul>
-                    </section>
-
                     <!-- D-F1-1 (owner 12/09): Diagnostica e Impostazioni scorrono col
                          resto — fisse in fondo lasciavano UNA recente visibile su tre. -->
                     <div class="nav-fixed">
@@ -760,14 +832,14 @@ const onda = useTalosTouchWave()
                     </div>
                 </div>
 
+                <div v-if="!props.fixed" ref="toastHost" class="drawer-toasts" />
                 <div data-testid="talos-sidebar-settings" class="sidebar-foot">
                     <button type="button" class="account-button" :aria-label="$t('navigation.account')" @click="suppressSidebarFocusRestore(); emit('openAccount')">
                         <TalosAccountAvatar size="sm" />
                         <span class="account-copy">
                             <span class="account-name">{{ account.state.display_name || $t('navigation.account') }}</span>
-                            <small>{{ $t('shell.sidebarDescription') }}</small>
+                            <small v-if="account.state.display_name">{{ $t('navigation.account') }}</small>
                         </span>
-                        <span class="local-indicator" aria-hidden="true" />
                     </button>
                     <TalosMobileNotificationBell /><TalosMobileUpdateSignal v-if="talosSegnaleAggiornamento.visibile" />
                     <TalosMobileDownloadRing @click="chiudiPerIDownload" />
@@ -822,7 +894,7 @@ const onda = useTalosTouchWave()
     max-height: 100dvh;
     border: 0;
     border-right: 1px solid var(--talos-border);
-    border-radius: 0;
+    border-radius: 0 1.5rem 1.5rem 0;
     background: var(--talos-sidebar);
     color: var(--talos-text);
     z-index: var(--talos-z-global-navigation);
@@ -840,47 +912,71 @@ const onda = useTalosTouchWave()
     flex-direction: column;
     height: 100%;
     min-height: 0;
-    gap: var(--talos-space-card);
-    padding: max(var(--talos-space-page), env(safe-area-inset-top)) var(--talos-space-card) max(var(--talos-space-card), env(safe-area-inset-bottom));
-    background: var(--talos-sidebar);
+    --link: color-mix(in srgb, var(--talos-accent) 36%, var(--talos-text));
+    --secondary: color-mix(in srgb, var(--talos-muted) 73%, var(--talos-text));
+    --gutter: 0.5rem;
+    padding: max(0.5rem, env(safe-area-inset-top)) 0.625rem max(0.3125rem, env(safe-area-inset-bottom));
+    background: color-mix(in srgb, var(--talos-sidebar) 97%, var(--talos-text));
+    border-radius: inherit;
+    container: sidebar / inline-size;
+}
+:global([data-theme-mode="dark"] .talos-drawer .sidebar) {
+    --link: color-mix(in srgb, var(--talos-accent) 60%, var(--talos-text));
 }
 .brand {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: var(--talos-space-inline);
+    gap: 0.25rem;
     min-height: var(--talos-touch-target);
 }
-/* Il marchio: 2rem in accento, come `.brand-mark` del mockup — ma e' il logo vero (`logo-short.svg`). */
-.brand-mark.talos-short-logo {
-    width: 2rem;
-    height: 2rem;
-    color: var(--talos-accent);
-}
-.brand-name {
-    flex: 1;
-    min-width: 0;
-    font-size: var(--text-base);
-    letter-spacing: 0.2em;
-}
+.sidebar-fixed .brand { padding-inline-end: var(--gutter); }
+.brand-mark.talos-short-logo { width: 2rem; height: 2rem; color: var(--link); }
+.brand-name { flex: 1; min-width: 0; font-size: var(--text-base); letter-spacing: 0.065em; }
 .nav-search {
     display: flex;
     align-items: center;
     gap: var(--talos-space-control);
-    width: 100%;
     min-height: var(--talos-touch-target);
-    padding: var(--talos-space-inline) var(--talos-space-control);
+    margin: 0.625rem var(--gutter) 0.375rem;
+    padding: 0.5rem 0.875rem;
     border: 1px solid var(--talos-border);
     border-radius: var(--talos-radius-control);
-    background: var(--talos-panel-soft);
-    color: var(--talos-muted);
-    font-size: var(--text-xs);
+    background: color-mix(in srgb, var(--talos-text) 6%, transparent);
+    color: var(--secondary);
+    font-size: var(--text-sm);
     text-align: left;
 }
+.section-jumps {
+    display: flex;
+    position: relative;
+    margin-inline: var(--gutter);
+    border-bottom: 1px solid var(--talos-border);
+}
+.section-jumps button {
+    flex: 1;
+    color: var(--secondary);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+.section-jumps button[aria-pressed="true"] { color: var(--talos-text); }
+.section-jumps::after {
+    content: '';
+    position: absolute;
+    bottom: -1px;
+    width: 50%;
+    height: 2px;
+    background: var(--link);
+    transition: transform 200ms ease-out;
+}
+.section-jumps:has(button:last-child[aria-pressed="true"])::after { transform: translateX(100%); }
 /* U-5 — la forma FISSA del tablet: `aside#sidebar` del mockup sopra 860 px,
    `--mockup-sidebar-width: 14.5rem`, bordo a destra, nella colonna della vista
    divisa (niente `position: fixed`, niente z-index di navigazione globale). */
 .talos-drawer.sidebar-fixed {
     position: relative;
+    border-radius: 0;
     inset: auto;
     /* 12/09: la larghezza la decide la shell (trascinamento del bordo), 14,5 rem finche' non la si tocca. */
     width: var(--talos-tablet-chat-sidebar-width, 14.5rem);
@@ -891,116 +987,151 @@ const onda = useTalosTouchWave()
     z-index: auto;
     transform: none !important;
 }
-/* `will-change` solo mentre il dito comanda (vedi `inizioGesto`); durante la molla il transform inline basta. */
+/* `will-change` solo mentre il dito comanda (vedi `muoviGesto`); durante la molla il transform inline basta. */
 .talos-drawer[data-gesture-active] { will-change: transform; }
 .sidebar-scroll {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior-y: contain;
-    -webkit-overflow-scrolling: touch;
+    position: relative;
     scrollbar-width: thin;
     scrollbar-color: var(--talos-border-strong) transparent;
-    /* L'ultima riga visibile sfuma invece di tagliarsi a meta' sotto le voci
-       fisse: sul Pad (11/09) si vedeva un pezzo d'icona e un puntino del menu. */
-    mask-image: linear-gradient(to bottom, #000 calc(100% - 1.75rem), transparent);
-    /* Con Diagnostica/Impostazioni dentro lo scorrimento, la sfumatura copre
-       questo margine, non l'ultima voce. */
-    padding-bottom: 1.75rem;
-    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 1.75rem), transparent);
+    padding-block: 0.5rem;
 }
-.nav { display: flex; flex-direction: column; gap: 0; }
+.nav { border-top: 1px solid var(--talos-border); padding-top: var(--talos-space-inline); }
 .nav-row, .recent-row {
+    position: relative;
     display: flex;
     align-items: center;
     gap: var(--talos-space-control);
     width: 100%;
     min-height: var(--talos-touch-target);
-    padding: var(--talos-space-inline) var(--talos-space-control);
+    padding: 0.625rem 0.875rem;
     border-radius: var(--talos-radius-control);
     text-align: left;
-    font-size: var(--text-xsm);
+    font-size: var(--text-sm);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
     color: var(--talos-text);
-    position: relative;
 }
-.nav-row:hover, .recent-row:hover { background: var(--talos-active); }
-/* La sezione in cui si e': come `.nav-row.active` del mockup. */
-.nav-row[aria-current="page"] { background: var(--talos-active); color: var(--talos-text); }
-.nav-row[aria-current="page"] .icon { color: var(--talos-accent); }
-.nav-row .icon, .recent-row .icon, .nav-search .icon { width: var(--talos-icon-size); height: var(--talos-icon-size); flex: none; }
+.nav-row:hover, .recent-row:hover, .account-button:hover { background: var(--talos-active); }
+.nav-row[aria-current="page"] { background: var(--talos-active); }
+.nav-row[aria-current="page"] .icon, .nav-section .nav-row .icon { color: var(--link); }
+.nav-row .icon, .nav-search .icon { width: var(--talos-icon-size); height: var(--talos-icon-size); flex: none; }
 .nav-row .count {
     margin-left: auto;
-    min-width: 1.125rem;
-    min-height: 1.125rem;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    background: var(--talos-accent);
-    color: var(--talos-accent-text);
-    font-size: var(--text-3xs);
+    font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
+    color: var(--secondary);
 }
-.nav-section { margin-top: var(--talos-space-section); }
-/* (D) 23/10 sera: la larghezza dei Recenti decide se la pastiglia di stato tiene la parola (`TalosMobileStatoChat.vue`) */
-[data-testid="talos-sidebar-recents"] { container: talos-recenti / inline-size; }
+.nav-row .more { width: 1rem; }
+.nav-section { margin-bottom: var(--talos-space-inline); }
 .nav-section-head {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     min-height: 2rem;
-    padding: 0 var(--talos-space-control);
-    font-size: var(--text-2xs);
-    color: var(--talos-muted);
-    opacity: 0.85;
+    padding-inline: var(--talos-space-control);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--secondary);
 }
-.nav-empty { padding: var(--talos-space-inline) var(--talos-space-control); font-size: var(--text-sm); color: var(--talos-muted); }
+.nav-empty { padding-top: var(--talos-space-inline); font-size: var(--text-sm); color: var(--secondary); }
+.nav-empty p { padding-inline: var(--talos-space-control); }
 .nav-section ul { list-style: none; margin: 0; padding: 0; }
-.recent-line { position: relative; display: flex; align-items: center; }
-/* La riga resta pulita come nel mockup; il menu sta sopra, a destra, e la riga gli lascia il posto. */
-/* Le recenti sono in `--talos-muted` e diventano testo pieno al tocco/hover: cosi' `.recent-row` del mockup. */
-.recent-row { flex: 1; min-width: 0; padding-right: 3.25rem; font-size: var(--text-xs); gap: var(--talos-space-control); color: var(--talos-muted); }
-.recent-row:hover, .recent-row[aria-current="page"] { color: var(--talos-text); }
+.recent-line { position: relative; margin-bottom: 0.125rem; }
+.recent-row {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0.3125rem;
+    padding-right: calc(var(--talos-touch-target) + 0.5rem);
+    font-weight: 500;
+}
+.recent-row[aria-current="page"] {
+    background: color-mix(in srgb, var(--talos-accent) 14%, transparent);
+    color: var(--link);
+    font-weight: 600;
+}
+.recent-row[aria-current="page"]::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    height: 1.125rem;
+    width: 3px;
+    background: currentColor;
+    border-radius: 0 1rem 1rem 0;
+}
+.recent-title { width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.recent-meta { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; max-width: 100%; color: var(--secondary); }
+.recent-meta:empty { display: none; }
+.recent-draft { display: inline-flex; gap: 0.25rem; align-items: center; font-size: var(--text-xs); }
+.recent-meta :deep([data-testid="talos-chat-status"]),
+.recent-meta :deep([data-testid="talos-chat-new"]) {
+    white-space: normal;
+    max-width: 100%;
+    color: var(--secondary);
+    line-height: 1.25;
+}
+.recent-meta :deep([data-testid="talos-chat-new"]),
+.recent-meta :deep([data-tone="attenzione"]) { color: var(--link); }
 .recent-menu { position: absolute; right: 0.25rem; top: 50%; transform: translateY(-50%); z-index: 1; }
-.recent-row .icon { color: var(--talos-muted); }
-.recent-row[aria-current="page"] { background: var(--talos-active); box-shadow: inset 0 0 0 1px var(--talos-accent-soft); }
-.recent-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* La pastiglia di stato del mockup (.status-chip): bordo, testo tenue, niente colore d'allarme. */
-.recent-draft { flex: none; display: inline-flex; align-items: center; min-height: 1.25rem; padding-inline: 0.375rem; border: 1px solid var(--talos-border); border-radius: var(--talos-radius-control); color: var(--talos-muted); font-size: var(--text-3xs); line-height: 1; }
-.nav-fixed { margin-top: var(--talos-space-inline); border-top: 1px solid var(--talos-border); padding-top: var(--talos-space-inline); }
+.nav-fixed { border-top: 1px solid var(--talos-border); margin-top: 0.5rem; padding-top: 0.5rem; }
+.drawer-toasts { overflow-y: auto; max-height: 28%; }
 .sidebar-foot {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--talos-space-inline);
-    padding: var(--talos-space-inline);
-    border-radius: var(--talos-radius-card);
-    background: var(--talos-panel);
+    margin-inline: var(--gutter);
+    padding-top: 0.375rem;
+    border-top: 1px solid var(--talos-border);
 }
 .account-button {
     display: flex;
     align-items: center;
-    gap: var(--talos-space-control);
-    flex: 1;
+    gap: 0.5rem;
+    flex: 1 1 7.5rem;
     min-width: 0;
     min-height: var(--talos-touch-target);
     border-radius: var(--talos-radius-control);
     text-align: left;
 }
-.account-copy { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); }
-/* Una riga sola anche a 14,5 rem (tablet, U-5): il sottotitolo si tronca, non va a capo. */
-.account-copy small { font-size: var(--text-3xs); color: var(--talos-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.local-indicator { width: 0.35rem; height: 0.35rem; border-radius: 50%; background: var(--talos-success); }
+.account-copy { display: flex; flex-direction: column; min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.account-name { max-height: 3.75em; overflow-y: auto; font-size: var(--text-sm); line-height: 1.25; font-weight: 600; }
+.account-copy small { font-size: var(--text-xs); color: var(--secondary); }
+@container sidebar (max-width: 18rem) {
+    .sidebar-foot, .section-jumps, .nav-search { margin-inline: 0; }
+    .brand { gap: 0.125rem; }
+    .sidebar-fixed .brand { padding-inline-end: 0; }
+    .brand-name { font-size: var(--text-sm); }
+    .brand-mark.talos-short-logo { width: 1.625rem; height: 1.625rem; }
+    .nav-row, .recent-row { padding-left: 0.5rem; }
+    .nav-row { gap: 0.5rem; padding-right: 0.5rem; }
+    .nav-row .more { display: none; }
+}
 @media (max-width: 520px) {
     .talos-drawer { width: calc(100vw - 36px); max-width: 22rem; }
 }
-/* Telefono in orizzontale (11/09, 915x412 CSS px): le voci fisse in fondo
-   mangiavano tutta l'altezza e della navigazione restava UNA riga, per giunta
-   sfumata. Sotto i 520 px di altezza scorre la colonna intera, senza fondo fisso. */
 @media (max-height: 520px) {
-    .sidebar { overflow-y: auto; overscroll-behavior-y: contain; }
-    .sidebar-scroll { flex: none; overflow: visible; mask-image: none; -webkit-mask-image: none; }
+    .nav-search { margin-block: 0.25rem 0; }
+    .sidebar-foot { padding-top: 0; }
+    .account-copy small { display: none; }
+    .sidebar-scroll { padding-block: 0; }
+}
+@media (max-height: 400px) and (min-width: 480px) {
+    .talos-drawer:not(.sidebar-fixed) { width: min(28rem, 100vw - 36px); }
+    .sidebar {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+    }
+    .brand-name { font-size: var(--text-xs); }
+    .nav-search { padding-inline: 0.5rem; }
+    .section-jumps, .sidebar-scroll, .drawer-toasts, .sidebar-foot { grid-column: 1 / -1; }
+    .drawer-toasts { max-height: 24dvh; }
+}
+/* With very little height the entire panel must remain reachable. */
+@media (max-height: 300px), (max-width: 479px) and (max-height: 400px) {
+    .sidebar { display: flex; overflow-y: auto; overscroll-behavior: contain; }
+    .sidebar-scroll { flex: none; min-height: 10rem; max-height: 80dvh; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .talos-drawer::backdrop { transition: none !important; }
+    .section-jumps::after, .talos-drawer::backdrop { transition: none; }
 }
 </style>

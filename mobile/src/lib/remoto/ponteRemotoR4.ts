@@ -11,7 +11,7 @@
  * `/providers/<id>…` non sono in elenco.
  */
 import type { TalosR4ClientePonte } from '@/lib/harness/r4/clienteR4'
-import { anteprimaDalPc, inviaFileAlPc, inviaImmagineAlPc, type NativoFileRemoti, type StatoFileRemoto } from '@/lib/remoto/fileRemoti'
+import { anteprimaDalPc, inviaFileAlPc, inviaImmagineAlPc, scaricaAllegatoDalPc, type NativoFileRemoti, type StatoFileRemoto } from '@/lib/remoto/fileRemoti'
 
 /** Ciò che il ponte usa del cliente del canale (`clienteRemoto.ts`). */
 export interface ClientePerIlPonte {
@@ -39,6 +39,9 @@ export const PERCORSO_OFFERTE_FILE = '/api/v1/remote/file-offers'
 const senzaPercorsiDelPc = (c: Record<string, unknown>) =>
     Object.fromEntries(Object.entries(c).filter(([k]) => k !== 'cartellaLibera' && k !== 'workspaceLaunchId'))
 const sid = (m: RegExpMatchArray) => decodeURIComponent(m[1]!)
+/* The turn to undo as the PC takes it (`turnoDaAnnullare`, git-senza-carta.mjs): a number, or the id of a full access notice. */
+const TURNO_ANNULLA = '(\\d{1,9}|git-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})'
+const turnoAnnulla = (grezzo: string) => (grezzo.startsWith('git-') ? grezzo : Number(grezzo))
 /** La mappa inversa di `OPERAZIONI_HTTP` (r4 `c6aff0362`). L'ordine conta: `file-undo/redo` prima di `file-undo/<turno>`. */
 const VOCI: readonly Voce[] = Object.freeze([
     { metodo: 'GET', re: /^\/api\/v1\/sessions$/u, op: 'sessions.list', args: () => ({}) },
@@ -64,6 +67,13 @@ const VOCI: readonly Voce[] = Object.freeze([
     // (r4 ca94ffa1c `operazioni.mjs:191-207`, col consenso della cartella). La coda: «Invia ora», «Indirizza ora», «Togli»
     { metodo: 'POST', re: new RegExp(`^/api/v1/sessions/${ID}/queue/invia$`, 'u'), op: 'session.queue.send', args: (m, c) => ({ sessionId: sid(m), corpo: c ?? {} }) },
     { metodo: 'POST', re: new RegExp(`^/api/v1/sessions/${ID}/queue/annulla$`, 'u'), op: 'session.queue.cancel', args: (m, c) => ({ sessionId: sid(m), corpo: c ?? {} }) },
+    // riga 316, N1f: «Modifica» sul posto (apri, rinnova, annulla, salva); un PC che non la conosce la rifiuta e la striscia ripiega
+    { metodo: 'POST', re: new RegExp(`^/api/v1/sessions/${ID}/queue/modifica$`, 'u'), op: 'session.queue.edit', args: (m, c) => ({ sessionId: sid(m), corpo: c ?? {} }) },
+    // N1f-P3: «Sposta su» e «Sposta giù»
+    { metodo: 'POST', re: new RegExp(`^/api/v1/sessions/${ID}/queue/riordina$`, 'u'), op: 'session.queue.reorder', args: (m, c) => ({ sessionId: sid(m), corpo: c ?? {} }) },
+    // N1f-P4: «Messaggi mentre TALOS lavora». La lettura ha un'operazione sua; la scrittura passa dalle impostazioni del PC, con ricevuta
+    { metodo: 'GET', re: /^\/api\/v1\/message-during-run-settings$/u, op: 'message-during-run.settings', args: () => ({}) },
+    { metodo: 'POST', re: /^\/api\/v1\/app-settings\/apply$/u, op: 'app-settings.apply', args: (_m, c) => ({ corpo: c ?? {} }) },
     // il riassunto: «Salta» della riga viva e «Annulla» sul separatore (l'istante ISO della compattazione, mai un pezzo di percorso)
     { metodo: 'POST', re: new RegExp(`^/api/v1/sessions/${ID}/compaction/skip$`, 'u'), op: 'session.compact.skip', args: (m, c) => ({ sessionId: sid(m), corpo: c ?? {} }) },
     { metodo: 'POST', re: new RegExp(`^/api/v1/sessions/${ID}/compaction/([^/]+)/undo$`, 'u'), op: 'session.compact.undo', args: (m) => ({ sessionId: sid(m), compactionAt: decodeURIComponent(m[2]!) }) },
@@ -72,8 +82,8 @@ const VOCI: readonly Voce[] = Object.freeze([
         args: (m, c) => ({ sessionId: sid(m), ...(typeof c?.primaDelGiro === 'string' ? { primaDelGiro: c.primaDelGiro } : {}) }) },
     { metodo: 'GET', re: new RegExp(`^/api/v1/sessions/${ID}/file-undo$`, 'u'), op: 'session.undo.list', args: (m) => ({ sessionId: sid(m) }) },
     { metodo: 'POST', re: new RegExp(`^/api/v1/sessions/${ID}/file-undo/redo$`, 'u'), op: 'session.undo.redo', args: (m) => ({ sessionId: sid(m) }) },
-    { metodo: 'GET', re: new RegExp(`^/api/v1/sessions/${ID}/file-undo/(\\d{1,9})$`, 'u'), op: 'session.undo.preview', args: (m) => ({ sessionId: sid(m), turn: Number(m[2]) }) },
-    { metodo: 'POST', re: new RegExp(`^/api/v1/sessions/${ID}/file-undo/(\\d{1,9})$`, 'u'), op: 'session.undo', args: (m, c) => ({ sessionId: sid(m), turn: Number(m[2]), corpo: c ?? {} }) },
+    { metodo: 'GET', re: new RegExp(`^/api/v1/sessions/${ID}/file-undo/${TURNO_ANNULLA}$`, 'u'), op: 'session.undo.preview', args: (m) => ({ sessionId: sid(m), turn: turnoAnnulla(m[2]!) }) },
+    { metodo: 'POST', re: new RegExp(`^/api/v1/sessions/${ID}/file-undo/${TURNO_ANNULLA}$`, 'u'), op: 'session.undo', args: (m, c) => ({ sessionId: sid(m), turn: turnoAnnulla(m[2]!), corpo: c ?? {} }) },
     { metodo: 'POST', re: new RegExp(`^/api/v1/sessions/${ID}/close$`, 'u'), op: 'session.close', args: (m) => ({ sessionId: sid(m) }) },
     { metodo: 'GET', re: new RegExp(`^/api/v1/sessions/${ID}/mcp$`, 'u'), op: 'session.mcp.list', args: (m) => ({ sessionId: sid(m) }) },
     { metodo: 'POST', re: new RegExp(`^/api/v1/sessions/${ID}/mcp/${ID}/test$`, 'u'), op: 'session.mcp.test', args: (m) => ({ sessionId: sid(m), serverId: decodeURIComponent(m[2]!) }) },
@@ -81,7 +91,9 @@ const VOCI: readonly Voce[] = Object.freeze([
     // (/doctor, cartelle per nome, modelli, fornitori RIDOTTI dal PC: mai chiavi né indirizzi). Le azioni sui processi e sugli
     // hook, le risorse dei processi e ogni rotta d'accesso dei fornitori restano fuori.
     ...([['children', 'session.children'], ['pending', 'session.pending'], ['metrics', 'session.metrics'],
-        ['processes', 'session.processes'], ['hooks', 'session.hooks.list']] as const)
+        ['processes', 'session.processes'], ['hooks', 'session.hooks.list'],
+        // read only on the PC too (`operazioni.mjs`): the working window of the conversation, for the context panel
+        ['compaction-policy', 'session.compaction-policy']] as const)
         .map(([coda, op]): Voce => ({
             metodo: 'GET', re: new RegExp(`^/api/v1/sessions/${ID}/${coda}$`, 'u'), op, args: (m) => ({ sessionId: sid(m) }),
         })),
@@ -94,6 +106,9 @@ const VOCI: readonly Voce[] = Object.freeze([
     // selettore) e i suoi modelli locali, ridotti dal PC (mai percorsi)
     { metodo: 'GET', re: new RegExp(`^/api/v1/providers/${ID}/models$`, 'u'), op: 'provider.models', args: (m) => ({ provider: decodeURIComponent(m[1]!) }) },
     { metodo: 'GET', re: /^\/api\/v1\/local-models$/u, op: 'local-models.list', args: () => ({}) },
+    // Righe 321 e 322: gli agenti installati sul computer, in sola lettura (accenderli e spegnerli si fa solo lì). Un PC che non conosce
+    // l'operazione risponde UNKNOWN_OPERATION, e il gruppo non compare
+    { metodo: 'GET', re: /^\/api\/v1\/external-agents$/u, op: 'external-agents.list', args: () => ({}) },
     // D-MOCK-11: solo l'id, dal corpo; un id che manca o è storto lo ferma `idValidi`
     { metodo: 'POST', re: /^\/api\/v1\/remote\/consent\/request$/u, op: 'consent.request', args: (_m, c) => ({ cartellaId: c?.cartellaId }) },
     { metodo: 'POST', re: /^\/api\/v1\/remote\/consent\/wait$/u, op: 'consent.wait', args: (_m, c) => ({ richiestaId: c?.richiestaId }) },
@@ -151,6 +166,8 @@ const DATA_URL = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/]*={0,2})$/u
 export interface OpzioniFileDelPonte {
     nativo: () => NativoFileRemoti | null
     attendi: () => Promise<void>
+    /** Il PC di questa sessione: la copia scaricata sul dispositivo porta il suo nome (`iniziaScarico`). */
+    pcId?: string
     immagineScelta?: TalosR4ClientePonte['immagineScelta']
 }
 
@@ -318,6 +335,16 @@ export function creaPonteRemotoR4(
             return { tipo: r.tipo, nome: r.nome, percorso: r.percorso, bytes: r.bytes, ...(r.testo === undefined ? {} : { testo: r.testo }) }
         }
         if (file.immagineScelta) ponte.immagineScelta = file.immagineScelta
+        // ⛔ Owner 30/12 («salva e condividi»): c'è solo dove il file si può tenere (l'app Android) e sapendo di quale PC è la copia
+        const { pcId } = file
+        if (pcId && file.nativo()) {
+            ponte.scaricaFile = async ({ sessionId, nome, segnale, onStato }) => {
+                if (typeof sessionId !== 'string' || !ID_VALIDO.test(sessionId)) throw guasto('FILE_NO_CONVERSATION', 'Open a conversation before downloading a file.')
+                const nativo = file.nativo()
+                if (!nativo) throw guasto('NOT_AVAILABLE_REMOTELY', soloDalPc())
+                return scaricaAllegatoDalPc(cliente, nativo, { pcId, sessionId, nome, segnale }, (s) => onStato?.(s), file.attendi)
+            }
+        }
     }
     return ponte
 }

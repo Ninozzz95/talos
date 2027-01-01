@@ -51,6 +51,7 @@ const selectModel = vi.fn(async () => {})
 const allegatiFinti: Array<{ id: string, displayName: string }> = []
 /** La porta d'uscita: se non viene chiamata, il pulsante e' morto. */
 const inviato = vi.fn(async () => true)
+const guastoDelDisco = ref<string | null>(null)
 const profiles = ref<Array<Record<string, unknown>>>([])
 const selectedModelId = ref<string | null>(null)
 
@@ -63,12 +64,13 @@ const selectedModelId = ref<string | null>(null)
 vi.mock('@/stores/chatController', () => ({
     useChatController: () => ({
         chat: {
-            state: reactive({ streamingText: '', streaming: false, error: null }),
+            state: reactive({ streamingText: '', streaming: false, error: null, persistenceError: guastoDelDisco }),
             activeSession: ref(null),
             messages: ref([]),
             streaming: ref(false),
             stopStreaming: vi.fn(),
             send: inviato,
+            initialize: vi.fn(async () => {}),
         },
         profiles: computed(() => profiles.value),
         selectedModelId,
@@ -246,6 +248,39 @@ describe("⛔ con un allegato, la barra sa di avere qualcosa da mandare", () => 
         profiles.value = []
         allegatiFinti.length = 0
     })
+
+    it('R2 while the app has a migration to finish, the bar says so and sends nothing', async () => {
+        inviato.mockClear()
+        guastoDelDisco.value = 'TALOS_DB_MIGRATION_PENDING: your data is safe'
+        allegatiFinti.push({ id: 'a1', displayName: 'prova-talos.txt' })
+        const barra = await apriLaBarra()
+        await vi.waitFor(() => expect(barra.find('[role="alert"]').text()).toMatch(/(Apri|Open) TALOS/))
+        await barra.find('[data-testid="talos-barra-invia"]').trigger('click')
+        await nextTick()
+        expect(inviato).not.toHaveBeenCalled()
+        expect(barra.find('[role="alert"]').text()).toMatch(/(Apri|Open) TALOS/)
+        barra.unmount()
+        guastoDelDisco.value = null
+    })
+
+    it('R2 what was sent while waiting does not leave on its own when the migration ends: it stays in the field', async () => {
+        inviato.mockClear()
+        guastoDelDisco.value = 'TALOS_DB_MIGRATION_PENDING'
+        const barra = await apriLaBarra()
+        await vi.waitFor(() => expect(barra.find('[role="alert"]').exists()).toBe(true))
+        const campo = barra.find('[data-testid="talos-barra-campo"]')
+        await campo.setValue('ciao')
+        await campo.trigger('keydown', { key: 'Enter' })
+        guastoDelDisco.value = null
+        await vi.waitFor(() => expect(barra.find('[role="alert"]').exists()).toBe(false), { timeout: 5000 })
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        expect(inviato).not.toHaveBeenCalled()
+        expect((campo.element as HTMLTextAreaElement).value).toBe('ciao')
+
+        await campo.trigger('keydown', { key: 'Enter' })
+        await vi.waitFor(() => expect(inviato).toHaveBeenCalledTimes(1))
+        barra.unmount()
+    }, 10_000)
 
     it("a mani vuote c'e' il microfono, non l'invio", async () => {
         const barra = await apriLaBarra()

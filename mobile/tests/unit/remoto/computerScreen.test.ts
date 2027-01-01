@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { codiceDiAccoppiamento } from '@/lib/remoto/filoRemoto'
 import type { PluginComputer } from '@/lib/remoto/computerRemoti'
 
@@ -74,6 +74,17 @@ async function monta() {
     return vista
 }
 
+/** «Collega» apre prima le istruzioni; lo scanner parte solo da «Scansiona». Il passo vive nel body, fuori dalla schermata. */
+async function collega(v: Awaited<ReturnType<typeof monta>>, pulsante: DOMWrapper<Element> = v.get('[data-testid="talos-computer-connect"]')) {
+    const scansioni = vi.mocked(plugin!.scansiona).mock.calls.length
+    await pulsante.trigger('click')
+    expect(plugin!.scansiona).toHaveBeenCalledTimes(scansioni)
+    await new DOMWrapper(document.body).get('[data-testid="talos-computer-scan-qr"]').trigger('click')
+    expect(document.querySelector('[data-testid="talos-confirm-dialog"]')).toBeNull()
+}
+
+enableAutoUnmount(afterEach)
+
 beforeEach(async () => {
     vi.clearAllMocks()
     vi.resetModules()
@@ -86,8 +97,11 @@ describe('la sezione «Computer»', () => {
     it('CSC-01 senza computer: titolo, riga del mockup, stato vuoto con «Collega un computer»', async () => {
         const v = await monta()
         expect(v.text()).toContain('computer.title')
-        expect(v.text()).toContain('computer.subtitle')
-        expect(v.get('[data-testid="talos-computer-empty"]').text()).toContain('computer.emptyTitle')
+        const vuoto = v.get('[data-testid="talos-computer-empty"]').text()
+        expect(vuoto).toContain('computer.emptyTitle')
+        // a vuoto la spiegazione sta nel riquadro, una volta sola; la riga sotto il titolo torna con l'elenco (CSC-02)
+        expect(vuoto).toContain('computer.startHint')
+        expect(v.text()).not.toContain('computer.subtitle')
         // UN solo «Collega un computer»: quello dello stato vuoto (l'intestazione lo mostra solo quando c'è un elenco)
         expect(v.findAll('[data-testid="talos-computer-connect"]')).toHaveLength(1)
     })
@@ -95,6 +109,7 @@ describe('la sezione «Computer»', () => {
     it('CSC-02 con computer: un riquadro per computer, il nome apre il dettaglio (mockup remoto 23/10, tavola 1)', async () => {
         computer = [{ pcId: 'pc-uno', nome: 'Studio', relay: null, accoppiatoAlle: 1_760_000_000_000 }]
         const v = await monta()
+        expect(v.text()).toContain('computer.subtitle')
         const riquadro = v.get('[data-testid="talos-computer-card"]')
         expect(riquadro.text()).toContain('Studio')
         // ⛔ dal Pad, 20/10/2026: «Collegato il 20&#x2F;10» — la data passava dal `t` che fa l'escape dei parametri
@@ -115,7 +130,7 @@ describe('la sezione «Computer»', () => {
         expect(piu.text()).toBe('')
         expect(piu.find('svg.lucide-plus').exists()).toBe(true)
         expect(piu.classes()).toEqual(expect.arrayContaining(['size-12', 'p-0', 'rounded-[var(--talos-radius-control)]', 'bg-[var(--talos-accent)]', 'text-[var(--talos-accent-text)]']))
-        await piu.trigger('click')
+        await collega(v, piu)
         expect(plugin!.scansiona).toHaveBeenCalled()
     })
 
@@ -129,7 +144,7 @@ describe('la sezione «Computer»', () => {
             expect(piu.find('svg.lucide-plus').exists()).toBe(true)
             expect(piu.classes()).toEqual(expect.arrayContaining(['min-h-12', 'gap-2', 'px-5', 'text-sm', 'font-medium']))
             expect(piu.classes()).not.toContain('size-12')
-            await piu.trigger('click')
+            await collega(v, piu)
             expect(plugin!.scansiona).toHaveBeenCalled()
         } finally {
             tablet.valore = false
@@ -138,7 +153,7 @@ describe('la sezione «Computer»', () => {
 
     it('CSC-03 collega: scanner → «Conferma sul computer» col numero → collegato, e il computer nell\'elenco', async () => {
         const v = await monta()
-        await v.get('[data-testid="talos-computer-connect"]').trigger('click')
+        await collega(v)
         await salutato()
         const codice = await codiceDiAccoppiamento('pc-uno', 'tel-uno', GETTONE)
         emetti('remoto-messaggio', { canale: 'c1', json: JSON.stringify({ v: 1, t: 'pair.code', codice, pc: { id: 'pc-uno', nome: 'Studio' } }) })
@@ -156,7 +171,7 @@ describe('la sezione «Computer»', () => {
 
     it('CSC-04 «Il numero è diverso: annulla» manda pair.cancel e torna indietro senza errori', async () => {
         const v = await monta()
-        await v.get('[data-testid="talos-computer-connect"]').trigger('click')
+        await collega(v)
         await salutato()
         const codice = await codiceDiAccoppiamento('pc-uno', 'tel-uno', GETTONE)
         emetti('remoto-messaggio', { canale: 'c1', json: JSON.stringify({ v: 1, t: 'pair.code', codice, pc: { id: 'pc-uno' } }) })
@@ -171,7 +186,7 @@ describe('la sezione «Computer»', () => {
 
     it('CSC-05 un rifiuto del PC si dice con la sua frase, con «Riprova»', async () => {
         const v = await monta()
-        await v.get('[data-testid="talos-computer-connect"]').trigger('click')
+        await collega(v)
         await salutato()
         emetti('remoto-messaggio', { canale: 'c1', json: JSON.stringify({ v: 1, t: 'error', code: 'PAIR_REJECTED' }) })
         await flushPromises()
@@ -185,7 +200,7 @@ describe('la sezione «Computer»', () => {
      */
     it('CSC-05b il PC dice PAIR_EXPIRED ⇒ la frase del QR scaduto, non quella del gettone', async () => {
         const v = await monta()
-        await v.get('[data-testid="talos-computer-connect"]').trigger('click')
+        await collega(v)
         await salutato()
         emetti('remoto-messaggio', { canale: 'c1', json: JSON.stringify({ v: 1, t: 'error', code: 'PAIR_EXPIRED' }) })
         await flushPromises()
@@ -202,7 +217,7 @@ describe('la sezione «Computer»', () => {
 
     it('CSC-05c ⛔ verso contrario: PAIR_TOKEN_INVALID tiene la sua frase, non quella del QR scaduto', async () => {
         const v = await monta()
-        await v.get('[data-testid="talos-computer-connect"]').trigger('click')
+        await collega(v)
         await salutato()
         emetti('remoto-messaggio', { canale: 'c1', json: JSON.stringify({ v: 1, t: 'error', code: 'PAIR_TOKEN_INVALID' }) })
         await flushPromises()
@@ -216,10 +231,23 @@ describe('la sezione «Computer»', () => {
     it('CSC-06 scanner chiuso dalla persona: nessun accoppiamento, nessun errore', async () => {
         plugin!.scansiona = vi.fn(async () => { throw Object.assign(new Error('x'), { code: 'CANCELLED' }) })
         const v = await monta()
-        await v.get('[data-testid="talos-computer-connect"]').trigger('click')
+        await collega(v)
         await flushPromises()
         expect(plugin!.accoppia).not.toHaveBeenCalled()
         expect(v.find('[data-testid="talos-computer-error"]').exists()).toBe(false)
+    })
+
+    it('CSC-06b chiudere il passo delle istruzioni non apre lo scanner e non lascia errori; dopo si può ricominciare', async () => {
+        const v = await monta()
+        await v.get('[data-testid="talos-computer-connect"]').trigger('click')
+        const annulla = new DOMWrapper(document.body).findAll('[data-testid="talos-confirm-dialog"] button').at(-1)!
+        expect(annulla.attributes('data-testid')).not.toBe('talos-computer-scan-qr')
+        await annulla.trigger('click')
+        expect(document.querySelector('[data-testid="talos-confirm-dialog"]')).toBeNull()
+        expect(plugin!.scansiona).not.toHaveBeenCalled()
+        expect(v.find('[data-testid="talos-computer-error"]').exists()).toBe(false)
+        await collega(v)
+        expect(plugin!.scansiona).toHaveBeenCalledTimes(1)
     })
 
     it('CSC-08 un collegamento talos-remote: aperto sul telefono avvia l\'accoppiamento senza scanner', async () => {
@@ -243,7 +271,7 @@ describe('la sezione «Computer»', () => {
     it('CSC-LNK-01 sulla schermata d\'ERRORE un collegamento nuovo avvia l\'accoppiamento', async () => {
         const { qrRemotoInAttesa } = await import('@/lib/remoto/linkRemoto')
         const v = await monta()
-        await v.get('[data-testid="talos-computer-connect"]').trigger('click')
+        await collega(v)
         await salutato()
         emetti('remoto-messaggio', { canale: 'c1', json: JSON.stringify({ v: 1, t: 'error', code: 'PAIR_REJECTED' }) })
         await flushPromises()
@@ -259,7 +287,7 @@ describe('la sezione «Computer»', () => {
     it('CSC-LNK-02 sul «Collegato» di prima un collegamento nuovo avvia l\'accoppiamento', async () => {
         const { qrRemotoInAttesa } = await import('@/lib/remoto/linkRemoto')
         const v = await monta()
-        await v.get('[data-testid="talos-computer-connect"]').trigger('click')
+        await collega(v)
         await salutato()
         const codice = await codiceDiAccoppiamento('pc-uno', 'tel-uno', GETTONE)
         emetti('remoto-messaggio', { canale: 'c1', json: JSON.stringify({ v: 1, t: 'pair.code', codice, pc: { id: 'pc-uno', nome: 'Studio' } }) })
@@ -278,7 +306,7 @@ describe('la sezione «Computer»', () => {
     it('CSC-LNK-03 durante la CONFERMA il collegamento nuovo aspetta; finita la conferma, parte', async () => {
         const { qrRemotoInAttesa } = await import('@/lib/remoto/linkRemoto')
         const v = await monta()
-        await v.get('[data-testid="talos-computer-connect"]').trigger('click')
+        await collega(v)
         await salutato()
         const codice = await codiceDiAccoppiamento('pc-uno', 'tel-uno', GETTONE)
         emetti('remoto-messaggio', { canale: 'c1', json: JSON.stringify({ v: 1, t: 'pair.code', codice, pc: { id: 'pc-uno' } }) })
@@ -299,7 +327,7 @@ describe('la sezione «Computer»', () => {
     it('CSC-LNK-04 mentre COLLEGA il collegamento nuovo non interrompe il giro in corso', async () => {
         const { qrRemotoInAttesa } = await import('@/lib/remoto/linkRemoto')
         const v = await monta()
-        await v.get('[data-testid="talos-computer-connect"]').trigger('click')
+        await collega(v)
         await salutato()
         expect(v.find('[data-testid="talos-computer-connecting"]').exists()).toBe(true)
         qrRemotoInAttesa.value = QR_NUOVO
@@ -330,7 +358,7 @@ describe('la sezione «Computer»', () => {
             return { canale: 'c2' }
         }) as PluginComputer['collega']
         const v = await monta()
-        await v.get('[data-testid="talos-computer-connect"]').trigger('click')
+        await collega(v)
         await salutato()
         const codice = await codiceDiAccoppiamento('pc-uno', 'tel-uno', GETTONE)
         emetti('remoto-messaggio', { canale: 'c1', json: JSON.stringify({ v: 1, t: 'pair.code', codice, pc: { id: 'pc-uno', nome: 'Studio' } }) })
@@ -429,7 +457,7 @@ describe('la sezione «Computer»', () => {
     }, 40_000)
 
     /*
-     * ⛔ Dal Pad, vc307 (27/10/2026): due PC veri in linea col nome e il ponte uguali (b851 e 0632, tutti DESKTOP-BJ9I7OU su n0) e una
+     * ⛔ Dal Pad, vc307 (27/10/2026): due PC veri in linea col nome e il ponte uguali (b851 e 0632, tutti DESKTOP-ESEMPIO su n0) e una
      * voce spenta (287c, l'identità vecchia di 0632). Nome e ponte non li distinguono: la guardia è «spenta adesso». Il Desktop: un PC
      * vivo col nome e il ponte uguali non si propone MAI.
      */
@@ -556,6 +584,24 @@ describe('la sezione «Computer»', () => {
         expect(v.get('[data-testid="talos-computer-old-entries-yes"]').attributes('disabled')).toBeUndefined()
     }, 40_000)
 
+    it('CSC-BASSO-01 su uno schermo basso a una colonna la conferma del numero nasconde il disegno; le altre fasi lo tengono', async () => {
+        const { readFileSync } = await import('node:fs')
+        const { resolve } = await import('node:path')
+        const sorgente = readFileSync(resolve(__dirname, '../../../src/screens/ComputerScreen.vue'), 'utf8')
+        expect(sorgente).toMatch(/data-testid="talos-computer-confirm" class="associazione conferma"/)
+        expect(sorgente.match(/class="associazione conferma"/g)).toHaveLength(1)
+        expect(sorgente).toMatch(/@media \(max-height: 620px\) \{[\s\S]*@container computer \(max-width: 41\.99rem\) \{\s*\.conferma :deep\(\.dispositivi\) \{ display: none; \}/)
+    })
+
+    it('CSC-SCALA-01 le sei cifre da confrontare crescono con la grandezza del testo scelta nell’app', async () => {
+        const { readFileSync } = await import('node:fs')
+        const { resolve } = await import('node:path')
+        const sorgente = readFileSync(resolve(__dirname, '../../../src/screens/ComputerScreen.vue'), 'utf8')
+        const grandezze = [...sorgente.matchAll(/^\s*font: ([^;]+);/gmu)].map((trovata) => trovata[1])
+        expect(grandezze.length).toBeGreaterThan(0)
+        for (const grandezza of grandezze) expect(grandezza).toContain('* var(--talos-ui-scale, 1))')
+    })
+
     it('CSC-EFF-01 pc.effimero di pair.ok resta sul dispositivo e il riquadro dice «di prova»; ⛔ senza, niente', async () => {
         const v = await accoppiaStudio([], { effimero: true })
         await v.get('[data-testid="talos-computer-paired-done"]').trigger('click')
@@ -574,7 +620,7 @@ describe('la sezione «Computer»', () => {
     /* Fetta C, Desktop (3) 24/10: `pc.programma` di `pair.ok` distingue il desktop dalla CLI sullo stesso PC; il riquadro lo mostra. */
     it('CSC-PROG-01 il programma del PC arrivato con pair.ok resta sul dispositivo e compare nel riquadro', async () => {
         const v = await monta()
-        await v.get('[data-testid="talos-computer-connect"]').trigger('click')
+        await collega(v)
         await salutato()
         const codice = await codiceDiAccoppiamento('pc-uno', 'tel-uno', GETTONE)
         emetti('remoto-messaggio', { canale: 'c1', json: JSON.stringify({ v: 1, t: 'pair.code', codice, pc: { id: 'pc-uno', nome: 'Studio' } }) })

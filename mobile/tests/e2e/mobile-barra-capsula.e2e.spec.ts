@@ -3,19 +3,14 @@ import { expect, test, type Page } from '@playwright/test'
 import { TALOS_IMMERSIVE_SEED, configureChatProvider, mockChatProvider, sendChatMessage } from './chatFixtures'
 
 /*
- * Judge v2261 (19/11), small round 2 of the top bar in a capsule, from the real APK photos.
- *
- * The reply header scrolls UNDER the bar: «Talos» on the left, «model · time» on the right. Measured on the Pad:
- *   - a short name («gpt-5») left a hole of ~14 px before the time (`min-width: 7.5ch` on the name piece);
- *   - on the tablet «Talos» sat under the back button and the name ran under the ⋯ pill, cut mid-letter.
- * Here it is measured with RECTANGLES (getBoundingClientRect / Range), never by eye: the header can sit at any height under
- * the bar, so what must never meet is the horizontal extent of a text and of a button. Two themes, four sizes (phone and
- * tablet, portrait and landscape), a short and a long name. The phone was already right: its numbers must not move.
+ * The B6 reply header keeps the time on the right and wraps long names below Talos.
+ * Check every line of text against the floating controls from the Pad regression (v2261).
+ * A single bounding box would fill in the empty space beside the last line of a wrapped name.
  */
 
 const CORTO = 'gpt-5'
 const LUNGO = 'gemma-4-E2B-it-Q5_K_M'
-/** Longer than any header at any size: it must end with the ellipsis everywhere, the tablet included. */
+/** Longer than any header, even on a landscape tablet. */
 const ENORME = `openrouter/${'very-long-model-identifier-'.repeat(6)}preview`
 const MISURE = [
     { nome: 'telefono-verticale', width: 411, height: 914, tablet: false },
@@ -25,17 +20,16 @@ const MISURE = [
 ] as const
 const FILLER = Array.from({ length: 40 }, () => 'river stone cloud green small bright quiet garden window paper').join(' ')
 
-interface Striscia { left: number, right: number }
+interface Rettangolo { left: number, right: number, top: number, bottom: number }
 interface Misura {
-    tasto: Striscia | null
-    capsula: Striscia
-    talos: Striscia
-    pezzoNome: Striscia
-    /** Where the glyphs of «name · » really end (a box can be wider than its text: that was the hole). */
-    testoDelPezzo: Striscia
-    nome: Striscia & { troncato: boolean }
-    ora: Striscia
-    padding: string
+    tasto: Rettangolo
+    capsula: Rettangolo
+    glifo: Rettangolo
+    talos: Rettangolo
+    nome: Rettangolo[]
+    ora: Rettangolo
+    fineTesta: number
+    tagliato: boolean
 }
 
 /** The settings seed on ANY origin: the port is the config's business, not the test's. */
@@ -46,45 +40,62 @@ async function seme(page: Page) {
     await page.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, v) }, [name, value] as const)
 }
 
-/** Puts the first reply's header right under the bar, like the content does when it scrolls. */
-async function portaSottoLaBarra(page: Page) {
-    await page.evaluate(() => {
+async function posiziona(page: Page, nome: string, sotto: boolean) {
+    // Let the new text reflow before scrolling. The scroll-driven inset settles on the next frames.
+    await expect.poll(() => page.evaluate(async ({ testo, sotto }) => {
+        const testa = document.querySelector('.assistant-header')!
+        const modello = testa.querySelector('.talos-meta-nome')!
+        if (modello.textContent !== testo) modello.textContent = testo
+        const box = document.querySelector('[data-testid="talos-chat-scroll"]')!
+        const barra = document.querySelector('[data-testid="talos-immersive-actions"]')!.getBoundingClientRect()
+        box.scrollTop += testa.getBoundingClientRect().top - (sotto ? barra.top : barra.bottom + 100)
+        await new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))
+        const y = testa.getBoundingClientRect().top
+        return modello.textContent === testo && (sotto ? y >= 0 && y < barra.bottom : y > barra.bottom)
+    }, { testo: nome, sotto })).toBe(true)
+}
+
+async function misura(page: Page): Promise<Misura> {
+    return page.evaluate(() => {
+        const rettangolo = ({ left, right, top, bottom }: DOMRect) => ({ left, right, top, bottom })
+        const delTesto = (n: Node) => { const r = document.createRange(); r.selectNodeContents(n); return r }
         const testa = document.querySelector('.assistant-header') as HTMLElement
-        let box: HTMLElement | null = testa.parentElement
-        while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/u.test(getComputedStyle(box).overflowY))) box = box.parentElement
-        const barra = document.querySelector('[data-testid="talos-immersive-actions"]') as HTMLElement
-        if (box) box.scrollTop += testa.getBoundingClientRect().top - barra.getBoundingClientRect().top
+        const tasto = document.querySelector('[data-testid="talos-shell-menu"], [data-testid="talos-chat-back"]')!
+        const talos = testa.querySelector('.talos-autore') ?? testa.querySelector('.talos-orb + span')!
+        const riga = testa.querySelector('.talos-meta-riga') as HTMLElement
+        const nome = riga.querySelector('.talos-meta-modello .talos-meta-nome')!
+        const ora = riga.querySelector('.talos-meta-tempo') ?? riga.lastElementChild!
+        const righe = [...delTesto(nome).getClientRects()].filter(r => r.width > 0).map(rettangolo)
+        // A Range still measures glyphs hidden by an ellipsis, a line clamp or a clipping ancestor.
+        const tagliato = [nome, ora].some(elemento => {
+            const testo = delTesto(elemento).getBoundingClientRect()
+            for (let el: Element | null = elemento; el && testa.contains(el); el = el.parentElement) {
+                const stile = getComputedStyle(el)
+                if (stile.visibility !== 'visible' || stile.opacity === '0') return true
+                if (stile.display === 'contents') continue
+                const box = el.getBoundingClientRect()
+                if ((el === testa || stile.overflowX !== 'visible') && (testo.left < box.left - 1 || testo.right > box.right + 1)) return true
+                if ((el === testa || stile.overflowY !== 'visible') && (testo.top < box.top - 1 || testo.bottom > box.bottom + 1)) return true
+            }
+            return !testo.width || !testo.height
+        })
+        return {
+            tasto: rettangolo(tasto.getBoundingClientRect()),
+            capsula: rettangolo(document.querySelector('[data-testid="talos-immersive-actions"]')!.getBoundingClientRect()),
+            glifo: rettangolo(testa.querySelector('.talos-orb')!.getBoundingClientRect()),
+            talos: rettangolo(delTesto(talos).getBoundingClientRect()),
+            nome: righe,
+            ora: rettangolo(delTesto(ora).getBoundingClientRect()),
+            fineTesta: testa.getBoundingClientRect().right - parseFloat(getComputedStyle(testa).paddingRight),
+            tagliato,
+        }
     })
 }
 
-async function misura(page: Page, nome: string): Promise<Misura> {
-    return page.evaluate((testo) => {
-        const striscia = (r: DOMRect) => ({ left: Math.round(r.left * 100) / 100, right: Math.round(r.right * 100) / 100 })
-        const delTesto = (n: Node) => { const r = document.createRange(); r.selectNodeContents(n); return striscia(r.getBoundingClientRect()) }
-        const testa = document.querySelector('.assistant-header') as HTMLElement
-        for (const n of document.querySelectorAll('.talos-meta-nome')) n.textContent = testo
-        const tasto = document.querySelector('[data-testid="talos-shell-menu"], [data-testid="talos-chat-back"]')
-        const talos = [...testa.children].find((c) => c.textContent?.trim() === 'Talos') as HTMLElement
-        const riga = testa.querySelector('.talos-meta-riga') as HTMLElement
-        const pezzoNome = riga.querySelector('.talos-meta-modello') as HTMLElement
-        const nomeEl = riga.querySelector('.talos-meta-nome') as HTMLElement
-        const ora = [...riga.children].find((c) => !c.classList.contains('talos-meta-modello')) as HTMLElement
-        return {
-            tasto: tasto ? striscia(tasto.getBoundingClientRect()) : null,
-            capsula: striscia(document.querySelector('[data-testid="talos-immersive-actions"]')!.getBoundingClientRect()),
-            talos: delTesto(talos),
-            pezzoNome: striscia(pezzoNome.getBoundingClientRect()),
-            testoDelPezzo: delTesto(pezzoNome),
-            nome: { ...striscia(nomeEl.getBoundingClientRect()), troncato: nomeEl.scrollWidth > nomeEl.clientWidth },
-            ora: delTesto(ora),
-            padding: getComputedStyle(testa).paddingInline,
-        }
-    }, nome)
-}
+const siToccano = (a: Rettangolo, b: Rettangolo) =>
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 
-const siToccano = (a: Striscia, b: Striscia) => a.left < b.right && b.left < a.right
-
-test('the reply header never runs under the bar, with no hole before the time (judge v2261)', async ({ page }, info) => {
+test('the reply header shows the full model name and keeps the time clear of the capsule', async ({ page }, info) => {
     test.setTimeout(120_000)
     await seme(page)
     await mockChatProvider(page, 'OK')
@@ -106,30 +117,31 @@ test('the reply header never runs under the bar, with no hole before the time (j
             for (const nome of [CORTO, LUNGO, ENORME]) {
                 const chiave = `${m.nome}-${tema}-${nome === CORTO ? 'corto' : nome === LUNGO ? 'lungo' : 'enorme'}`
                 await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(tema === 'dark')
-                // judge, round 285: the header leaves the text margin only while it sits under the bar, so it is measured THERE
-                await portaSottoLaBarra(page)
-                await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
-                const x = await misura(page, nome)
-                risultati[chiave] = x
-                // «Talos» clear of the menu pill (phone) or of the back button (tablet)
-                expect.soft(x.tasto && siToccano(x.talos, x.tasto), `${chiave}: «Talos» under the left button`).toBeFalsy()
-                // the name and the time end before the capsule (⋯ alone on the tablet)
-                expect.soft(siToccano(x.nome, x.capsula), `${chiave}: the name under the capsule`).toBe(false)
-                expect.soft(siToccano(x.ora, x.capsula), `${chiave}: the time under the capsule`).toBe(false)
-                expect.soft(x.talos.right <= x.nome.left, `${chiave}: «Talos» and the name overlap`).toBe(true)
-                if (nome === CORTO) {
-                    expect.soft(x.nome.troncato, `${chiave}: a short name is cut`).toBe(false)
-                    // the piece hugs «gpt-5 · »: the time follows the glyphs at once (measured on the text, not on the box)
-                    expect.soft(Math.abs(x.ora.left - x.testoDelPezzo.right), `${chiave}: hole before the time`).toBeLessThanOrEqual(1)
-                    expect.soft(Math.abs(x.pezzoNome.right - x.testoDelPezzo.right), `${chiave}: the name piece is wider than its text`).toBeLessThanOrEqual(1)
-                }
-                // the ellipsis, not a half letter under a button: the real Gemma name on the portrait phone, a huge one everywhere
-                if ((m.nome === 'telefono-verticale' && nome === LUNGO) || nome === ENORME) {
-                    expect.soft(x.nome.troncato, `${chiave}: a name with no room ends with the ellipsis`).toBe(true)
+                for (const sotto of [false, true]) {
+                    await posiziona(page, nome, sotto)
+                    const x = await misura(page)
+                    const caso = `${chiave}-${sotto ? 'sotto' : 'riposo'}`
+                    risultati[caso] = x
+                    expect.soft(x.tagliato, `${caso}: clipped name or time`).toBe(false)
+                    expect.soft(Math.abs(x.ora.right - x.fineTesta), `${caso}: time at right edge`).toBeLessThanOrEqual(1)
+                    const parti = [x.glifo, x.talos, x.ora, ...x.nome]
+                    expect.soft(parti.some(r => siToccano(r, x.tasto)), `${caso}: menu or back button`).toBe(false)
+                    expect.soft(parti.some(r => siToccano(r, x.capsula)), `${caso}: action capsule`).toBe(false)
+                    expect.soft(x.nome.some(r => siToccano(r, x.talos) || siToccano(r, x.ora) || r.left < x.glifo.right), `${caso}: name overlaps another column`).toBe(false)
+                    expect.soft(siToccano(x.talos, x.ora), `${caso}: time overlaps Talos`).toBe(false)
+                    expect(x.nome.length, caso).toBeGreaterThan(0)
+                    const prima = x.nome[0]!
+                    if (!sotto && nome === CORTO) {
+                        expect.soft(x.nome, caso).toHaveLength(1)
+                        expect.soft(prima.left >= x.talos.right && prima.top < x.talos.bottom, `${caso}: short name next to Talos`).toBe(true)
+                    }
+                    if (nome === ENORME) {
+                        expect.soft(x.nome.length, `${caso}: long name wraps`).toBeGreaterThan(1)
+                        expect.soft(Math.abs(prima.left - x.talos.left), `${caso}: long name starts below Talos`).toBeLessThanOrEqual(1)
+                    }
                 }
                 // photos: light with the long name, dark with the short one (two per size)
                 if (tema === 'light' ? nome === LUNGO : nome === CORTO) {
-                    await portaSottoLaBarra(page)
                     await page.screenshot({ path: info.outputPath(`${MISURE.indexOf(m) + 1}-${chiave}.png`) })
                 }
             }

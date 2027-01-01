@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { talosAvvisoDiTool, talosEtichettaUmana, talosMotivoDiTool } from '@/lib/tools/avvisoDiTool'
 import { createTalosToolset } from '@/lib/tools/toolset'
 import {
+    talosNotifications,
     talosOnNotificationAndroid,
     talosOnNotificationToast,
     talosResetNotificationCentre,
+    talosSetActiveSurface,
 } from '@/stores/notificationCentre'
 import { TALOS_IT_MESSAGES } from '@/i18n/locales/it'
 
@@ -155,6 +157,49 @@ describe('⛔ la strada vera: audit() → centro notifiche → schermo', () => {
         for (const riga of arrivati) {
             expect(riga).not.toContain('Do not retry')
             expect(riga).not.toContain('device_notifications_list')
+        }
+    })
+})
+
+describe('31/12/2026: l\'avviso di un attrezzo non copre la chat che si sta guardando', () => {
+    /** Una ricerca rifiutata nella chat «torre», dal vero `audit`, mentre si guarda `superficie`: che cosa arriva a schermo. */
+    async function avvisiMentreGuardo(superficie: string | null, sessione: string | null): Promise<string[]> {
+        talosResetNotificationCentre()
+        const toast: string[] = []
+        talosOnNotificationToast((evento) => { toast.push(evento.body ?? evento.title) })
+        talosSetActiveSurface(superficie)
+        const toolset = await createTalosToolset({
+            repository: {} as never,
+            readVaultFileText: vi.fn(async () => null),
+            readVaultFileBytes: vi.fn(async () => null),
+            requestConsent: vi.fn(async () => true),
+            sessionTitles: vi.fn(async () => new Map<string, string>()),
+            libraryEnabled: () => true,
+            web: () => ({}) as never,
+            documents: () => ({}) as never,
+            images: () => ({}) as never,
+            saveVaultFileToDevice: vi.fn(async () => ({}) as never),
+            libraryContextPolicy: {} as never,
+        })
+        // il registro della sessione vuole un archivio vero: qui non c'è, e l'avviso parte prima
+        await toolset.audit({
+            tool: 'web_search', action: 'outbound', requiredActions: ['outbound', 'write'], status: 'failed',
+            input: {}, error: 'refused', code: 'TALOS_SEARCH_BLOCKED:202',
+        }, sessione).catch(() => undefined)
+        // nel campanello c'è sempre: quando la voce arriva, l'instradamento è già deciso
+        await vi.waitFor(() => expect(talosNotifications.entries.map((voce) => voce.key)).toEqual(['tool:web_search']))
+        return toast
+    }
+
+    it('chi guarda quella chat non riceve l\'avviso a comparsa', async () => {
+        expect(await avvisiMentreGuardo('chat:torre', 'torre')).toEqual([])
+    })
+
+    it('AL CONTRARIO: da un\'altra chat, da un\'altra schermata, o senza una sessione, l\'avviso resta e dice il motivo', async () => {
+        for (const [superficie, sessione] of [['chat:ponte', 'torre'], [null, 'torre'], ['chat:torre', null]] as const) {
+            const toast = await avvisiMentreGuardo(superficie, sessione)
+            // qui i testi non sono caricati e arriva la chiave: la frase con lo stato HTTP è provata in `riepilogoSecondaProva.test.ts`
+            expect(toast).toEqual(['toolActivity.perche.searchBlocked'])
         }
     })
 })

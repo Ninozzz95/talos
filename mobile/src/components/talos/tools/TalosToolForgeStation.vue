@@ -14,10 +14,10 @@
  * quando TALOS chiede conferma di un piano, non una sigla R0-R4 da
  * imparare una seconda volta. Confermato dal mockup approvato il 27/8.
  */
-import { onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import TalosMobilePageHeader from '@/components/talos/ui/TalosMobilePageHeader.vue'
 import { useTalosI18n } from '@/i18n'
-import { Wrench } from '@lucide/vue'
+import { CircleAlert, CircleCheck, Clock, Copy, FileUp, LockKeyhole, Trash2, Wrench } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import TalosRowActions, { type TalosRowAction } from '@/components/talos/ui/TalosRowActions.vue'
 import TalosMobileConfirmDialog from '@/components/shell/TalosMobileConfirmDialog.vue'
@@ -28,8 +28,14 @@ import {
 } from '@/lib/tools/dynamic/forgeRegistryRepository'
 import { validateTalosLocalTool } from '@/lib/tools/dynamic/validator'
 import { writeTalosClipboardText } from '@/services/clipboard'
+import './forgeViews.css'
 
-const { t } = useTalosI18n()
+const { t, tTesto } = useTalosI18n()
+
+const loading = ref(true)
+const list = ref<HTMLElement | null>(null)
+const importAction = ref<InstanceType<typeof Button> | null>(null)
+const cancelDelete = ref<InstanceType<typeof Button> | null>(null)
 
 const tools = ref<ForgeInstalledRecord[]>([])
 const error = ref<string | null>(null)
@@ -39,15 +45,13 @@ const importOpen = ref(false)
 const detailTool = ref<ForgeInstalledRecord | null>(null)
 const deleteTarget = ref<ForgeInstalledRecord | null>(null)
 
-function describeError(cause: unknown): string {
-    return cause instanceof Error && cause.message ? cause.message : String(cause)
-}
-
 async function refresh(): Promise<void> {
     try {
         tools.value = await listForgeTools()
-    } catch (cause) {
-        error.value = describeError(cause)
+    } catch {
+        error.value = t('toolForge.listError')
+    } finally {
+        loading.value = false
     }
 }
 onMounted(refresh)
@@ -69,192 +73,189 @@ function riskOf(record: ForgeInstalledRecord): string {
 
 async function toggle(record: ForgeInstalledRecord): Promise<void> {
     error.value = null
+    notice.value = null
     busyId.value = record.manifest.id
     try {
         await setForgeToolEnabled(record.manifest.id, !record.enabled)
         await refresh()
-    } catch (cause) {
-        error.value = describeError(cause)
+    } catch {
+        error.value = tTesto('toolForge.toggleError', { title: record.manifest.title })
     } finally {
         busyId.value = null
     }
 }
 
 function menuFor(record: ForgeInstalledRecord): TalosRowAction[] {
+    const title = record.manifest.title
     return [
-        { id: 'history', label: t('toolForge.historyNamed', { title: record.manifest.title }), testId: 'talos-tool-forge-action-history' },
-        { id: 'export', label: t('toolForge.exportNamed', { title: record.manifest.title }), testId: 'talos-tool-forge-action-export' },
-        { id: 'delete', label: t('toolForge.deleteNamed', { title: record.manifest.title }), danger: true, testId: 'talos-tool-forge-action-delete' },
+        { id: 'history', icon: Clock, label: t('toolForge.history'), ariaLabel: tTesto('toolForge.historyNamed', { title }), testId: 'talos-tool-forge-action-history' },
+        { id: 'export', icon: Copy, label: t('toolForge.export'), ariaLabel: tTesto('toolForge.exportNamed', { title }), testId: 'talos-tool-forge-action-export' },
+        { id: 'delete', icon: Trash2, label: t('common.delete'), ariaLabel: tTesto('toolForge.deleteNamed', { title }), danger: true, testId: 'talos-tool-forge-action-delete' },
     ]
 }
 
-function act(record: ForgeInstalledRecord, action: string): void {
+function menuButton(index: number) {
+    return list.value?.children[index]?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')
+}
+
+function act(record: ForgeInstalledRecord, action: string, index: number): void {
     if (action === 'history') detailTool.value = record
     else if (action === 'export') void exportTool(record)
-    else deleteTarget.value = record
+    else if (action === 'delete') {
+        // The danger action closes its menu without restoring focus. Give
+        // the confirmation a surviving opener in case the user cancels.
+        menuButton(index)?.focus()
+        deleteTarget.value = record
+        void nextTick(() => cancelDelete.value?.$el.focus())
+    }
 }
 
 async function exportTool(record: ForgeInstalledRecord): Promise<void> {
-    error.value = null; notice.value = null
+    error.value = notice.value = null
     try {
         const { exportTalosToolArtifact } = await import('@/lib/tools/dynamic/artifact')
         const artifact = exportTalosToolArtifact(record.manifest)
         await writeTalosClipboardText(JSON.stringify(artifact, null, 2))
         notice.value = t('common.copied')
-    } catch (cause) {
-        error.value = describeError(cause)
+    } catch {
+        error.value = t('toolForge.copyError')
     }
+}
+
+async function afterRemoval(index: number): Promise<void> {
+    await refresh()
+    await nextTick()
+    // Never steal focus if the user moved elsewhere while the list reloaded.
+    if (document.activeElement !== document.body) return
+    if (tools.value.length) menuButton(Math.min(index, tools.value.length - 1))?.focus()
+    else importAction.value?.$el.focus()
 }
 
 async function confirmDelete(): Promise<void> {
     if (!deleteTarget.value) return
     const id = deleteTarget.value.manifest.id
+    const index = tools.value.indexOf(deleteTarget.value)
     deleteTarget.value = null
-    error.value = null
+    error.value = notice.value = null
     try {
         await removeForgeTool(id)
-        await refresh()
-    } catch (cause) {
-        error.value = describeError(cause)
+        await afterRemoval(index)
+    } catch {
+        error.value = t('toolForge.deleteError')
     }
 }
 
 async function onImported(title: string): Promise<void> {
     importOpen.value = false
-    notice.value = t('toolForge.importSuccess', { title })
+    error.value = null
+    notice.value = tTesto('toolForge.importSuccess', { title })
     await refresh()
 }
 
 async function onRolledBack(version: number): Promise<void> {
+    const title = detailTool.value?.manifest.title ?? ''
     detailTool.value = null
-    notice.value = t('toolForge.rollbackSuccess', { version })
+    error.value = null
+    notice.value = tTesto('toolForge.rollbackSuccess', { title, version })
     await refresh()
 }
 
 async function onDetailDeleted(): Promise<void> {
+    if (!detailTool.value) return
+    const index = tools.value.indexOf(detailTool.value)
     detailTool.value = null
-    await refresh()
+    error.value = notice.value = null
+    await afterRemoval(index)
 }
 </script>
 
 <template>
     <div
-        class="flex min-h-full flex-col gap-3 px-[var(--talos-space-page)] pb-[max(var(--talos-space-page),env(safe-area-inset-bottom))] pt-[var(--talos-space-section)]"
+        class="forge-view forge-station min-h-full px-[var(--talos-space-page)] pb-[max(var(--talos-space-page),env(safe-area-inset-bottom))] pt-[var(--talos-space-section)]"
         data-testid="talos-tool-forge-station"
     >
-        <!-- ⛔ G1 (14/10/2026): l'intestazione delle stazioni — titolo e la riga che dice che posto è (la frase di sempre). -->
-        <TalosMobilePageHeader :title="t('navigation.toolForge')" :subtitle="t('toolForge.intro')" />
+        <TalosMobilePageHeader :title="t('navigation.toolForge')" />
 
-        <!-- ⛔ Owner 2026-08-27, trovato sul dispositivo: la frase dice
-             «N installati», ma passava `enabledCount` (gli ABILITATI) — con
-             2 installati e 1 solo abilitato avrebbe mentito, dicendo «1
-             installato». `pendingCount` sotto non aveva né etichetta né un
-             posto nella frase: un numero nudo, senza dire cosa contava. -->
-        <p v-if="tools.length" class="text-xs text-[var(--talos-muted)]" data-testid="talos-tool-forge-summary">
-            {{ tools.length === 1 ? t('toolForge.installedSummaryOne') : t('toolForge.installedSummary', { n: tools.length }) }}
-        </p>
-
-        <p v-if="error" role="alert" class="text-xs text-[var(--talos-danger,#dc5b5b)]">{{ error }}</p>
-        <p v-if="notice" role="status" class="text-xs text-[var(--talos-accent)]">{{ notice }}</p>
-
-        <!-- Vuoto: l'invito è a IMPORTARE, non a "creare" — v1 non genera
-             manifest dal nulla (ADR-001, nessun codice generato dal modello). -->
-        <div v-if="!tools.length" class="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center">
-            <span class="flex size-14 items-center justify-center rounded-2xl bg-[var(--talos-accent)]/15 text-[var(--talos-accent)]" aria-hidden="true">
-                <Wrench class="size-6" />
-            </span>
-            <h2 class="text-base font-bold">{{ t('toolForge.emptyTitle') }}</h2>
-            <p class="max-w-[26ch] text-sm text-[var(--talos-muted)]">{{ t('toolForge.emptyBody') }}</p>
-            <Button type="button" data-testid="talos-tool-forge-import-cta" class="mt-1 rounded-full" @click="importOpen = true">
-                {{ t('toolForge.importCta') }}
+        <div v-if="tools.length" class="forge-line forge-toolbar">
+            <div>
+                <h2 data-testid="talos-tool-forge-summary">
+                    {{ tools.length === 1 ? t('toolForge.installedSummaryOne') : t('toolForge.installedSummary', { n: tools.length }) }}
+                </h2>
+                <p>{{ t('toolForge.intro') }}</p>
+            </div>
+            <Button type="button" data-testid="talos-tool-forge-import-secondary" @click="importOpen = true">
+                <FileUp aria-hidden="true" /> {{ t('toolForge.importShort') }}
             </Button>
         </div>
 
-        <ul v-else data-testid="talos-tool-forge-list" class="flex flex-col gap-2">
+        <p v-if="error" role="alert" class="forge-error"><CircleAlert aria-hidden="true" /> {{ error }}</p>
+        <p v-if="notice" role="status" class="forge-notice"><CircleCheck aria-hidden="true" /> {{ notice }}</p>
+
+        <p v-if="loading" role="status">{{ t('common.loading') }}</p>
+        <div v-else-if="!tools.length" :class="{ 'forge-empty': !error }">
+            <template v-if="!error">
+                <span class="forge-mark"><Wrench aria-hidden="true" /></span>
+                <h2>{{ t('toolForge.emptyTitle') }}</h2>
+                <p>{{ t('toolForge.emptyBody') }}</p>
+            </template>
+            <Button ref="importAction" type="button" data-testid="talos-tool-forge-import-cta" @click="importOpen = true">
+                <FileUp aria-hidden="true" /> {{ t('toolForge.importCta') }}
+            </Button>
+        </div>
+
+        <ul v-else ref="list" data-testid="talos-tool-forge-list" class="forge-list">
             <li
-                v-for="record in tools"
+                v-for="(record, index) in tools"
                 :key="record.manifest.id"
                 data-testid="talos-tool-forge-row"
-                :data-enabled="record.enabled ? 'true' : 'false'"
-                :data-blocked="isBlocked(record) ? 'true' : 'false'"
-                class="rounded-2xl border border-[var(--talos-border)] bg-[var(--talos-panel)]/70 p-3"
-                :class="isBlocked(record) ? 'opacity-70' : ''"
+                :data-enabled="record.enabled"
+                :data-blocked="isBlocked(record)"
+                class="forge-row"
             >
-                <div class="flex items-start gap-2">
+                <div class="forge-head">
+                    <span class="forge-mark"><Wrench aria-hidden="true" /></span>
                     <div class="min-w-0 flex-1">
-                        <h3 class="text-sm font-semibold text-[var(--talos-text)]">{{ record.manifest.title }}</h3>
-                        <p class="mt-0.5 line-clamp-2 text-xs leading-5 text-[var(--talos-muted)]">{{ record.manifest.description }}</p>
-                        <p class="mt-1 font-mono text-2xs text-[var(--talos-muted)]">
-                            {{ record.manifest.id }} · {{ t('toolForge.versionLabel', { version: record.manifest.version }) }}
-                        </p>
+                        <h3>{{ record.manifest.title }}</h3>
+                        <code>{{ record.manifest.id }} · {{ t('toolForge.versionLabel', { version: record.manifest.version }) }}</code>
                     </div>
-
-                    <!-- Il tocco primario: interruttore vero, non un
-                         terzo bottone in fila con gli altri. -->
-                    <!-- Bersaglio tattile 48dp (min-h-touch/min-w-touch — la
-                         grammatica sola del progetto, `touchTargetContract.test.ts`)
-                         attorno a un binario visivo più stretto: lo switch
-                         resta riconoscibile, il dito ha comunque 48dp. -->
+                    <TalosRowActions
+                        :items="menuFor(record)"
+                        :titolo="record.manifest.title"
+                        :label="tTesto('tasks.actionsNamed', { title: record.manifest.title })"
+                        test-id="talos-tool-forge-row-actions"
+                        @select="act(record, $event, index)"
+                    />
+                </div>
+                <p>{{ record.manifest.description }}</p>
+                <div v-if="isBlocked(record)" class="forge-foot" data-testid="talos-tool-forge-blocked">
+                    <div>
+                        <strong>{{ t('toolForge.blockedCredential') }}</strong>
+                        <p>{{ t('toolForge.blockedHint') }}</p>
+                    </div>
+                    <LockKeyhole class="size-5 shrink-0" aria-hidden="true" />
+                </div>
+                <div v-else class="forge-foot">
+                    <div>
+                        <strong role="status">
+                            {{ busyId === record.manifest.id ? t('toolForge.saving') : t(record.enabled ? 'toolForge.audit.enable' : 'toolForge.audit.disable') }}
+                        </strong>
+                        <p data-testid="talos-tool-forge-risk">{{ t(`chat.plan.risk.${riskOf(record)}`) }}</p>
+                    </div>
                     <button
-                        v-if="!isBlocked(record)"
                         type="button"
                         role="switch"
                         :aria-checked="record.enabled"
-                        :aria-label="record.enabled ? t('toolForge.disableNamed', { title: record.manifest.title }) : t('toolForge.enableNamed', { title: record.manifest.title })"
+                        :aria-label="record.manifest.title"
                         data-testid="talos-tool-forge-toggle"
                         :disabled="busyId === record.manifest.id"
-                        class="talos-pressable flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-full disabled:opacity-50"
+                        class="talos-pressable forge-switch min-h-touch min-w-touch shrink-0"
                         @click="toggle(record)"
                     >
-                        <span
-                            aria-hidden="true"
-                            class="relative h-6 w-10 rounded-full border border-[var(--talos-border)] transition-colors"
-                            :class="record.enabled ? 'bg-[var(--talos-accent)]' : 'bg-[var(--talos-panel-soft)]'"
-                        >
-                            <span
-                                class="absolute top-0.5 left-0.5 size-5 rounded-full bg-[var(--talos-window-bg)] shadow transition-transform"
-                                :class="record.enabled ? 'translate-x-4' : 'translate-x-0'"
-                            />
-                        </span>
+                        <span aria-hidden="true" />
                     </button>
-                    <span v-else class="mt-1 shrink-0 text-[var(--talos-muted)]" aria-hidden="true">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                    </span>
-
-                    <TalosRowActions
-                        :items="menuFor(record)"
-                        :label="t('tasks.actionsNamed', { title: record.manifest.title })"
-                        test-id="talos-tool-forge-row-actions"
-                        @select="act(record, $event)"
-                    />
                 </div>
-
-                <!-- ⛔ Owner 2026-08-27, trovato sul dispositivo: `--talos-danger`
-                     valeva `#fee2e2` (quasi bianco; dal 26/10/2026 nel tema scuro è un rosso leggibile, vedi
-                     `rossoLeggibile` in talosThemes.ts) — è garantito leggibile SOLO
-                     come TESTO sopra `--talos-danger-soft`, mai come sfondo
-                     proprio, nemmeno attenuato. `TalosRowActions.vue` lo
-                     documenta già; qui l'avevo rifatto a mano invece di
-                     riusare il token vero. -->
-                <p v-if="isBlocked(record)" class="mt-2 inline-flex items-center gap-1 rounded-full bg-[var(--talos-danger-soft)] px-2 py-0.5 text-2xs font-semibold text-[var(--talos-danger,#dc5b5b)]" data-testid="talos-tool-forge-blocked">
-                    {{ t('toolForge.blockedCredential') }}
-                </p>
-                <p v-else class="mt-2 text-xs leading-5 text-[var(--talos-muted)]" data-testid="talos-tool-forge-risk">
-                    {{ t(`chat.plan.risk.${riskOf(record)}`) }}
-                </p>
             </li>
         </ul>
-
-        <Button
-            v-if="tools.length"
-            type="button"
-            variant="outline"
-            data-testid="talos-tool-forge-import-secondary"
-            class="rounded-full"
-            @click="importOpen = true"
-        >
-            {{ t('toolForge.importCta') }}
-        </Button>
 
         <TalosToolForgeImportSheet
             v-if="importOpen"
@@ -272,12 +273,12 @@ async function onDetailDeleted(): Promise<void> {
 
         <TalosMobileConfirmDialog
             v-if="deleteTarget"
-            :title="t('toolForge.deleteTitle', { title: deleteTarget.manifest.title })"
+            :title="tTesto('toolForge.deleteTitle', { title: deleteTarget.manifest.title })"
             :description="t('toolForge.deleteBody')"
             @close="deleteTarget = null"
         >
-            <div class="flex justify-end gap-2 pt-2">
-                <Button type="button" variant="ghost" @click="deleteTarget = null">{{ t('common.cancel') }}</Button>
+            <div class="forge-buttons">
+                <Button ref="cancelDelete" type="button" variant="ghost" @click="deleteTarget = null">{{ t('common.cancel') }}</Button>
                 <Button
                     type="button"
                     variant="destructive"

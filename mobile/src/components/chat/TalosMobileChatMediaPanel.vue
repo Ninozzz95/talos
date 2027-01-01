@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useTalosI18n } from '@/i18n'
-import { Check, Download, Eye, Globe, LockKeyhole, Sparkles, Upload, X } from '@lucide/vue'
+import { Check, Download, Eye, FolderOpen, Globe, Images, LockKeyhole, SlidersHorizontal, Sparkles, Upload, X } from '@lucide/vue'
 import TalosRowActions from '@/components/talos/ui/TalosRowActions.vue'
 import TalosMobileLibraryFileRow from '@/components/talos/library/TalosMobileLibraryFileRow.vue'
 import TalosMobileSavedLinkRow from '@/components/talos/library/TalosMobileSavedLinkRow.vue'
@@ -120,15 +120,15 @@ const attachBusy = ref(false)
 const deleteTarget = ref<TalosLocalVaultFile | null>(null)
 const deleteBusy = ref(false)
 const toasts = useTalosMobileToasts()
-const { t, locale } = useTalosI18n()
+const { t, tTesto, locale } = useTalosI18n()
 const tab = ref<TalosLibrarySurfaceTab>('all')
 
 /** Appearance stays here; the radiogroup grammar belongs to the primitive. */
 function mediaFilterOptionClass(selected: boolean): string {
-    const base = 'talos-pressable min-h-12 min-w-12 shrink-0 rounded-full px-3 text-sm transition-colors'
+    const base = 'talos-pressable min-h-12 min-w-12 border-b-2 px-1 py-1 text-sm tracking-tight wrap-anywhere transition-colors motion-reduce:transition-none'
     return selected
-        ? `${base} bg-[var(--talos-accent)] text-[var(--talos-accent-contrast,#000)]`
-        : `${base} border border-[var(--talos-border)] text-[var(--talos-muted)]`
+        ? `${base} border-[var(--talos-accent)] font-semibold text-[var(--talos-text)]`
+        : `${base} border-transparent text-[var(--talos-muted)]`
 }
 
 function chooseTab(value: string): void {
@@ -207,7 +207,7 @@ async function setContextMode(value: string): Promise<void> {
             props.sessionLibraryContextPolicy?.revision ?? 0,
         )
     } catch {
-        failure.value = t('library.chatContextPolicyChangeFailed')
+        failure.value = tTesto('library.chatContextPolicyChangeFailed')
     } finally {
         contextModeSaving.value = false
     }
@@ -216,7 +216,8 @@ async function setContextMode(value: string): Promise<void> {
 // SF-MAJOR: `trapTab` was discarded and the section had no `tabindex="-1"`, so
 // the focus call inside the composable was a no-op, the opener went inert, and
 // focus fell to <body> — outside the dialog, for keyboard and TalkBack users.
-const { trapTab } = useTalosModalSurface(root)
+const viewer = ref<HTMLElement | null>(null)
+const { trapTab } = useTalosModalSurface(computed(() => viewer.value ?? root.value))
 /**
  * Owner decision P-07. The same builder the Library uses: the viewer is already
  * written once so its controls cannot drift, and this is the other half — the
@@ -329,7 +330,7 @@ async function setChatFileContext(
             excluded_file_ids: excluded,
         }, policy?.revision ?? 0)
     } catch {
-        failure.value = t('library.contextPolicyChangeFailed', { name: file.display_name })
+        failure.value = tTesto('library.contextPolicyChangeFailed', { name: file.display_name })
     } finally {
         contextBusy.delete(file.id)
     }
@@ -356,7 +357,7 @@ async function toggleShared(file: TalosLocalVaultFile, desired: boolean): Promis
     try {
         await props.setShared(file.id, desired)
     } catch {
-        failure.value = t('library.shareChangeFailed', { name: file.display_name })
+        failure.value = tTesto('library.shareChangeFailed', { name: file.display_name })
     } finally {
         busy.delete(file.id)
     }
@@ -369,7 +370,7 @@ async function saveFileToDevice(file: TalosLocalVaultFile): Promise<void> {
     try {
         const bytes = await props.readBytes(file.id).catch(() => null)
         if (!bytes) {
-            failure.value = t('library.deviceReadFailedNoCopy', { name: file.display_name })
+            failure.value = tTesto('library.deviceReadFailedNoCopy', { name: file.display_name })
             return
         }
         const { saveTalosVaultFileToDevice } = await import('@/services/saveVaultFileToDevice')
@@ -379,14 +380,14 @@ async function saveFileToDevice(file: TalosLocalVaultFile): Promise<void> {
             bytes,
         })
         if (result.status === 'cancelled') {
-            toasts.push({ message: t('library.noCopySaved', { name: file.display_name }), durationMs: 3000 })
+            toasts.push({ message: tTesto('library.noCopySaved', { name: file.display_name }), durationMs: 3000 })
         } else if (result.status === 'started') {
-            toasts.push({ message: t('library.downloadStarted', { name: result.displayName }), durationMs: 3500 })
+            toasts.push({ message: tTesto('library.downloadStarted', { name: result.displayName }), durationMs: 3500 })
         } else {
-            toasts.push({ message: t('library.savedToChosenLocation', { name: result.displayName }), durationMs: 4000 })
+            toasts.push({ message: tTesto('library.savedToChosenLocation', { name: result.displayName }), durationMs: 4000 })
         }
     } catch {
-        failure.value = t('library.externalSaveFailed', { name: file.display_name })
+        failure.value = tTesto('library.externalSaveFailed', { name: file.display_name })
     } finally {
         savingFileId.value = null
     }
@@ -408,14 +409,14 @@ function fileActions(file: TalosLocalVaultFile): ChatMediaAction[] {
         {
             id: 'open',
             label: t('library.openFile'),
-            ariaLabel: t('library.openNamed', { name: file.display_name }),
+            ariaLabel: tTesto('library.openNamed', { name: file.display_name }),
             icon: Eye,
             testId: `talos-chat-media-action-open-${file.id}`,
         },
         {
             id: 'save',
             label: t('library.saveToPhone'),
-            ariaLabel: t('library.saveNamedToDevice', { name: file.display_name }),
+            ariaLabel: tTesto('library.saveNamedToDevice', { name: file.display_name }),
             icon: Download,
             disabled: savingFileId.value !== null,
             testId: `talos-chat-media-action-save-${file.id}`,
@@ -424,7 +425,7 @@ function fileActions(file: TalosLocalVaultFile): ChatMediaAction[] {
     actions.push({
         id: 'share',
         label: t('library.anyChatMayRead'),
-        ariaLabel: t('library.letModelRead', { name: file.display_name }),
+        ariaLabel: tTesto('library.letModelRead', { name: file.display_name }),
         icon: Globe,
         disabled: busy.has(file.id),
         kind: 'checkbox',
@@ -437,7 +438,7 @@ function fileActions(file: TalosLocalVaultFile): ChatMediaAction[] {
             {
                 id: 'context-include',
                 label: t('library.includeInThisChatContext'),
-                ariaLabel: t('library.includeNamedInThisChatContext', { name: file.display_name }),
+                ariaLabel: tTesto('library.includeNamedInThisChatContext', { name: file.display_name }),
                 icon: Check,
                 disabled: contextBusy.has(file.id),
                 kind: 'checkbox',
@@ -447,7 +448,7 @@ function fileActions(file: TalosLocalVaultFile): ChatMediaAction[] {
             {
                 id: 'context-exclude',
                 label: t('library.excludeFromThisChatContext'),
-                ariaLabel: t('library.excludeNamedFromThisChatContext', { name: file.display_name }),
+                ariaLabel: tTesto('library.excludeNamedFromThisChatContext', { name: file.display_name }),
                 icon: X,
                 disabled: contextBusy.has(file.id),
                 kind: 'checkbox',
@@ -477,13 +478,29 @@ async function openLink(url: string): Promise<void> {
     failure.value = null
     const { openTalosLinkOnce } = await import('@/services/inAppBrowserService')
     if (!await openTalosLinkOnce(url, 'system_browser')) {
-        failure.value = t('library.linkOpenFailed', { url })
+        failure.value = tTesto('library.linkOpenFailed', { url })
     }
 }
 
 // ---- The viewer. A gallery whose tiles say "Open" and open nothing is worse
 // than one with no tiles: the tap dismissed the whole panel and showed nothing.
 const opened = ref<TalosLocalVaultFile | null>(null)
+// Keep the list mounted at its scroll position, but outside keyboard navigation
+// while the full document is open. Restore focus only after inert is removed.
+let returnTo: HTMLElement | null = null
+watch([opened, deleteTarget], async ([file, confirming]) => {
+    if (confirming) return
+    if (file) {
+        returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null
+        await nextTick()
+        viewer.value?.focus()
+    } else {
+        await nextTick()
+        if (root.value && !opened.value) (returnTo?.isConnected ? returnTo : root.value).focus()
+        returnTo = null
+    }
+})
+
 const openedUrl = ref<string | null>(null)
 const openedText = ref<string | null>(null)
 const openingFailed = ref(false)
@@ -497,7 +514,7 @@ async function openFile(file: TalosLocalVaultFile): Promise<void> {
         shareInstead.value = null
         const bytes = await props.readBytes(file.id).catch(() => null)
         if (!bytes) {
-            failure.value = t('library.deviceReadFailed', { name: file.display_name })
+            failure.value = tTesto('library.deviceReadFailed', { name: file.display_name })
             return
         }
         try {
@@ -509,13 +526,13 @@ async function openFile(file: TalosLocalVaultFile): Promise<void> {
             if (!outcome.opened) {
                 // Phone 0.1.56: no app opens it. The share sheet only behind
                 // an explicit tap, never on its own (Direct Share contacts).
-                const message = t('library.noOpenApp', { name: file.display_name })
+                const message = tTesto('library.noOpenApp', { name: file.display_name })
                 failure.value = message
                 shareInstead.value = { message, share: outcome.share }
             }
         } catch (error) {
             // A package has its own message; any other error is a failure, not «no app». Never Share.
-            failure.value = t(isTalosPackageRefused(error) ? 'library.packageRefused' : 'library.openFailed', { name: file.display_name })
+            failure.value = tTesto(isTalosPackageRefused(error) ? 'library.packageRefused' : 'library.openFailed', { name: file.display_name })
         }
         return
     }
@@ -558,11 +575,11 @@ async function attachOpened(file: TalosLocalVaultFile): Promise<void> {
     attachBusy.value = true
     try {
         if (await props.attachFile(file)) {
-            toasts.push({ message: t('library.attachReady', { name: file.display_name }) })
+            toasts.push({ message: tTesto('library.attachReady', { name: file.display_name }) })
             closeFile()
         }
     } catch {
-        failure.value = t('library.attachFailed', { name: file.display_name })
+        failure.value = tTesto('library.attachFailed', { name: file.display_name })
     } finally {
         attachBusy.value = false
     }
@@ -576,6 +593,8 @@ async function attachOpened(file: TalosLocalVaultFile): Promise<void> {
  * could not be given. The Library never hit it because it closes its viewer
  * first, and I had kept mine open.
  *
+ * The gallery also sits below the confirmation while it is open. It stays
+ * mounted and inert to keep the scroll position for Cancel.
  * So the viewer closes first here too, which is also the honest order: you are
  * being asked about a file, not about the thing you are looking at.
  */
@@ -591,11 +610,11 @@ async function confirmDeleteOpened(): Promise<void> {
     deleteBusy.value = true
     try {
         await props.deleteFile(file.id)
-        toasts.push({ message: t('library.fileDeleted', { name: file.display_name }) })
+        toasts.push({ message: tTesto('library.fileDeleted', { name: file.display_name }) })
         deleteTarget.value = null
         closeFile()
     } catch {
-        failure.value = t('library.deleteFailed', { name: file.display_name })
+        failure.value = tTesto('library.deleteFailed', { name: file.display_name })
     } finally {
         deleteBusy.value = false
     }
@@ -604,15 +623,15 @@ async function confirmDeleteOpened(): Promise<void> {
 onBeforeUnmount(closeFile)
 
 const TABS = computed<Array<{ value: typeof tab.value; label: string; ariaLabel: string }>>(() => [
-    { value: 'all', label: t('library.all'), ariaLabel: t('library.showAll') },
-    { value: 'images', label: t('library.images'), ariaLabel: t('library.showImages') },
-    { value: 'files', label: t('library.files'), ariaLabel: t('library.showFiles') },
+    { value: 'all', label: t('library.all'), ariaLabel: tTesto('library.showAll') },
+    { value: 'images', label: t('library.images'), ariaLabel: tTesto('library.showImages') },
+    { value: 'files', label: t('library.files'), ariaLabel: tTesto('library.showFiles') },
     // Only offered when there is something in it: an empty tab is furniture.
     ...(sourceLinkRows.value.length > 0
         ? [{
             value: 'links' as const,
             label: t('library.linksWithCount', { count: sourceLinkRows.value.length }),
-            ariaLabel: t('library.showLinks'),
+            ariaLabel: tTesto('library.showLinks'),
         }]
         : []),
 ])
@@ -635,22 +654,24 @@ const mediaScope = computed(() => {
             ref="root"
             role="dialog"
             aria-modal="true"
-            :aria-label="$t('chat.mediaIn', { title: sessionTitle || $t('chat.thisChat') })"
+            :aria-label="tTesto('chat.mediaIn', { title: sessionTitle || $t('chat.thisChat') })"
             data-testid="talos-chat-media-panel"
             tabindex="-1"
-            class="pointer-events-auto fixed inset-0 z-[95] flex flex-col bg-[var(--talos-bg,var(--background))] transition-opacity duration-200 outline-none"
-            :class="entered ? 'opacity-100' : 'opacity-0'"
+            class="pointer-events-auto fixed inset-0 flex flex-col bg-[var(--talos-bg,var(--background))] wrap-anywhere text-[var(--talos-text)] transition-opacity duration-200 outline-none motion-reduce:transition-none"
+            :inert="deleteTarget ? true : undefined"
+            :class="[entered ? 'opacity-100' : 'opacity-0', deleteTarget ? 'z-[84]' : 'z-[95]']"
             @keydown="trapTab"
             @keydown.escape="opened ? closeFile() : emit('close')"
         >
             <!-- Owner 2026-07-26: the header ran under the status bar. Same
                  inset convention the shell header and the tool sheet use. -->
-            <header class="flex items-start gap-2 border-b border-[var(--talos-border)] px-3 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))]">
+            <header :inert="opened ? true : undefined" class="mx-auto flex w-full max-w-[1080px] shrink-0 items-center gap-2 border-b border-[var(--talos-border)] px-[clamp(13px,4vw,30px)] pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+                <Images class="mr-1 size-11 shrink-0 rounded-[14px] bg-[var(--talos-accent-soft)] p-2.5 text-[var(--talos-accent)] max-[355px]:hidden" aria-hidden="true" />
                 <div class="min-w-0 flex-1">
-                    <p class="talos-title truncate text-md font-semibold text-[var(--talos-text)]">{{ $t('library.mediaTitle') }}</p>
+                    <h1 class="talos-title text-2xl font-semibold leading-tight">{{ $t('library.mediaTitle') }}</h1>
                     <!-- "che fa capire che sia relativo a quella chat": the chat's
                          name is the subtitle, not a generic "Library". -->
-                    <p data-testid="talos-chat-media-scope" class="truncate text-xs text-[var(--talos-muted)]">{{ mediaScope }}</p>
+                    <p data-testid="talos-chat-media-scope" class="mt-1 max-h-[20dvh] overflow-y-auto text-sm leading-5 text-[var(--talos-muted)]">{{ mediaScope }}</p>
                 </div>
                 <button
                     type="button"
@@ -659,150 +680,150 @@ const mediaScope = computed(() => {
                     class="talos-pressable -mr-1 flex size-12 shrink-0 items-center justify-center rounded-lg text-[var(--talos-muted)]"
                     @click="emit('close')"
                 >
-                    <X class="size-4" aria-hidden="true" />
+                    <X class="size-5" aria-hidden="true" />
                 </button>
             </header>
 
-            <section
-                data-testid="talos-chat-media-context-policy"
-                :data-mode="effectiveContextPolicy.mode"
-                :data-source="contextPolicySource"
-                :data-enabled="effectiveContextEnabled"
-                class="mx-3 mt-2 rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-3"
-            >
-                <div class="flex items-baseline justify-between gap-3">
-                    <p class="text-xs font-semibold text-[var(--talos-text)]">
+            <div :inert="opened ? true : undefined" class="mx-auto min-h-0 w-full max-w-[1080px] flex-1 overflow-y-auto overscroll-contain p-[clamp(11px,4vw,30px)] pb-[max(1.5rem,env(safe-area-inset-bottom))] min-[690px]:grid min-[690px]:grid-cols-[minmax(0,.87fr)_minmax(0,1.42fr)] min-[690px]:items-start min-[690px]:gap-[clamp(13px,4vw,30px)]">
+                <section
+                    data-testid="talos-chat-media-context-policy"
+                    :data-mode="effectiveContextPolicy.mode"
+                    :data-source="contextPolicySource"
+                    :data-enabled="effectiveContextEnabled"
+                    class="min-w-0 rounded-[18px] border border-[var(--talos-border)] bg-[var(--talos-panel)] p-3.5 max-[355px]:p-3 min-[690px]:p-4.5"
+                >
+                    <h2 class="flex items-center gap-2 text-base font-semibold tracking-tight">
+                        <SlidersHorizontal class="size-5 shrink-0" aria-hidden="true" />
                         {{ $t('library.thisChatContext') }}
-                    </p>
-                    <span class="text-2xs text-[var(--talos-muted)]">
-                        {{ $t(contextPolicySource === 'inherited' ? 'library.contextInherited' : 'library.contextChatOverride') }}
-                    </span>
-                </div>
-                <TalosThemedSelect
-                    class="mt-2"
-                    :model-value="contextModeValue"
-                    :items="contextModeItems"
-                    :disabled="contextModeSaving"
-                    :aria-label="$t('library.thisChatContextMode')"
-                    @update:model-value="setContextMode"
-                />
-                <p class="mt-1 text-2xs leading-4 text-[var(--talos-muted)]">
-                    {{ effectiveContextModeLabel }}
-                </p>
-            </section>
-
-            <!-- Narrowing what is listed, without leaving the panel: a
-                 radiogroup. It was `role="group"` plus `aria-pressed`, which
-                 announces independent toggles rather than one choice. -->
-            <TalosThemedFilter
-                v-if="mine.length"
-                group-class="flex gap-1 overflow-x-auto px-3 pt-2"
-                :model-value="tab"
-                :options="TABS"
-                :group-label="$t('library.filterByType')"
-                :option-class="mediaFilterOptionClass"
-                @update:model-value="chooseTab"
-            />
-
-            <p
-                v-if="failure"
-                role="alert"
-                data-testid="talos-chat-media-error"
-                class="mx-3 mt-2 rounded-lg bg-[var(--talos-panel)] px-3 py-2 text-2xs text-[var(--talos-text)]"
-            >
-                {{ failure }}
-                <button
-                    v-if="shareInstead && shareInstead.message === failure"
-                    type="button"
-                    data-testid="talos-chat-media-share-instead"
-                    class="talos-pressable ml-1 min-h-touch font-semibold text-[var(--talos-accent)]"
-                    @click="shareInsteadOfOpening"
-                >{{ t('library.shareInstead') }}</button>
-            </p>
-
-            <p
-                v-if="!libraryContextEnabled && mine.length"
-                data-testid="talos-chat-media-context-off"
-                class="mx-3 mt-2 text-2xs leading-4 text-[var(--talos-muted)]"
-            >
-                {{ $t('library.contextDisabled') }}
-            </p>
-
-            <div class="min-h-0 flex-1 overflow-y-auto px-3 pt-2 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-                <p
-                    v-if="!mine.length"
-                    data-testid="talos-chat-media-empty"
-                    class="px-1 py-8 text-center text-xs leading-5 text-[var(--talos-muted)]"
-                >
-                    {{ $t('library.emptyChatTitle') }}<br>
-                    {{ $t('library.emptyChatBody') }}
-                </p>
-
-                <div
-                    v-else-if="tab === 'links'"
-                    role="list"
-                    data-testid="talos-chat-media-links"
-                    class="flex flex-col gap-2"
-                    :aria-label="$t('library.savedLinksInChat')"
-                >
-                    <TalosMobileSavedLinkRow
-                        v-for="row in sourceLinkRows"
-                        :key="row.url"
-                        :row="row"
-                        :saved-at-label="formatSavedAt(row.savedAt)"
-                        :favicon-url="sourceIcons[row.url] ?? null"
-                        copy-test-id="talos-chat-media-link-copy"
-                        browser-test-id="talos-chat-media-link-open"
-                        @open-copy="openSavedCopy(row.fileId)"
-                        @open-browser="openLink(row.url)"
+                    </h2>
+                    <TalosThemedSelect
+                        class="mt-3 [&_button]:bg-[var(--talos-background)] [&_button>span]:line-clamp-none"
+                        :model-value="contextModeValue"
+                        :items="contextModeItems"
+                        :disabled="contextModeSaving"
+                        :aria-label="$t('library.thisChatContextMode')"
+                        @update:model-value="setContextMode"
                     />
-                </div>
-
-                <div v-else class="space-y-1" role="list" data-testid="talos-chat-media-grid">
-                    <TalosMobileLibraryFileRow
-                        v-for="file in visible"
-                        :key="file.id"
-                        :file="file"
-                        :thumbnail-url="thumbs[file.id] ?? null"
-                        :open-label="$t('library.openNamed', { name: file.display_name })"
-                        :open-test-id="`talos-chat-media-open-${file.id}`"
-                        @open="openFile(file)"
+                    <p role="status" class="mt-2 text-sm leading-5 text-[var(--talos-muted)]">
+                        {{ $t(contextPolicySource === 'inherited' ? 'library.contextInherited' : 'library.contextChatOverride') }}
+                        · {{ effectiveContextModeLabel }}
+                    </p>
+                    <p
+                        v-if="!libraryContextEnabled && mine.length"
+                        data-testid="talos-chat-media-context-off"
+                        class="mt-3 border-t border-[var(--talos-border)] pt-2.5 text-sm leading-5"
                     >
-                        <template #meta>
-                            <Sparkles v-if="parseVaultOrigin(file.metadata) === 'generated'" class="size-3 shrink-0 max-[639px]:hidden" aria-hidden="true" />
-                            <Upload v-else class="size-3 shrink-0 max-[639px]:hidden" aria-hidden="true" />
-                            <span class="min-w-0 truncate max-[639px]:hidden">{{ provenance(file) }}</span>
-                            <span class="shrink-0 max-[639px]:hidden" aria-hidden="true">·</span>
-                            <!-- Keep model-context truth visible after moving
-                                 its control into More. On very narrow screens
-                                 provenance yields space to this state. -->
-                            <span
-                                :data-testid="`talos-chat-media-access-${file.id}`"
-                                class="inline-flex min-w-0 items-center gap-1 truncate font-medium"
-                                :class="shared(file) ? 'text-[var(--talos-accent)]' : ''"
-                            >
-                                <Globe v-if="shared(file)" class="size-3 shrink-0" aria-hidden="true" />
-                                <LockKeyhole v-else class="size-3 shrink-0" aria-hidden="true" />
-                                <span class="truncate">{{ $t(shared(file) ? 'library.shared' : 'library.private') }}</span>
-                            </span>
-                        </template>
-                        <template #details>
-                            <span
-                                :data-testid="`talos-chat-media-context-state-${file.id}`"
-                                class="mt-0.5 block text-2xs leading-4 text-[var(--talos-muted)]"
-                            >
-                                {{ $t('library.contextState', { state: chatFileContextLabel(file) }) }}
-                            </span>
-                        </template>
-                        <template #actions>
-                            <TalosRowActions
-                                :label="$t('library.fileActionsFor', { name: file.display_name })"
-                                :test-id="`talos-chat-media-actions-${file.id}`"
-                                :items="fileActions(file)"
-                                @select="(action, checked) => onFileAction(file, action, checked)"
-                            />
-                        </template>
-                    </TalosMobileLibraryFileRow>
+                        {{ $t('library.contextDisabled') }}
+                    </p>
+                </section>
+
+                <div class="min-w-0 pt-2.5 min-[690px]:pt-0">
+                    <!-- Narrowing what is listed, without leaving the panel: a
+                         radiogroup. It was `role="group"` plus `aria-pressed`, which
+                         announces independent toggles rather than one choice. -->
+                    <TalosThemedFilter
+                        v-if="mine.length"
+                        group-class="mb-2 flex flex-wrap items-stretch justify-between gap-1 border-b border-[var(--talos-border)]"
+                        :model-value="tab"
+                        :options="TABS"
+                        :group-label="$t('library.filterByType')"
+                        :option-class="mediaFilterOptionClass"
+                        @update:model-value="chooseTab"
+                    />
+
+                    <p
+                        v-if="failure"
+                        role="alert"
+                        data-testid="talos-chat-media-error"
+                        class="my-2 rounded-xl border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] px-3 py-2 text-sm text-[var(--talos-danger)]"
+                    >
+                        {{ failure }}
+                        <button
+                            v-if="shareInstead && shareInstead.message === failure"
+                            type="button"
+                            data-testid="talos-chat-media-share-instead"
+                            class="talos-pressable ml-1 min-h-touch font-semibold text-[var(--talos-text)]"
+                            @click="shareInsteadOfOpening"
+                        >{{ t('library.shareInstead') }}</button>
+                    </p>
+
+                    <div
+                        v-if="!mine.length || (tab === 'links' ? !sourceLinkRows.length : !visible.length)"
+                        role="status"
+                        :data-testid="mine.length ? 'talos-chat-media-category-empty' : 'talos-chat-media-empty'"
+                        class="mx-auto max-w-[38ch] px-3 py-8 text-center"
+                    >
+                        <FolderOpen class="mx-auto size-12 text-[var(--talos-accent)]" aria-hidden="true" />
+                        <h2 class="my-2.5 text-base font-semibold">{{ $t(mine.length ? 'library.noMatchesTitle' : 'library.emptyChatTitle') }}</h2>
+                        <p class="text-sm leading-5 text-[var(--talos-muted)]">{{ $t(mine.length ? 'library.noResults' : 'library.emptyChatBody') }}</p>
+                    </div>
+
+                    <div
+                        v-else-if="tab === 'links'"
+                        role="list"
+                        data-testid="talos-chat-media-links"
+                        class="flex flex-col gap-2"
+                        :aria-label="$t('library.savedLinksInChat')"
+                    >
+                        <TalosMobileSavedLinkRow
+                            v-for="row in sourceLinkRows"
+                            :key="row.url"
+                            :row="row"
+                            :saved-at-label="formatSavedAt(row.savedAt)"
+                            :favicon-url="sourceIcons[row.url] ?? null"
+                            copy-test-id="talos-chat-media-link-copy"
+                            browser-test-id="talos-chat-media-link-open"
+                            @open-copy="openSavedCopy(row.fileId)"
+                            @open-browser="openLink(row.url)"
+                        />
+                    </div>
+
+                    <div v-else class="space-y-1" role="list" :aria-label="mediaScope" data-testid="talos-chat-media-grid">
+                        <TalosMobileLibraryFileRow
+                            v-for="file in visible"
+                            :key="file.id"
+                            :file="file"
+                            :thumbnail-url="thumbs[file.id] ?? null"
+                            :open-label="tTesto('library.openNamed', { name: file.display_name })"
+                            :open-test-id="`talos-chat-media-open-${file.id}`"
+                            @open="openFile(file)"
+                        >
+                            <template #meta>
+                                <Sparkles v-if="parseVaultOrigin(file.metadata) === 'generated'" class="size-3 shrink-0 max-[639px]:hidden" aria-hidden="true" />
+                                <Upload v-else class="size-3 shrink-0 max-[639px]:hidden" aria-hidden="true" />
+                                <span class="min-w-0 wrap-anywhere max-[639px]:hidden">{{ provenance(file) }}</span>
+                                <span class="shrink-0 max-[639px]:hidden" aria-hidden="true">·</span>
+                                <!-- Keep model-context truth visible after moving
+                                     its control into More. On very narrow screens
+                                     provenance yields space to this state. -->
+                                <span
+                                    :data-testid="`talos-chat-media-access-${file.id}`"
+                                    class="inline-flex min-w-0 items-center gap-1 font-medium"
+                                    :class="shared(file) ? 'font-medium text-[var(--talos-text)]' : ''"
+                                >
+                                    <Globe v-if="shared(file)" class="size-3 shrink-0" aria-hidden="true" />
+                                    <LockKeyhole v-else class="size-3 shrink-0" aria-hidden="true" />
+                                    <span class="min-w-0 wrap-anywhere">{{ $t(shared(file) ? 'library.shared' : 'library.private') }}</span>
+                                </span>
+                            </template>
+                            <template #details>
+                                <span
+                                    :data-testid="`talos-chat-media-context-state-${file.id}`"
+                                    class="mt-1 block text-sm leading-5 wrap-anywhere text-[var(--talos-text)]"
+                                >
+                                    {{ $t('library.contextState', { state: chatFileContextLabel(file) }) }}
+                                </span>
+                            </template>
+                            <template #actions>
+                                <TalosRowActions
+                                    :label="tTesto('library.fileActionsFor', { name: file.display_name })"
+                                    :test-id="`talos-chat-media-actions-${file.id}`"
+                                    :items="fileActions(file)"
+                                    @select="(action, checked) => onFileAction(file, action, checked)"
+                                />
+                            </template>
+                        </TalosMobileLibraryFileRow>
+                    </div>
                 </div>
             </div>
 
@@ -811,20 +832,24 @@ const mediaScope = computed(() => {
                  the full body is read here and nowhere else. -->
             <div
                 v-if="opened"
+                ref="viewer"
+                role="group"
+                :aria-label="opened.display_name"
+                tabindex="-1"
                 data-testid="talos-chat-media-viewer"
                 class="absolute inset-0 z-10 flex flex-col bg-[var(--talos-bg,var(--background))]"
             >
-                <header class="flex items-center gap-2 border-b border-[var(--talos-border)] px-3 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))]">
-                    <p class="min-w-0 flex-1 truncate text-xs text-[var(--talos-text)]">{{ opened.display_name }}</p>
+                <header v-if="!openedUrl" class="flex items-center gap-2 border-b border-[var(--talos-border)] px-3 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))]">
+                    <p class="max-h-[25dvh] min-w-0 flex-1 overflow-y-auto text-base font-semibold wrap-anywhere">{{ opened.display_name }}</p>
                     <button
                         type="button"
                         data-testid="talos-chat-media-viewer-save"
-                        :aria-label="$t('library.saveNamedToDevice', { name: opened.display_name })"
+                        :aria-label="tTesto('library.saveNamedToDevice', { name: opened.display_name })"
                         :disabled="savingFileId !== null"
                         class="talos-pressable flex size-12 shrink-0 items-center justify-center rounded-lg text-[var(--talos-accent)] disabled:opacity-50"
                         @click="saveFileToDevice(opened)"
                     >
-                        <Download class="size-4" aria-hidden="true" />
+                        <Download class="size-5" aria-hidden="true" />
                     </button>
                     <button
                         type="button"
@@ -833,10 +858,10 @@ const mediaScope = computed(() => {
                         class="talos-pressable -mr-1 flex size-12 shrink-0 items-center justify-center rounded-lg text-[var(--talos-muted)]"
                         @click="closeFile"
                     >
-                        <X class="size-4" aria-hidden="true" />
+                        <X class="size-5" aria-hidden="true" />
                     </button>
                 </header>
-                <div class="min-h-0 flex-1 overflow-auto p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+                <div class="mx-auto min-h-0 w-full max-w-[65ch] flex-1 overflow-auto p-[clamp(13px,4vw,30px)] pb-[max(1.5rem,env(safe-area-inset-bottom))] leading-relaxed">
                     <p v-if="openingFailed" class="py-8 text-center text-xs text-[var(--talos-muted)]">
                         {{ $t('library.readFileFailed') }}
                     </p>
@@ -851,6 +876,7 @@ const mediaScope = computed(() => {
                         :src="openedUrl"
                         :name="opened.display_name"
                         test-id="talos-chat-media-image-viewer"
+                        @keydown.stop
                         save-test-id="talos-chat-media-viewer-save"
                         :can-attach="!attachedFileIds.includes(opened.id)"
                         :can-save="opened.status === 'available'"
@@ -884,7 +910,7 @@ const mediaScope = computed(() => {
                     />
                     <pre
                         v-else-if="openedText !== null"
-                        class="whitespace-pre-wrap break-words text-2xs leading-5 text-[var(--talos-text)] [overflow-wrap:anywhere]"
+                        class="whitespace-pre-wrap wrap-anywhere text-base leading-relaxed"
                     >{{ openedText }}</pre>
                     <p v-else class="py-8 text-center text-xs text-[var(--talos-muted)]">{{ $t('library.opening') }}</p>
                 </div>
@@ -898,7 +924,7 @@ const mediaScope = computed(() => {
             <TalosMobileConfirmDialog
                 v-if="deleteTarget"
                 :title="$t('library.deleteFileTitle')"
-                :description="$t('library.deleteFileDescription', { name: deleteTarget.display_name })"
+                :description="tTesto('library.deleteFileDescription', { name: deleteTarget.display_name })"
                 @close="deleteBusy ? undefined : deleteTarget = null"
             >
                 <template #footer>

@@ -136,6 +136,21 @@ describe('createCapacitorSqliteRuntime', () => {
         expect(value.importFromJson).toHaveBeenCalled()
     })
 
+    it('S1: a journal still waiting is never written over', async () => {
+        const { value } = gateway({ isDatabase: vi.fn().mockResolvedValue(true) })
+        const seams = migration()
+        await seams.persistMigration('the only copy')
+        const runtime = createCapacitorSqliteRuntime({
+            platform: 'native', gateway: value,
+            secret: vi.fn().mockResolvedValue({ secret: 'd'.repeat(64), fresh: false }),
+            prepareWebStore: vi.fn(), ...seams,
+        })
+        await expect(runtime.adoptManagedSecret('e'.repeat(64))).rejects.toThrow('TALOS_DB_ADOPT_FAILED: an earlier migration')
+        expect(await seams.readMigration()).toBe('the only copy')
+        expect(value.deleteDatabase).not.toHaveBeenCalled()
+        expect(value.setEncryptionSecret).not.toHaveBeenCalled()
+    })
+
     it('S1: a failed import keeps the exported data on disk for the next launch', async () => {
         const { value, db } = gateway({
             isSecretStored: vi.fn().mockResolvedValue(true),
@@ -176,7 +191,8 @@ describe('createCapacitorSqliteRuntime', () => {
     })
     it('boots the pinned jeep-sqlite loader through its real runtime exports', async () => {
         document.querySelectorAll('jeep-sqlite').forEach((element) => element.remove())
-        const upstreamLoader = await import('jeep-sqlite/loader')
+        // Quello vero: per le prove con un DOM il setup mette al suo posto un disco web che non c'è.
+        const upstreamLoader = await vi.importActual<typeof import('jeep-sqlite/loader')>('jeep-sqlite/loader')
         expect(upstreamLoader.defineCustomElements).toBeTypeOf('function')
         expect(upstreamLoader).not.toHaveProperty('applyPolyfills')
 

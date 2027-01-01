@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Check } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
 import { Button } from '@/components/ui/button'
@@ -33,6 +33,13 @@ const testo = computed(() => talosNpuTermsText(String(locale.value ?? 'it')))
 const spuntata = ref(false)
 const inCorso = ref(false)
 const fallita = ref(false)
+const avviso = ref<HTMLElement | null>(null)
+
+// Disabilitare Accetta durante la registrazione può lasciare il focus sul body.
+// Dopo un errore, Esc deve raggiungere il dialogo senza spostare chi ha già scelto un altro comando.
+watch(fallita, (errore) => {
+    if (errore && document.activeElement === document.body) avviso.value?.focus()
+}, { flush: 'post' })
 
 async function accetta(): Promise<void> {
     if (!spuntata.value || inCorso.value) return
@@ -52,61 +59,72 @@ async function accetta(): Promise<void> {
 <template>
     <TalosMobileConfirmDialog :title="testo.title" @close="emit('decide', 'later')">
         <div
-            class="max-h-[50vh] overflow-y-auto rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)]/60 px-3 py-2.5"
+            class="max-h-[min(34dvh,292px)] overflow-y-auto rounded-xl bg-[var(--talos-panel)] p-3 text-sm leading-normal focus-visible:outline-2 focus-visible:outline-[var(--talos-ring)]"
             data-testid="talos-npu-terms-text"
+            role="region"
+            :aria-label="t('b20Dati.terms')"
             tabindex="0"
         >
-            <p class="text-sm leading-5 text-[var(--talos-text)]">{{ testo.intro }}</p>
-            <ol class="mt-2 flex flex-col gap-2">
+            <p class="text-sm leading-normal text-[var(--talos-text)]">{{ testo.intro }}</p>
+            <ol class="mt-3 flex list-decimal flex-col gap-2.5 pl-6 marker:font-semibold marker:text-[var(--talos-accent)]">
                 <li
-                    v-for="(voce, indice) in testo.items"
-                    :key="indice"
-                    class="text-xs leading-5 text-[var(--talos-muted)]"
+                    v-for="voce in testo.items"
+                    :key="voce.title"
+                    class="text-sm leading-normal text-[var(--talos-muted)]"
                 >
-                    <span class="font-semibold text-[var(--talos-text)]">{{ indice + 1 }}. {{ voce.title }}</span>
+                    <span class="font-semibold text-[var(--talos-text)]">{{ voce.title }}</span>
                     {{ voce.body }}
                 </li>
             </ol>
         </div>
+
+        <p v-if="inCorso" role="status" class="rounded-xl bg-[var(--talos-accent-soft)] p-3 text-xs leading-normal">
+            {{ t('b20Dati.saving') }}
+        </p>
+        <p v-else class="rounded-xl bg-[var(--talos-accent-soft)] p-3 text-xs leading-normal">
+            {{ t('b20Dati.later') }}
+        </p>
 
         <button
             type="button"
             role="checkbox"
             :aria-checked="spuntata"
             data-testid="talos-npu-terms-checkbox"
-            class="talos-pressable flex min-h-touch w-full items-center gap-2.5 rounded-xl px-1 text-left"
+            class="talos-pressable flex min-h-12 w-full items-start gap-2.5 rounded-xl py-1 text-left focus-visible:outline-2 focus-visible:outline-[var(--talos-ring)]"
             @click="spuntata = !spuntata"
         >
             <span
                 aria-hidden="true"
-                class="flex size-5 shrink-0 items-center justify-center rounded-md border"
+                class="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md border"
                 :class="spuntata
-                    ? 'border-[var(--talos-accent)] bg-[var(--talos-accent)] text-[var(--talos-accent-contrast)]'
+                    ? 'border-[var(--talos-accent)] bg-[var(--talos-accent)] text-[var(--talos-accent-text)]'
                     : 'border-[var(--talos-border-strong)]'"
             >
                 <Check v-if="spuntata" class="size-3.5" />
             </span>
-            <span class="text-sm leading-5 text-[var(--talos-text)]">{{ testo.checkbox }}</span>
+            <span class="text-sm leading-normal text-[var(--talos-text)]">{{ testo.checkbox }}</span>
         </button>
 
         <p
             v-if="fallita"
+            ref="avviso"
+            tabindex="-1"
             role="alert"
             data-testid="talos-npu-terms-error"
-            class="text-2xs text-[var(--talos-danger)]"
+            class="text-xs text-[var(--talos-danger)]"
         >{{ t('localModels.npuTermsSaveFailed') }}</p>
 
         <Button
             type="button"
-            class="w-full"
+            class="h-auto min-h-12 w-full whitespace-normal rounded-xl py-2"
             data-testid="talos-npu-terms-accept"
             :disabled="!spuntata || inCorso"
             @click="accetta"
         >{{ testo.accept }}</Button>
         <Button
             type="button"
-            variant="ghost"
-            class="w-full"
+            variant="secondary"
+            class="h-auto min-h-12 w-full whitespace-normal rounded-xl py-2"
             data-testid="talos-npu-terms-later"
             @click="emit('decide', 'later')"
         >{{ testo.later }}</Button>

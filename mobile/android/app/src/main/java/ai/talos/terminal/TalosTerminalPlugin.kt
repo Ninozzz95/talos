@@ -974,8 +974,8 @@ class TalosTerminalPlugin : Plugin() {
     }
 
     /**
-     * K2-B, B4 (owner 14/10 «Affiancato»): accende r4 accanto al Codice di oggi, sulla porta di prova. Solo nella build di
-     * sviluppo che ha l'archivio negli asset. L'estrazione del pacchetto può durare secondi: gira su un filo suo.
+     * K2-B, B4 (owner 14/10 «Affiancato»): accende r4 accanto al Codice di oggi, sulla porta di prova. The archive is in
+     * every public release (`TalosR4Avvio.disponibile`). L'estrazione del pacchetto può durare secondi: gira su un filo suo.
      */
     @PluginMethod
     fun avviaR4Sviluppo(call: PluginCall) {
@@ -996,6 +996,18 @@ class TalosTerminalPlugin : Plugin() {
         call.resolve(statoR4())
     }
 
+    /**
+     * The engine rests when nobody needs it (battery): `riposoR4.ts` decides, this only stops it (SIGTERM, up to 11 s, so on its own
+     * thread) and answers with the state read afterwards.
+     */
+    @PluginMethod
+    fun fermaR4Sviluppo(call: PluginCall) {
+        Thread({
+            TalosR4Avvio.ferma()
+            call.resolve(statoR4())
+        }, "talos-r4-riposo").start()
+    }
+
     private fun statoR4(): JSObject = JSObject().apply {
         put("disponibile", TalosR4Avvio.disponibile(context))
         put("acceso", TalosR4Avvio.acceso())
@@ -1013,7 +1025,7 @@ class TalosTerminalPlugin : Plugin() {
         val id = call.getString("idSessione")?.takeIf { it.isNotBlank() } ?: return call.reject("idSessione mancante")
         val titolo = call.getString("titolo") ?: "TALOS"
         val testo = call.getString("testo") ?: ""
-        call.resolve(JSObject().apply { put("custodito", TalosCodiceCustode.segui(context, id, titolo, testo)) })
+        call.resolve(JSObject().apply { put("custodito", TalosCodiceCustode.segui(context, id, titolo, testo, call.getString("rotta"))) })
     }
 
     /** ⛔ F4: il giro è finito e l'app l'ha visto (via veloce con l'app davanti); altrimenti lo vede [TalosCodiceCustode]. */

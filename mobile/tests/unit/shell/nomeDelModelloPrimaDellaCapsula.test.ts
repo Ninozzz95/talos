@@ -9,7 +9,7 @@ import { flushPromises, mount } from '@vue/test-utils'
  * Giudice v2245 (19/11), giro piccolo della barra del telefono. Sotto la barra scorre la testa di ogni risposta: a sinistra
  * l'orb e «Talos», a destra «modello · ora». Prima finivano SOTTO la pillola del menu e la capsula, e accanto restava un pezzo
  * di nome tagliato a metà lettera («ge»). Ora la barra dice quanto spazio occupa (due variabili sulla radice) e la testa se lo
- * toglie dai lati: il nome si tronca coi puntini prima della capsula, e sparisce se ne restano meno di 6 caratteri.
+ * toglie dai lati. In B6 il nome lungo passa sotto l’autore, intero, nello spazio sicuro tra i comandi.
  * jsdom non impagina: qui si provano la misura, la struttura e le regole; la resa vera si guarda sul Pad.
  */
 const finto = (name: string) => ({ __esModule: true, default: { name, render: () => null } })
@@ -109,16 +109,12 @@ describe('la testa della risposta si toglie lo spazio della barra', () => {
         const blocco = scorrimento.slice(0, scorrimento.indexOf('}'))
         for (const v of ['--talos-barra-sinistra', '--talos-barra-destra', '--talos-barra-fondo']) expect(blocco).toContain(`${v}: 0px;`)
     })
-    it('il nome si tronca coi puntini, mai a metà lettera, e sotto i 6 caratteri va a capo su una riga nascosta', () => {
-        expect(regola('.talos-meta-riga')).toMatch(/flex-flow: row-reverse wrap;.*max-height: 1\.5em;.*overflow: hidden;/u)
-        // giudice v2261: la soglia dei 6 caratteri sta nella BASE (che max-content limita), non in un min-width che allargava
-        // il pezzo di un nome corto e lasciava un buco prima dell'ora; la misura vera è in tests/e2e/mobile-barra-capsula
-        const pezzo = regola('.talos-meta-riga > .talos-meta-modello')
-        expect(pezzo).toMatch(/flex: 1 1 7\.5ch;.*min-width: 0;.*max-width: max-content;/u)
-        expect(pezzo).not.toMatch(/min-width: 7\.5ch/u)
-        expect(regola('.talos-meta-nome')).toMatch(/min-width: 0;.*overflow: hidden;.*text-overflow: ellipsis;/u)
+    it('B6 lascia il nome su più righe senza ellissi né tagli verticali', () => {
+        expect(regola('.talos-meta-riga')).not.toMatch(/max-height:|overflow: hidden/u)
+        expect(regola('.talos-meta-nome')).not.toContain('ellipsis')
+        expect(regola('.talos-meta-modello')).toContain('overflow-wrap: anywhere')
     })
-    it('il nome sta da solo nel suo pezzo, l\'ora fuori: si tronca il nome, non l\'ora', async () => {
+    it('B6 conserva il nome storico del modello separato dall’ora', async () => {
         const w = mount(TalosMobileMessageList, {
             props: {
                 messages: [{ id: 'a1', role: 'assistant', content: 'OK', state: 'persisted', created_at: new Date().toISOString(), model_profile_id: 'locale:gemma', run_id: null, metadata: {} }],
@@ -131,7 +127,30 @@ describe('la testa della risposta si toglie lo spazio della barra', () => {
         const riga = w.get('[data-testid="talos-message-meta"] .talos-meta-riga')
         expect(riga.get('.talos-meta-modello .talos-meta-nome').text()).toBe('gemma-4-E2B-it-Q5_K_M')
         expect(riga.get('.talos-meta-modello').text()).not.toMatch(/ago|now/u)
-        expect(riga.text().replace(/\s+/gu, ' ')).toMatch(/^gemma-4-E2B-it-Q5_K_M · (just now|\d+[mhd] ago)/u)
+        expect(riga.get('.talos-meta-tempo').text()).toMatch(/^(just now|\d+[mhd] ago)$/u)
+        expect(w.get('.talos-autore').text()).toBe('Talos')
+        w.unmount()
+    })
+    it('B6 in Codice senza ora evita separatori vuoti, mantiene lo stato e protegge le cartelle locali', async () => {
+        const base = { role: 'assistant' as const, content: 'OK', created_at: '', run_id: null, metadata: {} }
+        const w = mount(TalosMobileMessageList, {
+            props: {
+                messages: [
+                    { ...base, id: 'm1', model_profile_id: 'remoto', state: 'persisted' },
+                    { ...base, id: 'm2', model_profile_id: '/cartella/privata/modello.gguf', state: 'failed' },
+                    { ...base, id: 'm3', model_profile_id: null, state: 'persisted' },
+                ],
+                modelLabels: { remoto: 'Qwen3 Coder 480B A35B Instruct' },
+                sending: false,
+            },
+        })
+        await vi.dynamicImportSettled()
+        const righe = w.findAll('.talos-meta-riga')
+        expect(righe[0]!.text()).toBe('Qwen3 Coder 480B A35B Instruct')
+        expect(righe[1]!.get('.talos-meta-tempo').text()).toBe('failed')
+        expect(righe[1]!.get('.talos-meta-nome').text()).toBe('modello')
+        expect(righe[2]!.text()).toBe('')
+        expect(w.text()).not.toContain('/cartella/')
         w.unmount()
     })
     it('al contrario: un nome corto resta intero e senza modello non c\'è il pezzo del nome', async () => {

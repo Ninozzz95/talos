@@ -2,6 +2,9 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { TALOS_EN_MESSAGES } from '@/i18n/locales/en'
+import { TALOS_IT_MESSAGES } from '@/i18n/locales/it'
 import type { TalosResearchRun, TalosResearchStatus } from '@/lib/research/researchRun'
 
 const mockState = vi.hoisted(() => ({ controller: null as never }))
@@ -325,6 +328,32 @@ describe('deleting a research', () => {
         expect(notice.text()).toContain('2')
         // Heard, not jumped to.
         expect(notice.attributes('role')).toBe('status')
+    })
+
+    it('0.2.11 one dossier is «1 dossier», in the count and after a delete', async () => {
+        const wrapper = await station([run()])
+        expect(wrapper.get('[data-testid="talos-research-count"]').text()).toBe('1 dossier')
+        mockState.controller.research.remove.mockResolvedValueOnce(['file-1'])
+        await openMenu(wrapper)
+        document.querySelector<HTMLElement>('[data-testid="talos-research-action-delete"]')!.click()
+        await flushPromises()
+        document.querySelector<HTMLElement>('[data-testid="talos-research-delete-confirm"]')!.click()
+        await flushPromises()
+        expect(wrapper.get('[data-testid="talos-research-notice"]').text()).toContain('1 source dossier went')
+    })
+
+    it.each([
+        ['en', TALOS_EN_MESSAGES, ['1 dossier', '3 dossiers'], ['1 matching dossier', '3 matching dossiers'],
+            ['2 researches deleted. 1 source dossier went with them.', '2 researches deleted. 3 source dossiers went with them.']],
+        ['it', TALOS_IT_MESSAGES, ['1 dossier', '3 dossier'], ['1 dossier corrispondente', '3 dossier corrispondenti'],
+            ['Eliminate 2 ricerche. Tolto anche 1 dossier delle fonti.', 'Eliminate 2 ricerche. Tolti anche 3 dossier delle fonti.']],
+    ])('0.2.11 every dossier count agrees with its number (%s)', (locale, messages, plain, matching, bulk) => {
+        const { t } = createI18n({ legacy: false, locale, messages: { [locale]: messages } } as never).global as unknown as {
+            t: (key: string, named: Record<string, number>) => string
+        }
+        expect([1, 3].map((count) => t('research.countLabel', { count }))).toEqual(plain)
+        expect([1, 3].map((count) => t('research.countFiltered', { count }))).toEqual(matching)
+        expect([1, 3].map((count) => t('research.bulkDeletedSources', { researches: 2, count }))).toEqual(bulk)
     })
 
     it('shows the real failure instead of doing nothing quietly', async () => {

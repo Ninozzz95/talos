@@ -1,5 +1,6 @@
 package ai.talos;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -16,7 +17,7 @@ import org.junit.Test;
 public class TalosRunServiceRegistroTest {
 
     private static TalosRunServiceRegistro.Avvio acquisisci(TalosRunServiceRegistro r, String titolare) {
-        final TalosRunServiceRegistro.Avvio esito = r.acquisisci(titolare, "TALOS", "lavora");
+        final TalosRunServiceRegistro.Avvio esito = r.acquisisci(titolare, "TALOS", "lavora", "/?chat=" + titolare);
         if (esito == TalosRunServiceRegistro.Avvio.AVVIA_SERVIZIO) r.avvioChiesto();
         return esito;
     }
@@ -92,7 +93,7 @@ public class TalosRunServiceRegistroTest {
     @Test
     public void unAvvioNonRiuscitoNonLasciaIlTitolare() {
         final TalosRunServiceRegistro r = new TalosRunServiceRegistro();
-        assertEquals(TalosRunServiceRegistro.Avvio.AVVIA_SERVIZIO, r.acquisisci("web", "TALOS", ""));
+        assertEquals(TalosRunServiceRegistro.Avvio.AVVIA_SERVIZIO, r.acquisisci("web", "TALOS", "", null));
         r.avvioFallito("web");
         assertNull(r.ultimo());
         assertEquals(TalosRunServiceRegistro.Rilascio.NIENTE, r.rilascia("web"));
@@ -106,6 +107,23 @@ public class TalosRunServiceRegistroTest {
         assertTrue(r.scaduto());
         acquisisci(r, "codice:s1");
         assertFalse(r.scaduto());
+        assertNull(r.ultimo());
+    }
+
+    /** Riga 343: con più lavori insieme titolo, passo e pagina devono essere sempre dello STESSO lavoro. */
+    @Test
+    public void conDueLavoriTitoloPassoEPaginaSonoDelloStesso() {
+        final TalosRunServiceRegistro r = new TalosRunServiceRegistro();
+        r.acquisisci("web", "Viaggio", "Scrivo la risposta", "/?chat=a");
+        r.acquisisci("codice:s1", "Sistema i test", "Al lavoro", "/harness/s1");
+        assertTrue(r.aggiorna("web", "Viaggio", "Cerco nel web", "/?chat=a"));
+        // l'aggiornamento di chi sta sotto non sposta l'ultimo arrivato
+        assertArrayEquals(new String[] { "Sistema i test", "Al lavoro", "/harness/s1" }, r.testi(r.ultimo()));
+        r.rilascia("codice:s1");
+        // chi resta torna con le SUE ultime parole e la SUA pagina
+        assertArrayEquals(new String[] { "Viaggio", "Cerco nel web", "/?chat=a" }, r.testi(r.ultimo()));
+        r.rilascia("web");
+        assertFalse(r.aggiorna("web", "Viaggio", "Tardi", "/?chat=a"));
         assertNull(r.ultimo());
     }
 

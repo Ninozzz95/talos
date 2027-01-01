@@ -18,7 +18,7 @@
   <a href="https://github.com/Ninozzz95/talos/actions/workflows/ci.yml"><img src="https://github.com/Ninozzz95/talos/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/Android-arm64--v8a-3ddc84.svg" alt="Android arm64">
   <img src="https://img.shields.io/badge/local--first-no%20TALOS%20backend-blueviolet.svg" alt="Local first">
-  <img src="https://img.shields.io/badge/tools-71-7c3aed.svg" alt="71 typed tools">
+  <img src="https://img.shields.io/badge/tools-70-7c3aed.svg" alt="70 typed tools">
 </p>
 
 ---
@@ -27,16 +27,16 @@
 
 TALOS is an **agentic workspace built around the device itself**.
 
-It can use a frontier model through your own API key, an Ollama endpoint, or a GGUF model running inside the Android app. The same agent can search the web, work with documents, remember things, manage tasks and calendars, create content, inspect device state, control Android features, and act inside other apps.
+It can use a frontier model through your own API key or your ChatGPT sign-in, an Ollama endpoint, or a GGUF model running inside the Android app. The same agent can search the web, work with documents, remember things, manage tasks and calendars, create content, inspect device state, control Android features, and act inside other apps.
 
 The harness controls those actions through:
 
-- **71 typed tools** (69 on by default) across personal data, Library, web, creation, models and device capabilities;
+- **70 typed tools** (68 on by default) across personal data, Library, web, creation, models and device capabilities;
 - **progressive tool disclosure** instead of sending every schema on every turn;
 - explicit **`read / write / outbound` authority** with `allow / ask / deny`;
 - **postcondition verification** for observable actions;
 - **local-first state**, with no required TALOS backend;
-- model independence across OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, Ollama and local llama.cpp.
+- model independence across OpenAI, your ChatGPT plan, Anthropic, Gemini, DeepSeek, OpenRouter, Ollama and local llama.cpp.
 
 > TALOS separates **“the model said it worked”** from **“the system observed that it worked.”**
 
@@ -83,9 +83,9 @@ When it finishes, every claim carries its link and the pages it read are already
 | **Memory** | Search, write, update and delete typed personal/project memory |
 | **Personal workspace** | Notes, tasks and calendar reads/writes |
 | **Creation** | Document creation and configured image generation |
-| **Coding agent (Codice)** | Real agent sessions on the device: a sandboxed terminal on it, workspace files, per-tool approvals, sub-agent delegation, automations and a review centre |
+| **Coding agent (Code)** | Real agent sessions on the device: a sandboxed terminal on it, workspace files, per-tool approvals, sub-agent delegation, automations and a review centre |
 | **Local models** | Discover, inspect, download and run GGUF models through native llama.cpp |
-| **Cloud / self-hosted models** | OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter and Ollama |
+| **Cloud / self-hosted models** | OpenAI, your ChatGPT plan, Anthropic, Gemini, DeepSeek, OpenRouter and Ollama |
 | **Android control** | Device status, location, torch, media, vibration, volume, alarms, apps, screenshots, settings, speech, wallpaper, wake lock |
 | **System controls** | Wi-Fi, Bluetooth, airplane mode, power saving, Do Not Disturb and selected system settings where permitted |
 | **Notifications & mail** | Unread-mail state, notification listing, reply and dismiss flows |
@@ -104,6 +104,7 @@ TALOS is not tied to one model vendor.
 | Backend | Connection |
 | --- | --- |
 | **OpenAI** | Your API key |
+| **ChatGPT plan** | Sign in with your ChatGPT account |
 | **Anthropic** | Your API key |
 | **Google Gemini** | Your API key |
 | **DeepSeek** | Your API key |
@@ -159,9 +160,9 @@ The Qualcomm NPU (Hexagon) ships in the release and runs local models on support
 
 ---
 
-# Codice: the agent runs on the device
+# Code: the agent runs on the device
 
-Codice is the coding agent, and it is not a remote control for a computer
+Code is the coding agent, and it is not a remote control for a computer
 somewhere else. Sessions open on the device, commands run in a sandboxed
 terminal on the device, and the files it reads and writes are the ones on the
 device. No PC has to be awake for it to work.
@@ -175,28 +176,23 @@ What a session gives you:
   where you left it — including which model it was using and what it was
   waiting for.
 - **Model and provider, per session.** Pick any OpenRouter model live, or
-  route to OpenAI, DeepSeek or Ollama directly. Anthropic and Gemini are
-  recognized and refused with an honest reason — not translated yet —
-  rather than pretending to work.
+  use OpenAI, your ChatGPT plan, Anthropic, Gemini, DeepSeek, Ollama and
+  other providers directly.
 - **Approvals per tool, not per session.** Reading a file and deleting one
   are not the same decision, and the app does not treat them as one.
 - **Work you can read back.** Tool calls collapse into groups with a
   per-file diff; long conversations are compacted, and you see it happen.
 - **Delegation.** A session can hand an isolated sub-task to a child agent
   that starts with no context beyond the instruction it is given.
-
-⚠️ **Not yet:** a model running on the device cannot drive a Codice session.
-The on-device engine is reachable only from the app's web view while the
-agent kernel runs in a separate process; the bridge between them does not
-exist yet. Choosing a local model for Codice is refused with that reason,
-rather than failing halfway through an answer. Network providers are
-unaffected.
+- **Local models too.** A model running on the device can drive a Code
+  session. It needs a context of at least 4,096 tokens; with a smaller one,
+  Code tells you instead of failing halfway through an answer.
 
 ---
 
 # The harness is the product
 
-TALOS has **71 typed tools**, 69 of them on by default (driving the screen and changing the Library context policy stay off until you turn them on). Their full definitions weigh about **52 KB (~12,700 tokens)**, so they are not all sent on every turn. Progressive disclosure keeps **4 tools, 1,873 bytes (~460 tokens)** in the prefix; a compact catalogue names every other tool, and the model gets a tool's exact definition from `tool_details` when it needs it. That is 96% less in front of the model on every turn. Local models start from 2 tools and find the rest with `tool_search`.
+TALOS has **70 typed tools**, 68 of them on by default (driving the screen and changing the Library context policy stay off until you turn them on). The 66 definitions that the test below builds weigh about **54 KB (~14,600 tokens)**, so they are not all sent on every turn. Progressive disclosure keeps **4 tools, 3,757 bytes (~1,000 tokens)** in the prefix; a compact catalogue names every other tool, and the model gets a tool's exact definition from `tool_details` when it needs it. That is 93% less tool definition text in front of the model on every turn, before the catalogue. Local models start from 2 tools and find the rest with `tool_search`.
 
 You can reproduce the measurement:
 
@@ -244,12 +240,12 @@ When supported, TALOS uses native deferred loading. Otherwise, cloud and local m
 With progressive disclosure enabled:
 
 ```text
-51,827 bytes  (68 tools)
+54,134 bytes  (66 tools)
       ↓
- 1,868 bytes  (4 tools)
+ 3,757 bytes  (4 tools)
 ```
 
-That is about a **96% reduction** in persistent tool surface. Revealing a tool costs one additional round trip the first time it is needed.
+That is about a **93% reduction** in persistent tool definitions, before the compact catalog. Revealing a tool costs one additional round trip the first time it is needed.
 
 Besides reducing prompt cost, smaller tool surfaces can help constrained models avoid selecting the wrong capability.
 
@@ -439,24 +435,19 @@ Some operations require Android system permissions, Accessibility or the optiona
 │ OpenAI / Anthropic       │  │ Personal / Creation     │
 │ Gemini / DeepSeek        │  │ Android / Other apps    │
 │ OpenRouter / Ollama      │  │ Model management        │
+│ ChatGPT plan             │  │                         │
 └──────────────────────────┘  └─────────────────────────┘
 ```
 
 ---
 
-# Coming soon: a coding agent, built on the same rules
+# Code on a real session
 
-<img src="docs/immagini/tablet-16-code-running.png" alt="Codice on a real session, seven seconds in: Running, one step, the tool feed says a file was read and a command ran, and the context rail shows the workspace root on the device">
+<img src="docs/immagini/tablet-16-code-running.png" alt="Code on a real session, seven seconds in: Running, one step, the tool feed says a file was read and a command ran, and the context rail shows the workspace root on the device">
 
-TALOS's own coding agent is under active development, on the same principles as the rest of the project: typed tools, explicit authority, and results that are checked instead of assumed.
+Code is part of the app today. It follows the same principles as the rest of the project: typed tools, explicit authority, and results that are checked instead of assumed.
 
-It already runs against real projects today — read/search/edit/test, a sandboxed shell (WSL2 first, honestly labelled `none` when no isolation is available, never a silent bluff), and an SSRF-safe page reader ported from TALOS's own on-device web-reading policy (DNS pinning, redirect revalidation, no private-network access) — driven through the same kind of typed-tool loop already shipping in the app, benchmarked against other coding agents on cost-per-solved-task rather than vibes.
-
-It now runs **on the device itself** — the screenshot above is a real session on the tablet, not a mock-up: a model chosen live from the provider's own catalogue, seven typed tools, and a workspace root on the device. Sessions persist, and fork and resume work from the session title.
-
-What's still ahead: local on-device models driving a Codice session (today they answer in chat, but do not drive the agent), two providers recognised but not yet routed, and the same UI surfacing on both the desktop tooling and the mobile app instead of two implementations of the same idea.
-
-**This is a roadmap direction. It does not run inside the shipped Android app yet.**
+It runs **on the device itself**, on the same core as TALOS Desktop. The screenshot above is a real session on the tablet, not a mock-up: a model chosen live from the provider's own catalogue and a workspace root on the device. Sessions persist, and fork and resume work from the session title.
 
 ---
 
@@ -480,7 +471,6 @@ The goal is to give different models different tool surfaces, context policies a
 
 Active directions also include:
 
-- the coding agent harness described above;
 - a per-device performance profile that reads real headroom (CPU/GPU/thermal margin) instead of guessing from a chipset name;
 - a controlled qualification lane for candidate engine updates, so a change to the inference engine is verified before it becomes the default rather than after;
 - code intelligence and execution backends;

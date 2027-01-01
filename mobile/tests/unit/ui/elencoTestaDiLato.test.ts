@@ -130,6 +130,14 @@ describe('TalosMobileElencoTesta sideways on a phone (UI-161)', () => {
         expect(riga2.find(`[data-testid="${P}-count"]`).text()).toBe('5 sessioni')
     })
 
+    it('ELENCO-LATO-01b sideways the count and what follows it («Dove») take at most half of the row and can shrink: the tabs keep the rest', () => {
+        const w = monta(true)
+        const coda = w.get(`[data-testid="${P}-count"]`).element.parentElement!
+        expect([...coda.classList]).toEqual(expect.arrayContaining(['min-w-0', 'max-w-1/2']))
+        // the count stays on one line: what shrinks is the name of the computer, which already ends with an ellipsis
+        expect([...w.get(`[data-testid="${P}-count"]`).element.classList]).toEqual(expect.arrayContaining(['shrink-0', 'whitespace-nowrap']))
+    })
+
     it('ELENCO-LATO-02 portrait: the wrapper has no box and the header is today\'s (subtitle, «+» beside the title)', () => {
         const w = monta(false)
         const testa = w.get(`[data-testid="${P}-testa"]`)
@@ -265,5 +273,16 @@ describe('TalosMobileElencoTesta takes in the sheet menu sideways (decision 253)
         expect(SORGENTE).not.toMatch(/\.talos-elenco-testa-di-lato\s*\{[^}]*top:\s*calc\(4rem/u)
         // Sliding away still clears the whole bar above the padding edge: its own height, the bar and the system band.
         expect(SORGENTE).toMatch(/\.talos-elenco-testa-di-lato\[data-nascosta="true"\]\s*\{[^}]*translateY\(calc\(-100% - 4rem - env\(safe-area-inset-top, 0px\)\)\)/u)
+    })
+
+    it('ELENCO-LATO-13 at rest the header already sits where it sticks, so it never covers the first band title («Yesterday»)', () => {
+        // Measured in Chromium at 844x390 (28/12): sticky pushed the header 12 px down at rest, over a list laid out without those 12 px.
+        const regola = (selettore: string) => SORGENTE.split(`\n${selettore} {`)[1]?.split('}')[0] ?? ''
+        const valore = (testo: string, nome: string) => testo.match(new RegExp(`(?:^|\\s)${nome}: ([^;]+);`, 'u'))?.[1]
+        for (const selettore of ['.talos-elenco-testa-di-lato', '.talos-elenco-testa-di-lato[data-menu-dentro="true"]']) {
+            const top = valore(regola(selettore), 'top')
+            expect(top).toBeDefined()
+            expect(valore(regola(selettore), 'margin-top')).toBe(top)
+        }
     })
 })

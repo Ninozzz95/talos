@@ -22,9 +22,10 @@ const etichetta = computed(() => t(talosSegnaleAggiornamento.fallita ? 'updates.
         type="button"
         data-testid="talos-update-signal"
         :data-update-failed="talosSegnaleAggiornamento.fallita || undefined"
+        aria-haspopup="dialog"
         :aria-label="etichetta"
         :title="etichetta"
-        class="talos-pressable pointer-events-auto relative inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-[var(--talos-radius-control)] text-[var(--talos-muted)] hover:bg-[var(--talos-active)] hover:text-[var(--talos-text)]"
+        class="talos-pressable pointer-events-auto relative inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-[var(--talos-radius-control)] text-[var(--talos-accent)] hover:bg-[var(--talos-active)]"
         @click="talosApriCassettoAggiornamento()"
     >
         <span class="relative grid place-items-center">
@@ -32,7 +33,7 @@ const etichetta = computed(() => t(talosSegnaleAggiornamento.fallita ? 'updates.
             <Download v-else class="size-[var(--talos-icon-size)]" aria-hidden="true" />
             <span
                 v-if="!talosSegnaleAggiornamento.fallita"
-                class="absolute -right-1 -top-1 size-2 rounded-full bg-[var(--talos-accent)]"
+                class="absolute -right-1 -top-1 size-2 rounded-full bg-[var(--talos-accent)] ring-2 ring-[var(--talos-background)]"
                 aria-hidden="true"
             />
         </span>

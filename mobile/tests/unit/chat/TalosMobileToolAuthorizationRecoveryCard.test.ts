@@ -83,6 +83,27 @@ describe('TalosMobileToolAuthorizationRecoveryCard', () => {
         wrapper.unmount()
     })
 
+    it('B9-RECUPERO-01 collega la riprova al rischio di duplicati e la sospende durante il recupero', async () => {
+        const wrapper = mountCard()
+        const dialog = () => wrapper.get('[role="dialog"]')
+        const rinvia = () => wrapper.get('[data-testid="talos-tool-recovery-later"]')
+        const retry = wrapper.get('[data-testid="talos-tool-recovery-retry"]')
+        const warning = wrapper.get('[data-testid="talos-tool-recovery-warning"]')
+        expect(warning.attributes('id')).toBeTruthy()
+        expect(retry.attributes('aria-describedby')).toBe(warning.attributes('id'))
+        expect(rinvia().text()).toMatch(/\S/u)
+        await wrapper.setProps({ busy: true })
+        expect(dialog().attributes('aria-busy')).toBe('true')
+        expect(rinvia().attributes('disabled')).toBeDefined()
+        await dialog().trigger('keydown', { key: 'Escape' })
+        expect(wrapper.emitted('later')).toBeUndefined()
+        await wrapper.setProps({ busy: false })
+        await dialog().trigger('keydown', { key: 'Escape' })
+        expect(wrapper.emitted('later')).toEqual([[]])
+        expect(wrapper.emitted('retry')).toBeUndefined()
+        wrapper.unmount()
+    })
+
     it('prevents duplicate recovery actions while one is running', () => {
         const wrapper = mountCard(true)
 

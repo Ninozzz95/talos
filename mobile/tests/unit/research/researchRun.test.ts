@@ -162,6 +162,31 @@ describe('a research run that is killed and picked up again', () => {
     })
 })
 
+describe('reopening the branches when none of them found a source', () => {
+    const reopened: TalosResearchEvent = { kind: 'branches_reopened', at: T3 }
+    const failedReport = (error: string): TalosResearchEvent[] => [
+        started, approved, search('b1:search', T1), finished('b1:search', T2),
+        { kind: 'step_started', at: T2, stepId: 'synthesis', branchId: 'synthesis', stepKind: 'synthesise' },
+        { kind: 'step_failed', at: T2, stepId: 'synthesis', error },
+    ]
+
+    it('owes the branches again and keeps what they already cost', () => {
+        const run = talosResearchReplay([...failedReport('TALOS_RESEARCH_NO_DOSSIERS'), reopened])!
+        expect(talosResearchWorkLeft(run).map((branch) => branch.id)).toEqual(['b1'])
+        expect(talosResearchSpent(run)).toEqual({ tokens: 1200, searches: 1, pages: 0 })
+        const again = talosResearchReplay([
+            ...failedReport('TALOS_RESEARCH_NO_DOSSIERS'), reopened, search('b1:search', T3), finished('b1:search', T3, 2, 300), reopened,
+        ])!
+        // The second, duplicated reopening finds nothing to reopen: the branch stays done and is counted once.
+        expect(again.steps[0]).toMatchObject({ state: 'done', attempts: 2, spend: { tokens: 1500, searches: 3, pages: 0 } })
+    })
+
+    it('changes nothing when the report fell for another reason', () => {
+        const journal = failedReport('HTTP 503')
+        expect(talosResearchReplay([...journal, reopened])).toEqual(talosResearchReplay(journal))
+    })
+})
+
 describe('how far along a run says it is', () => {
     /**
      * The synthesis counts among the finished steps, so a total taken from the

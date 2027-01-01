@@ -1,0 +1,14 @@
+{
+  "origine": {
+    "commit": "89148da8c9d0adebf74f0cbd875099fa71d0cacf",
+    "percorso": "harness-ui/frontend/src/i18n/testi/errori-browser.js",
+    "sha256": "0bde1d71e66c303892c82216304ea1e1fdb39528dc39ec9d297417cbc3b3e2e5",
+    "filtro": "motivi-e-message"
+  },
+  "it": {
+    "BROWSER_VIVO_SENZA_ISOLAMENTO.message": "Il browser non è riuscito a creare uno spazio separato per questa sessione, quindi la pagina non è stata aperta"
+  },
+  "en": {
+    "BROWSER_VIVO_SENZA_ISOLAMENTO.message": "The browser could not create a separate space for this session, so the page was not opened"
+  }
+}

@@ -180,7 +180,11 @@
     color: var(--talos-muted);
     font-size: var(--text-sm);
 }
-.talos-codice-r4-vista[aria-selected="true"] { background: var(--talos-accent-soft); color: var(--talos-text); }
+.talos-codice-r4-vista[aria-selected="true"] { color: var(--talos-text); }
+/* Il fondo della voce scelta è un elemento a sé, così scivola da una voce all'altra (`useTalosSlidingIndicator.ts`), come nella
+   testa degli elenchi e nel cassetto del compositore. */
+.talos-codice-r4-vista[aria-selected="true"], .talos-codice-r4-schede > .talos-codice-r4-scheda[aria-selected="true"] { position: relative; isolation: isolate; }
+.talos-codice-r4-indicatore { position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--talos-accent-soft); color: var(--talos-text); transform-origin: 0 50%; pointer-events: none; }
 .talos-codice-r4-vista:focus-visible { outline: 2px solid var(--talos-ring); outline-offset: -2px; }
 
 /* ⛔ K3-TERM T3: la vista Terminale. Lo schermo ha i colori dei blocchi di codice della chat; le schede sono quelle del pannello ▤. */
@@ -256,7 +260,7 @@
     color: var(--talos-muted);
     font-size: var(--text-xs);
 }
-.talos-codice-r4-terminale-ricollega { display: inline-flex; min-height: var(--talos-touch-target, 2.75rem); align-items: center; gap: 0.25rem; color: var(--talos-accent-text, var(--talos-accent)); }
+.talos-codice-r4-terminale-ricollega { display: inline-flex; min-height: var(--talos-touch-target, 2.75rem); align-items: center; gap: 0.25rem; color: var(--talos-text); }
 /* La barra dei tasti (owner 16/10: una riga scorrevole, tasti da 44 px). Ctrl e Alt premuti stanno sull'accento. */
 .talos-codice-r4-tasti {
     display: flex;

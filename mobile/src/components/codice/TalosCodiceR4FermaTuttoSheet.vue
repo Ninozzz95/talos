@@ -8,13 +8,14 @@
  * `TalosCodiceR4FermaTuttoScelte.vue`, nella copia del guscio (`../FoglioCopia.vue`).
  */
 import TalosMobileComposerSheet from '@/components/chat/TalosMobileComposerSheet.vue'
+import { Button } from '@/components/ui/button'
 import { useTalosI18n } from '@/i18n'
 import TalosCodiceR4FermaTuttoScelte from './TalosCodiceR4FermaTuttoScelte.vue'
 import { testoFermaTuttoR4, type SceltaStopR4 } from '@/lib/harness/r4/fermaTuttoR4'
 
 const props = defineProps<{ quante: number; occupato?: boolean }>()
 const emit = defineEmits<{ scegli: [scelta: SceltaStopR4, ricorda: boolean]; close: [] }>()
-const { locale } = useTalosI18n()
+const { locale, t } = useTalosI18n()
 </script>
 
 <template>
@@ -23,6 +24,25 @@ const { locale } = useTalosI18n()
         testid="talos-codice-r4-ferma-tutto-foglio"
         @close="emit('close')"
     >
-        <TalosCodiceR4FermaTuttoScelte :quante="props.quante" :occupato="props.occupato" @scegli="(s, r) => emit('scegli', s, r)" />
+        <div class="r4-stop">
+            <TalosCodiceR4FermaTuttoScelte :quante="props.quante" :occupato="props.occupato" @scegli="(s, r) => emit('scegli', s, r)" />
+            <Button
+                type="button"
+                variant="ghost"
+                data-testid="talos-codice-r4-ferma-tutto-annulla"
+                class="min-h-touch w-full"
+                @click="emit('close')"
+            >{{ t('common.cancel') }}</Button>
+        </div>
     </TalosMobileComposerSheet>
 </template>
+
+<style scoped>
+.r4-stop :deep(button) {
+    height: auto;
+    min-height: var(--talos-touch-target, 3rem);
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.r4-stop :deep(button:focus-visible) { outline: 2px solid var(--talos-ring); outline-offset: -2px; }
+</style>

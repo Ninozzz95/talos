@@ -14,7 +14,7 @@ import { talosLogDeviceIssue } from '@/lib/talosDeviceLog'
 export interface TalosResumeRelockOptions {
     /** Minimum background stay before a relock (default 5min, see below). */
     graceMs?: number
-    /** The lock applies only when the flag AND a real PIN record exist. */
+    /** The lock applies unless there is certainly no PIN: a keystore that cannot be read locks too (`useTalosPinGate`). */
     isEnabled(): Promise<boolean> | boolean
     /**
      * True when the DEVICE took the app away — screen off or keyguard engaged —

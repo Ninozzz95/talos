@@ -17,7 +17,13 @@ const props = withDefaults(defineProps<{ attesa: TalosAttesaDelPiano, apri?: (in
 const emit = defineEmits<{ ferma: [] }>()
 const { t, locale } = useTalosI18n()
 
-const ora = computed(() => new Intl.DateTimeFormat(locale.value, { hour: '2-digit', minute: '2-digit' }).format(new Date(props.attesa.riprendeAlle)))
+/** The hour alone reads as today: on another day the day is said too. */
+const quando = computed(() => {
+    const data = new Date(props.attesa.riprendeAlle)
+    const oggi = data.toDateString() === new Date().toDateString()
+    const time = new Intl.DateTimeFormat(locale.value, { hour: '2-digit', minute: '2-digit', ...(oggi ? {} : { weekday: 'long', day: 'numeric', month: 'long' }) }).format(data)
+    return t(oggi ? 'chatgptPlan.limitResumes' : 'chatgptPlan.limitResumesOn', { time, attempt: props.attesa.tentativo, total: props.attesa.totale })
+})
 function gestisci(): void {
     void (props.apri ?? ((u: string) => openTalosLinkOnce(u, 'system_browser')))(INDIRIZZO_CONSUMI_CHATGPT)
 }
@@ -30,7 +36,7 @@ function gestisci(): void {
     >
         <p class="font-semibold">{{ t('chatgptPlan.limitTitle') }}</p>
         <p class="text-sm text-[var(--talos-muted)]">{{ t('chatgptPlan.limitBody') }}</p>
-        <p data-testid="talos-chatgpt-limit-when" class="text-sm">{{ t('chatgptPlan.limitResumes', { time: ora, attempt: attesa.tentativo, total: attesa.totale }) }}</p>
+        <p data-testid="talos-chatgpt-limit-when" class="text-sm">{{ quando }}</p>
         <Button data-testid="talos-chatgpt-limit-manage" class="mt-1 min-h-touch w-full justify-center gap-2" @click="gestisci">
             {{ t('chatgptPlan.manageUsage') }} <ExternalLink class="size-4" aria-hidden="true" />
         </Button>

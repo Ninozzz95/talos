@@ -1,22 +1,32 @@
 {
   "origine": {
-    "commit": "ee549a38c4e516ea081c13c614c74a3926ec7435",
+    "commit": "a215b25c65e43a0242f059a3c321d492db662eab",
     "percorso": "harness-ui/frontend/src/i18n/testi/errori.js",
-    "sha256": "47c2933b441eaac384b9f5262d4079bc9915b66122d71d90430ed79c5223afee",
+    "sha256": "aebf2c1508bbae0f9a899346a15d3ee5526a48b0a89d1728a273db784432be2d",
     "prefisso": [
       "PROVIDER_KEY_MISSING.",
       "DELEGATION_READ_ONLY.",
       "FORGE_INVALID.",
       "HISTORY_RECOVERY_AMBIGUOUS.",
-      "START_OPERATION_CONFLICT."
+      "START_OPERATION_CONFLICT.",
+      "MCP_CHANGED.",
+      "HOOK_CHANGED.",
+      "AUTOMATION_OF_ANOTHER_DEVICE.",
+      "TRUST_PROJECT_UNRESOLVED.",
+      "TRUST_FILE_UNAVAILABLE."
     ]
   },
   "it": {
+    "AUTOMATION_OF_ANOTHER_DEVICE.message": "Questa automazione è di un altro dispositivo collegato: avviala dal computer o da quel dispositivo",
     "PROVIDER_KEY_MISSING.message": "Su questo computer manca la chiave del fornitore di questo modello: aggiungila, oppure scegli un altro modello",
     "DELEGATION_READ_ONLY.message": "Questa delega è di sola lettura. Per eseguire modifiche avvia una nuova delega esplicita dalla sessione padre.",
     "FORGE_INVALID.message": "Il manifesto dello strumento non è valido: correggilo prima di abilitarlo",
     "HISTORY_RECOVERY_AMBIGUOUS.message": "La cronologia della conversazione non si può ricomporre con certezza. Nessun dato è stato cambiato.",
     "START_OPERATION_CONFLICT.message": "Questa operazione è già stata usata per avviare una sessione diversa",
+    "MCP_CHANGED.message": "Il connettore è cambiato dopo che è stato mostrato",
+    "HOOK_CHANGED.message": "L'hook è cambiato dopo che è stato mostrato",
+    "TRUST_PROJECT_UNRESOLVED.message": "Non trovo la cartella del progetto: controlla che esista ancora e riprova",
+    "TRUST_FILE_UNAVAILABLE.message": "Il file coi tuoi consensi non si può aprire adesso: chiudi i programmi che lo stanno usando e riprova",
     "START_OPERATION_CONFLICT.operation_id_conflict": "La stessa identità operazione è già associata a un avvio diverso",
     "HISTORY_RECOVERY_AMBIGUOUS.interrupted_turn_events_ambiguous": "Gli eventi del giro interrotto non possono essere associati con certezza. Nessun dato è stato modificato.",
     "HISTORY_RECOVERY_AMBIGUOUS.damaged_tool_call": "Lo storico contiene una chiamata danneggiata che non può essere associata con certezza al suo risultato. Nessun dato è stato modificato.",
@@ -25,11 +35,16 @@
     "FORGE_INVALID.tool_manifest_invalid_shape": "Il manifest dello strumento non è valido: forma non ammessa"
   },
   "en": {
+    "AUTOMATION_OF_ANOTHER_DEVICE.message": "This automation belongs to another connected device: start it from the computer or from that device",
     "PROVIDER_KEY_MISSING.message": "No key for this model's provider on this computer: add it, or choose another model",
     "DELEGATION_READ_ONLY.message": "This delegation is read-only. To make changes, start a new explicit delegation from the parent session.",
     "FORGE_INVALID.message": "The tool manifest is not valid: fix it before enabling the tool",
     "HISTORY_RECOVERY_AMBIGUOUS.message": "The conversation history cannot be put back together with certainty. No data was changed.",
     "START_OPERATION_CONFLICT.message": "This operation was already used to start a different session",
+    "MCP_CHANGED.message": "Connector changed after it was shown",
+    "HOOK_CHANGED.message": "Hook changed after it was shown",
+    "TRUST_PROJECT_UNRESOLVED.message": "The project folder cannot be resolved: check that it still exists and try again",
+    "TRUST_FILE_UNAVAILABLE.message": "The file with your approvals cannot be opened right now: close any program using it and try again",
     "START_OPERATION_CONFLICT.operation_id_conflict": "The same operation identity is already tied to a different start",
     "HISTORY_RECOVERY_AMBIGUOUS.interrupted_turn_events_ambiguous": "The events of the interrupted turn cannot be matched with certainty. No data was changed.",
     "HISTORY_RECOVERY_AMBIGUOUS.damaged_tool_call": "The history contains a damaged call that cannot be matched with certainty to its result. No data was changed.",

@@ -23,6 +23,7 @@ Android version, what you saw*.
 cd mobile
 npm ci
 npm run typecheck        # must be silent
+npm run prepara:prove    # creates what a fresh clone does not carry
 npx vitest run           # must be green
 npm run build
 npx cap sync android
@@ -60,7 +61,7 @@ They run in CI, and they are not decoration:
 | gate | what it protects |
 | --- | --- |
 | `npm run typecheck` | the whole TypeScript surface — it does not cover tests |
-| `npx vitest run` | ~5.100 unit tests |
+| `npx vitest run` | the unit tests |
 | `scripts/verify-initial-chunk.mjs` | the startup graph size — the app must open fast |
 | `pesoDegliSchemi.test.ts` | the token cost of tool schemas, which local models pay |
 | `toolControls.test.ts` | byte-compatibility of every pre-existing tool contract |
@@ -73,8 +74,8 @@ not a workaround.
 
 ## Language
 
-The code, comments and commit messages are in Italian; identifiers and public
-APIs are in English. This is unusual and deliberate: the reasoning is written in
+Most comments are in Italian; identifiers, public APIs and commit messages are
+in English. This is unusual and deliberate: the reasoning is written in
 the language the people who wrote it think in, and reasoning that is awkward to
 write does not get written.
 

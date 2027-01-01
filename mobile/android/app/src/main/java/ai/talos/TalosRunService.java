@@ -3,7 +3,6 @@ package ai.talos;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
@@ -33,8 +32,6 @@ import androidx.core.app.NotificationCompat;
 public class TalosRunService extends Service {
 
     static final String CHANNEL_ID = "talos.run";
-    static final String EXTRA_TITLE = "title";
-    static final String EXTRA_TEXT = "text";
     private static final int NOTIFICATION_ID = TalosNotificationIds.RUN;
 
     /**
@@ -52,16 +49,16 @@ public class TalosRunService extends Service {
      */
     private static final TalosRunServiceRegistro REGISTRO = new TalosRunServiceRegistro();
 
-    public static synchronized boolean acquisisci(Context context, String titolare, String title, String text) {
-        if (REGISTRO.acquisisci(titolare, title, text) == TalosRunServiceRegistro.Avvio.AGGIORNA_NOTIFICA) {
+    /** `rotta`: la pagina dell'app che il tocco apre (la chat, la ricerca o la sessione del Codice al lavoro); `null` = l'app com'è. */
+    public static synchronized boolean acquisisci(Context context, String titolare, String title, String text, String rotta) {
+        if (REGISTRO.acquisisci(titolare, title, text, rotta) == TalosRunServiceRegistro.Avvio.AGGIORNA_NOTIFICA) {
             // Già in primo piano: un avvio nuovo porterebbe solo un obbligo nuovo di startForeground.
-            mostra(context, title, text);
+            mostra(context);
             return true;
         }
         try {
+            // Riga 343: le parole non viaggiano nell'intent. Le legge onStartCommand dal registro, dove sono sempre le ultime.
             final Intent intent = new Intent(context, TalosRunService.class);
-            intent.putExtra(EXTRA_TITLE, title);
-            intent.putExtra(EXTRA_TEXT, text);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent);
             } else {
@@ -77,10 +74,10 @@ public class TalosRunService extends Service {
     }
 
     /** Nuove parole per un titolare che c'è già; la notifica cambia solo se è il suo turno (l'ultimo arrivato). */
-    public static synchronized boolean aggiorna(Context context, String titolare, String title, String text) {
-        if (!REGISTRO.aggiorna(titolare, title, text)) return false;
+    public static synchronized boolean aggiorna(Context context, String titolare, String title, String text, String rotta) {
+        if (!REGISTRO.aggiorna(titolare, title, text, rotta)) return false;
         if (!titolare.equals(REGISTRO.ultimo())) return true;
-        return mostra(context, title, text);
+        return mostra(context);
     }
 
     /** Il titolare se ne va. Se era l'ultimo il servizio si ferma; altrimenti la notifica torna a chi resta. */
@@ -92,21 +89,41 @@ public class TalosRunService extends Service {
             } catch (Exception ignored) {
                 // Nothing else to do: the service is either gone already or will go with the process.
             }
+            togli(context);
         } else if (esito == TalosRunServiceRegistro.Rilascio.MOSTRA_ALTRO) {
-            final String[] resta = REGISTRO.testi(REGISTRO.ultimo());
-            if (resta != null) mostra(context, resta[0], resta[1]);
+            mostra(context);
         }
         // ATTENDI_AVVIO: un avvio deve ancora chiamare startForeground; lo stop lo fa il suo onStartCommand (stopSelf(startId)).
     }
 
-    private static boolean mostra(Context context, String title, String text) {
+    /** Il PIN di TALOS è stato acceso o spento: un lavoro già in corso cambia subito parole. Senza lavori non si mostra niente. */
+    public static synchronized void rinfresca(Context context) {
+        if (REGISTRO.ultimo() != null) mostra(context);
+    }
+
+    /** Ridisegna la notifica con le parole dell'ultimo titolare. Sempre sotto il lucchetto della classe. */
+    private static boolean mostra(Context context) {
         try {
             ensureChannel(context);
             final NotificationManager manager = context.getSystemService(NotificationManager.class);
-            if (manager != null) manager.notify(NOTIFICATION_ID, build(context, title, text));
+            if (manager != null) manager.notify(NOTIFICATION_ID, build(context, REGISTRO.testi(REGISTRO.ultimo())));
             return true;
         } catch (Exception failure) {
             return false;
+        }
+    }
+
+    /**
+     * ⛔ Riga 343: un aggiornamento arrivato fra l'avvio e il suo `startForeground` pubblica la notifica da solo; se poi Android
+     * rifiuta il primo piano, nessuno la toglieva e restava «Lavoro in corso» senza lavoro. A servizio vivo Android ignora
+     * questa chiamata: la notifica se ne va col servizio.
+     */
+    private static void togli(Context context) {
+        try {
+            final NotificationManager manager = context.getSystemService(NotificationManager.class);
+            if (manager != null) manager.cancel(NOTIFICATION_ID);
+        } catch (Exception ignored) {
+            // Il lavoro e lo stop non dipendono da una notifica.
         }
     }
 
@@ -117,35 +134,29 @@ public class TalosRunService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        final String title = intent != null && intent.getStringExtra(EXTRA_TITLE) != null
-                ? intent.getStringExtra(EXTRA_TITLE)
-                : "TALOS is working";
-        final String text = intent != null && intent.getStringExtra(EXTRA_TEXT) != null
-                ? intent.getStringExtra(EXTRA_TEXT)
-                : "";
-
         // ⛔ D1 0.1.52: startForeground PRIMA di ogni altra decisione, sempre: è l'obbligo che ogni startForegroundService
         // lascia a questo onStartCommand, anche quando il titolare se n'è già andato.
         boolean inPrimoPiano = false;
-        try {
-            ensureChannel(this);
-            final Notification notification = build(this, title, text);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                // Android 14+ demands the type be declared at start, and it must
-                // match the manifest or the service is refused outright.
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-            } else {
-                startForeground(NOTIFICATION_ID, notification);
-            }
-            inPrimoPiano = true;
-        } catch (Exception rifiuto) {
-            // Android 12+: ForegroundServiceStartNotAllowedException; 15+: budget di dataSync finito. Il lavoro continua senza
-            // custode (come quando l'avvio stesso è rifiutato), ma l'app non crolla per una notifica.
-        }
-
         final TalosRunServiceRegistro.Comando comando;
+        // Riga 343: tutto sotto il lucchetto, così fra le parole lette qui e startForeground non ne passano di più nuove.
         synchronized (TalosRunService.class) {
+            try {
+                ensureChannel(this);
+                final Notification notification = build(this, REGISTRO.testi(REGISTRO.ultimo()));
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    // Android 14+ demands the type be declared at start, and it must
+                    // match the manifest or the service is refused outright.
+                    startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+                } else {
+                    startForeground(NOTIFICATION_ID, notification);
+                }
+                inPrimoPiano = true;
+            } catch (Exception rifiuto) {
+                // Android 12+: ForegroundServiceStartNotAllowedException; 15+: budget di dataSync finito. Il lavoro continua
+                // senza custode (come quando l'avvio stesso è rifiutato), ma l'app non crolla per una notifica.
+            }
             comando = REGISTRO.avviato(inPrimoPiano);
+            if (!inPrimoPiano) togli(this);
         }
         if (comando == TalosRunServiceRegistro.Comando.FERMATI) {
             // Nessuno resta e nessun altro avvio aspetta: ci si ferma da soli, ora che startForeground è stato chiamato.
@@ -244,17 +255,23 @@ public class TalosRunService extends Service {
         manager.createNotificationChannel(channel);
     }
 
-    static Notification build(Context context, String title, String text) {
-        final Intent open = new Intent(context, MainActivity.class);
-        open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        final PendingIntent pending = PendingIntent.getActivity(
-                context, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    /** `parole`: titolo, testo e pagina del titolare; `null` quando se n'è già andato, e allora la notifica sta per sparire. */
+    static Notification build(Context context, String[] parole) {
+        final int genere = R.string.talos_canale_in_corso_nome;
+        final String[] mostrate = parole == null
+                ? new String[] { context.getString(R.string.talos_sveglia_pubblica_titolo), context.getString(genere) }
+                : TalosNotificaAspetto.parole(context, parole[0], parole[1], genere);
+        final String title = mostrate[0];
+        final String text = mostrate[1];
+        final String rotta = parole == null ? null : parole[2];
 
         return new NotificationCompat.Builder(context, CHANNEL_ID)
                 .setContentTitle(title)
                 .setContentText(text)
-                .setSmallIcon(android.R.drawable.stat_notify_sync)
-                .setContentIntent(pending)
+                .setSmallIcon(TalosNotificaAspetto.ICONA)
+                .setContentIntent(TalosNotificaAspetto.apri(context, NOTIFICATION_ID, rotta, false))
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(TalosNotificaAspetto.pubblica(context, CHANNEL_ID, R.string.talos_canale_in_corso_nome))
                 .setOngoing(true)
                 .setSilent(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)

@@ -38,6 +38,8 @@ async function monta(progettoRecente: string | null = 'Altra') {
 }
 const $ = (sel: string) => document.body.querySelector<HTMLElement>(sel)
 const $$ = (sel: string) => [...document.body.querySelectorAll<HTMLElement>(sel)]
+/** The first line of a folder row: name and parent folder, without the permission line below it. */
+const nomeDellaRiga = (riga: HTMLElement) => riga.querySelector('.font-semibold')?.textContent?.replace(/\s+/gu, ' ').trim()
 
 beforeEach(() => {
     push.mockReset()
@@ -52,7 +54,7 @@ describe('una sessione nuova sul PC', () => {
         await monta()
         expect(document.body.textContent).toContain('harness.newSessionOn{"name":"UFFICIO"}')
         const righe = $$('[data-testid="talos-computer-folder"]')
-        expect(righe.map((x) => [x.textContent?.trim(), x.getAttribute('aria-checked')])).toEqual([['r4 remoto', 'false'], ['Altra', 'true']])
+        expect(righe.map((x) => [nomeDellaRiga(x), x.getAttribute('aria-checked')])).toEqual([['r4 remoto', 'false'], ['Altra', 'true']])
         expect(righe.every((x) => x.getAttribute('role') === 'radio')).toBe(true)
         righe[0]!.click()
         await flushPromises()
@@ -106,7 +108,7 @@ describe('una sessione nuova sul PC', () => {
         ]
         const { w } = await monta(null)
         const righe = $$('[data-testid="talos-computer-folder"]')
-        expect(righe.map((r) => r.querySelector('.truncate')?.textContent?.replace(/\s+/gu, ' ').trim())).toEqual(['talos progetti', 'talos vecchi'])
+        expect(righe.map(nomeDellaRiga)).toEqual(['talos · progetti', 'talos · vecchi'])
         // il catalogo qui restituisce la chiave (`@/i18n` finto, sopra)
         expect(righe.map((r) => r.querySelector('[data-testid="talos-computer-folder-first-time"]')?.textContent ?? null)).toEqual([null, 'computer.consent.firstTime'])
         w.unmount()
@@ -116,6 +118,21 @@ describe('una sessione nuova sul PC', () => {
      * Cartelle bloccate (owner 27/10/2026, contratto del Desktop rev.1, parole proposte dal Mobile e accettate): la riga si vede, dice
      * «Bloccata dal computer», non si sceglie (aria-disabled, nessun radio) e non ha azioni: si sblocca dal PC.
      */
+    it('CART-LUNGO-01 un nome molto lungo sta in due righe al più e resta intero nel testo e nel titolo, anche nella riga bloccata', async () => {
+        const lungo = 'cartella-con-un-nome-lunghissimo-'.repeat(8)
+        stato.cartelle = [
+            { id: 'c-1', nome: lungo, dettaglio: 'progetti', usataAlle: null, consentita: true },
+            { id: 'c-2', nome: `${lungo}due`, dettaglio: null, usataAlle: null, consentita: false, bloccata: true },
+        ]
+        await monta()
+        const libera = $('[data-testid="talos-computer-folder"] .line-clamp-2')
+        const bloccata = $('[data-testid="talos-computer-folder-blocked"] .line-clamp-2')
+        expect(libera?.title).toBe(`${lungo} · progetti`)
+        expect(libera?.textContent).toContain(lungo)
+        expect(bloccata?.title).toBe(`${lungo}due`)
+        expect(bloccata?.textContent).toContain(`${lungo}due`)
+    })
+
     it('CART-BLOC-02 una cartella bloccata si vede ma non si sceglie: niente radio, aria-disabled, la sua frase; mai preselezionata', async () => {
         stato.cartelle = [
             { id: 'c-blocco', nome: 'Documenti', consentita: false, bloccata: true },
@@ -131,7 +148,7 @@ describe('una sessione nuova sul PC', () => {
         expect(bloccata.querySelector('button')).toBeNull()
         // la sessione più recente era nella bloccata: niente preselezione, «Apri» spento
         const radio = $$('[role="radio"]')
-        expect(radio.map((r) => r.textContent?.trim())).toEqual(['Utenti'])
+        expect(radio.map(nomeDellaRiga)).toEqual(['Utenti'])
         expect(radio[0]!.getAttribute('aria-checked')).toBe('false')
         expect(radio[0]!.getAttribute('tabindex')).toBe('0')
         expect($('[data-testid="talos-computer-open-session"]')!.hasAttribute('disabled')).toBe(true)
@@ -141,11 +158,14 @@ describe('una sessione nuova sul PC', () => {
         w.unmount()
     })
 
-    it("CART-BLOC-03 ⛔ verso contrario: tutte bloccate ⇒ nessun radio, «Apri» spento, «Annulla» c'è", async () => {
+    it("CART-BLOC-03 ⛔ verso contrario: tutte bloccate ⇒ nessun radio, niente «Apri», «Aggiorna» e «Annulla» ci sono", async () => {
         stato.cartelle = [{ id: 'c-blocco', nome: 'Documenti', consentita: false, bloccata: true }]
         const { w } = await monta(null)
         expect($$('[role="radio"]')).toHaveLength(0)
-        expect($('[data-testid="talos-computer-open-session"]')!.hasAttribute('disabled')).toBe(true)
+        // PR 58: niente da aprire ⇒ «Apri» non c'è, come senza cartelle (NSP-02); si dice perché e si può aggiornare
+        expect($('[data-testid="talos-computer-open-session"]')).toBeNull()
+        expect(document.body.textContent).toContain('computer.foldersBlocked')
+        expect($('[data-testid="talos-computer-folders-retry"]')).not.toBeNull()
         expect($('[data-testid="talos-computer-folders-cancel"]')).not.toBeNull()
         w.unmount()
     })

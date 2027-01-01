@@ -1,0 +1,131 @@
+/* Solo nel client classico incorporato. La WebView eredita il tema del telefono. */
+:host(.talos-embedded) {
+    /* Il client rimuove .active alla fine dell'uscita. Con due tocchi ravvicinati
+       quella callback può nascondere la vista già riaperta. Manteniamo il solo
+       ingresso e facciamo terminare la vecchia vista nello stesso turno. */
+    --talos-motion-duration-tab-change: 0ms;
+    --motion-tab: 145ms;
+    --codice-accento: color-mix(in srgb, var(--accent) 54%, var(--text));
+    --codice-secondario: color-mix(in srgb, var(--muted) 76%, var(--text));
+}
+:host(.talos-embedded) .topbar {
+    gap: 6px;
+    background: var(--bg);
+}
+:host(.talos-embedded) .topbar-left,
+:host(.talos-embedded) .topbar-right { gap: 0; }
+:host(.talos-embedded) .topbar .icon-btn,
+:host(.talos-embedded) .terminal-composer-send {
+    flex: none;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+}
+:host(.talos-embedded) .title-button {
+    min-height: 48px;
+    max-width: 100%;
+    gap: 4px;
+    padding-inline: 3px;
+}
+:host(.talos-embedded) .title-button strong {
+    max-width: 100%;
+    font-size: calc(.98rem * var(--talos-ui-scale, 1));
+    letter-spacing: -.015em;
+}
+:host(.talos-embedded) .title-button [data-codice-origine] {
+    display: block;
+    font-weight: 450;
+    font-size: calc(.76rem * var(--talos-ui-scale, 1));
+    color: var(--codice-secondario);
+}
+:host(.talos-embedded) #sessionSubtitle:not(:empty) + [data-codice-origine],
+:host(.talos-embedded) #sessionSubtitle:empty { display: none; }
+:host(.talos-embedded) .topbar-center .mode-tab,
+:host(.talos-embedded) .diff-toolbar button,
+:host(.talos-embedded) .review-shell .view-heading button { min-height: 48px; }
+/* Under 360 px the shared sheet makes every .primary-btn 100% wide: beside the title that pushed «Approve all» off the screen. */
+:host(.talos-embedded) .view-heading > .primary-btn { width: auto; }
+:host(.talos-embedded) .mobile-nav {
+    grid-template-columns: minmax(48px, .84fr) minmax(66px, 1.18fr) minmax(66px, 1.18fr) minmax(57px, 1fr) minmax(48px, .8fr);
+    gap: 1px;
+    overflow-x: auto;
+    background: var(--bg);
+}
+:host(.talos-embedded) .mobile-nav button {
+    min-height: 48px;
+    color: var(--codice-secondario);
+    gap: 4px;
+    padding: 3px 1px;
+    border-radius: 13px;
+    transition: color .15s, background-color .15s;
+}
+:host(.talos-embedded) .mobile-nav button span {
+    font-size: calc(clamp(10px, 2.85vw, 13px) * var(--talos-ui-scale, 1));
+    font-weight: 550;
+    white-space: nowrap;
+}
+:host(.talos-embedded) .mobile-nav button:is(.active, [aria-current="page"]) {
+    color: var(--codice-accento);
+    background: var(--accent-soft);
+}
+:host(.talos-embedded) .mobile-nav svg { width: 20px; height: 20px; }
+:host(.talos-embedded) :is(button, input, [tabindex]):focus-visible {
+    outline: 2px solid var(--codice-accento);
+    outline-offset: -3px;
+}
+:host(.talos-embedded) .assistant-meta,
+:host(.talos-embedded) .message-meta {
+    color: var(--codice-secondario);
+    font-size: calc(.8rem * var(--talos-ui-scale, 1));
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+:host(.talos-embedded) .assistant-meta .talos-glyph { color: var(--codice-accento); }
+:host(.talos-embedded) .file-review-list { gap: 6px; padding-block: 4px 10px; }
+:host(.talos-embedded) .file-review {
+    min-height: 52px;
+    border-radius: 12px;
+    color: var(--text);
+}
+:host(.talos-embedded) .file-review strong { font-size: calc(.86rem * var(--talos-ui-scale, 1)); }
+:host(.talos-embedded) .file-review:is(.active, [aria-pressed="true"]) {
+    box-shadow: inset 0 -2px var(--codice-accento);
+    border-color: var(--accent-soft);
+}
+:host(.talos-embedded) .diff-toolbar {
+    height: auto;
+    padding: 6px 10px;
+    flex-wrap: wrap;
+}
+:host(.talos-embedded) #diffPath {
+    font-family: var(--talos-font-mono, monospace);
+    font-size: calc(.83rem * var(--talos-ui-scale, 1));
+    overflow-wrap: anywhere;
+}
+:host(.talos-embedded) .diff-toolbar > div { flex-wrap: wrap; }
+:host(.talos-embedded) .terminal-composer {
+    background: var(--surface);
+    border-radius: 18px;
+    padding: 4px 5px 4px 12px;
+    margin-top: 12px;
+}
+:host(.talos-embedded) .terminal-composer:focus-within { border-color: var(--codice-accento); }
+:host(.talos-embedded) .terminal-composer-input { min-width: 0; min-height: 48px; }
+:host(.talos-embedded) .terminal-composer-hint { font-size: calc(.85rem * var(--talos-ui-scale, 1)); line-height: 1.4; }
+@media (max-width: 780px) {
+    :host(.talos-embedded) .topbar { padding-inline: 4px; }
+}
+/* Su schermi stretti il titolo non compete con i cinque controlli.
+   La testata rimane un solo elemento, a scomparsa durante lo scorrimento. */
+@media (max-width: 500px) and (min-height: 441px) {
+    :host(.talos-embedded) .topbar:not(.is-scroll-hidden) {
+        min-height: calc(99px + env(safe-area-inset-top));
+        max-height: calc(99px + env(safe-area-inset-top));
+    }
+    :host(.talos-embedded) .topbar { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    :host(.talos-embedded) .topbar-right { justify-content: space-evenly; }
+}
+@media (prefers-reduced-motion: reduce) {
+    :host(.talos-embedded) .mobile-nav button { transition: none; }
+    :host(.talos-embedded) .view-pane.motion-enter { animation: none; }
+}

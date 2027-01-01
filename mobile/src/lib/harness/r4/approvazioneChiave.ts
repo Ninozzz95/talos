@@ -27,6 +27,12 @@ export interface VoceApprovazioneR4 {
     requestId: string
     azione: AzioneApprovazioneR4
     figlia?: FigliaR4
+    /** Riga 316, P5 (`talos.permesso-aperto`): dopo questa richiesta TALOS ha lavorato ancora, la carta porta la nota. */
+    altroLavoro?: true
+    /** Riga 316, S5 (`talos.permesso-aperto`): è la seconda richiesta. Solo una frase: niente conferma, nessuna scelta in meno. */
+    richiestoDiNuovo?: true
+    /** Riga 316, P5: TALOS ha letto un messaggio a carta aperta (`QueuedMessageDelivered.carteAperte`): il sì vale per una volta sola. */
+    superato?: true
     /** `null` finché r4 non manda `ApprovalResolved`. */
     esito: EsitoApprovazioneR4 | null
 }

@@ -128,7 +128,8 @@ describe('⛔ il sì all\'autonomia non evapora', () => {
         expect(it).toContain('intelligenza artificiale, non una persona')
         expect(en).toContain('artificial intelligence, not a person')
         // ⛔ E la via d'uscita si nomina PRIMA di chiedere il sì, non dopo.
-        expect(it).toContain('puoi togliere questo consenso quando vuoi')
-        expect(en).toContain('you can withdraw this consent any time')
+        const destinazione = (file: string) => file.match(/promessaRevoca: ['"](.+)['"],/u)?.[1]
+        expect(destinazione(it)).toMatch(/lettura, modifica e invio.*Impostazioni › Strumenti agente.*parola di richiamo.*Controllo del dispositivo/u)
+        expect(destinazione(en)).toMatch(/reading, editing and sending.*Settings › Agent Tools.*wake word.*Device control/u)
     })
 })

@@ -145,6 +145,8 @@ export function talosMobileProviderLabel(
     // ⛔ anomalia 3 di Marco (24/10/2026): i modelli locali del PC (`modelliDelPc.ts`) stanno sotto `computer`, un GRUPPO e non un
     // fornitore da configurare (Desktop, 24/10): resta fuori da TALOS_MOBILE_PROVIDERS, e il nome segue la lingua dell'app
     if (providerId === 'computer') return t('chat.computerModelLine')
+    // righe 321 e 322: anche Claude e Antigravity sul computer sono un gruppo, mai un fornitore con una chiave
+    if (providerId === 'esterno') return t('chat.computerAgentsLine')
     const conosciuto = talosMobileProviderById(providerId)
     return conosciuto.id === 'unknown' ? t('models.unknownProvider') : conosciuto.label
 }
@@ -156,4 +158,14 @@ export function talosMobileModelProfileIsCallable(
 
     const provider = talosMobileProviderById(profile.provider)
     return !provider.requiresSecret || profile.has_secret
+}
+
+/** The one rule for "can this model be chosen": null when it can, otherwise the message key of the reason. */
+export function talosMobileModelRefusal(profile: TalosMobileModelProfileView | null | undefined): string | null {
+    if (!profile) return 'models.selectedMissing'
+    if (!profile.show_in_composer) return 'models.hidden'
+    if (talosMobileModelProfileIsCallable(profile)) return null
+    if (profile.unavailable_key) return profile.unavailable_key
+    if (profile.status === 'failed') return 'models.probeFailed'
+    return profile.status === 'disabled' ? 'models.notChatCompatible' : 'chat.faultProviderKeyMissing'
 }

@@ -92,15 +92,23 @@ describe('Cancello della Library: nessuna strada fuori dal cancello', () => {
             'lib/harness/codiceDati.ts fonte': '3',
             'lib/harness/codiceDati.ts fuori': '1',
             'lib/tools/toolset.ts fonte': '10',
+            'lib/tools/toolset.ts fuori': '1',
             'screens/ChatScreen.vue SENZA': '1',
             'screens/ChatsScreen.vue SENZA': '2',
-            'screens/ContextScreen.vue SENZA': '11',
-            'services/backupDeps.ts SENZA': '2',
+            // 12: `bulkDeleteFiles` lists the files in the person's own bulk-delete dialog; no model reads it
+            'screens/ContextScreen.vue SENZA': '12',
+            // 30/12, copia e ripristino (PR 138): di chi è ogni file sul disco, i nomi delle sezioni e il loro conteggio. Nessun modello li legge.
+            'services/backupDeps.ts SENZA': '3',
             'services/backupExport.ts SENZA': '4',
-            'services/backupWiring.ts SENZA': '5',
+            'services/backupImport.ts SENZA': '1',
+            'services/backupWiring.ts SENZA': '8',
             'stores/chat.ts fuori': '1',
             'stores/chatController.ts fonte': '5',
-            'stores/chatController.ts fuori': '24',
+            'stores/chatController.ts fuori': '22',
+            // 31/12: i passi di una ricerca approfondita, spostati qui dal controller col loro marchio (22 + 1 = i 23 di prima).
+            'stores/ricercaPassi.ts fuori': '1',
+            // 27/12: la ri-verifica di un rapporto, spostata qui dal controller coi suoi due marchi (22 + 2 = i 24 di prima).
+            'stores/ricercaRapporto.ts fuori': '2',
         })
     })
 
@@ -301,7 +309,24 @@ describe('Cancello della Library: nessuna strada fuori dal cancello', () => {
                     default: return [undefined]
                 }
             }
-            const conTempo = <T,>(lavoro: Promise<T>) => Promise.race([lavoro, new Promise<null>((risolvi) => setTimeout(() => risolvi(null), 400))])
+            /*
+             * ⛔ Un attrezzo che non risponde non è un attrezzo pulito: la fuga potrebbe arrivare dopo. Prima il tempo scaduto valeva
+             * «nessun risultato» e su una macchina lenta restava verde. Il limite è largo, e chi lo passa si legge per nome.
+             */
+            const LIMITE_MS = 15_000
+            const conTempo = async (chi: string, lavoro: Promise<unknown>): Promise<unknown> => {
+                let sveglia: ReturnType<typeof setTimeout> | undefined
+                const scaduto = Symbol('scaduto')
+                const esito = await Promise.race([
+                    lavoro.catch(() => null),
+                    new Promise<symbol>((risolvi) => { sveglia = setTimeout(() => risolvi(scaduto), LIMITE_MS) }),
+                ])
+                clearTimeout(sveglia)
+                if (esito === scaduto) {
+                    throw new Error(`TEMPO SCADUTO: ${chi} non ha risposto in ${LIMITE_MS / 1_000} s, quindi non si sa se legge la Libreria di un'altra chat`)
+                }
+                return esito
+            }
             const fughe: string[] = []
             for (const tool of registrati.values()) {
                 // B1: anche il percorso privato, gli schemi `library://` e `file:` e il nome senza estensione
@@ -310,7 +335,7 @@ describe('Cancello della Library: nessuna strada fuori dal cancello', () => {
                     for (const input of esempi(tool.input, testo)) {
                         letti.length = 0
                         uscite.length = 0
-                        const esito = await conTempo(Promise.resolve().then(() => tool.run(input as never, { sessionId: 'chat-oggi' }))).catch(() => null)
+                        const esito = await conTempo(`${tool.name} ${testo}`, Promise.resolve().then(() => tool.run(input as never, { sessionId: 'chat-oggi' })))
                         const detto = JSON.stringify(esito ?? '')
                         if (CONTENUTO_ALTRO.test(detto) || altre.some((r) => detto.includes(btoa(r.extracted_text)))) {
                             fughe.push(`${tool.name} ${testo}: contenuto`)

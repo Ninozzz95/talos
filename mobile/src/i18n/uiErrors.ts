@@ -21,6 +21,11 @@ export class TalosUiError extends Error implements TalosTranslatableError {
     }
 }
 
+/** What may be shown of a failure: our own codes, never the text of a plugin or of the keystore. */
+export function talosErrorCode(error: unknown): string | null {
+    return error instanceof Error && error.message.startsWith('TALOS_') ? error.message : null
+}
+
 function isTranslatable(error: unknown): error is Error & TalosTranslatableError {
     return error instanceof Error
         && 'uiMessageKey' in error

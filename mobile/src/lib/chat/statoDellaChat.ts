@@ -30,6 +30,7 @@ export interface TalosFontiStatoChat {
             readonly sending: boolean
             readonly sendingSessionId: string | null
             readonly queues: Readonly<Record<string, { readonly voci: readonly unknown[], readonly inPausa?: boolean }>>
+            readonly persistenceError?: string | null
         }
         readonly activeSession: { readonly value: { readonly id: string } | null }
         readonly messages: ReadonlyArray<{ readonly role: string, readonly state: string, readonly metadata: Record<string, unknown> }>

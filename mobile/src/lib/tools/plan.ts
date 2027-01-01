@@ -300,7 +300,8 @@ export function talosBuildPlan(
         // aprirebbe su niente. Chi vuole una combinazione diversa la imposta
         // dopo, ed e' il caso di «per questa richiesta».
         matchArguments: scope === 'turn',
-        approvedChain: chain,
+        // Disco muto: «era già entrato tutto» lascerebbe il piano vivo per sempre. Si scrive pulita, e al primo segno decade.
+        approvedChain: chain.unreadable ? TALOS_EMPTY_CHAIN : chain,
     }
 }
 
@@ -444,6 +445,10 @@ export function talosPlanReplacesConsent(
     if (richiesta.reason === 'trifecta') return false
     // ⛔ Quarta revisione privacy 0.1.54: un file di un'altra chat si chiede sempre, file per file; nessun piano lo copre
     if (richiesta.reason === 'altra_chat') return false
+    // ⛔ Owner 2026-12-29 17:46: un'azione letta dal testo si controlla una per una
+    if (richiesta.reason === 'dal_testo') return false
+    // ⛔ Un passo che chiede ogni volta (un'eliminazione, un tocco delicato) non sta in un piano: quel sì valeva per un'altra cosa
+    if (richiesta.reason === 'passo_delicato') return false
     if (richiesta.risk === 'R4') return false
     return talosPlanAdmits(piano, richiesta.tool, richiesta.digest, chain).admitted
 }

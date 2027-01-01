@@ -8,13 +8,14 @@
  */
 import TalosThemedCheckbox from '@/components/talos/ui/TalosThemedCheckbox.vue'
 import TalosMobileElencoTesta from '@/components/talos/ui/TalosMobileElencoTesta.vue'
-import { computed, nextTick, onMounted, ref, unref } from 'vue'
+import { computed, nextTick, onMounted, ref, unref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import TalosRowActions, { type TalosRowAction } from '@/components/talos/ui/TalosRowActions.vue'
 import { useTalosI18n } from '@/i18n'
-import { Archive, ArchiveRestore, Check, CheckSquare, ChevronDown, FileText, LoaderCircle, Paperclip, Trash2, X } from '@lucide/vue'
+import { Archive, ArchiveRestore, Check, CheckSquare, ChevronDown, FileText, LoaderCircle, MessageSquare, Paperclip, Pencil, Trash2, X } from '@lucide/vue'
 import TalosMobileNovitaChat from '@/components/chat/TalosMobileNovitaChat.vue'
 import TalosMobileProviderIcon from '@/components/models/TalosMobileProviderIcon.vue'
+import { talosChatsClosedText } from '@/lib/chat/chatChiuse'
 import { talosCaricaNovita, talosChatNuova } from '@/stores/chatNovita'
 import { Button } from '@/components/ui/button'
 import TalosMobileConfirmDialog from '@/components/shell/TalosMobileConfirmDialog.vue'
@@ -27,6 +28,7 @@ import {
 } from '@/lib/chat/sessionCleanup'
 import TalosMobileStationOptionsSheet from '@/components/talos/ui/TalosMobileStationOptionsSheet.vue'
 import { useTalosTabletLayout } from '@/composables/useTalosTabletLayout'
+import { useRitornoElencoChat } from '@/composables/useRitornoElencoChat'
 import { talosShortModelLabel } from '@/lib/models/modelLabel'
 import {
     TALOS_FACETTE_CHAT_NESSUNA,
@@ -61,6 +63,7 @@ import { talosLightImpact } from '@/services/haptics'
 import { TALOS_DANGER_ACTION_CLASS } from '@/lib/dangerAction'
 import { matchesTalosLibrarySearchFields, normalizeTalosLibrarySearchText } from '@/lib/librarySearchText'
 import { useTalosMessageSearch } from '@/composables/useTalosMessageSearch'
+import { useTalosTemporaryExit } from '@/composables/useTalosTemporaryExit'
 import { useTalosMobileToasts } from '@/stores/toasts'
 
 // F6 — embedded mode: the tablet split view mounts this screen as the
@@ -71,8 +74,9 @@ const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: fa
 const emit = defineEmits<{ activated: [] }>()
 
 const router = useRouter()
-const { t, locale } = useTalosI18n()
+const { t, tTesto, locale } = useTalosI18n()
 const controller = useChatController()
+const requestExit = useTalosTemporaryExit()
 const toasts = useTalosMobileToasts()
 
 const query = ref('')
@@ -110,6 +114,8 @@ const filtroStato = ref<TalosFiltroStatoChat>('tutte')
 const facette = ref<TalosFacetteChat>({ ...TALOS_FACETTE_CHAT_NESSUNA })
 const ordine = ref<TalosOrdineChat>('attivita')
 const optionsOpen = ref(false)
+const radice = ref<HTMLElement | null>(null)
+const ritorno = useRitornoElencoChat({ query, scheda: filtroStato, facette, ordine, radice }, () => !props.embedded)
 
 /*
  * «Con allegati»: UNA lettura al repository (le chat con almeno un allegato), all'apertura e ogni volta che si sceglie
@@ -310,7 +316,7 @@ function nomeDellaRiga(session: TalosLocalChatSession): string | undefined {
         ...(talosChatNuova(session) ? [t('chats.newReply')] : []),
     ]
     if (parti.length === 0) return undefined
-    return t('chats.status.rowLabel', { title: sessionTitle(session), status: parti.join(', ') })
+    return tTesto('chats.status.rowLabel', { title: sessionTitle(session), status: parti.join(', ') })
 }
 
 /**
@@ -387,7 +393,14 @@ function bulkDeleteDescription(): string {
     return t(count === 1 ? 'chats.bulkDeleteDescriptionOne' : 'chats.bulkDeleteDescriptionMany', { count })
 }
 
-async function openSession(id: string): Promise<void> {
+function openSession(id: string): void {
+    if (actionBusy.value) return
+    const session = controller.chat.history.find((candidate) => candidate.id === id)
+    if (!session) return
+    requestExit({ kind: 'open', id, title: sessionTitle(session) }, () => { void selectSession(id) })
+}
+
+async function selectSession(id: string): Promise<void> {
     if (actionBusy.value) return
     void talosLightImpact()
     actionBusy.value = true
@@ -399,7 +412,7 @@ async function openSession(id: string): Promise<void> {
         await controller.sessionLifecycle.selectSession(id)
         actionError.value = null
         if (props.embedded) emit('activated')
-        else void router.push({ name: 'chat' })
+        else { ritorno.ricorda(); void router.push({ name: 'chat' }) }
     } catch (error) {
         actionError.value = t('chats.openFailed', { detail: actionErrorText(error) })
     } finally {
@@ -407,7 +420,11 @@ async function openSession(id: string): Promise<void> {
     }
 }
 
-async function newChat(): Promise<void> {
+function newChat(): void {
+    if (!actionBusy.value) requestExit({ kind: 'new' }, () => { void createChat() })
+}
+
+async function createChat(): Promise<void> {
     if (actionBusy.value) return
     void talosLightImpact()
     actionBusy.value = true
@@ -508,10 +525,12 @@ const bulk = useTalosBulkSelection()
 const bulkDeleteOpen = ref(false)
 const bulkDeleteMedia = ref(false)
 
-const selectableIds = computed(() => [
-    ...filtered.value.map((session) => session.id),
-    ...archived.value.map((session) => session.id),
-])
+const visibili = computed(() => [...filtered.value, ...(showArchived.value ? archived.value : [])].map((session) => session.id))
+// The selection means only what is on screen (as ContextScreen.vue): Delete must never take a chat a search, a filter or
+// a closed section hides. An empty selection stays on: searching first and picking later is the ordinary way in.
+watch(visibili, (ids) => {
+    if (bulk.count.value > 0) bulk.reconcile(ids)
+})
 
 /**
  * What the whole selection would take from the Library, in ONE pass.
@@ -573,7 +592,7 @@ async function confirmBulkDelete(): Promise<void> {
         bulkDeleteMedia.value = false
         // Whatever survived stays selected; the rest must not linger as a count
         // of rows the user can no longer see.
-        bulk.reconcile(controller.chat.history.map((session) => session.id))
+        bulk.reconcile(visibili.value)
     } finally {
         actionBusy.value = false
     }
@@ -752,13 +771,13 @@ function onRowClickCapture(event: MouseEvent): void {
  */
 function menuFor(session: { archived: boolean }): TalosRowAction[] {
     return [
-        { id: 'open', label: t('common.open'), testId: 'talos-chats-action-open' },
-        { id: 'rename', label: t('common.rename'), testId: 'talos-chats-action-rename' },
+        { id: 'open', icon: MessageSquare, label: t('common.open'), testId: 'talos-chats-action-open' },
+        { id: 'rename', icon: Pencil, label: t('common.rename'), testId: 'talos-chats-action-rename' },
         session.archived
-            ? { id: 'unarchive', label: t('chats.unarchive'), testId: 'talos-chats-action-unarchive' }
-            : { id: 'archive', label: t('chats.archive'), testId: 'talos-chats-action-archive' },
-        { id: 'select', label: t('common.select'), testId: 'talos-chats-select' },
-        { id: 'delete', label: t('common.delete'), danger: true, testId: 'talos-chats-action-delete' },
+            ? { id: 'unarchive', icon: ArchiveRestore, label: t('chats.unarchive'), testId: 'talos-chats-action-unarchive' }
+            : { id: 'archive', icon: Archive, label: t('chats.archive'), testId: 'talos-chats-action-archive' },
+        { id: 'select', icon: CheckSquare, label: t('common.select'), testId: 'talos-chats-select' },
+        { id: 'delete', icon: Trash2, label: t('common.delete'), danger: true, testId: 'talos-chats-action-delete' },
     ]
 }
 
@@ -781,7 +800,7 @@ function act(
     <!-- SF6-F1: min-h-full in embedded mode overflows the aside by the panel
          header height (single-class specificity tie — stylesheet order wins),
          clipping the last chat row behind the shell's overflow-hidden. -->
-    <div class="relative flex flex-col" :class="props.embedded ? 'min-h-0' : 'min-h-full'" data-testid="talos-chats-screen">
+    <div ref="radice" class="relative flex flex-col" :class="props.embedded ? 'min-h-0' : 'min-h-full'" data-testid="talos-chats-screen">
         <!-- ⭐ A3-84 / UI-161: the station header, shared with Code. In the tablet panel no title (the panel has its own header). -->
         <TalosMobileElencoTesta
             test-id-prefix="talos-chats"
@@ -809,7 +828,7 @@ function act(
                      (`ResearchScreen.vue:792-808`). Nella riga del conteggio e non nella testata: lì l'icona era stata
                      tolta il 22/08 perché costava spazio. Sparisce mentre la selezione è accesa: la barra ha già l'uscita. -->
                 <button
-                    v-if="!bulk.active.value && selectableIds.length > 0"
+                    v-if="!bulk.active.value && visibili.length > 0"
                     type="button"
                     data-testid="talos-chats-select-header"
                     :aria-label="t('chats.selectChats')"
@@ -862,9 +881,9 @@ function act(
                     type="button"
                     data-testid="talos-chats-select-all"
                     class="talos-pressable inline-flex min-h-touch shrink-0 items-center rounded-[var(--talos-radius-control)] px-1 font-normal text-[var(--talos-accent)]"
-                    @click="bulk.selectAll(selectableIds)"
+                    @click="bulk.selectAll(visibili)"
                 >
-                    {{ bulk.allSelected(selectableIds) ? t('chats.selectNone') : t('chats.selectAll') }}
+                    {{ bulk.allSelected(visibili) ? t('chats.selectNone') : t('chats.selectAll') }}
                 </button>
             </span>
             <div data-testid="talos-chats-bulk-actions" class="ml-auto flex shrink-0 items-center">
@@ -906,7 +925,7 @@ function act(
         <!-- A3-84 — due assenze diverse, due frasi diverse (come le stazioni): «non ce ne sono» e «i filtri le
              nascondono». Solo la seconda si può annullare, e il pulsante è quello che la ripara. -->
         <div
-            v-if="filtrando && !filtered.length && !archived.length && !messageSearch.pending.value && !messageSearch.failed.value"
+            v-if="filtrando && !controller.chat.state.persistenceError && !filtered.length && !archived.length && !messageSearch.pending.value && !messageSearch.failed.value"
             data-testid="talos-chats-no-matches"
             role="status"
             class="flex flex-col items-center gap-[var(--talos-space-inline)] px-5 py-[calc(var(--talos-space-page)*2)] text-center"
@@ -923,7 +942,7 @@ function act(
             </Button>
         </div>
         <p v-else-if="!filtered.length && !archived.length && !messageSearch.pending.value && !messageSearch.failed.value" class="px-5 py-6 text-sm text-[var(--talos-muted)]">
-            {{ query ? t('chats.noMatches') : t('chats.noChats') }}
+            {{ talosChatsClosedText(controller.chat.state.persistenceError, t) ?? (query ? t('chats.noMatches') : t('chats.noChats')) }}
         </p>
 
         <div v-else class="mt-1 flex-1 overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))]">
@@ -933,7 +952,7 @@ function act(
                 per chi la legge con lo schermo, invece di spezzarla in cinque
                 liste che sembrano cinque schermi.
             -->
-            <ul class="px-2">
+            <ul class="talos-chats-list px-2">
                 <template v-for="gruppo in fasce" :key="gruppo.monthKey ?? gruppo.bucket">
                     <!--
                         ⛔ In ORIZZONTALE la banda costa il doppio: a 1080 px di
@@ -946,7 +965,7 @@ function act(
                     v-if="gruppo.bucket !== 'nessuna'"
                     role="presentation"
                     data-testid="talos-chats-fascia"
-                    class="px-2 pb-1 pt-3 text-2xs font-semibold uppercase tracking-wide text-[var(--talos-muted)] landscape:pb-0.5 landscape:pt-1.5"
+                    class="px-2 pb-1 pt-4 text-xs font-semibold text-[var(--talos-muted)] landscape:pb-0.5 landscape:pt-1.5"
                 >{{ titoloFascia(gruppo) }}</li>
                 <li
                     v-for="session in gruppo.items"
@@ -964,38 +983,14 @@ function act(
                     <!-- ⋮, tieni-premuto e tasto destro aprono lo stesso menu.
                          Sta fuori dal bottone che apre la chat, perche' due
                          aree di tocco annidate se ne mangiano una. -->
-                    <!--
-                        ⛔⛔ IL TITOLO PASSAVA SOTTO I PUNTINI.
-
-                        Owner, 2026-08-20: «in landscape il titolo delle chat nella
-                        sidebar deve troncarsi prima dei puntini». Fotografato anche
-                        sul tablet: «Fai una ricerca web sulle novita di Android 16»
-                        finiva dritto dentro il ⋮.
-
-                        Il menu è posizionato in ASSOLUTO — esce dal flusso — e il
-                        titolo tronca sulla larghezza piena della riga, che quindi
-                        comprende lo spazio occupato dal pulsante. `truncate` fa il
-                        suo lavoro: taglia dove gli è stato detto, e gli era stato
-                        detto troppo tardi.
-
-                        ⇒ `pr-13` sul bottone che apre: 3rem del pulsante più il
-                        `right-1` che lo stacca dal bordo. Non è un numero a occhio,
-                        è la somma di due misure che stanno qui accanto — se il
-                        pulsante cambia taglia, va cambiata anche questa.
-
-                        ⛔ `z-[1]`, NON `z-10` (Pad 11/12, v3598): di lato la testa
-                        (`TalosMobileElencoTesta.vue`) è sticky a z-index 10 nello
-                        stesso scorritore; a pari valore vince chi viene dopo, cioè
-                        ogni riga, e il ⋮ rubava il tocco a «+ Nuova». 1 basta a
-                        stare sopra il bottone della riga (che premuto fa da
-                        contesto a z 0); il menu va su `body` a z-[110].
-                        Prova: `chatsMenuSottoLaTesta.test.ts`.
-                    -->
+                    <!-- pr-13 riserva il pulsante da 3rem e il suo right-1 anche quando il titolo va a capo.
+                         z-[1] tiene il menu di riga sotto la testata in orizzontale (chatsMenuSottoLaTesta). -->
                     <div v-if="!bulk.active.value" class="absolute right-1 top-1 z-[1]">
                         <TalosRowActions
                             :ref="(istanza) => registraMenu(session.id, istanza)"
                             :test-id="`talos-chats-menu-${session.id}`"
-                            :label="t('chats.actionsFor', { title: sessionTitle(session) })"
+                            :titolo="sessionTitle(session)"
+                            :label="tTesto('chats.actionsFor', { title: sessionTitle(session) })"
                             :items="menuFor({ archived: false })"
                             @select="(action) => act({ id: session.id, title: sessionTitle(session), archived: false }, action)"
                         />
@@ -1003,53 +998,33 @@ function act(
                     <button
                         type="button"
                         data-testid="talos-chats-open"
-                        class="talos-pressable flex min-h-13 w-full min-w-0 items-center gap-2 rounded-lg px-2 pr-13 text-left"
+                        class="talos-pressable flex min-h-14 w-full min-w-0 items-start gap-2.5 rounded-xl px-2 py-3 pr-13 text-left [&[aria-pressed]]:pr-2 hover:bg-[var(--talos-panel)] aria-pressed:bg-[var(--talos-active)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--talos-ring)]"
                         :aria-pressed="bulk.active.value ? bulk.isSelected(session.id) : undefined"
                         :aria-label="nomeDellaRiga(session)"
                         @click="tapSession(session.id)"
                     >
-                        <span v-if="bulk.active.value" class="flex size-5 shrink-0 items-center justify-center rounded-full border-2" :class="bulk.isSelected(session.id) ? 'border-[var(--talos-accent)] bg-[var(--talos-accent)] text-[var(--talos-accent-contrast,#000)]' : 'border-[var(--talos-border)]'" aria-hidden="true">
+                        <span v-if="bulk.active.value" class="mt-px flex size-5 shrink-0 items-center justify-center rounded-full border-2" :class="bulk.isSelected(session.id) ? 'border-[var(--talos-accent)] bg-[var(--talos-accent)] text-[var(--talos-accent-text)]' : 'border-[var(--talos-border)]'" aria-hidden="true">
                             <Check v-if="bulk.isSelected(session.id)" class="size-3.5" />
                         </span>
-                        <span class="flex min-w-0 flex-1 flex-col items-start">
-                        <span class="flex w-full min-w-0 items-center gap-2">
-                            <span class="min-w-0 truncate text-sm text-[var(--talos-text)]">{{ sessionTitle(session) }}</span>
-                            <span v-if="session.has_draft && session.has_messages === false" class="inline-flex min-h-5 shrink-0 items-center rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] px-1.5 text-2xs leading-none text-[var(--talos-muted)]" data-testid="talos-chat-draft-marker">{{ t('chat.draftMarker') }}</span>
-                        </span>
-                        <!--
-                            ⛔ L'ORA, non «8 h fa»: la fascia dice già il giorno, e
-                            due righe «8 h fa» in due fasce diverse si leggono
-                            uguali. Vedi la nota accanto a `quandoInFascia`.
-
-                            ⭐ B3 / F4-B — quando la chat ha qualcosa da dire (aspetta te, in
-                            corso, in coda, fallita, interrotta) l'ETICHETTA prende il posto
-                            dell'ora, come `HarnessScreen.vue:315-346`. Sulla seconda riga,
-                            non accanto al titolo: su 360 px il titolo tiene tutta la sua
-                            larghezza. In ricerca l'etichetta sta DAVANTI all'estratto e non
-                            si restringe: «aspetta te» non deve sparire perché stai cercando.
-                        -->
-                        <!--
-                            ⭐ A3-84 seconda parte (owner 25/09 10:20): stato E ora insieme — lo stato non nasconde più
-                            l'ora —, «nuova risposta», il modello dell'ultima risposta (logo + nome corto) e le icone di
-                            allegati e documenti. Spazi, non puntini: ogni pezzo ha già la sua forma. In ricerca
-                            l'estratto prende il posto di ora, modello e icone, come prima.
-                        -->
-                        <span class="flex w-full min-w-0 items-center gap-2 text-2xs text-[var(--talos-muted)]" data-testid="talos-chats-row-meta">
-                            <TalosMobileStatoChat :stato="statoDi(session)" />
-                            <TalosMobileNovitaChat v-if="talosChatNuova(session)" />
-                            <span v-if="sessionExcerpt(session.id)" class="min-w-0 flex-1 truncate" data-testid="talos-chat-search-excerpt">{{ sessionExcerpt(session.id) }}</span>
-                            <template v-else>
-                                <span v-if="quandoDellaRiga(gruppo.bucket, session)" class="shrink-0 tabular-nums" data-testid="talos-chats-row-time">{{ quandoDellaRiga(gruppo.bucket, session) }}</span>
-                                <span v-if="modelloDellaRiga(session)" class="inline-flex min-w-0 items-center gap-1" data-testid="talos-chats-row-model">
+                        <span class="flex min-w-0 flex-1 flex-col items-start gap-1">
+                            <span data-testid="talos-chats-row-title" class="line-clamp-2 w-full min-w-0 wrap-anywhere text-base font-semibold leading-snug tracking-[-0.012em] text-[var(--talos-text)]">{{ sessionTitle(session) }}</span>
+                            <span v-if="sessionExcerpt(session.id)" class="line-clamp-3 w-full wrap-anywhere text-sm text-[var(--talos-muted)]" data-testid="talos-chat-search-excerpt">{{ sessionExcerpt(session.id) }}</span>
+                            <span class="flex w-full min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-[length:calc(0.78125rem*var(--talos-ui-scale,1))] leading-snug text-[var(--talos-muted)]" data-testid="talos-chats-row-meta">
+                                <span v-if="quandoDellaRiga(gruppo.bucket, session)" class="tabular-nums" data-testid="talos-chats-row-time">{{ quandoDellaRiga(gruppo.bucket, session) }}</span>
+                                <span v-if="session.has_draft && session.has_messages === false" class="inline-flex min-h-5 items-center gap-1" data-testid="talos-chat-draft-marker">
+                                    <Pencil class="size-3.5 shrink-0" aria-hidden="true" />{{ t('chat.draftMarker') }}
+                                </span>
+                                <TalosMobileStatoChat :stato="statoDi(session)" />
+                                <TalosMobileNovitaChat v-if="talosChatNuova(session)" />
+                                <span v-if="modelloDellaRiga(session)" class="inline-flex min-w-0 max-w-full items-start gap-1" data-testid="talos-chats-row-model">
                                     <span v-if="modelloDellaRiga(session)!.fornitore" aria-hidden="true" class="inline-flex shrink-0">
                                         <TalosMobileProviderIcon :provider="modelloDellaRiga(session)!.fornitore!" compatto />
                                     </span>
-                                    <span class="min-w-0 truncate">{{ modelloDellaRiga(session)!.nome }}</span>
+                                    <span class="line-clamp-2 min-w-0 wrap-anywhere">{{ modelloDellaRiga(session)!.nome }}</span>
                                 </span>
                                 <Paperclip v-if="conAllegati.has(session.id)" role="img" data-testid="talos-chats-row-attachments" :aria-label="t('chats.hasAttachments')" class="size-3.5 shrink-0" />
                                 <FileText v-if="conGenerati.has(session.id)" role="img" data-testid="talos-chats-row-generated" :aria-label="t('chats.hasGenerated')" class="size-3.5 shrink-0" />
-                            </template>
-                        </span>
+                            </span>
                         </span>
                     </button>
                 </li>
@@ -1062,13 +1037,14 @@ function act(
                     type="button"
                     data-testid="talos-chats-archived-toggle"
                     :aria-expanded="showArchived"
-                    class="talos-pressable flex min-h-touch w-full items-center gap-2 rounded-xl px-2 text-left text-xs font-semibold uppercase tracking-wide text-[var(--talos-muted)]"
+                    class="talos-pressable flex min-h-touch w-full items-center gap-2.5 border-t border-[var(--talos-border)] px-2 text-left text-sm font-semibold text-[var(--talos-text)]"
                     @click="showArchived = !showArchived"
                 >
-                    <ChevronDown class="size-4 transition-transform" :class="showArchived ? '' : '-rotate-90'" aria-hidden="true" />
+                    <Archive class="size-4 shrink-0" aria-hidden="true" />
                     {{ t('chats.archivedCount', { count: archived.length }) }}
+                    <ChevronDown class="ml-auto size-4 shrink-0 transition-transform motion-reduce:transition-none" :class="{ 'rotate-180': showArchived }" aria-hidden="true" />
                 </button>
-                <ul v-if="showArchived">
+                <ul v-if="showArchived" class="talos-chats-list">
                     <li
                         v-for="session in archived"
                         :key="session.id"
@@ -1087,7 +1063,8 @@ function act(
                         <TalosRowActions
                             :ref="(istanza) => registraMenu(session.id, istanza)"
                             :test-id="`talos-chats-menu-${session.id}`"
-                            :label="t('chats.actionsFor', { title: sessionTitle(session) })"
+                            :titolo="sessionTitle(session)"
+                            :label="tTesto('chats.actionsFor', { title: sessionTitle(session) })"
                             :items="menuFor({ archived: true })"
                             @select="(action) => act({ id: session.id, title: sessionTitle(session), archived: true }, action)"
                         />
@@ -1095,17 +1072,27 @@ function act(
                         <button
                             type="button"
                             data-testid="talos-chats-archived-open"
-                            class="talos-pressable flex min-h-13 w-full min-w-0 items-center gap-2 rounded-lg px-2 pr-13 text-left"
+                            class="talos-pressable flex min-h-14 w-full min-w-0 items-start gap-2.5 rounded-xl px-2 py-3 pr-13 text-left [&[aria-pressed]]:pr-2 hover:bg-[var(--talos-panel)] aria-pressed:bg-[var(--talos-active)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--talos-ring)]"
                             :aria-pressed="bulk.active.value ? bulk.isSelected(session.id) : undefined"
                             @click="tapSession(session.id)"
                         >
-                            <span v-if="bulk.active.value" class="flex size-5 shrink-0 items-center justify-center rounded-full border-2" :class="bulk.isSelected(session.id) ? 'border-[var(--talos-accent)] bg-[var(--talos-accent)] text-[var(--talos-accent-contrast,#000)]' : 'border-[var(--talos-border)]'" aria-hidden="true">
+                            <span v-if="bulk.active.value" class="mt-px flex size-5 shrink-0 items-center justify-center rounded-full border-2" :class="bulk.isSelected(session.id) ? 'border-[var(--talos-accent)] bg-[var(--talos-accent)] text-[var(--talos-accent-text)]' : 'border-[var(--talos-border)]'" aria-hidden="true">
                                 <Check v-if="bulk.isSelected(session.id)" class="size-3.5" />
                             </span>
-                            <span class="flex min-w-0 flex-1 flex-col items-start">
-                            <span class="w-full truncate text-sm text-[var(--talos-muted)]">{{ sessionTitle(session) }}</span>
-                            <span v-if="sessionExcerpt(session.id)" class="w-full truncate text-2xs text-[var(--talos-muted)]" data-testid="talos-chat-search-excerpt">{{ sessionExcerpt(session.id) }}</span>
-                            <span v-else-if="session.updated_at" class="text-2xs text-[var(--talos-muted)]">{{ updatedAt(session.updated_at) }}</span>
+                            <span class="flex min-w-0 flex-1 flex-col items-start gap-1">
+                                <span data-testid="talos-chats-row-title" class="line-clamp-2 w-full min-w-0 wrap-anywhere text-base font-semibold leading-snug tracking-[-0.012em] text-[var(--talos-text)]">{{ sessionTitle(session) }}</span>
+                                <span v-if="sessionExcerpt(session.id)" class="line-clamp-3 w-full wrap-anywhere text-sm text-[var(--talos-muted)]" data-testid="talos-chat-search-excerpt">{{ sessionExcerpt(session.id) }}</span>
+                                <span class="flex w-full min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-[length:calc(0.78125rem*var(--talos-ui-scale,1))] leading-snug text-[var(--talos-muted)]" data-testid="talos-chats-row-meta">
+                                    <span v-if="session.updated_at" class="tabular-nums" data-testid="talos-chats-row-time">{{ updatedAt(session.updated_at) }}</span>
+                                    <span v-if="modelloDellaRiga(session)" class="inline-flex min-w-0 max-w-full items-start gap-1" data-testid="talos-chats-row-model">
+                                        <span v-if="modelloDellaRiga(session)!.fornitore" aria-hidden="true" class="inline-flex shrink-0">
+                                            <TalosMobileProviderIcon :provider="modelloDellaRiga(session)!.fornitore!" compatto />
+                                        </span>
+                                        <span class="line-clamp-2 min-w-0 wrap-anywhere">{{ modelloDellaRiga(session)!.nome }}</span>
+                                    </span>
+                                    <Paperclip v-if="conAllegati.has(session.id)" role="img" data-testid="talos-chats-row-attachments" :aria-label="t('chats.hasAttachments')" class="size-3.5 shrink-0" />
+                                    <FileText v-if="conGenerati.has(session.id)" role="img" data-testid="talos-chats-row-generated" :aria-label="t('chats.hasGenerated')" class="size-3.5 shrink-0" />
+                                </span>
                             </span>
                         </button>
                     </li>
@@ -1184,6 +1171,16 @@ function act(
 </template>
 
 <style>
+/* Solo fra chat vicine: nessun filetto contro il titolo della fascia o sopra le azioni. */
+.talos-chats-list > .talos-holdable + .talos-holdable::before {
+    content: "";
+    position: absolute;
+    inset: 0 var(--talos-space-inline) auto;
+    height: 1px;
+    background: color-mix(in srgb, var(--talos-text) 14%, transparent);
+    pointer-events: none;
+}
+
 /*
  * ⭐ P4-bis — owner 02/10/2026, dopo la foto del telefono: «la barra in telefono deve stare accanto al pulsante menu».
  * Sul telefono la stazione vive nel foglio (`TalosMobileToolSheet.vue`, `data-under-controls="true"`): la barra della

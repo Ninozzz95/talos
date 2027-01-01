@@ -44,13 +44,16 @@
  * far cominciare in fretta.
  */
 import { computed, nextTick, ref } from 'vue'
+import { useTalosOverlayBack } from '@/composables/useTalosOverlayBack'
 import { useTalosTouchWave } from '@/composables/useTalosTouchWave'
 import { useRouter } from 'vue-router'
 import { BookMarked, ListTodo, MessageSquarePlus, Plus, StickyNote, Telescope } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
+import { useTalosTemporaryExit } from '@/composables/useTalosTemporaryExit'
 
 const { t } = useTalosI18n()
 const router = useRouter()
+const requestExit = useTalosTemporaryExit()
 
 /**
  * La chat NON viene creata qui.
@@ -115,7 +118,8 @@ async function apri(): Promise<void> {
     // Il fuoco entra sulla voce PIÙ VICINA al FAB, che è l'ultima della colonna:
     // è quella sotto il dito, e sarebbe strana da saltare. Col ventaglio che
     // scende (icona sola, in alto) la più vicina è la prima.
-    ;(props.iconOnly ? voci.value[0] : voci.value[voci.value.length - 1])?.focus()
+    const disponibili = voci.value.filter((voce) => !voce.disabled)
+    ;(props.iconOnly ? disponibili[0] : disponibili[disponibili.length - 1])?.focus()
 }
 
 function chiudi(tornaAlFab = true): void {
@@ -123,22 +127,44 @@ function chiudi(tornaAlFab = true): void {
     if (tornaAlFab) void nextTick(() => fab.value?.focus())
 }
 
+useTalosOverlayBack(() => chiudi(), () => open.value)
+
+function onEscape(event: KeyboardEvent): void {
+    // A menu chiuso Escape deve raggiungere il dialog che contiene il pulsante.
+    if (!open.value) return
+    event.preventDefault()
+    chiudi()
+}
+
 function alterna(): void {
     if (open.value) chiudi()
     else void apri()
 }
 
-async function scegli(voce: Voce): Promise<void> {
-    // Chiusa PRIMA di navigare, e senza rimandare il fuoco al FAB: fra un istante
-    // il FAB non sarà più la cosa che si sta guardando.
-    chiudi(false)
-    emit('started')
-    await Promise.resolve(voce.run())
+function scegli(voce: Voce): Promise<void> | void {
+    // Resta qui dentro: il cancello degli eventi ascoltati segue il tocco solo fino alla funzione che chiama.
+    const avvia = async (): Promise<void> => {
+        // Chiusa PRIMA di navigare, e senza rimandare il fuoco al FAB: fra un istante
+        // il FAB non sarà più la cosa che si sta guardando.
+        chiudi(false)
+        emit('started')
+        await Promise.resolve(voce.run())
+    }
+    if (voce.id !== 'chat') return avvia()
+    requestExit({ kind: 'new' }, () => {
+        if (open.value && !props.creatingChat) void avvia()
+    }, chiudi)
 }
 
 function muovi(indice: number, passo: number): void {
-    const prossimo = (indice + passo + voci.value.length) % voci.value.length
-    voci.value[prossimo]?.focus()
+    const numero = voci.value.length
+    for (let i = 1; i <= numero; i++) {
+        const voce = voci.value[(indice + passo * i + numero) % numero]
+        if (voce && !voce.disabled) {
+            voce.focus()
+            return
+        }
+    }
 }
 
 /**
@@ -154,7 +180,7 @@ const onda = useTalosTouchWave()
 </script>
 
 <template>
-    <div class="relative z-50 flex flex-col items-stretch">
+    <div class="z-50 flex flex-col items-stretch" :class="{ relative: !iconOnly }" @keydown.esc="onEscape">
         <!--
             Toccare fuori chiude.
 
@@ -177,6 +203,7 @@ const onda = useTalosTouchWave()
         <div
             v-if="open"
             data-testid="talos-speed-dial-scrim"
+            data-talos-no-drawer-gesture
             aria-hidden="true"
             class="fixed inset-0 z-40 bg-black/30 backdrop-blur-[2px]"
             @click="chiudi()"
@@ -204,9 +231,16 @@ const onda = useTalosTouchWave()
             role="menu"
             aria-orientation="vertical"
             data-testid="talos-speed-dial-menu"
-            class="absolute right-0 z-50 flex w-max min-w-full flex-col gap-[var(--talos-space-inline)]"
-            :class="props.iconOnly ? 'top-full mt-[var(--talos-space-inline)]' : 'bottom-full mb-[var(--talos-space-inline)]'"
+            data-talos-no-drawer-gesture
+            :aria-label="t('common.create')"
+            class="absolute right-0 z-50 flex flex-col"
+            :class="props.iconOnly
+                ? 'creation-menu top-full mt-1 overflow-y-auto overscroll-contain rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-card)] p-1.5 shadow-lg'
+                : 'bottom-full mb-[var(--talos-space-inline)] w-max min-w-full gap-[var(--talos-space-inline)]'"
         >
+            <div v-if="iconOnly" data-testid="talos-speed-dial-title" class="wrap-anywhere border-b border-[var(--talos-border)] px-3 py-2 text-xs font-medium text-[var(--talos-muted)]">
+                {{ t('common.create') }}
+            </div>
             <button
                 v-for="(voce, indice) in azioni"
                 :key="voce.id"
@@ -217,15 +251,15 @@ const onda = useTalosTouchWave()
                 :disabled="voce.disabled === true"
                 data-talos-motion-intent="menu-open"
                 :style="{ animationDelay: `calc(var(--talos-motion-duration-surface-enter, 0ms) * ${indice * 0.12})` }"
-                class="talos-pressable talos-wave-host flex min-h-touch w-full items-center gap-[var(--talos-space-inline)] rounded-full border border-[var(--talos-border)] bg-[var(--talos-panel)] px-[var(--talos-space-control)] text-left text-sm text-[var(--talos-text)] disabled:opacity-60"
+                class="talos-pressable talos-wave-host flex min-h-touch w-full shrink-0 items-center gap-[var(--talos-space-inline)] px-[var(--talos-space-control)] text-left text-sm text-[var(--talos-text)] disabled:opacity-60"
+                :class="iconOnly ? 'rounded-[var(--talos-radius-control)] py-2 hover:bg-[var(--talos-active)]' : 'rounded-full border border-[var(--talos-border)] bg-[var(--talos-panel)]'"
                 @pointerdown="onda.onPointerDown"
                 @click="scegli(voce)"
                 @keydown.down.prevent="muovi(indice, 1)"
                 @keydown.up.prevent="muovi(indice, -1)"
-                @keydown.esc.prevent="chiudi()"
             >
                 <component :is="voce.icon" class="size-[var(--talos-icon-size)] shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
-                <span class="min-w-0 truncate">{{ voce.label }}</span>
+                <span class="min-w-0 wrap-anywhere">{{ voce.label }}</span>
             </button>
         </div>
 
@@ -237,13 +271,12 @@ const onda = useTalosTouchWave()
             :aria-expanded="open"
             aria-controls="talos-speed-dial-menu"
             :aria-label="open ? t('speedDial.close') : (props.iconOnly ? t('shell.newChatOrSession') : t('speedDial.open'))"
-            class="talos-pressable talos-wave-host relative z-50 flex min-h-touch items-center justify-center gap-[var(--talos-space-inline)] rounded-full"
+            class="talos-pressable talos-wave-host relative z-50 flex min-h-touch items-center justify-center gap-[var(--talos-space-inline)]"
             :class="props.iconOnly
-                ? 'min-w-touch text-[var(--talos-text)] hover:bg-[var(--talos-active)]'
-                : 'w-full bg-[var(--talos-accent)] px-[var(--talos-space-control)] text-sm font-semibold text-[var(--talos-accent-contrast,var(--primary-foreground))]'"
+                ? 'min-w-touch rounded-[var(--talos-radius-control)] bg-[var(--talos-active)] text-[var(--talos-text)]'
+                : 'w-full rounded-full bg-[var(--talos-accent)] px-[var(--talos-space-control)] text-sm font-semibold text-[var(--talos-accent-contrast,var(--primary-foreground))]'"
             @pointerdown="onda.onPointerDown"
             @click="alterna()"
-            @keydown.esc.prevent="chiudi()"
         >
             <!-- La croce che diventa una X: la stessa icona ruotata, così il
                  tasto dice sempre cosa farà il prossimo tocco. -->
@@ -256,3 +289,11 @@ const onda = useTalosTouchWave()
         </button>
     </div>
 </template>
+
+<style scoped>
+/* The icon-only trigger anchors its panel to the sidebar brand row. */
+.creation-menu {
+    width: min(16.5rem, 100%);
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 6rem);
+}
+</style>

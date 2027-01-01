@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+const domanda = vi.hoisted(() => ({ chiedi: async (_meta: { title: string }): Promise<boolean> => false }))
+vi.mock('@/composables/useTalosTemporaryExit', () => ({ talosAskTemporaryExit: (meta: { title: string }) => domanda.chiedi(meta) }))
+
 import { talosConsegnaLaSessione, talosSessioneDaAprire } from '@/lib/barra/consegna'
 
 /**
@@ -102,5 +106,21 @@ describe('⛔ la consegna APRE la chat, non solo la sceglie', () => {
         // Non deve lanciare: la conversazione è già quella giusta, e un'eccezione
         // qui morirebbe dentro un `void` all'avvio dell'app, invisibile.
         await expect(talosConsegnaLaSessione(chat, navigazione, 'abc-123')).resolves.toBeUndefined()
+    })
+
+    it.each([[true, ['init', 'chiede:Bollette', 'select:abc-123', 'push:chat']], [false, ['init', 'chiede:Bollette']]])(
+        'from a temporary chat it asks first; leaves: %s', async (esce, attesi) => {
+            const { fatti, chat, navigazione } = scena('settings')
+            domanda.chiedi = async (meta) => { fatti.push(`chiede:${meta.title}`); return esce }
+            const aperta = { activeSession: { value: { id: 'tmp-local-8' } }, sessions: [{ id: 'abc-123', title: 'Bollette' }] }
+            await talosConsegnaLaSessione({ ...chat, chat: aperta }, navigazione, 'abc-123')
+            expect(fatti).toEqual(attesi)
+        })
+
+    it('from a normal chat it does not ask', async () => {
+        const { fatti, chat, navigazione } = scena('chat')
+        domanda.chiedi = async () => { fatti.push('chiede'); return false }
+        await talosConsegnaLaSessione({ ...chat, chat: { activeSession: { value: { id: 'local-7' } }, sessions: [] } }, navigazione, 'abc-123')
+        expect(fatti).toEqual(['init', 'select:abc-123'])
     })
 })

@@ -131,9 +131,15 @@ export interface TalosToolDefinition<Input = unknown> {
     /**
      * ⛔ Riga 18: QUESTA chiamata chiede ogni volta, senza «Consenti sempre» e senza leggere il «sempre» già dato, anche se il tool
      * ha l'eccezione `sempreConsentibile`. Oggi solo `device_screen_drive` con `consenti_passo`: il sì della persona a un pagamento,
-     * a una cancellazione o a un invio vale per quel passo, e un «sempre» dato alla corsa non lo copre.
+     * a una cancellazione o a un invio vale per quel passo, e un «sempre» dato alla corsa non lo copre. Può leggere lo stato
+     * (`talos_action`: passare a un modello in rete dipende da quello scelto adesso); un errore vale «sì, chiedi».
      */
-    confermaOgniVoltaSe?(input: Input): boolean
+    confermaOgniVoltaSe?(input: Input): boolean | Promise<boolean>
+    /**
+     * I permessi in PIÙ di QUESTA chiamata, oltre a quelli fissi del tool. Serve a `talos_action`: cercare e aprire una
+     * schermata è lettura, rinominare una chat è scrittura. Può solo aggiungere, mai togliere (`talosToolCallActions`).
+     */
+    azioniDellaChiamata?(input: Input): readonly TalosToolAction[]
     /**
      * ⛔ Solo per i tool REGISTRATI A RUNTIME (oggi: Tool Forge,
      * `lib/tools/dynamic/`), il cui `name` non può essere una chiave nota
@@ -179,6 +185,8 @@ export interface TalosToolDefinition<Input = unknown> {
      * tocca, il nome nuovo, il fornitore che riceve il file. Resta sul telefono: il modello non lo vede. Lancia = scheda senza.
      */
     perLaScheda?(input: Input, context: TalosToolContext): Promise<TalosToolCardDetail | null>
+    /** Vero = senza `perLaScheda` non si chiede e non si procede: per ciò che non si annulla e per chi riceve i messaggi. */
+    schedaObbligatoriaSe?(input: Input): boolean
     /**
      * ⛔ La postcondizione: «l'effetto c'è davvero?», chiesta DOPO.
      *
@@ -374,6 +382,8 @@ export interface TalosToolCardDetail {
     readonly file_names?: readonly string[]
     readonly new_name?: string
     readonly provider?: string
+    /** La frase intera di ciò che accade, già nella lingua della persona (`talos_action`). */
+    readonly azione?: string
 }
 
 export type TalosPremessaEsito =
@@ -458,6 +468,20 @@ export function talosToolRequiredActions(
     for (const action of tool.requiredActions ?? []) {
         if (!actions.includes(action)) actions.push(action)
     }
+    return actions
+}
+
+/** I permessi di UNA chiamata: quelli fissi più quelli che chiedono i suoi argomenti. Se il tool non sa dirlo, è scrittura. */
+export function talosToolCallActions(tool: TalosToolDefinition<never>, input: unknown): TalosToolAction[] {
+    const actions = talosToolRequiredActions(tool)
+    if (!tool.azioniDellaChiamata) return actions
+    let inPiu: readonly TalosToolAction[]
+    try {
+        inPiu = tool.azioniDellaChiamata(input as never)
+    } catch {
+        inPiu = ['write']
+    }
+    for (const action of inPiu) if (!actions.includes(action)) actions.push(action)
     return actions
 }
 

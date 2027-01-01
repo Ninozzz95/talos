@@ -534,8 +534,9 @@ describe('Codice, tavola 3: il filtro «Dove»', () => {
  */
 describe('Codice: le ore di un PC con l\'orologio sfasato (D-0145-6)', () => {
     const ora = (iso: string) => new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit' }).format(new Date(iso))
+    // l'ora sta accanto al titolo, non più nella riga dello stato
     const quando = (w: Awaited<ReturnType<typeof monta>>, id: string) =>
-        w.get(`[data-harness-session-id="${id}"]`).get('[data-testid="talos-harness-row-status"]').text()
+        w.get(`[data-harness-session-id="${id}"]`).get('time').text()
 
     it('DOVE-SCARTO-01 un PC 2 min indietro: la riga dice l\'ora del dispositivo; senza scarto misurato, l\'ora del PC', async () => {
         const { annotaOraDelPc, dimenticaScartoDelPc } = await import('@/lib/remoto/scartoOrologioPc')

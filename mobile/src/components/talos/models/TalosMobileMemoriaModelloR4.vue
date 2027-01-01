@@ -8,7 +8,7 @@
  * Codice. Lo stato a schermo lo scrive solo la risposta di r4. I modelli dei motori locali non ci sono: la loro finestra la dice il motore.
  */
 import { computed, onMounted, ref } from 'vue'
-import { ChevronDown, Trash2 } from '@lucide/vue'
+import { ChevronDown, MemoryStick, Trash2 } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
 import TalosThemedSelect from '@/components/talos/ui/TalosThemedSelect.vue'
 import { TALOS_MOBILE_PROVIDERS } from '@/lib/mobileProviders'
@@ -136,65 +136,106 @@ onMounted(async () => {
 </script>
 
 <template>
-    <section v-if="presente" data-testid="talos-model-memory-r4" class="rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-panel)]">
+    <section v-if="presente" data-testid="talos-model-memory-r4" class="provider-card model-memory">
         <button
             type="button"
             :aria-expanded="aperta"
             aria-controls="talos-model-memory-r4-body"
-            class="talos-pressable flex min-h-touch w-full min-w-0 items-center gap-[var(--talos-space-inline)] rounded-[var(--talos-radius-control)] p-[var(--talos-space-card)] text-left"
+            class="talos-pressable provider-toggle"
             @click="apriOChiudi"
         >
-            <span class="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--talos-text)]">{{ t('modelMemory.card.title') }}</span>
-            <ChevronDown class="size-[var(--talos-icon-size)] shrink-0 text-[var(--talos-muted)] transition-transform" :class="aperta ? '' : '-rotate-90'" aria-hidden="true" />
+            <span class="provider-mark"><MemoryStick aria-hidden="true" /></span>
+            <span class="provider-heading">
+                <strong>{{ t('modelMemory.card.title') }}</strong>
+                <span class="provider-hint">{{ t('modelMemory.card.valueLabel') }}</span>
+            </span>
+            <ChevronDown class="provider-chevron" aria-hidden="true" />
         </button>
-        <div v-show="aperta" id="talos-model-memory-r4-body" class="space-y-[var(--talos-space-inline)] px-[var(--talos-space-card)] pb-[var(--talos-space-card)]">
-            <p class="text-2xs text-[var(--talos-muted)]">{{ t('modelMemory.card.description') }}</p>
-            <p v-if="stato === 'non-disponibile'" data-testid="talos-model-memory-r4-unavailable" role="alert" class="text-xs text-[var(--talos-warning)]">{{ t('contextEngine.card.unavailable') }}</p>
+        <div v-show="aperta" id="talos-model-memory-r4-body" class="provider-body">
+            <p class="provider-hint">{{ t('modelMemory.card.description') }}</p>
+            <p v-if="stato === 'non-disponibile'" data-testid="talos-model-memory-r4-unavailable" role="alert" class="text-sm text-[var(--talos-warning)]">
+                {{ t('contextEngine.card.unavailable') }}
+            </p>
             <template v-else-if="letta">
-                <label class="block min-w-0">
-                    <span class="mb-[var(--talos-space-inline)] block text-xs font-medium text-[var(--talos-muted)]">{{ t('modelMemory.card.modelLabel') }}</span>
-                    <TalosThemedSelect :model-value="scelto" :items="voci" :aria-label="t('modelMemory.card.modelLabel')" :disabled="salvando" @update:model-value="cambiaModello" />
-                </label>
-                <div class="flex gap-[var(--talos-space-inline)]">
-                    <label class="min-w-0 flex-1">
-                        <span class="mb-[var(--talos-space-inline)] block text-xs font-medium text-[var(--talos-muted)]">{{ t('modelMemory.card.valueLabel') }}</span>
-                        <input
-                            v-model="campo"
-                            data-testid="talos-model-memory-r4-value"
-                            type="text"
-                            inputmode="numeric"
-                            autocomplete="off"
-                            spellcheck="false"
-                            :placeholder="segnaposto"
-                            :disabled="salvando"
-                            aria-describedby="talos-model-memory-r4-help"
-                            class="h-[var(--talos-touch-target)] w-full rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-input)] px-[var(--talos-space-control)] text-sm text-[var(--talos-text)] outline-none placeholder:text-[var(--talos-muted)] focus:border-[var(--talos-accent)]"
-                            @keydown.enter.prevent="salvaDalCampo"
-                        >
-                    </label>
-                    <button type="button" data-testid="talos-model-memory-r4-save" :disabled="salvando || !scelto" class="mt-auto h-[var(--talos-touch-target)] rounded-[var(--talos-radius-control)] bg-[var(--talos-accent)] px-[var(--talos-space-control)] text-sm font-medium text-[var(--talos-accent-text)] disabled:opacity-50" @click="salvaDalCampo">
-                        {{ t('modelMemory.card.save') }}
-                    </button>
+                <div class="provider-field">
+                    <span>{{ t('modelMemory.card.modelLabel') }}</span>
+                    <TalosThemedSelect
+                        :model-value="scelto"
+                        :items="voci"
+                        :aria-label="t('modelMemory.card.modelLabel')"
+                        :disabled="salvando"
+                        content-class="model-memory-options"
+                        @update:model-value="cambiaModello"
+                    />
                 </div>
-                <p id="talos-model-memory-r4-help" class="text-2xs text-[var(--talos-muted)]">{{ t('modelMemory.card.valueHelp') }}</p>
-                <p v-if="rigaInUso" data-testid="talos-model-memory-r4-in-use" class="text-2xs text-[var(--talos-muted)]">{{ rigaInUso }}</p>
+                <p v-if="rigaInUso" data-testid="talos-model-memory-r4-in-use" class="model-memory-used">{{ rigaInUso }}</p>
+                <label class="provider-field">
+                    <span>{{ t('modelMemory.card.valueLabel') }}</span>
+                    <input
+                        v-model="campo"
+                        data-testid="talos-model-memory-r4-value"
+                        type="text"
+                        inputmode="numeric"
+                        autocomplete="off"
+                        spellcheck="false"
+                        :placeholder="segnaposto"
+                        :disabled="salvando"
+                        aria-describedby="talos-model-memory-r4-help"
+                        @keydown.enter.prevent="salvaDalCampo"
+                    >
+                </label>
+                <p id="talos-model-memory-r4-help" class="provider-hint">{{ t('modelMemory.card.valueHelp') }}</p>
+                <button
+                    type="button"
+                    data-testid="talos-model-memory-r4-save"
+                    :disabled="salvando || !scelto"
+                    class="talos-pressable provider-action provider-primary"
+                    @click="salvaDalCampo"
+                >{{ t('modelMemory.card.save') }}</button>
                 <p
                     v-if="messaggio"
                     data-testid="talos-model-memory-r4-status"
                     :role="messaggio === 'modelMemory.card.saved' ? 'status' : 'alert'"
-                    class="text-xs"
+                    class="text-sm"
                     :class="messaggio === 'modelMemory.card.saved' ? 'text-[var(--talos-muted)]' : 'text-[var(--talos-warning)]'"
                 >{{ t(messaggio) }}</p>
                 <ul v-if="righeScritte.length" class="divide-y divide-[var(--talos-border)] border-y border-[var(--talos-border)]">
-                    <li v-for="r in righeScritte" :key="r.id" data-model-memory-r4-written :data-model="r.id" class="flex min-w-0 items-center gap-[var(--talos-space-inline)] py-[var(--talos-space-inline)]">
-                        <span class="min-w-0 flex-1 break-words text-xs text-[var(--talos-text)]">{{ r.testo }}</span>
-                        <button type="button" :aria-label="`${t('modelMemory.card.remove')} · ${nomeDi(r.id)}`" :disabled="salvando" class="inline-flex size-[var(--talos-touch-target)] items-center justify-center rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] text-[var(--talos-muted)] disabled:opacity-50" @click="scrivi(r.id, null)">
-                            <Trash2 class="size-[var(--talos-icon-size)]" aria-hidden="true" />
+                    <li
+                        v-for="r in righeScritte"
+                        :key="r.id"
+                        data-model-memory-r4-written
+                        :data-model="r.id"
+                        class="flex min-w-0 items-center gap-[var(--talos-space-inline)] py-[var(--talos-space-inline)]"
+                    >
+                        <span class="min-w-0 flex-1 text-sm">{{ r.testo }}</span>
+                        <button
+                            type="button"
+                            :aria-label="`${t('modelMemory.card.remove')} · ${nomeDi(r.id)}`"
+                            :disabled="salvando"
+                            class="talos-pressable provider-action provider-remove shrink-0"
+                            @click="scrivi(r.id, null)"
+                        >
+                            <Trash2 aria-hidden="true" />
                         </button>
                     </li>
                 </ul>
-                <p v-else class="text-2xs text-[var(--talos-muted)]">{{ t('modelMemory.card.none') }}</p>
+                <p v-else class="provider-hint">{{ t('modelMemory.card.none') }}</p>
             </template>
         </div>
     </section>
 </template>
+
+<style>
+.model-memory [role=combobox] span {
+    display: block;
+    overflow: visible;
+}
+.model-memory-options [role=option] { min-height: 48px; }
+.model-memory-used {
+    padding: .875rem;
+    border-radius: .875rem;
+    background: var(--talos-active);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+}
+</style>

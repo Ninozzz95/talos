@@ -144,10 +144,15 @@ describe('ogni tool dichiara la propria sicurezza', () => {
          *                         sempre, perché una ricerca fa scattare la
          *                         trifecta da sola
          *
+         *   naviga                31 dicembre, owner sulla lettura di una pagina che
+         *                         chiedeva ogni volta: «Non deve succedere questa
+         *                         cosa». Salva una copia nella Libreria, quindi
+         *                         dichiara `write` e perdeva il «sempre» a R4
+         *
          * ⇒ Ogni riga aggiunta al catalogo fa arrossire questo test finché
          * qualcuno non la NOMINA qui. Un'eccezione che cresce in silenzio è il
          * modo in cui un veto smette di essere un veto.
          */
-        expect(conEccezione.sort()).toEqual(['app_azione', 'device_screen_drive', 'web_search'])
+        expect(conEccezione.sort()).toEqual(['app_azione', 'device_screen_drive', 'naviga', 'web_search'])
     })
 })

@@ -187,3 +187,73 @@ describe('talosNativeSpeechSynth() — il «finito» di un ferma non chiude la f
         expect(dopo).toHaveBeenCalledTimes(1)
     })
 })
+
+/**
+ * Owner 31/12/2026: «quando TALOS finisce di parlare, l'icona stop rimane aperta e non diventa play da sola».
+ * Il nativo dice `talosSpeechDone` UNA volta, quando la coda è vuota; qui si ricordava solo l'ultima frase, e le altre
+ * restavano «in corso» per sempre.
+ */
+describe('la fine di una risposta letta frase per frase', () => {
+    type Bridge = { addListener: { mock: { calls: unknown[][] } } }
+    const avvia = () => {
+        bridge.voices.mockResolvedValue({ available: true, voices: [IT_LOCAL], current: IT_LOCAL.name })
+        bridge.setVoice.mockResolvedValue({ done: true })
+        const synth = talosNativeSpeechSynth()!
+        const fine = (bridge as unknown as Bridge).addListener.mock.calls.at(-1)![1] as () => void
+        return { synth, fine }
+    }
+    const frase = (text: string, queue: 'add' | 'flush', onend: () => void, onerror?: () => void) =>
+        ({ text, rate: 1, pitch: 1, queue, onend, onerror })
+
+    it('SPEECH-FINE-01 one native end closes every queued sentence, once each', async () => {
+        const { synth, fine } = avvia()
+        const finite = [vi.fn(), vi.fn(), vi.fn()]
+        finite.forEach((f, i) => synth.speak(frase(`Frase ${i}.`, 'add', f)))
+        await vi.waitFor(() => expect(bridge.speak).toHaveBeenCalledTimes(3))
+        await Promise.resolve()
+        fine()
+        fine()
+        for (const f of finite) expect(f).toHaveBeenCalledTimes(1)
+    })
+
+    it('SPEECH-FINE-02 an end that arrives before a sentence reached the engine does not close that sentence', async () => {
+        const { synth, fine } = avvia()
+        const prima = vi.fn()
+        const dopo = vi.fn()
+        synth.speak(frase('Prima.', 'add', prima))
+        await vi.waitFor(() => expect(bridge.speak).toHaveBeenCalledTimes(1))
+        await Promise.resolve()
+        let accetta!: (v: { spoken: boolean }) => void
+        bridge.speak.mockReturnValueOnce(new Promise((r) => { accetta = r }))
+        synth.speak(frase('Dopo.', 'add', dopo))
+        await vi.waitFor(() => expect(bridge.speak).toHaveBeenCalledTimes(2))
+        fine()
+        expect(prima).toHaveBeenCalledTimes(1)
+        expect(dopo).not.toHaveBeenCalled()
+        accetta({ spoken: true })
+        await new Promise((r) => setTimeout(r, 0))
+        fine()
+        expect(dopo).toHaveBeenCalledTimes(1)
+    })
+
+    it('SPEECH-FINE-03 after a stop the sentences still waiting are not spoken and nothing is reported as finished', async () => {
+        const { synth, fine } = avvia()
+        bridge.stop.mockResolvedValue({ stopped: true })
+        let accetta!: (v: { spoken: boolean }) => void
+        bridge.speak.mockReturnValueOnce(new Promise((r) => { accetta = r }))
+        const a = vi.fn()
+        const b = vi.fn()
+        const errore = vi.fn()
+        synth.speak(frase('Uno.', 'add', a, errore))
+        synth.speak(frase('Due.', 'add', b, errore))
+        await vi.waitFor(() => expect(bridge.speak).toHaveBeenCalledTimes(1))
+        synth.cancel()
+        accetta({ spoken: true })
+        await new Promise((r) => setTimeout(r, 0))
+        fine()
+        expect(bridge.speak).toHaveBeenCalledTimes(1)
+        expect(a).not.toHaveBeenCalled()
+        expect(b).not.toHaveBeenCalled()
+        expect(errore).not.toHaveBeenCalled()
+    })
+})

@@ -34,6 +34,8 @@ export async function talosAvviaLaBarra(i18n: Plugin): Promise<boolean> {
      * altre cose»). L'altra metà la fa `TalosBarraActivity`, che rende
      * trasparenti la finestra E la WebView: servono tutte e due.
      */
+    window.__talosAvvio?.togli() // la barra non ha un'intro
+    document.getElementById('talos-avvio')?.remove()
     document.documentElement.dataset.talosBarra = '1'
     document.documentElement.style.background = 'transparent'
     document.body.style.background = 'transparent'

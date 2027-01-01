@@ -1,4 +1,5 @@
 import type { TalosBackupWiringDeps } from '@/services/backupWiring'
+import { RIPRISTINO_INTERO, RIPRISTINO_PARTE, talosRecuperaRipristinoInterrotto } from '@/services/ripristinoInterrotto'
 
 /**
  * Le dipendenze vere del backup, prese dove vivono davvero.
@@ -21,6 +22,9 @@ export async function talosBackupDeps(): Promise<TalosBackupWiringDeps> {
     ])
     const repository = createProductionChatRepository()
     await repository.initialize?.()
+    // Un ripristino fermato a metà può aver lasciato l'unica copia di un file col nome provvisorio.
+    await talosRecuperaRipristinoInterrotto(async () =>
+        new Set((await repository.listVaultFileSummaries()).map((file) => file.private_uri)))
 
     return {
         repository,
@@ -47,7 +51,38 @@ export async function talosBackupDeps(): Promise<TalosBackupWiringDeps> {
          */
         async writeVaultBytes(privateUri: string, base64: string) {
             const fileStore = await import('@/services/attachmentFileStore')
-            await fileStore.createAttachmentFileStore().writePrivateBytes(privateUri, base64)
+            const magazzino = fileStore.createAttachmentFileStore()
+            /*
+             * ⛔ Mai scrivere sopra il file presente: a metà scrittura (spazio
+             * finito, app chiusa) si perderebbero il vecchio e il nuovo. Si
+             * scrive accanto, e quando è intero gli si dà il nome che lo dice.
+             *
+             * ⚠️ La rinomina su Android NON prende il posto in un colpo solo:
+             * prima cancella la destinazione, poi rinomina. Fra i due passi
+             * l'unica copia è il provvisorio: si toglie solo se il file c'è
+             * ancora, o se certamente non c'era nemmeno prima. Se resta, lo
+             * rimette a posto `talosRecuperaRipristinoInterrotto`.
+             */
+            const parte = `${privateUri}${RIPRISTINO_PARTE}`
+            const intero = `${privateUri}${RIPRISTINO_INTERO}`
+            const { Directory, Filesystem } = await import('@capacitor/filesystem')
+            const rinomina = (from: string, to: string) => Filesystem.rename({
+                from, to, directory: Directory.Data, toDirectory: Directory.Data,
+            })
+            // `null` = certamente non c'è; una misura che fallisce non dice niente.
+            const misura = () => magazzino.privateSize(privateUri).catch(() => undefined)
+            const prima = await misura()
+            try {
+                await magazzino.writePrivateBytes(parte, base64)
+                await rinomina(parte, intero)
+                await rinomina(intero, privateUri)
+            } catch (guasto) {
+                await magazzino.deletePrivate(parte).catch(() => undefined)
+                if (prima === null || typeof await misura() === 'number') {
+                    await magazzino.deletePrivate(intero).catch(() => undefined)
+                }
+                throw guasto
+            }
         },
         async readSettings() {
             const { useSettingsStore } = await import('@/stores/settings')

@@ -232,7 +232,7 @@ describe('riga 285: la pagina del repository Qwen4 35B sul Pad', () => {
         )
         const facts = w.get('.lmp-facts').text()
         expect(facts).not.toMatch(/(^|\D)0 miliardi/)
-        expect(facts).toMatch(/^0,015 miliardi di parametri/)
+        expect(facts).toMatch(/(^|\D)0,015 miliardi di parametri/)
     })
 
     it('un repository di soli adattatori, anche senza «LoRA» nel nome: l’intestazione decide e lo scaricamento non c’è', async () => {

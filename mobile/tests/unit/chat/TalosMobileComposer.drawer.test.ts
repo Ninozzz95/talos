@@ -45,7 +45,7 @@ describe('composer drawer mode (F3-T4bis)', () => {
         await apri(wrapper)
         expect(wrapper.find('[aria-label="Add to chat"]').exists()).toBe(true)
         const chip = wrapper.get('[data-testid="talos-composer-model-chip"]')
-        expect(chip.text()).toContain('claude-opus') // PILLOLA-01 (owner 28/10): il nome breve del modello
+        expect(chip.text()).toContain('Claude Opus')
         // owner 27/10/2026 (mockup approvato): il chip è unico, «modello livello»; la pillola del ragionamento non c'è più
         expect(chip.get('[data-testid="talos-composer-model-level"]').text()).toBe('High')
         expect(wrapper.find('[data-testid="talos-composer-reasoning-pill"]').exists()).toBe(false)
@@ -132,6 +132,7 @@ describe('composer drawer mode (F3-T4bis)', () => {
         const wrapper = mountComposer()
         await apri(wrapper)
         await wrapper.get('[data-testid="talos-composer-model-chip"]').trigger('click')
+        await vi.dynamicImportSettled()
         await vi.waitFor(() => expect(wrapper.find('[data-testid="talos-model-drawer"]').exists()).toBe(true))
         expect(wrapper.find('[data-testid="talos-mobile-composer-model-picker"]').exists()).toBe(true)
         // owner 27/10/2026 (mockup approvato): il foglio è di nuovo «Modello e ragionamento», col piede del ragionamento in fondo

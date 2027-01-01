@@ -1,0 +1,14 @@
+{
+  "origine": {
+    "commit": "97dc15dc207e749f538d9b7f6f1a5a26f3297682",
+    "percorso": "harness-ui/frontend/src/i18n/testi/app.js",
+    "sha256": "d567c3affe56d9eabf859f2dcc9f65e25f5292104e5fd17953a650ff8683cb19",
+    "prefisso": "worktree.toMerge"
+  },
+  "it": {
+    "worktree.toMerge": "Un sotto-agente ha lasciato lavoro da unire sul ramo {ramo}, in {percorso}"
+  },
+  "en": {
+    "worktree.toMerge": "A sub-agent left work to merge on branch {ramo}, in {percorso}"
+  }
+}

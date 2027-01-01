@@ -82,6 +82,24 @@ describe('TalosMobileRunDetailsSheet — token, costo e tempi', () => {
         wrapper.unmount()
     })
 
+    it('le ricerche web si vedono accanto al costo: comprese se è quello vero, altrimenti in più', async () => {
+        for (const [cost, searches, atteso] of [
+            [{ kind: 'real', usd: 0.02 }, 2, '2 web searches included'],
+            [{ kind: 'estimate', usd: 0.0105, priceListDate: '2026-09-13' }, 1, 'plus 1 web search'],
+            [{ kind: 'unknown' }, 3, 'plus 3 web searches'],
+        ] as const) {
+            const wrapper = mount(TalosMobileRunDetailsSheet, { attachTo: document.body, props: { activities: [], run: { ...run, searches }, cost } })
+            await flushPromises()
+            expect(testo('talos-run-searches')).toBe(atteso)
+            wrapper.unmount()
+            document.body.innerHTML = ''
+        }
+        const wrapper = mount(TalosMobileRunDetailsSheet, { attachTo: document.body, props: { activities: [], run, cost: { kind: 'unknown' } } })
+        await flushPromises()
+        expect(testo('talos-run-searches')).toBe('')
+        wrapper.unmount()
+    })
+
     it('le altre tre forme del costo: gratis, stima con la data, non comunicato', async () => {
         for (const [cost, atteso] of [
             [{ kind: 'free' }, 'Free, on this device'],

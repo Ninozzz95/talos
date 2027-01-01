@@ -26,7 +26,10 @@ import { TALOS_AZIONI_GOVERNATE } from '@/lib/tools/toolControlCatalog'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Capacitor } from '@capacitor/core'
 import { useTalosI18n } from '@/i18n'
-import { Check, ChevronRight, RefreshCw, Smartphone } from '@lucide/vue'
+import {
+    Check, ChevronRight, CircleCheck, House, Mic, MoveUpRight, Power, RefreshCw,
+    Bot, Smartphone, Unplug, Volume2,
+} from '@lucide/vue'
 import {
     openTalosAppSettings,
     readTalosDeviceState,
@@ -167,6 +170,9 @@ interface TalosRigaChiamata {
  * funziona nessuno — perché lì il chiuso nasconderebbe un guasto invece di un
  * dettaglio. Appena la persona tocca, la sua scelta vince.
  */
+const iconeChiamata: Record<string, typeof Smartphone> = {
+    assistente: Bot, accensione: Power, gesto: MoveUpRight, home: House, volume: Volume2, parola: Mic,
+}
 const chiamateToccato = ref<boolean | null>(null)
 const chiamateAperte = computed({
     get: () => talosPannelloDeiModiAperto(
@@ -980,7 +986,7 @@ onUnmounted(() => {
 
 <template>
     <div
-        class="flex min-h-full flex-col gap-4 px-[var(--talos-space-page)] pb-[max(var(--talos-space-page),env(safe-area-inset-bottom))] pt-[var(--talos-space-section)]"
+        class="dispositivo flex min-h-full flex-col px-[var(--talos-space-page)] pb-[max(var(--talos-space-page),env(safe-area-inset-bottom))] pt-[var(--talos-space-section)]"
         data-testid="talos-privilege-screen"
     >
         <!-- ⛔ Il consenso all'autonomia: si chiede PRIMA, guardando lo schermo
@@ -993,177 +999,88 @@ onUnmounted(() => {
         <!-- ⛔ G1 (14/10/2026): l'intestazione delle stazioni — titolo e la riga che dice che posto è (la frase di sempre). -->
         <TalosMobilePageHeader :title="t('privilege.pageTitle')" :subtitle="t('privilege.intro')" />
 
-        <!--
-            ⭐⭐⭐ COME LO CHIAMI — una categoria sola, righe uguali.
-
-            Owner 2026-08-14: «devono essere raggruppati in una unica categoria
-            ed in modo coerente anche le altre».
-
-            La grammatica è quella del pannello degli strumenti, che in questa
-            app è già la voce con cui le schermate parlano: un riquadro, un
-            titolo, e righe separate da una riga sottile — titolo a sinistra,
-            STATO a destra, una spiegazione sotto, e il comando solo dove c'è
-            qualcosa da fare.
-
-            ⛔ Niente riquadri dentro riquadri: la prima versione ne aveva tre
-            annidati, ed è la cosa che rendeva la pagina un mucchio invece di un
-            elenco.
-        -->
-        <section
-            data-testid="talos-chiamate"
-            class="flex flex-col rounded-[var(--talos-radius-card)] border border-[var(--talos-border)]"
-        >
-            <!--
-                ⛔⛔ SI CHIUDE, ma NON diventa muta.
-
-                Owner 2026-08-15: «stanno diventando tante, voglio che li metti
-                dentro un collapse». Sono sei modi di chiamare TALOS, e sei
-                paragrafi aperti sono un muro anche quando ognuno è breve.
-
-                ⛔ Ma un pannello chiuso che dice solo «Come lo chiami» toglie
-                l'unica informazione per cui esiste: QUANTI funzionano. Il
-                sommario resta visibile da chiuso — è lo stesso motivo per cui
-                lo stato di ogni riga è una parola e non un pallino.
-
-                ⛔ E se non ne funziona NESSUNO si apre da solo: lì il chiuso
-                nasconderebbe un guasto, non un dettaglio.
-            -->
+        <section data-testid="talos-chiamate" class="scheda modi">
             <button
                 type="button"
                 data-testid="talos-chiamate-testa"
                 :aria-expanded="chiamateAperte"
                 aria-controls="talos-chiamate-corpo"
-                class="flex w-full items-start gap-3 p-4 text-left"
+                class="talos-pressable testata"
                 @click="chiamateAperte = !chiamateAperte"
             >
-                <Smartphone class="mt-0.5 size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
-                <span class="flex min-w-0 flex-1 flex-col gap-1">
-                    <span class="text-sm font-semibold text-[var(--talos-text)]">
-                        {{ t('privilege.presetTitle') }}
+                <span class="icona"><Smartphone aria-hidden="true" /></span>
+                <span class="min-w-0 flex-1">
+                    <strong>{{ t('privilege.presetTitle') }}</strong>
+                    <span class="sommario" data-testid="talos-chiamate-sommario">
+                        {{ sommarioChiamate }}
                     </span>
-                    <span
-                        class="text-xs leading-5 text-[var(--talos-muted)]"
-                        data-testid="talos-chiamate-sommario"
-                    >{{ chiamateAperte ? t('privilege.presetIntro') : sommarioChiamate }}</span>
                 </span>
-                <ChevronRight
-                    class="mt-0.5 size-4 shrink-0 text-[var(--talos-muted)] transition-transform"
-                    :class="chiamateAperte ? 'rotate-90' : ''"
-                    aria-hidden="true"
-                />
+                <ChevronRight class="freccia" :class="{ 'rotate-90': chiamateAperte }" aria-hidden="true" />
             </button>
-
-            <div
-                v-for="riga in (chiamateAperte ? chiamate : [])"
-                id="talos-chiamate-corpo"
-                :key="riga.id"
-                :data-testid="riga.testid"
-                :data-pronto="riga.pronto ? 'si' : 'no'"
-                class="flex flex-col gap-2 border-t border-[var(--talos-border)] p-4"
-            >
-                <div class="flex items-start justify-between gap-3">
-                    <h3 class="flex items-start gap-2 text-sm font-medium text-[var(--talos-text)]">
-                        <!-- ⛔ La spunta compare SOLO dove è vero: è il segno che
-                             fa scorrere l'occhio a ciò che manca. -->
-                        <Check
-                            v-if="riga.pronto"
-                            class="mt-0.5 size-4 shrink-0 text-[var(--talos-accent)]"
-                            aria-hidden="true"
-                        />
+            <!-- One disclosure target, including when the rows are not mounted. -->
+            <div id="talos-chiamate-corpo" :hidden="!chiamateAperte">
+                <article
+                    v-for="riga in (chiamateAperte ? chiamate : [])"
+                    :key="riga.id"
+                    :data-testid="riga.testid"
+                    :data-pronto="riga.pronto ? 'si' : 'no'"
+                    class="modo"
+                >
+                    <h3>
+                        <component :is="iconeChiamata[riga.id] ?? Smartphone" aria-hidden="true" />
                         <span>{{ riga.titolo }}</span>
                     </h3>
-                    <!--
-                        ⛔ Lo stato è una PAROLA, non un pallino colorato: «da
-                        mettere» e «manca il ruolo» portano a due mosse diverse,
-                        e un colore solo le renderebbe la stessa cosa.
-                    -->
-                    <span
-                        class="shrink-0 font-mono text-2xs uppercase tracking-wider"
-                        :class="riga.pronto ? 'text-[var(--talos-accent)]' : 'text-[var(--talos-muted)]'"
-                    >{{ riga.stato }}</span>
-                </div>
-                <p class="text-xs leading-5 text-[var(--talos-muted)]">
-                    {{ riga.corpo }}
-                </p>
-                <button
-                    v-if="riga.comando"
-                    type="button"
-                    :disabled="riga.comando.spento"
-                    :data-testid="riga.comando.testid"
-                    class="flex min-h-touch items-center justify-center gap-2 rounded-[var(--talos-radius-control)] px-4 text-xs font-semibold disabled:opacity-60"
-                    :class="riga.comando.forte
-                        ? 'bg-[var(--talos-accent)] text-[var(--talos-accent-contrast)]'
-                        : 'border border-[var(--talos-border)] text-[var(--talos-foreground)]'"
-                    @click="riga.comando.fai()"
-                >
-                    {{ riga.comando.etichetta }}
-                    <ChevronRight v-if="!riga.comando.spento" class="size-4" aria-hidden="true" />
-                </button>
+                    <span class="stato">
+                        <Check v-if="riga.pronto" aria-hidden="true" />
+                        {{ riga.stato }}
+                    </span>
+                    <p>{{ riga.corpo }}</p>
+                    <button
+                        v-if="riga.comando"
+                        type="button"
+                        :disabled="riga.comando.spento"
+                        :data-testid="riga.comando.testid"
+                        class="talos-pressable azione"
+                        :class="{ forte: riga.comando.forte }"
+                        @click="riga.comando.fai()"
+                    >
+                        {{ riga.comando.etichetta }}
+                        <ChevronRight v-if="!riga.comando.spento" aria-hidden="true" />
+                    </button>
+                </article>
             </div>
-
-            <!--
-                ⛔ Il viaggio a mano compare SOLO quando entrambe le strade del
-                ruolo hanno fallito: un pulsante che non ha funzionato senza una
-                via d'uscita è un vicolo cieco. E sta in fondo alla categoria,
-                perché riguarda la prima riga ma si legge dopo averle provate.
-            -->
             <p
                 v-if="!ruolo.held && faseRuolo === 'niente'"
-                class="border-t border-[var(--talos-border)] p-4 text-xs leading-5 text-[var(--talos-muted)]"
+                role="alert"
+                class="avviso"
                 data-testid="talos-ruolo-a-mano"
             >
                 {{ t('privilege.assistantManual') }}
             </p>
         </section>
 
-        <p v-if="caricando" role="status" class="py-6 text-sm text-[var(--talos-muted)]">
-            {{ t('privilege.refresh') }}…
+        <p v-if="caricando" role="status" class="scheda caricamento">
+            <RefreshCw aria-hidden="true" />
+            {{ t('privilege.updating') }}
         </p>
 
-        <!--
-            ⛔⛔ QUI C'ERA IL PASSO DI SHIZUKU — tolto il 2026-08-09.
-
-            Era un riquadro che diceva «installa Shizuku», «avvialo»,
-            «autorizzaci». Con Shizuku fuori dal progetto quel riquadro
-            mostrerebbe per sempre il primo gradino di una scala che non porta
-            piu' da nessuna parte: un'istruzione da seguire che non serve a
-            niente e' peggio di nessuna istruzione, perche' chi la segue si
-            convince che il problema sia suo.
-
-            Il ponte, che era la seconda strada, adesso e' l'unica ed e' qui
-            sotto: sei cifre lette sul proprio schermo, una volta.
-        -->
-
-        <!--
-            ⭐⭐ IL PONTE IN CASA — la seconda strada, e su questa ROM l'unica.
-
-            Sta SOTTO il passo di Shizuku e non al posto suo: dove Shizuku
-            funziona è più rapido e non chiede niente. Ma quando il produttore lo
-            blocca — misurato su OxygenOS 16 — questa è la sola che resta, e una
-            pagina che finisse lì direbbe «non si può» avendo in tasca il modo.
-        -->
         <section
             v-if="pontePresente"
             data-testid="talos-ponte"
             :data-ponte-passo="ponte.passo"
-            class="flex flex-col gap-3 rounded-[var(--talos-radius-card)] border p-4"
-            :class="ponte.ready
-                ? 'border-[var(--talos-accent)]/40 bg-[var(--talos-accent)]/5'
-                : 'border-[var(--talos-border)]'"
+            class="scheda ponte"
         >
-            <h2 class="flex items-start gap-2 text-sm font-semibold text-[var(--talos-text)]">
-                <Check
-                    v-if="ponte.ready"
-                    class="mt-0.5 size-4 shrink-0 text-[var(--talos-accent)]"
-                    aria-hidden="true"
-                />
-                <Smartphone v-else class="mt-0.5 size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
-                <span data-testid="talos-ponte-title">{{ t(ponte.titleKey) }}</span>
-            </h2>
-
-            <p class="text-xs leading-5 text-[var(--talos-muted)]" data-testid="talos-ponte-body">
-                {{ t(ponte.bodyKey) }}
-            </p>
+            <div role="status" aria-atomic="true">
+                <span class="categoria">{{ t('privilege.connectionHeading') }}</span>
+                <h2>
+                    <span class="icona">
+                        <CircleCheck v-if="ponte.ready" aria-hidden="true" />
+                        <Unplug v-else aria-hidden="true" />
+                    </span>
+                    <span data-testid="talos-ponte-title">{{ t(ponte.titleKey) }}</span>
+                </h2>
+                <p data-testid="talos-ponte-body">{{ t(ponte.bodyKey) }}</p>
+            </div>
 
             <!--
                 ⭐ Il campo chiede SOLO il codice. Le due porte le trova TALOS
@@ -1181,7 +1098,7 @@ onUnmounted(() => {
                 type="button"
                 data-testid="talos-ponte-float"
                 :data-needs-permission="ponte.floatNeedsPermission ? 'yes' : 'no'"
-                class="flex min-h-touch items-center justify-center gap-2 rounded-[var(--talos-radius-control)] bg-[var(--talos-accent)] px-4 text-xs font-semibold text-[var(--talos-accent-contrast)]"
+                class="talos-pressable azione forte"
                 @click="void apriFlottante()"
             >
                 {{ t(ponte.floatKey) }}
@@ -1195,7 +1112,7 @@ onUnmounted(() => {
                 <button
                     type="button"
                     data-testid="talos-ponte-open"
-                    class="flex min-h-touch items-center justify-center gap-2 rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] px-4 text-xs text-[var(--talos-text)]"
+                    class="talos-pressable azione"
                     @click="void plugin().open({ target: 'developer' })"
                 >
                     {{ t('ponte.openDeveloper') }}
@@ -1223,7 +1140,7 @@ onUnmounted(() => {
                 type="button"
                 data-testid="talos-ponte-action"
                 :disabled="ponteInCorso || (ponte.wantsCode && !codiceValido)"
-                class="flex min-h-touch items-center justify-center gap-2 rounded-[var(--talos-radius-control)] bg-[var(--talos-accent)] px-4 text-xs font-semibold text-[var(--talos-accent-contrast)] disabled:opacity-40"
+                class="talos-pressable azione forte"
                 @click="void (ponte.wantsCode ? accoppia() : ricollega())"
             >
                 {{ ponteInCorso ? `${t('privilege.refresh')}…` : t(ponte.actionKey) }}
@@ -1232,6 +1149,7 @@ onUnmounted(() => {
             <p
                 v-if="ponteMotivo"
                 data-testid="talos-ponte-reason"
+                role="alert"
                 class="text-xs leading-5 text-[var(--talos-warning)]"
             >
                 {{ t(ponteMotivo) }}
@@ -1241,7 +1159,7 @@ onUnmounted(() => {
                 type="button"
                 data-testid="talos-ponte-reason-action"
                 :data-azione="ponteAzione"
-                class="flex min-h-touch items-center justify-center gap-2 rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] px-4 text-xs text-[var(--talos-text)]"
+                class="talos-pressable azione"
                 @click="void premiAzioneDelMotivo()"
             >
                 {{ t(ponteAzione === 'developer-republish' ? 'ponte.republishAction' : 'ponte.openAppPermissions') }}
@@ -1301,17 +1219,18 @@ onUnmounted(() => {
             engine invece di `accent-[…]` scritto sulla riga.
         -->
         <div
-            class="flex items-start justify-between gap-3 rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] p-3"
+            class="scheda mantieni"
             data-testid="talos-ponte-sempre-acceso"
         >
-            <span class="flex flex-col gap-0.5">
-                <span class="text-sm text-[var(--talos-text)]">{{ t('privilege.keepAlive') }}</span>
-                <span class="text-xs text-[var(--talos-muted)]">{{ t('privilege.keepAliveBody') }}</span>
-            </span>
+            <div>
+                <h3>{{ t('privilege.keepAlive') }}</h3>
+                <p id="talos-ponte-preferenza">{{ t('privilege.keepAliveBody') }}</p>
+            </div>
             <button
                 type="button"
                 role="switch"
-                class="talos-levetta mt-0.5"
+                class="talos-levetta"
+                aria-describedby="talos-ponte-preferenza"
                 :aria-checked="sempreAcceso"
                 :aria-label="t('privilege.keepAlive')"
                 data-testid="talos-ponte-sempre-acceso-levetta"
@@ -1322,7 +1241,7 @@ onUnmounted(() => {
         <button
             type="button"
             data-testid="talos-privilege-refresh"
-            class="flex min-h-touch items-center justify-center gap-2 self-start rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] px-4 text-xs text-[var(--talos-text)]"
+            class="talos-pressable azione self-start"
             @click="void rileggi(); void leggiPonte()"
         >
             <RefreshCw class="size-3.5" aria-hidden="true" />
@@ -1330,3 +1249,140 @@ onUnmounted(() => {
         </button>
     </div>
 </template>
+
+<style scoped>
+.dispositivo {
+    --linea: color-mix(in srgb, var(--talos-text) 14%, transparent);
+    --accento: color-mix(in srgb, var(--talos-accent) 46%, var(--talos-text));
+    --secondario: color-mix(in srgb, var(--talos-text) 27%, var(--talos-muted));
+    container-type: inline-size;
+    color: var(--talos-text);
+    overflow-wrap: anywhere;
+    font-size: var(--text-md);
+    line-height: 1.43;
+    gap: 14px;
+}
+.scheda {
+    min-width: 0;
+    border-radius: 18px;
+    border: 1px solid var(--linea);
+    background: color-mix(in srgb, var(--talos-background) 95%, var(--talos-text));
+    padding: 15px;
+}
+.modi { padding: 0; }
+.icona, .stato {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--talos-accent) 14%, transparent);
+    color: var(--accento);
+}
+.icona {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    flex: none;
+}
+.dispositivo svg { flex: none; width: 20px; height: 20px; }
+.testata, .mantieni, .caricamento, h2, h3, .azione {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.testata {
+    width: 100%;
+    text-align: start;
+    padding: 14px 15px;
+    border-radius: 17px;
+}
+.testata strong { font-size: var(--text-base); font-weight: 600; }
+.sommario, .scheda p {
+    display: block;
+    font-size: var(--text-xsm);
+    color: var(--secondario);
+    line-height: 1.48;
+}
+.freccia { color: var(--secondario); }
+@media (prefers-reduced-motion: no-preference) {
+    .freccia { transition: rotate var(--talos-motion-duration-control, 160ms) ease; }
+}
+.modo {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    border-top: 1px solid var(--linea);
+    padding: 15px;
+}
+.modo :is(p, button) { grid-column: 1/-1; }
+h3, h2 { font-weight: 600; line-height: 1.28; letter-spacing: -.018em; }
+.modo h3 { align-items: flex-start; }
+.modo h3 svg { color: var(--accento); }
+.stato {
+    justify-self: start;
+    align-self: start;
+    gap: 4px;
+    font-size: var(--text-xsm);
+    font-weight: 600;
+    padding: 4px 8px;
+    border-radius: 8px;
+    line-height: 1.32;
+}
+.stato svg { width: 16px; height: 16px; }
+[data-pronto="no"] .stato, .azione {
+    background: color-mix(in srgb, var(--talos-text) 6%, transparent);
+    color: var(--secondario);
+}
+.azione, .ponte button {
+    justify-content: center;
+    border: 1px solid var(--linea);
+    border-radius: 14px;
+    color: var(--talos-text);
+    font-weight: 600;
+    font-size: var(--text-sm);
+    line-height: 1.25;
+    padding: 10px 14px;
+    min-height: var(--talos-touch-target, 48px);
+    min-width: 0;
+}
+.azione.forte, .ponte button.forte {
+    background: var(--talos-text);
+    color: var(--talos-background);
+}
+button:disabled { opacity: .6; }
+button:focus-visible { outline: 2px solid var(--talos-ring); outline-offset: -3px; }
+.avviso {
+    margin: 12px;
+    padding: 12px;
+    background: color-mix(in srgb, var(--talos-accent) 14%, transparent);
+    border-radius: 12px;
+}
+.ponte { display: flex; flex-direction: column; gap: 12px; }
+.ponte input { min-width: 0; max-width: 100%; }
+.categoria {
+    color: var(--secondario);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+h2 { font-size: var(--text-lg); margin: 8px 0; }
+.mantieni { justify-content: space-between; }
+.mantieni p { margin-top: 6px; }
+.talos-levetta::before {
+    content: "";
+    position: absolute;
+    width: var(--talos-touch-target, 48px);
+    height: var(--talos-touch-target, 48px);
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+}
+@container (min-width: 510px) {
+    .modo { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
+    .stato { max-width: 180px; }
+    .modo button { justify-self: start; }
+}
+@container (min-width: 680px) {
+    .modo, .testata, .ponte, .mantieni { padding: 18px 20px; }
+}
+</style>

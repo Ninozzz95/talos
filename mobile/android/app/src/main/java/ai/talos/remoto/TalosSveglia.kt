@@ -3,6 +3,8 @@ package ai.talos.remoto
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import ai.talos.TalosNotificaAspetto
+import ai.talos.TalosRunService
 import org.json.JSONObject
 import org.unifiedpush.android.connector.UnifiedPush
 
@@ -30,7 +32,10 @@ object TalosSveglia {
     fun impostaRiservata(context: Context, attiva: Boolean) {
         val prima = riservata(context)
         prefs(context).edit().putBoolean("riservata", attiva).apply()
+        // Riga 343 (revisione C): lo stesso segno vale per gli avvisi del telefono, anche quelli già in tendina.
+        if (attiva != prima) TalosRunService.rinfresca(context)
         if (!attiva || prima) return
+        TalosNotificaAspetto.togliDettagli(context)
         // ⛔ D-RM5-5 (dal Pad, 21/10/2026): le notifiche mostrate PRIMA del blocco restavano col dettaglio. Acceso il blocco, quelle
         // del computer se ne vanno tutte; le firme delle richieste si segnano con `~` (revisione bis, 10): alla sveglia dopo le
         // richieste ancora aperte tornano generiche e IN SILENZIO (la persona le aveva già), quelle nuove suonano.

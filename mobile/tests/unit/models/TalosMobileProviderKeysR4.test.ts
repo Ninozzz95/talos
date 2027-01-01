@@ -2,7 +2,7 @@
 
 /**
  * ⛔ Riga 281 (owner v3058): i 17 fornitori del registro di r4 che la chat non ha si usano nel Codice solo con una chiave.
- * PKR4: la scheda dei fornitori ha una riga per ciascuno (dal registro, nome nella lingua dell'app), la chiave va nell'archivio
+ * PKR4: una scheda per ciascuno (dal registro, nome nella lingua dell'app), la chiave va nell'archivio
  * sicuro col nome del fornitore, «Ottieni una chiave» apre la pagina del registro nel browser di sistema.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -27,12 +27,26 @@ vi.mock('@/services/secureKeyStore', () => ({
 }))
 vi.mock('@/services/inAppBrowserService', () => ({ openTalosLinkOnce: archivio.apri }))
 
-import TalosMobileProviderKeysR4 from '@/components/talos/models/TalosMobileProviderKeysR4.vue'
-import { nomeDelFornitoreR4 } from '@/lib/harness/r4/fornitoriR4'
+import Scheda from '@/components/talos/models/TalosMobileProviderKeysR4.vue'
+import { fornitoriSoloDelCodiceR4, nomeDelFornitoreR4 } from '@/lib/harness/r4/fornitoriR4'
+import { TALOS_MOBILE_PROVIDERS } from '@/lib/mobileProviders'
 import TalosMobileHuggingFaceAccessCard from '@/components/talos/models/TalosMobileHuggingFaceAccessCard.vue'
 import { talosLocalModels, talosRefreshHuggingFaceToken } from '@/stores/localModels'
 import { TALOS_EN_MESSAGES } from '@/i18n/locales/en'
 import { TALOS_IT_MESSAGES } from '@/i18n/locales/it'
+
+// Dal 30/12/2026 il componente è UNA scheda dell'elenco unico (ELENCO in fornitoriUnElenco.test.ts): qui le 17 con una chiave insieme.
+const SOLO_CODICE = fornitoriSoloDelCodiceR4(new Set(TALOS_MOBILE_PROVIDERS.map((p) => p.id)))
+const TalosMobileProviderKeysR4 = defineComponent({ render: () => h('div', SOLO_CODICE.map((fornitore) => h(Scheda, { key: fornitore.app, fornitore }))) })
+
+/** The second step of a removal: the sheet lives in the body, not inside the panel. */
+async function rispondi(scelta: 'confirm' | 'cancel'): Promise<string> {
+    const foglio = document.body.querySelector('[data-testid="talos-lmp-sheet"]')
+    const testo = foglio?.textContent ?? ''
+    foglio?.querySelector<HTMLElement>(`[data-testid="talos-provider-key-remove-${scelta}"]`)?.click()
+    await flushPromises()
+    return testo
+}
 
 beforeEach(() => { archivio.chiavi = new Map([['groq', 'gsk-gia']]); archivio.rotto = false; archivio.sospesa = null; archivio.apri.mockClear() })
 
@@ -67,8 +81,17 @@ describe('TalosMobileProviderKeysR4 (riga 281)', () => {
         expect(archivio.chiavi.get('mistral')).toBe('mk-nuova')
         expect((casella.element as HTMLInputElement).value).toBe('')
         expect(mistral.find('[data-testid="key-present"]').exists()).toBe(true)
+        // the key is safe at once; the bin wakes up when the chat has finished looking for the models
+        await vi.waitFor(() => expect(mistral.get('[aria-label="Remove Mistral key"]').attributes('disabled')).toBeUndefined())
         await mistral.get('[aria-label="Remove Mistral key"]').trigger('click')
         await flushPromises()
+        expect(archivio.chiavi.get('mistral')).toBe('mk-nuova') // one tap removes nothing
+        expect(await rispondi('cancel')).toContain('Mistral')
+        expect(archivio.chiavi.get('mistral')).toBe('mk-nuova')
+        expect(document.body.querySelector('[data-testid="talos-lmp-sheet"]')).toBeNull()
+        await mistral.get('[aria-label="Remove Mistral key"]').trigger('click')
+        await flushPromises()
+        await rispondi('confirm')
         expect(archivio.chiavi.has('mistral')).toBe(false)
         expect(mistral.find('[data-testid="key-present"]').exists()).toBe(false)
     })
@@ -104,6 +127,7 @@ describe('TalosMobileProviderKeysR4 (riga 281)', () => {
         await hf.get('button[aria-controls="provider-r4-huggingface-body"]').trigger('click')
         await hf.get('[aria-label="Remove Hugging Face key"]').trigger('click')
         await flushPromises()
+        await rispondi('confirm')
         expect(archivio.chiavi.has('huggingface')).toBe(false)
         expect(talosLocalModels.hasToken).toBe(false) // lo store dei modelli locali non resta col token vecchio
         await hf.get('input[type="password"]').setValue('hf_nuovo')

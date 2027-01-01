@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { TalosLocalTask } from '@/repositories/chatRepository'
@@ -72,7 +73,7 @@ vi.mock('vue-router', () => ({
 }))
 
 vi.mock('@/i18n', () => ({
-    useTalosI18n: () => ({ t: (key: string) => key, locale: { value: 'it' } }),
+    useTalosI18n: () => ({ t: (key: string) => key, tTesto: (key: string) => key, locale: { value: 'it' } }),
 }))
 
 vi.mock('@/stores/notificationCentre', () => ({ talosNotify: vi.fn() }))
@@ -332,5 +333,27 @@ describe('il modulo che CORREGGE — lo stesso che crea', () => {
         expect(create).toHaveBeenCalledTimes(1)
         expect(update).not.toHaveBeenCalled()
         expect(replace).toHaveBeenCalledWith({ name: 'tasks' })
+    })
+
+    it('0.2.11 the schedule switch keeps the common spacing on all four sides', async () => {
+        rotta = { name: 'task-new', params: {} }
+        const wrapper = await modulo()
+        const box = wrapper.get('[data-testid="talos-task-schedule-enable"]').element.closest('.task-panel')
+        expect(box).not.toBeNull()
+        const css = readFileSync('src/components/talos/tasks/taskViews.css', 'utf-8')
+        expect(css).toMatch(/\.task-panel \{[^}]*\bpadding: 16px;/)
+    })
+
+    it('row 319: a task that could not be read is never written over with an empty form', async () => {
+        list.mockRejectedValueOnce(new Error('disk unavailable'))
+        const wrapper = await modulo()
+        expect(wrapper.text()).toContain('disk unavailable')
+
+        await wrapper.get('[data-testid="talos-task-title"]').setValue('Only a title')
+        expect(wrapper.get('[data-testid="talos-task-save"]').attributes('disabled')).toBeDefined()
+        await wrapper.get('form').trigger('submit')
+        await flushPromises()
+        expect(update).not.toHaveBeenCalled()
+        expect(create).not.toHaveBeenCalled()
     })
 })

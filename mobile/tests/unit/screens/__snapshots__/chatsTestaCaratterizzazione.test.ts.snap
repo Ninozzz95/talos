@@ -6,10 +6,10 @@ exports[`Chats header characterization (UI-161, before and after the move to the
     "classi": "pt-[var(--talos-space-section)] px-[var(--talos-space-page)]",
     "figli": [
       {
-        "classi": "flex gap-[var(--talos-space-section)] items-center justify-between",
+        "classi": "flex flex-wrap gap-[var(--talos-space-section)] gap-y-[var(--talos-space-inline)] items-center justify-between",
         "figli": [
           {
-            "classi": "font-semibold leading-[1.15] text-2xl text-[var(--talos-text)] tracking-[-0.03em]",
+            "classi": "font-semibold leading-[1.15] min-w-0 text-2xl text-[var(--talos-text)] text-balance tracking-[-0.03em] wrap-anywhere",
             "tag": "h1",
             "testo": "Chats",
           },
@@ -38,7 +38,7 @@ exports[`Chats header characterization (UI-161, before and after the move to the
         "attr": {
           "data-testid": "talos-chats-subtitle",
         },
-        "classi": "leading-6 mt-[var(--talos-space-inline)] text-[var(--talos-muted)] text-sm",
+        "classi": "leading-6 mt-[var(--talos-space-inline)] text-[var(--talos-muted)] text-sm wrap-anywhere",
         "tag": "p",
         "testo": "Your conversations, most recent first. Press and hold a chat for actions.",
       },
@@ -100,7 +100,7 @@ exports[`Chats header characterization (UI-161, before and after the move to the
       "data-testid": "talos-chats-filters",
       "role": "radiogroup",
     },
-    "classi": "[scrollbar-width:none] border-[var(--talos-border)] border-b flex gap-[var(--talos-space-inline)] items-center min-h-touch mt-[var(--talos-space-card)] mx-[var(--talos-space-page)] overflow-x-auto",
+    "classi": "[scrollbar-width:none] border-[var(--talos-border)] border-b flex gap-[var(--talos-space-inline)] items-center min-h-touch mt-[var(--talos-space-card)] mx-[var(--talos-space-page)] overflow-x-auto talos-elenco-schede",
     "figli": [
       {
         "attr": {
@@ -265,10 +265,10 @@ exports[`Chats header characterization (UI-161, before and after the move to the
     "classi": "pt-[var(--talos-space-section)] px-[var(--talos-space-page)]",
     "figli": [
       {
-        "classi": "flex gap-[var(--talos-space-section)] items-center justify-between",
+        "classi": "flex flex-wrap gap-[var(--talos-space-section)] gap-y-[var(--talos-space-inline)] items-center justify-between",
         "figli": [
           {
-            "classi": "font-semibold leading-[1.15] text-3xl text-[var(--talos-text)] tracking-[-0.03em]",
+            "classi": "font-semibold leading-[1.15] min-w-0 text-3xl text-[var(--talos-text)] text-balance tracking-[-0.03em] wrap-anywhere",
             "tag": "h1",
             "testo": "Chats",
           },
@@ -279,7 +279,7 @@ exports[`Chats header characterization (UI-161, before and after the move to the
         "attr": {
           "data-testid": "talos-chats-subtitle",
         },
-        "classi": "leading-6 mt-[var(--talos-space-inline)] text-[var(--talos-muted)] text-sm",
+        "classi": "leading-6 mt-[var(--talos-space-inline)] text-[var(--talos-muted)] text-sm wrap-anywhere",
         "tag": "p",
         "testo": "Your conversations, most recent first. Press and hold a chat for actions.",
       },
@@ -363,7 +363,7 @@ exports[`Chats header characterization (UI-161, before and after the move to the
       "data-testid": "talos-chats-filters",
       "role": "radiogroup",
     },
-    "classi": "[scrollbar-width:none] border-[var(--talos-border)] border-b flex gap-[var(--talos-space-inline)] items-center min-h-touch mt-[var(--talos-space-card)] mx-[var(--talos-space-page)] overflow-x-auto",
+    "classi": "[scrollbar-width:none] border-[var(--talos-border)] border-b flex gap-[var(--talos-space-inline)] items-center min-h-touch mt-[var(--talos-space-card)] mx-[var(--talos-space-page)] overflow-x-auto talos-elenco-schede",
     "figli": [
       {
         "attr": {
@@ -598,7 +598,7 @@ exports[`Chats header characterization (UI-161, before and after the move to the
       "data-testid": "talos-chats-filters",
       "role": "radiogroup",
     },
-    "classi": "[scrollbar-width:none] border-[var(--talos-border)] border-b flex gap-[var(--talos-space-inline)] items-center min-h-touch mt-[var(--talos-space-card)] mx-4 overflow-x-auto",
+    "classi": "[scrollbar-width:none] border-[var(--talos-border)] border-b flex gap-[var(--talos-space-inline)] items-center min-h-touch mt-[var(--talos-space-card)] mx-4 overflow-x-auto talos-elenco-schede",
     "figli": [
       {
         "attr": {

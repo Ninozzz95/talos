@@ -1,4 +1,5 @@
-import type { TalosContentOrigin } from '@/lib/tools/security'
+import type { TaskRunPatch } from '@/repositories/taskRunFields'
+import type { TalosContentOrigin, TalosToolChainState } from '@/lib/tools/security'
 export type TalosLocalChatSurface = 'chat' | 'browse'
 export type TalosLocalChatMode = 'answer_only' | 'verified_execution'
 export type TalosLocalChatPersistenceMode = 'persistent' | 'temporary'
@@ -213,7 +214,13 @@ export interface AppendChatMessageInput {
     run_id?: string | null
     metadata?: Record<string, unknown>
     attachments?: readonly AppendChatAttachmentInput[]
+    /** Righe della stessa chat che questa sostituisce: spariscono nella sua transazione, o restano se lei non si scrive. */
+    replaces?: readonly string[]
 }
+
+/** Riga 319: la risposta mentre arriva, coi campi che avrebbe la riga di una risposta interrotta. */
+export type TalosPartialReply = Required<Pick<AppendChatMessageInput, 'content' | 'metadata' | 'model_profile_id' | 'created_at'>>
+export type TalosPartialReplyFound = TalosPartialReply & Pick<AppendChatMessageInput, 'session_id'>
 
 export interface AppendChatAttachmentInput {
     id: string
@@ -246,6 +253,8 @@ export interface UpdateVaultFileInput {
      */
     display_name?: string
     status?: TalosVaultFileStatus
+    /** Scrive solo se la riga è ancora in questo stato; se no TALOS_VAULT_FILE_NOT_FOUND. */
+    only_if_status?: TalosVaultFileStatus
     private_uri?: string
     sha256?: string | null
     extracted_text?: string | null
@@ -375,12 +384,11 @@ export interface TalosLocalTask {
     updated_at: string
 }
 
-/** Cosa si può cambiare di un'attività, senza toccarne lo stato. */
-export interface UpdateTaskPatch {
+/** Modifiche della persona ed esito di un’esecuzione automatica. */
+export interface UpdateTaskPatch extends TaskRunPatch {
     title?: string
     description?: string | null
     priority?: TalosTaskPriority
-    schedule_json?: string | null
     instruction?: string | null
     /**
      * U-17 — fermare o riprendere la ricorrenza. Assente = non toccarla.
@@ -535,10 +543,26 @@ export interface TalosResearchRunRow {
     updated_at: string
 }
 
+/** Una voce della copia da rimettere al suo posto, con la sezione da cui viene. */
+export type TalosBackupRestoreRow =
+    | { section: 'sessions', row: TalosLocalChatSession }
+    /** `ultimi`: per chat, il posto dell'ultimo messaggio della copia; chi segue non gli passa davanti. */
+    | { section: 'messages', row: TalosLocalChatMessage, ultimi?: Map<string, number> }
+    | { section: 'vaultFiles', row: TalosLocalVaultFile }
+    | { section: 'notes', row: TalosLocalNote }
+    | { section: 'tasks', row: TalosLocalTask }
+    | { section: 'memories', row: TalosLocalMemory }
+    | { section: 'researchRuns', row: TalosResearchRunRow }
+
 export interface TalosMessageSearchHit {
     sessionId: string
     messageId: string
     excerpt: string
+}
+
+export interface TalosSessionMeasure {
+    messages: number
+    last_at: string | null
 }
 
 export interface TalosChatRepository {
@@ -581,6 +605,8 @@ export interface TalosChatRepository {
      * Only user/assistant text: tool payloads and system instructions are not conversation text.
      */
     searchMessages(term: string, options?: { limit?: number }): Promise<TalosMessageSearchHit[]>
+    /** How many user/assistant messages, and when the last one was written: one aggregate query, never the texts. */
+    measureSession(sessionId: string): Promise<TalosSessionMeasure>
     appendMessage(input: AppendChatMessageInput): Promise<TalosLocalChatMessage>
     /** Fase 4: salva la bozza e ritaglia da un messaggio utente, nella stessa transazione. */
     rewindUserMessage(sessionId: string, messageId: string, expectedLastMessageId: string): Promise<string>
@@ -597,6 +623,8 @@ export interface TalosChatRepository {
     updateToolActivity(activityId: string, input: UpdateToolActivityInput): Promise<void>
     listMessageToolActivities(messageId: string): Promise<TalosLocalToolActivity[]>
     listSessionToolActivities(sessionId: string): Promise<TalosLocalToolActivity[]>
+    /** Che cosa è entrato nella conversazione, dalle righe degli esiti (`catenaDellaChat.ts`): la stessa risposta in ogni pagina. */
+    readSessionChain(sessionId: string): Promise<TalosToolChainState>
     listVaultFiles(): Promise<TalosLocalVaultFile[]>
     listVaultFileSummaries(): Promise<TalosLocalVaultFileSummary[]>
     /**
@@ -651,6 +679,8 @@ export interface TalosChatRepository {
     listSessionIdsWithAttachments(): Promise<string[]>
     loadComposerDraft(scopeId: string): Promise<string>
     saveComposerDraft(scopeId: string, draft: string): Promise<void>
+    /** Riga 319: toglie ogni bozza il cui ambito comincia così (le conversazioni di un PC dimenticato). */
+    forgetComposerDrafts(scopePrefix: string): Promise<void>
     loadComposerAttachments(scopeId: string): Promise<TalosComposerAttachmentDraft[]>
     saveComposerAttachments(scopeId: string, attachments: readonly TalosComposerAttachmentDraft[]): Promise<void>
     /**
@@ -675,6 +705,13 @@ export interface TalosChatRepository {
      * sono scartate in silenzio. Ordine per `scopeId`.
      */
     listComposerQueues(): Promise<Array<{ scopeId: string; value: unknown }>>
+    /**
+     * Riga 319: la risposta che sta arrivando a `userMessageId`, l'ultimo messaggio della persona (se non lo è più non si salva
+     * niente); `null` la toglie. `appendMessage` la toglie nella sua transazione: mai la risposta e il suo parziale insieme.
+     */
+    savePartialReply(sessionId: string, userMessageId: string, reply: TalosPartialReply | null): Promise<void>
+    /** Le risposte rimaste a metà da un'app chiusa; quelle senza più la loro domanda vengono buttate qui. */
+    listPartialReplies(): Promise<TalosPartialReplyFound[]>
     createTask(input: CreateTaskInput): Promise<TalosLocalTask>
     listTasks(): Promise<TalosLocalTask[]>
     setTaskStatus(taskId: string, status: TalosTaskStatus): Promise<TalosLocalTask>
@@ -720,6 +757,8 @@ export interface TalosChatRepository {
     readResearchJournal(runId: string): Promise<TalosResearchJournalEntry[]>
     /** Keeps the listing row in step with the journal that produced it. */
     upsertResearchRun(row: TalosResearchRunRow): Promise<void>
+    /** Ripristino: la voce entra intera al posto di quella presente, o resta la vecchia. Solo il deposito durevole. */
+    restoreBackupRow?(voce: TalosBackupRestoreRow): Promise<void>
     listResearchRuns(): Promise<TalosResearchRunRow[]>
     /**
      * Removes a research: its journal, its listing row, and the dossiers it
@@ -815,6 +854,11 @@ export function normalizeFileAuthorityPermissions(
         throw new Error('TALOS_FILE_GRANT_PERMISSION_INVALID')
     }
     return normalized.sort()
+}
+
+/** Scope of the saved drafts kept apart from the one in the field: `<scope>.aside`. It lives and dies with its chat. */
+export function composerAsideScope(scopeId: string): string {
+    return `${scopeId}.aside`
 }
 
 export function normalizeComposerDraftScope(value: string): string {

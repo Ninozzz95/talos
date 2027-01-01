@@ -1,7 +1,8 @@
 // @vitest-environment node
 
 import { describe, expect, it, vi } from 'vitest'
-import { creaFlussoNativo, type TalosFlussoHttpPonte } from '@/lib/chat/providers/flussoNativo'
+import { creaFlussoNativo, talosIntestazioniDeiLimitiViste, type TalosFlussoHttpPonte } from '@/lib/chat/providers/flussoNativo'
+import { talosDeviceIssues } from '@/lib/talosDeviceLog'
 
 /**
  * N15 — il flusso nativo (owner 13/10/2026: «Sì, risposta a pezzi»). Dalla pagina il flusso verso `api.openai.com` non può
@@ -120,5 +121,39 @@ describe('creaFlussoNativo', () => {
             expect((await esitoFermo)?.message).toBe('stream stalled: no data received for 500ms')
             expect(c.quanti()).toBe(0)
         } finally { vi.useRealTimers() }
+    })
+
+    it('FLUSSO-NAT-07 (0156, row 251): the limit header NAMES of every reply are kept where tests can read them, never a value', async () => {
+        const b = ponte()
+        const fatto = creaFlussoNativo(b.p)({ ...RICHIESTA, onText: () => {} })
+        await vi.waitFor(() => expect(b.p.apri).toHaveBeenCalledTimes(1))
+        const prima = talosIntestazioniDeiLimitiViste().length
+        b.manda('talosFlussoIntestazioni', { id: 'other', stato: 200, nomi: ['x-codex-altro'] })
+        b.manda('talosFlussoIntestazioni', { id: b.idAperto(), stato: 200, nomi: ['X-Codex-Primary-Used-Percent', 'retry-after', 'set-cookie', 'authorization', 'x-ratelimit-remaining-tokens', 'retry-after', 7] })
+        b.manda('talosFlussoFine', { id: b.idAperto(), stato: 200 })
+        await fatto
+        const viste = talosIntestazioniDeiLimitiViste()
+        expect(viste.length).toBe(prima + 1)
+        expect(viste.at(-1)).toMatchObject({ host: 'api.openai.com', stato: 200, nomi: ['retry-after', 'x-codex-primary-used-percent', 'x-ratelimit-remaining-tokens'] })
+        expect(JSON.stringify(viste)).not.toContain('x-codex-altro')
+        const riga = talosDeviceIssues()[0]
+        expect(riga?.tag).toBe('TALOS_FLUSSO_INTESTAZIONI_LIMITI')
+        expect(riga?.detail).toBe('api.openai.com 200 retry-after,x-codex-primary-used-percent,x-ratelimit-remaining-tokens')
+    })
+
+    it('FLUSSO-NAT-08 (0156): a reply without limit headers is still recorded, and the list keeps only the last twenty', async () => {
+        for (let i = 0; i < 22; i++) {
+            const b = ponte()
+            const fatto = creaFlussoNativo(b.p)({ ...RICHIESTA, onText: () => {} })
+            await vi.waitFor(() => expect(b.p.apri).toHaveBeenCalledTimes(1))
+            b.manda('talosFlussoIntestazioni', { id: b.idAperto(), stato: 400 + i, nomi: [] })
+            b.manda('talosFlussoFine', { id: b.idAperto(), stato: 200 })
+            await fatto
+        }
+        const viste = talosIntestazioniDeiLimitiViste()
+        expect(viste.length).toBe(20)
+        expect(viste[0]!.stato).toBe(402)
+        expect(viste.at(-1)).toMatchObject({ stato: 421, nomi: [] })
+        expect(talosDeviceIssues()[0]?.detail).toBe('api.openai.com 421 none')
     })
 })

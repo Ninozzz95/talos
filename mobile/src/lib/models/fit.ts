@@ -208,6 +208,20 @@ export function talosKvCacheBytes(model: TalosModelShape, context: number): numb
     return model.layers * model.kvHeads * model.headDim * 2 * model.kvBytesPerElement * context
 }
 
+/**
+ * The phone as it would be with the open model closed: its weights and the cache of the context it holds are given back.
+ *
+ * One account for the chat ceiling and the model pages. Without a shape (nothing open, or the engine did not say) the
+ * phone comes back as measured: an unknown is never turned into free memory.
+ */
+export function talosDeviceWithModelClosed<D extends Pick<TalosDeviceCapacity, 'availableRamBytes'>>(
+    device: D, open: TalosModelShape | null | undefined, contextTokens: number | null | undefined,
+): D {
+    if (!open || typeof device.availableRamBytes !== 'number') return device
+    const cache = contextTokens && contextTokens > 0 ? talosKvCacheBytes(open, contextTokens) : 0
+    return { ...device, availableRamBytes: device.availableRamBytes + open.weightBytes + cache }
+}
+
 function kvBytesPerToken(model: TalosModelShape): number {
     return model.layers * model.kvHeads * model.headDim * 2 * model.kvBytesPerElement
 }

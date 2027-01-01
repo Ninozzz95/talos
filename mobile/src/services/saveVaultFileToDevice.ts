@@ -2,6 +2,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { Directory, Filesystem } from '@capacitor/filesystem'
 import { splitGraphemes } from 'unicode-segmenter/grapheme'
 import { newTalosMobileId } from '@/lib/mobileIds'
+import { nativoFileRemoti } from '@/services/nativeFileRemoti'
 
 /**
  * A durable copy OUTSIDE the encrypted TALOS Library.
@@ -273,36 +274,65 @@ export async function saveTalosVaultFileToDevice(
             }
         }
 
-        let staged: Awaited<ReturnType<TalosDeviceFileSaveRuntime['stage']>> | null = null
-        try {
-            staged = await runtime.stage(normalized)
-            const result = await runtime.saveNative({
-                sourceUri: staged.sourceUri,
-                displayName: normalized.displayName,
-                mediaType: normalized.mediaType,
-                expectedBytes: normalized.bytes.byteLength,
-            })
-            if (!result.saved) {
-                return { status: 'cancelled', delivery: 'android-saf' }
-            }
-            if (!Number.isSafeInteger(result.bytesWritten)
-                || result.bytesWritten !== normalized.bytes.byteLength) {
-                throw new Error('TALOS_FILE_EXPORT_SIZE_MISMATCH')
-            }
-            return {
-                status: 'saved',
-                delivery: 'android-saf',
-                bytesWritten: result.bytesWritten,
-                displayName: talosSafeExportName(result.displayName ?? normalized.displayName),
-            }
-        } finally {
-            if (staged) {
-                // Cleanup failure cannot rewrite a verified save into a false
-                // failure. Cache is private/reclaimable; the external result is
-                // already the user's file.
-                await runtime.remove(staged.path).catch(() => undefined)
-            }
+        const staged = await runtime.stage(normalized)
+        return await saveStaged(runtime, staged, {
+            displayName: normalized.displayName,
+            mediaType: normalized.mediaType,
+            expectedBytes: normalized.bytes.byteLength,
+        })
+    } finally {
+        saveActive = false
+    }
+}
+
+/** Android's "Save to…" on a staged copy: only the exact byte count is a save, and the copy never outlives it. */
+async function saveStaged(
+    runtime: Pick<TalosDeviceFileSaveRuntime, 'saveNative' | 'remove'>,
+    staged: { path: string, sourceUri: string },
+    file: { displayName: string, mediaType: string, expectedBytes: number },
+): Promise<TalosDeviceFileSaveResult> {
+    try {
+        const result = await runtime.saveNative({ sourceUri: staged.sourceUri, ...file })
+        if (!result.saved) {
+            return { status: 'cancelled', delivery: 'android-saf' }
         }
+        if (!Number.isSafeInteger(result.bytesWritten)
+            || result.bytesWritten !== file.expectedBytes) {
+            throw new Error('TALOS_FILE_EXPORT_SIZE_MISMATCH')
+        }
+        return {
+            status: 'saved',
+            delivery: 'android-saf',
+            bytesWritten: result.bytesWritten,
+            displayName: talosSafeExportName(result.displayName ?? file.displayName),
+        }
+    } finally {
+        // Cleanup failure cannot rewrite a verified save into a false
+        // failure. Cache is private/reclaimable; the external result is
+        // already the user's file.
+        await runtime.remove(staged.path).catch(() => undefined)
+    }
+}
+
+/**
+ * Owner 30/12/2026: a file of the computer, already downloaded on this device
+ * (`TalosRemotoFile`, up to 100 MB). The native side stages the copy: its
+ * bytes never cross the page. The type stays generic because the name already
+ * carries the real extension, and Android appends its own when the two differ.
+ */
+export async function saveTalosRemoteFileToDevice(
+    file: { percorsoLocale: string, nome: string },
+): Promise<TalosDeviceFileSaveResult> {
+    const nativo = nativoFileRemoti()
+    if (!nativo) throw new Error('TALOS_FILE_EXPORT_FAILED')
+    if (saveActive) throw new Error('TALOS_FILE_EXPORT_BUSY')
+    saveActive = true
+    try {
+        const { percorso, byte } = await nativo.perSalvare({ percorsoLocale: file.percorsoLocale, nome: file.nome })
+        return await saveStaged(defaultRuntime(), {
+            path: `talos-export/${percorso.split('/').pop()}`,
+            sourceUri: `file://${percorso.split('/').map(encodeURIComponent).join('/')}`,
+        }, { displayName: talosSafeExportName(file.nome), mediaType: FALLBACK_MEDIA_TYPE, expectedBytes: byte })
     } finally {
         saveActive = false
     }

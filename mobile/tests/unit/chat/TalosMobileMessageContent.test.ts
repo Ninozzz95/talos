@@ -58,3 +58,53 @@ describe('TalosMobileMessageContent', () => {
         expect(wrapper.get('code').text()).toBe('echo safe')
     })
 })
+
+describe('prima colonna nelle risposte', () => {
+    const table = '| Tipo | Ordine | Uso |\n|---|---|---|\n| Lista | Sì | Indice |'
+
+    it('mantiene il contesto solo se rimane spazio e scollega la tabella sostituita', async () => {
+        let resize: () => void = () => {}
+        const disconnect = vi.fn()
+        const observe = vi.fn()
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(callback: () => void) { resize = callback }
+            observe = observe
+            disconnect = disconnect
+        })
+        const thread = document.createElement('div')
+        thread.className = 'talos-calm-thread'
+        const target = thread.appendChild(document.createElement('div'))
+        target.className = 'assistant-text'
+        document.body.appendChild(thread)
+        const wrapper = mount(TalosMobileMessageContent, { attachTo: target, props: { content: table } })
+        try {
+            const box = wrapper.get('.talos-message-table-scroll').element
+            const first = wrapper.get('th').element
+            let viewport = 300
+            let column = 110
+            Object.defineProperties(box, {
+                clientWidth: { get: () => viewport },
+                scrollWidth: { get: () => 480 },
+            })
+            Object.defineProperty(first, 'offsetWidth', { get: () => column })
+            expect(observe).toHaveBeenCalledWith(box)
+            expect(observe).toHaveBeenCalledWith(first)
+            expect(observe).toHaveBeenCalledWith(wrapper.get('table').element)
+            resize()
+            expect(box.classList.contains('talos-prima-colonna-fissa')).toBe(true)
+            column = 138
+            resize()
+            expect(box.classList.contains('talos-prima-colonna-fissa')).toBe(false)
+            viewport = 500
+            resize()
+            expect(box.classList.contains('talos-prima-colonna-fissa')).toBe(false)
+            await wrapper.setProps({ content: 'Solo testo' })
+            expect(disconnect).toHaveBeenCalledOnce()
+            await wrapper.setProps({ content: table })
+        } finally {
+            wrapper.unmount()
+            vi.unstubAllGlobals()
+        }
+        expect(disconnect).toHaveBeenCalledTimes(2)
+    })
+})

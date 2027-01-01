@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, useId } from 'vue'
 import { useTalosI18n } from '@/i18n'
-import { Braces, Copy, Library, Download, FileJson, FileText, Share2 } from '@lucide/vue'
+import {
+    ArrowLeft, Braces, Check, ChevronRight, Copy, FileText, Info, Library,
+    ListChecks, MessageSquare, Package, Scale, Share2,
+} from '@lucide/vue'
 import TalosMobileComposerSheet from '@/components/chat/TalosMobileComposerSheet.vue'
 import {
     buildTalosMobileBenchmarkScenarioExport,
@@ -36,25 +39,25 @@ const formats = computed<readonly TalosFormatoEsportazione[]>(() => props.sorgen
         format: 'json',
         label: t('export.jsonLabel'),
         action: t('export.jsonAction'),
-        detail: t('export.jsonDetail'),
+        detail: t('export.jsonSummary'),
     },
     {
         format: 'markdown',
         label: t('export.markdownLabel'),
         action: t('export.markdownAction'),
-        detail: t('export.markdownDetail'),
+        detail: t('export.markdownSummary'),
     },
     {
         format: 'context_manifest',
         label: t('export.contextLabel'),
         action: t('export.contextAction'),
-        detail: t('export.contextDetail'),
+        detail: t('export.contextSummary'),
     },
     {
         format: 'benchmark_scenario',
         label: t('export.benchmarkLabel'),
         action: t('export.benchmarkAction'),
-        detail: t('export.benchmarkDetail'),
+        detail: t('export.benchmarkSummary'),
     },
 ])
 
@@ -67,7 +70,34 @@ const copyStatus = ref('')
 
 const sessionTitle = computed(() => props.sorgente?.titolo ?? controller.chat.activeSession.value?.title ?? t('export.noActiveSession'))
 const hasSession = computed(() => (props.sorgente ? true : controller.chat.activeSession.value !== null))
-const intro = computed(() => props.sorgente?.dettaglio ?? t('export.localArtifactDetail'))
+const formatId = useId()
+const formatList = ref<HTMLElement | null>(null)
+const preview = ref<HTMLElement | null>(null)
+const formatLabel = computed(() => formats.value.find(entry => entry.format === generated.value?.format)?.label)
+
+function formatIcon(format: string) {
+    switch (format) {
+        case 'json': return Package
+        case 'markdown': return FileText
+        case 'context_manifest': return ListChecks
+        case 'benchmark_scenario': return Scale
+        default: return Braces
+    }
+}
+
+async function showPreview(format: string) {
+    await generate(format)
+    await nextTick()
+    preview.value?.focus()
+}
+
+async function changeFormat() {
+    const index = formats.value.findIndex(entry => entry.format === generated.value?.format)
+    generated.value = null
+    error.value = null
+    await nextTick()
+    formatList.value?.querySelectorAll('button')[index]?.focus()
+}
 
 function artifactFor(format: TalosMobileSessionExportFormat, input: TalosMobileSessionExportInput) {
     switch (format) {
@@ -198,66 +228,93 @@ async function saveToLibrary(): Promise<void> {
 </script>
 
 <template>
-    <TalosMobileComposerSheet :title="sorgente?.intestazione ?? $t('chat.exportChat')" testid="talos-export-sheet" @close="emit('close')">
-        <p class="px-1 text-xs leading-5 text-[var(--talos-muted)]">
-            <span class="font-semibold text-[var(--talos-text)]">{{ sessionTitle }}</span> —
-            {{ intro }}
-        </p>
-
-        <div class="space-y-2">
-            <article
-                v-for="entry in formats"
-                :key="entry.format"
-                class="rounded-2xl border border-[var(--talos-border)] bg-[var(--talos-panel)]/70 p-3"
-            >
-                <div class="flex items-start gap-2">
-                    <FileJson v-if="entry.format === 'json' || entry.format === 'benchmark_scenario'" class="mt-0.5 size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
-                    <FileText v-else-if="entry.format === 'markdown'" class="mt-0.5 size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
-                    <Braces v-else class="mt-0.5 size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
-                    <div class="min-w-0 flex-1">
-                        <div class="text-sm font-semibold text-[var(--talos-text)]">{{ entry.label }}</div>
-                        <p class="mt-0.5 text-xs leading-5 text-[var(--talos-muted)]">{{ entry.detail }}</p>
-                    </div>
-                    <button
-                        type="button"
-                        :aria-label="entry.action"
-                        :disabled="!hasSession || exporting || copyingMarkdown"
-                        class="talos-pressable flex min-h-touch items-center gap-1.5 rounded-full bg-[var(--talos-accent,var(--primary))] px-3 text-sm text-[var(--talos-accent-contrast,var(--primary-foreground))] disabled:opacity-50"
-                        @click="generate(entry.format)"
-                    >
-                        <Download class="size-4" aria-hidden="true" />
-                        {{ $t('export.generate') }}
-                    </button>
-                </div>
-            </article>
-        </div>
-
-        <p v-if="error" role="alert" class="px-1 text-xs leading-5 text-[var(--talos-danger,#dc5b5b)]">{{ error }}</p>
-
-        <section v-if="generated" class="rounded-2xl border border-[var(--talos-border)] bg-[var(--talos-panel)]/70 p-3">
-            <div class="flex flex-wrap items-center justify-between gap-2">
+    <TalosMobileComposerSheet
+        :title="generated ? $t('export.preview') : (sorgente?.intestazione ?? $t('chat.exportChat'))"
+        testid="talos-export-sheet"
+        @close="emit('close')"
+    >
+        <template v-if="!generated">
+            <div class="flex items-start gap-3 pt-2 pb-1 wrap-anywhere">
+                <MessageSquare class="size-10 shrink-0 rounded-[14px] bg-[var(--talos-text)] p-2.5 text-[var(--talos-bg,var(--background))]" aria-hidden="true" />
                 <div class="min-w-0">
-                    <div class="text-2xs font-semibold uppercase tracking-wide text-[var(--talos-muted)]">{{ $t('export.preview') }}</div>
-                    <div class="mt-0.5 truncate text-sm font-semibold text-[var(--talos-text)]">{{ generated.reportType }}</div>
+                    <p class="text-base font-semibold">{{ sessionTitle }}</p>
+                    <p class="mt-1 text-sm leading-5 text-[var(--talos-muted)]">
+                        {{ sorgente?.dettaglio ?? $t(hasSession ? 'export.chooseFormat' : 'export.openChat') }}
+                    </p>
                 </div>
-                <span
-                    v-if="generated.benchmarkReady"
-                    class="rounded-full bg-[var(--talos-success,#3f9d6b)]/15 px-2 py-0.5 text-2xs font-semibold text-[var(--talos-success,#3f9d6b)]"
-                >{{ $t('export.benchmarkReady') }}</span>
             </div>
+            <div
+                ref="formatList"
+                data-testid="talos-export-formats"
+                :aria-busy="exporting"
+                class="divide-y divide-[var(--talos-border)] overflow-hidden rounded-[20px] border border-[var(--talos-border)] bg-[var(--talos-bg,var(--background))]"
+            >
+                <button
+                    v-for="(entry, index) in formats"
+                    :key="entry.format"
+                    type="button"
+                    :aria-label="entry.action"
+                    :aria-describedby="`${formatId}-${index}`"
+                    :disabled="!hasSession || exporting || copyingMarkdown"
+                    class="talos-pressable flex min-h-12 w-full items-center gap-2.5 px-3 py-3.5 text-start wrap-anywhere enabled:hover:bg-[var(--talos-active)] focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)] focus-visible:ring-inset disabled:opacity-60"
+                    @click="showPreview(entry.format)"
+                >
+                    <component :is="formatIcon(entry.format)" class="size-10 shrink-0 rounded-[14px] bg-[var(--talos-accent-soft)] p-2.5 text-[var(--talos-accent)]" aria-hidden="true" />
+                    <span class="min-w-0 flex-1">
+                        <span class="block text-base font-semibold leading-snug">{{ entry.label }}</span>
+                        <span :id="`${formatId}-${index}`" class="mt-1 block text-sm leading-5 text-[var(--talos-muted)]">{{ entry.detail }}</span>
+                    </span>
+                    <ChevronRight class="size-5 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" />
+                </button>
+            </div>
+            <p v-if="hasSession && !sorgente" class="flex gap-2 pt-1 text-sm leading-5 text-[var(--talos-muted)]">
+                <Info class="size-5 shrink-0" aria-hidden="true" />
+                {{ $t('export.review') }}
+            </p>
+            <p v-if="error" role="alert" class="wrap-anywhere text-sm text-[var(--talos-danger)]">{{ error }}</p>
+        </template>
+
+        <section v-else ref="preview" tabindex="-1" :aria-label="$t('export.preview')" class="wrap-anywhere">
+            <button
+                type="button"
+                data-testid="talos-export-change-format"
+                :disabled="savingToLibrary || copyingMarkdown"
+                class="talos-pressable mb-1 flex min-h-12 items-center gap-2 text-base font-medium text-[var(--talos-text)] disabled:opacity-60"
+                @click="changeFormat"
+            >
+                <ArrowLeft class="size-5 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
+                {{ $t('export.changeFormat') }}
+            </button>
+            <h3 class="flex items-center gap-2 text-lg font-semibold">
+                <component :is="formatIcon(generated.format)" class="size-5 shrink-0" aria-hidden="true" />
+                {{ formatLabel }}
+            </h3>
+            <p class="mt-1 text-sm text-[var(--talos-muted)]">{{ sessionTitle }} · {{ generated.reportType }}</p>
+            <p v-if="generated.benchmarkReady" class="mt-2 flex w-fit items-center gap-1 rounded-2xl bg-[var(--talos-accent-soft)] px-2.5 py-1 text-sm">
+                <Check class="size-4 shrink-0" aria-hidden="true" />
+                {{ $t('export.benchmarkReady') }}
+            </p>
+            <p
+                v-else-if="!sorgente && (generated.format === 'json' || generated.format === 'benchmark_scenario')"
+                class="mt-2 text-sm text-[var(--talos-danger)]"
+            >{{ $t('export.benchmarkBlocked') }}</p>
             <pre
                 data-testid="talos-session-export-preview"
-                class="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-xl border border-[var(--talos-border)] bg-[var(--talos-background)] p-3 text-xs leading-5 text-[var(--talos-muted)]"
+                tabindex="0"
+                role="region"
+                :aria-label="$t('export.preview')"
+                class="my-3.5 max-h-[clamp(128px,31dvh,288px)] overflow-auto rounded-2xl border border-[var(--talos-border)] bg-[var(--talos-bg,var(--background))] p-3.5 text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere"
             >{{ generated.content }}</pre>
+            <p v-if="error" role="alert" class="my-2 text-sm text-[var(--talos-danger)]">{{ error }}</p>
             <button
                 v-if="generated.format === 'markdown'"
                 type="button"
                 :aria-label="$t('export.copyMarkdown')"
                 :disabled="copyingMarkdown"
-                class="talos-pressable mt-3 flex min-h-touch w-full items-center justify-center gap-2 rounded-full border border-[var(--talos-border)] text-sm text-[var(--talos-text)] disabled:opacity-60"
+                class="talos-pressable mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-3 py-2 border border-[var(--talos-border)] text-sm text-[var(--talos-text)] disabled:opacity-60"
                 @click="copyMarkdownTranscript"
             >
-                <Copy class="size-4 text-[var(--talos-accent)]" aria-hidden="true" />
+                <component :is="markdownCopied ? Check : Copy" class="size-5 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
                 {{ copyingMarkdown
                     ? $t('export.copyingMarkdown')
                     : (markdownCopied ? $t('export.copiedMarkdown') : $t('export.copyMarkdown')) }}
@@ -272,20 +329,20 @@ async function saveToLibrary(): Promise<void> {
                 type="button"
                 data-testid="talos-export-share"
                 :disabled="exporting"
-                class="talos-pressable mt-3 flex min-h-touch w-full items-center justify-center gap-2 rounded-full bg-[var(--talos-accent,var(--primary))] text-sm text-[var(--talos-accent-contrast,var(--primary-foreground))] disabled:opacity-50"
+                class="talos-pressable mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-3 py-2 bg-[var(--talos-accent,var(--primary))] text-sm text-[var(--talos-accent-contrast,var(--primary-foreground))] disabled:opacity-50"
                 @click="share"
             >
-                <Share2 class="size-4" aria-hidden="true" />
+                <Share2 class="size-5 shrink-0" aria-hidden="true" />
                 {{ $t('export.shareSave') }}
             </button>
             <button
                 type="button"
                 data-testid="talos-export-save-library"
                 :disabled="savingToLibrary || savedToLibrary"
-                class="talos-pressable mt-2 flex min-h-touch w-full items-center justify-center gap-2 rounded-full border border-[var(--talos-border)] text-sm text-[var(--talos-text)] disabled:opacity-60"
+                class="talos-pressable mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-3 py-2 border border-[var(--talos-border)] text-sm text-[var(--talos-text)] disabled:opacity-60"
                 @click="saveToLibrary"
             >
-                <Library class="size-4 text-[var(--talos-accent)]" aria-hidden="true" />
+                <component :is="savedToLibrary ? Check : Library" class="size-5 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
                 {{ savedToLibrary ? $t('export.savedToLibrary') : $t('chat.saveToLibrary') }}
             </button>
         </section>

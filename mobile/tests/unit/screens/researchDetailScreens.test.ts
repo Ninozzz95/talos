@@ -52,7 +52,8 @@ const REPORT: TalosResearchReportRecord = {
     claims: [
         {
             text: 'Norris ha vinto il Gran Premio.',
-            sourceIndex: 1,
+            // Saved numbers count from 1, so 2 is the source at position 1 below.
+            sourceIndex: 2,
             passage: 'Lando Norris ha vinto il Gran Premio d’Ungheria 2026',
             checks: {
                 resolved: 'page',

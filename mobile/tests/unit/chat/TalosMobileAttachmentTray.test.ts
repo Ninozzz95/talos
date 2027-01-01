@@ -80,9 +80,9 @@ describe('TalosMobileAttachmentTray', () => {
 
     it('Pad 16/10: the Italian consent without a provider name reads as a sentence («a chi fornisce», not «a il»)', async () => {
         const { TALOS_IT_MESSAGES } = await import('@/i18n/locales/it')
-        const chat = TALOS_IT_MESSAGES.chat as unknown as Record<string, string>
-        const frase = chat.imageConsentBody.replace('{provider}', chat.imageConsentProviderUnknown)
-        expect(frase).toContain('TALOS la invia a chi fornisce il modello scelto.')
+        const chat = TALOS_IT_MESSAGES.chat
+        const frase = chat.decision.imageAskOne.replace('{provider}', chat.imageConsentProviderUnknown)
+        expect(frase).toContain('a chi fornisce il modello scelto?')
         expect(frase).not.toMatch(/\ba il\b/u)
     })
 

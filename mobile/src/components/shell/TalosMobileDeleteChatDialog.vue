@@ -34,7 +34,7 @@ const emit = defineEmits<{
     confirm: [{ deleteMedia: boolean }]
 }>()
 
-const { t } = useTalosI18n()
+const { t, tTesto } = useTalosI18n()
 const deleteMedia = ref(false)
 const confirmed = ref(false)
 const count = computed(() => talosCleanupCount(props.plan))
@@ -122,7 +122,7 @@ function close(): void {
 <template>
     <TalosMobileConfirmDialog
         :title="$t('chat.deleteTitle')"
-        :description="$t('chat.deleteDescription', { title: titoloDaMostrare })"
+        :description="tTesto('chat.deleteDescription', { title: titoloDaMostrare })"
         @close="close"
     >
         <label

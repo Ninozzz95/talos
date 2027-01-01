@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { getProviderKey } from '@/services/secureKeyStore'
 import { getProviderEndpoint } from '@/services/providerEndpointStore'
+import { sorvegliaR4, tieniR4, usoR4 } from '@/lib/harness/r4/usoR4'
 
 /**
  * Il ponte fra il terminale sandboxato on-device (`TalosTerminalPlugin`,
@@ -64,11 +65,13 @@ interface TalosTerminalePlugin {
     /** «Codice in casa»: questo APK sa far girare il server del Codice dentro l'app, senza ponte? */
     codiceInCasa(): Promise<{ disponibile: boolean }>
     /** ⛔ F4 (14/10/2026): il nativo segue il giro del Codice e tiene acceso il servizio in primo piano finché lavora. */
-    seguiGiroCodice(opzioni: { idSessione: string, titolo: string, testo: string }): Promise<{ custodito: boolean }>
+    seguiGiroCodice(opzioni: { idSessione: string, titolo: string, testo: string, rotta?: string }): Promise<{ custodito: boolean }>
     lasciaGiroCodice(opzioni: { idSessione: string }): Promise<{ ok: boolean }>
     /** K2-B/K3-B2: r4 accanto al Codice di oggi, solo nella build di sviluppo con l'archivio. Mai il token. */
     statoR4Sviluppo(): Promise<TalosStatoR4>
     avviaR4Sviluppo(): Promise<TalosStatoR4 & { motivo?: string }>
+    /** Stops the engine and answers with the state read afterwards. Only the rest calls it (`r4/riposoR4.ts`). */
+    fermaR4Sviluppo(): Promise<TalosStatoR4>
 }
 
 /** Lo stato di r4 nella build di sviluppo: se c'è, se è acceso, e la cartella di lavoro che conosce. */
@@ -194,10 +197,10 @@ export async function talosCodiceInCasa(): Promise<boolean> {
  * la WebView è congelata (misurato sul Pad) e da qui la fine non si vedrebbe. Mai un errore: senza custode il giro continua
  * com'era prima.
  */
-export async function talosSeguiGiroCodice(idSessione: string, titolo: string, testo: string): Promise<boolean> {
+export async function talosSeguiGiroCodice(idSessione: string, titolo: string, testo: string, rotta?: string): Promise<boolean> {
     if (!talosTerminaleDisponibile()) return false
     try {
-        return (await plugin().seguiGiroCodice({ idSessione, titolo, testo })).custodito === true
+        return (await plugin().seguiGiroCodice({ idSessione, titolo, testo, rotta })).custodito === true
     } catch {
         return false
     }
@@ -209,15 +212,33 @@ export async function talosSeguiGiroCodice(idSessione: string, titolo: string, t
  */
 export async function talosR4Pronto(): Promise<TalosStatoR4 | null> {
     if (!talosTerminaleDisponibile()) return null
+    const lascia = tieniR4()
     try {
-        const stato = await plugin().statoR4Sviluppo()
+        // it was just going to rest: it is started again from a clean stop
+        if (usoR4.spegnimento) await usoR4.spegnimento
+        let stato: TalosStatoR4 & { motivo?: string } = await plugin().statoR4Sviluppo()
         if (!stato.disponibile) return null
-        if (stato.acceso) return stato
-        const avviato = await plugin().avviaR4Sviluppo()
-        return avviato.acceso && !avviato.motivo ? avviato : null
+        if (!stato.acceso) {
+            stato = await plugin().avviaR4Sviluppo()
+            if (!stato.acceso || stato.motivo) return null
+        }
+        sorvegliaR4()
+        return stato
     } catch {
         return null
+    } finally {
+        lascia()
     }
+}
+
+/** For the rest: is the engine on? Unlike `talosR4Acceso`, a reading that fails is not a «no»: it throws. */
+export async function r4AccesoOra(): Promise<boolean> {
+    return (await plugin().statoR4Sviluppo()).acceso === true
+}
+
+/** For the rest: stops the engine; `true` if it is still on. */
+export async function fermaR4(): Promise<boolean> {
+    return (await plugin().fermaR4Sviluppo()).acceso === true
 }
 
 /** K4-E: questo APK porta r4? Solo la domanda, senza accenderlo (`TalosR4Avvio.disponibile`: l'archivio negli asset). */
@@ -234,6 +255,7 @@ export async function talosR4Disponibile(): Promise<boolean> {
 export async function talosR4Acceso(): Promise<boolean> {
     if (!talosTerminaleDisponibile()) return false
     try {
+        if (usoR4.spegnimento) await usoR4.spegnimento
         return (await plugin().statoR4Sviluppo()).acceso === true
     } catch {
         return false

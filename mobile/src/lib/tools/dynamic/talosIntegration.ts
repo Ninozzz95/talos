@@ -19,16 +19,16 @@ export interface TalosForgeModelBinding {
     execute(op: 'classify' | 'extract' | 'summarize' | 'generate' | 'rank', input: unknown, requirements: ForgeModelRequirements, signal?: AbortSignal): Promise<ForgeModelExecutionResult>
 }
 
-function createLocalCapabilities(repository: TalosChatRepository): ForgeCapabilityRuntime {
+export function createLocalCapabilities(repository: TalosChatRepository): ForgeCapabilityRuntime {
     const handlers: Record<string, (input: any, context: ForgeCapabilityContext) => Promise<unknown>> = {
         'tasks.list': async () => repository.listTasks(),
-        'tasks.create': async (input) => repository.createTask({
+        'tasks.create': async (input) => (await import('@/services/taskSchedules')).talosCreateTask(repository, {
             id: input.id ?? `forge-task-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,
             title: String(input.title ?? ''), description: input.description == null ? null : String(input.description), run_id: null,
             status: input.status === 'doing' || input.status === 'done' ? input.status : 'todo', priority: input.priority === 'low' || input.priority === 'high' ? input.priority : 'normal',
             schedule_json: null, instruction: null, content_origin: 'user', created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
         } as any),
-        'tasks.setStatus': async (input) => repository.setTaskStatus(String(input.id), input.status),
+        'tasks.setStatus': async (input) => (await import('@/services/taskSchedules')).talosSetTaskStatus(repository, String(input.id), input.status),
         'notes.list': async () => repository.listNotes(),
         'notes.create': async (input) => repository.createNote({ id: input.id ?? `forge-note-${Date.now()}-${Math.random().toString(36).slice(2,8)}`, title: String(input.title ?? ''), content: String(input.content ?? ''), content_origin: 'user', created_at: new Date().toISOString(), updated_at: new Date().toISOString() } as any),
         'notes.update': async (input) => repository.updateNote({ id: String(input.id), ...(input.title !== undefined ? { title: String(input.title) } : {}), ...(input.content !== undefined ? { content: String(input.content) } : {}) }),

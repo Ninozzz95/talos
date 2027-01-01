@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
     codiceBreve, conteggiDelleSessioni, dimenticaRicordo, leggiRicordo, nomeConCodice, ricordaEffimero, ricordaProgramma, ricordaSessioni, ricordaVisto,
 } from '@/lib/remoto/ricordiDelPc'
 import type { TalosRigaSessioneR4 } from '@/lib/harness/r4/elencoSessioniR4'
+
+const bozze = vi.hoisted(() => ({ dimenticaBozzeDelPc: vi.fn(async (_pcId: string) => undefined) }))
+vi.mock('@/composables/useBozzaCodiceR4', () => bozze)
 
 /**
  * Mockup remoto, tavola 1 (owner 23/10, Desktop (3) 24/10): «visto alle» e gli ultimi numeri restano SUL dispositivo, per `pcId`,
@@ -45,6 +48,11 @@ describe('ricordi del PC sul dispositivo', () => {
         expect(leggiRicordo('pc-b')).toEqual({ vistoAlle: null, sessioni: null, programma: null, effimero: false })
         dimenticaRicordo('pc-a')
         expect(leggiRicordo('pc-a')).toEqual({ vistoAlle: null, sessioni: null, programma: null, effimero: false })
+    })
+
+    it('RIC-08 «Dimentica» butta anche le bozze del Codice scritte per quel PC, pure se di lui non si ricordava niente', async () => {
+        dimenticaRicordo('pc-mai-visto')
+        await vi.waitFor(() => expect(bozze.dimenticaBozzeDelPc).toHaveBeenCalledWith('pc-mai-visto'))
     })
 
     it('RIC-05 un archivio guasto o scritto male non rompe la schermata', () => {

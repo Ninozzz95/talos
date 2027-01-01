@@ -37,7 +37,7 @@ describe('TalosMobileHuggingFaceAccessCard', () => {
         expect(toggle.attributes('aria-expanded')).toBe('false')
         expect(toggle.attributes('aria-controls')).toBe('talos-hf-access-panel')
         expect(toggle.text()).toContain('Hugging Face access')
-        expect(toggle.text()).toContain('🤗')
+        expect(toggle.get('.provider-mark svg').attributes('aria-hidden')).toBe('true')
         expect((panel.element as HTMLElement).style.display).toBe('none')
 
         await toggle.trigger('click')

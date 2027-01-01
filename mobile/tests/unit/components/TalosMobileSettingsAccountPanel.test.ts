@@ -25,11 +25,14 @@ vi.mock('vue-router', () => ({
 vi.mock('@/stores/chatController', () => ({
     useChatController: () => ({
         memories: { upsertDisplayName },
+        chat: { state: chatState },
     }),
 }))
+const chatState = vi.hoisted(() => ({ persistenceStatus: 'ready' }))
 
 const appLock = vi.hoisted(() => ({
     setupAppLockPin: vi.fn(async () => {}),
+    assertAppLockPin: vi.fn(),
     clearAppLock: vi.fn(async () => {}),
     hasAppLockPin: vi.fn(async () => false),
     biometricUnlockAvailable: vi.fn(async () => false),
@@ -65,7 +68,7 @@ vi.mock('@/services/dictationDiagnostica', () => ({
 }))
 
 const settingsMock = vi.hoisted(() => {
-    const state = { security: { app_lock_enabled: false, app_lock_biometric: false } }
+    const state = { security: { app_lock_enabled: false, app_lock_biometric: false, screen_secure: false } }
     return {
         state,
         setSecurity: vi.fn(async (patch: Record<string, boolean>) => {
@@ -76,14 +79,16 @@ const settingsMock = vi.hoisted(() => {
 vi.mock('@/stores/settings', () => ({ useSettingsStore: () => settingsMock }))
 
 beforeEach(() => {
+    localStorage.clear() // the web side of Preferences: the mark of the PIN must not cross from one test to the next
     testI18n.global.locale.value = 'en'
     push.mockReset()
     appLock.setupAppLockPin.mockReset().mockResolvedValue(undefined)
+    appLock.hasAppLockPin.mockReset().mockResolvedValue(true)
     protection.enableTalosDatabaseProtection.mockReset().mockResolvedValue({ migrated: false })
     protection.disableTalosDatabaseProtection.mockReset().mockResolvedValue(undefined)
     appLock.clearAppLock.mockReset().mockResolvedValue(undefined)
     appLock.biometricUnlockAvailable.mockReset().mockResolvedValue(false)
-    settingsMock.state.security = { app_lock_enabled: false, app_lock_biometric: false }
+    settingsMock.state.security = { app_lock_enabled: false, app_lock_biometric: false, screen_secure: false }
     settingsMock.setSecurity.mockClear()
     upsertDisplayName.mockClear()
 })
@@ -185,7 +190,7 @@ describe('TalosMobileSettingsAccountPanel app lock (F4-#25 OTP flow)', () => {
     })
 
     it('disabling requires the current PIN and clears only after verification', async () => {
-        settingsMock.state.security = { app_lock_enabled: true, app_lock_biometric: false }
+        settingsMock.state.security = { app_lock_enabled: true, app_lock_biometric: false, screen_secure: true }
         appLock.verifyAppLockPin.mockResolvedValue(true)
         const { wrapper } = mountPanel()
         await wrapper.get('[data-testid="talos-applock-toggle"]').trigger('click')
@@ -203,6 +208,100 @@ describe('TalosMobileSettingsAccountPanel app lock (F4-#25 OTP flow)', () => {
         })
     })
 
+    // Pad tour of 31/12: «Protect screen», turned on by the PIN alone, stayed on after the PIN was gone.
+    async function pinOnAndOff(before: () => void, between?: (wrapper: ReturnType<typeof mountPanel>['wrapper']) => Promise<void>) {
+        localStorage.clear()
+        before()
+        appLock.verifyAppLockPin.mockResolvedValue(true)
+        const { wrapper } = mountPanel()
+        const toggle = () => wrapper.get('[data-testid="talos-applock-toggle"]').trigger('click').then(flushPromises)
+        await toggle()
+        await wrapper.get('[data-testid="talos-applock-pin"]').setValue('481902')
+        await flushPromises()
+        await wrapper.get('[data-testid="talos-applock-pin-confirm"]').setValue('481902')
+        await flushPromises()
+        settingsMock.state.security = { app_lock_enabled: true, app_lock_biometric: false, screen_secure: true }
+        await flushPromises()
+        await between?.(wrapper)
+        settingsMock.setSecurity.mockClear()
+        const again = mountPanel().wrapper
+        await again.get('[data-testid="talos-applock-toggle"]').trigger('click')
+        await flushPromises()
+        await again.get('[data-testid="talos-applock-verify"]').setValue('481902')
+        await again.get('[data-testid="talos-applock-verify-submit"]').trigger('click')
+        await flushPromises()
+        return settingsMock.setSecurity.mock.calls.at(-1)![0]
+    }
+
+    it('SCREEN-01 turning the PIN off gives back the screen protection that only the PIN had turned on', async () => {
+        expect(await pinOnAndOff(() => {})).toEqual({ app_lock_enabled: false, app_lock_biometric: false, screen_secure: false })
+    })
+
+    it('SCREEN-02 a protection the person had turned on before the PIN stays on', async () => {
+        expect(await pinOnAndOff(() => { settingsMock.state.security.screen_secure = true }))
+            .toEqual({ app_lock_enabled: false, app_lock_biometric: false })
+    })
+
+    it('SCREEN-03 touching the switch while the PIN is on makes it the choice of the person', async () => {
+        expect(await pinOnAndOff(() => {}, async (wrapper) => {
+            await wrapper.get('[data-testid="talos-screen-secure-toggle"]').trigger('click')
+            await wrapper.get('[data-testid="talos-screen-secure-toggle"]').trigger('click')
+            await flushPromises()
+        })).toEqual({ app_lock_enabled: false, app_lock_biometric: false })
+    })
+
+    it.each([
+        ['nessun PIN salvato: se ne sceglie uno', async () => false, 'talos-applock-pin'],
+        ['il portachiavi non si legge: non è «nessun PIN», si chiede quello di prima', async () => { throw new Error('KEYSTORE') }, 'talos-applock-verify'],
+    ] as const)('blocco acceso, %s', async (_nome, pin, campo) => {
+        settingsMock.state.security = { app_lock_enabled: true, app_lock_biometric: false, screen_secure: true }
+        appLock.hasAppLockPin.mockImplementation(pin)
+        const { wrapper } = mountPanel()
+        await wrapper.get('[data-testid="talos-applock-toggle"]').trigger('click')
+        await flushPromises()
+        expect(wrapper.find(`[data-testid="${campo}"]`).exists()).toBe(true)
+        if (campo !== 'talos-applock-pin') return
+        await wrapper.get('[data-testid="talos-applock-pin"]').setValue('481902')
+        await flushPromises()
+        await wrapper.get('[data-testid="talos-applock-pin-confirm"]').setValue('481902')
+        await flushPromises()
+        expect(protection.enableTalosDatabaseProtection).toHaveBeenCalledWith('481902')
+        expect(appLock.setupAppLockPin).toHaveBeenCalledWith('481902')
+        expect(settingsMock.setSecurity).toHaveBeenCalledWith({ app_lock_enabled: true, screen_secure: true })
+    })
+
+    it.each([true, false])('segno acceso %s, nessun PIN salvato e chat chiuse: niente PIN nuovo, il blocco resta com\'è e lo dice', async (acceso) => {
+        settingsMock.state.security = { app_lock_enabled: acceso, app_lock_biometric: false, screen_secure: true }
+        appLock.hasAppLockPin.mockResolvedValue(false)
+        chatState.persistenceStatus = 'error'
+        try {
+            const { wrapper } = mountPanel()
+            await wrapper.get('[data-testid="talos-applock-toggle"]').trigger('click')
+            await flushPromises()
+            expect(wrapper.find('[data-testid="talos-applock-pin"]').exists()).toBe(false)
+            expect(wrapper.text()).toContain('Your chats stay closed')
+        } finally {
+            chatState.persistenceStatus = 'ready'
+        }
+    })
+
+    it.each([
+        ['TALOS_DB_KEY_REFUSED', 'The lock could not be removed: TALOS_DB_KEY_REFUSED'],
+        ['osError: AEADBadTagException', 'The lock could not be removed.'],
+    ])('a lock that could not be removed (%s): our code is said, the text of the keystore never', async (message, said) => {
+        settingsMock.state.security = { app_lock_enabled: true, app_lock_biometric: false, screen_secure: true }
+        appLock.verifyAppLockPin.mockResolvedValue(true)
+        protection.disableTalosDatabaseProtection.mockRejectedValue(new Error(message))
+        const { wrapper } = mountPanel()
+        await wrapper.get('[data-testid="talos-applock-toggle"]').trigger('click')
+        await flushPromises()
+        await wrapper.get('[data-testid="talos-applock-verify"]').setValue('4321')
+        await wrapper.get('[data-testid="talos-applock-verify-submit"]').trigger('click')
+        await flushPromises()
+        expect(wrapper.get('[data-testid="talos-applock-protect-error"]').text()).toBe(said)
+        expect(appLock.clearAppLock).not.toHaveBeenCalled()
+    })
+
     it('S1: refuses to arm the lock when the database key could not be protected', async () => {
         protection.enableTalosDatabaseProtection.mockRejectedValue(new Error('export refused'))
         const { wrapper } = mountPanel()
@@ -217,10 +316,13 @@ describe('TalosMobileSettingsAccountPanel app lock (F4-#25 OTP flow)', () => {
         expect(settingsMock.setSecurity).not.toHaveBeenCalledWith(
             expect.objectContaining({ app_lock_enabled: true }))
         expect(wrapper.find('[data-testid="talos-applock-protect-error"]').exists()).toBe(true)
+        // The record of the PIN is written only over a key that took it, and the raw error is not said.
+        expect(appLock.setupAppLockPin).not.toHaveBeenCalled()
+        expect(wrapper.text()).not.toContain('export refused')
     })
 
     it('keeps the lock armed when the verification PIN is wrong', async () => {
-        settingsMock.state.security = { app_lock_enabled: true, app_lock_biometric: false }
+        settingsMock.state.security = { app_lock_enabled: true, app_lock_biometric: false, screen_secure: true }
         appLock.verifyAppLockPin.mockResolvedValue(false)
         const { wrapper } = mountPanel()
         await wrapper.get('[data-testid="talos-applock-toggle"]').trigger('click')
@@ -234,7 +336,7 @@ describe('TalosMobileSettingsAccountPanel app lock (F4-#25 OTP flow)', () => {
     })
 
     it('disables through biometrics when they are enabled and available', async () => {
-        settingsMock.state.security = { app_lock_enabled: true, app_lock_biometric: true }
+        settingsMock.state.security = { app_lock_enabled: true, app_lock_biometric: true, screen_secure: true }
         appLock.biometricUnlockAvailable.mockResolvedValue(true)
         appLock.requestBiometricUnlock.mockResolvedValue(true)
         const { wrapper } = mountPanel()
@@ -249,7 +351,7 @@ describe('TalosMobileSettingsAccountPanel app lock (F4-#25 OTP flow)', () => {
 
     it('offers the biometric toggle only when the lock is armed AND the device supports it', async () => {
         appLock.biometricUnlockAvailable.mockResolvedValue(true)
-        settingsMock.state.security = { app_lock_enabled: true, app_lock_biometric: false }
+        settingsMock.state.security = { app_lock_enabled: true, app_lock_biometric: false, screen_secure: true }
         const { wrapper } = mountPanel()
         await flushPromises()
         await wrapper.get('[data-testid="talos-applock-biometric"]').trigger('click')
@@ -257,9 +359,41 @@ describe('TalosMobileSettingsAccountPanel app lock (F4-#25 OTP flow)', () => {
     })
 
     it('hides the biometric toggle honestly when the device has none', async () => {
-        settingsMock.state.security = { app_lock_enabled: true, app_lock_biometric: false }
+        settingsMock.state.security = { app_lock_enabled: true, app_lock_biometric: false, screen_secure: true }
         const { wrapper } = mountPanel()
         await flushPromises()
         expect(wrapper.find('[data-testid="talos-applock-biometric"]').exists()).toBe(false)
+    })
+})
+
+describe('B20 · profile and app lock', () => {
+    it('explains the screen protection side effect before enabling the PIN', async () => {
+        const { wrapper } = mountPanel()
+        expect(wrapper.get('[data-testid="talos-account-identity"]').text()).toContain('Profile on this device')
+        expect(wrapper.get('#talos-pin-effect').text()).toContain('screen protection')
+        await wrapper.get('[data-testid="talos-applock-toggle"]').trigger('click')
+        const modal = wrapper.get('[data-testid="talos-applock-modal"]')
+        expect(modal.attributes('aria-labelledby')).toBe('talos-pin-title')
+        // The field itself carries the 48 px target (TalosMobilePinInput), not a wrapper around it.
+        expect(modal.get('[data-testid="talos-applock-pin"]').classes()).toContain('h-touch')
+        expect(modal.get('#talos-pin-title').text()).toMatch(/pin/i)
+        await wrapper.get('[data-testid="talos-applock-pin"]').setValue('123456')
+        await flushPromises()
+        expect(wrapper.find('[data-testid="talos-applock-pin-confirm"]').exists()).toBe(true)
+        expect(wrapper.get('[data-testid="talos-applock-modal"] h2').attributes('id')).toBe('talos-pin-title')
+        expect(wrapper.get('[data-testid="talos-applock-modal"] h2').text()).toMatch(/confirm/i)
+        await modal.trigger('keydown', { key: 'Escape' })
+        expect(settingsMock.setSecurity).not.toHaveBeenCalled()
+        wrapper.unmount()
+    })
+
+    it('names the operation being confirmed and does not disarm on open', async () => {
+        settingsMock.state.security.app_lock_enabled = true
+        const { wrapper } = mountPanel()
+        expect(wrapper.get('#talos-pin-effect').text()).toContain('verify your identity')
+        await wrapper.get('[data-testid="talos-applock-toggle"]').trigger('click')
+        expect(wrapper.get('#talos-pin-title').text()).toMatch(/turn off app lock/i)
+        expect(appLock.clearAppLock).not.toHaveBeenCalled()
+        wrapper.unmount()
     })
 })

@@ -138,6 +138,11 @@ describe('il Codice su r4 coi pezzi della chat (K3-B2)', () => {
         stato.pronto = null
         const w = await schermata()
         expect(w.find('[data-testid="talos-codice-r4-assente"]').exists()).toBe(true)
+        // Pad, 29/12: la riga stava sotto la barra di stato; qui e in «Starting Code…» non c'è un'intestazione che la tenga giù.
+        const schermo = readFileSync(resolve(process.cwd(), 'src/screens/CodiceR4Screen.vue'), 'utf8')
+        for (const id of ['avvio', 'assente']) {
+            expect(schermo.split('\n').find((riga) => riga.includes(`data-testid="talos-codice-r4-${id}"`))).toContain('pt-[max(1rem,env(safe-area-inset-top))]')
+        }
         // K4-E (owner 17/10 «il vecchio come ripiego»): si torna al Codice vecchio DICENDOLO, e con `ripiego=1`, così la voce
         // «Codice» non rimanda di nuovo qui (niente giro a vuoto fra le due schermate)
         expect(stato.replace).toHaveBeenCalledWith({ name: 'harness', query: { ripiego: '1' } })

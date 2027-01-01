@@ -187,6 +187,8 @@ export type TalosResearchEvent =
     /** The safe point was reached: nothing is in flight and everything is committed. */
     | { readonly kind: 'run_paused', readonly at: string }
     | { readonly kind: 'run_resumed', readonly at: string }
+    /** No branch found a source: resuming means searching again, not writing again from nothing. */
+    | { readonly kind: 'branches_reopened', readonly at: string }
     /**
      * A LABEL changed, never the question.
      *
@@ -226,6 +228,16 @@ function addSpend(left: TalosResearchSpend, right: TalosResearchSpend): TalosRes
 /** What the run has actually cost so far, summed from the steps that ran. */
 export function talosResearchSpent(run: TalosResearchRun): TalosResearchSpend {
     return run.steps.reduce((total, step) => addSpend(total, step.spend), TALOS_RESEARCH_NO_SPEND)
+}
+
+/** Why the report was refused when every dossier came back without a source. */
+export const TALOS_RESEARCH_NO_DOSSIERS = 'TALOS_RESEARCH_NO_DOSSIERS'
+
+/** The report fell because there was nothing to write from — the one failure a new writing cannot cure. */
+export function talosResearchFoundNothing(run: TalosResearchRun): boolean {
+    return !talosResearchIsTerminal(run.status) && run.steps.some((step) => (
+        step.kind === 'synthesise' && step.state === 'failed' && step.error === TALOS_RESEARCH_NO_DOSSIERS
+    ))
 }
 
 function replaceStep(
@@ -328,10 +340,10 @@ export function talosResearchApply(
                     ...step,
                     state: 'done',
                     finishedAt: event.at,
-                    // Recorded once, on the transition. Adding to the previous
-                    // figure would double-count a retried step that had already
-                    // reported part of its cost.
-                    spend: event.spend,
+                    // Recorded once, on the transition. Only a finished step
+                    // ever carries a figure, so what is already here is what a
+                    // REOPENED step paid before: a second payment, not a copy.
+                    spend: addSpend(step.spend, event.spend),
                     resultRef: event.resultRef,
                     error: null,
                 })),
@@ -375,6 +387,14 @@ export function talosResearchApply(
         case 'run_resumed':
             if (talosResearchIsTerminal(run.status)) return run
             return touched({ status: 'collecting' })
+
+        // The cost stays on each step. The report goes back to pending with the branches, so a resume killed halfway does not reopen
+        // the ones it has already searched again, and a duplicated event finds nothing to reopen.
+        case 'branches_reopened':
+            if (!talosResearchFoundNothing(run)) return run
+            return touched({
+                steps: run.steps.map((step) => ({ ...step, state: 'pending' as const, resultRef: null, error: null })),
+            })
 
         case 'run_renamed': {
             // Whitespace is not a title. Blank restores the question, which is

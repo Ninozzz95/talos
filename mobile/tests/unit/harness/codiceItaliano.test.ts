@@ -2,6 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { pulisciTimerDelBundle } from './timerDelBundle'
+
+pulisciTimerDelBundle()
 
 /**
  * ⭐ Il Codice parla la lingua dell'app (24/09/2026, ledger `.claude/codice-italiano/`).

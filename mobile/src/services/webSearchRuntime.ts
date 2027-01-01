@@ -110,12 +110,37 @@ async function requestWithCheckedRedirects(
     }
 }
 
+/**
+ * 31/12/2026 (telefono dell'owner): dopo un rifiuto il modello riformulava la domanda e DuckDuckGo rifiutava ancora, 4-5 volte nello
+ * stesso turno; ogni richiesta in più allunga il blocco. Dopo un rifiuto DuckDuckGo riposa 10 minuti: chi lo chiede riceve lo stesso
+ * codice, senza rete, e il riposo non si rinnova. Vale solo per lui: un'altra fonte scelta nelle Impostazioni parte subito.
+ * In memoria: a app riavviata si riprova.
+ */
+const DUCKDUCKGO_REST_MS = 10 * 60_000
+let duckDuckGoRefusal: { at: number; status: number } | null = null
+
+function refuseWhileDuckDuckGoRests(): void {
+    if (!duckDuckGoRefusal) return
+    const elapsed = Date.now() - duckDuckGoRefusal.at
+    // Un tempo negativo è l'orologio del telefono spostato indietro: il riposo non deve durare ore.
+    if (elapsed < 0 || elapsed >= DUCKDUCKGO_REST_MS) {
+        duckDuckGoRefusal = null
+        return
+    }
+    const minutes = Math.ceil((DUCKDUCKGO_REST_MS - elapsed) / 60_000)
+    throw new Error(
+        `TALOS_SEARCH_BLOCKED: DuckDuckGo refused an earlier request (HTTP ${duckDuckGoRefusal.status}) and is resting: `
+        + `no request was sent. It can be tried again in about ${minutes} min, or choose a keyed source.`,
+    )
+}
+
 export async function runTalosSearch(
     sourceId: TalosSearchSourceId,
     credential: TalosSearchCredential,
     query: string,
     maxResults: number,
 ): Promise<TalosSearchResult[]> {
+    if (sourceId === 'duckduckgo') refuseWhileDuckDuckGoRests()
     const source = talosSearchSourceById(sourceId)
     const request = buildTalosSearchRequest(source, { query, maxResults }, credential)
 
@@ -134,6 +159,7 @@ export async function runTalosSearch(
     if (sourceId === 'duckduckgo') {
         const html = typeof response.data === 'string' ? response.data : ''
         if (looksLikeDuckDuckGoBlock(response.status, html)) {
+            duckDuckGoRefusal = { at: Date.now(), status: response.status }
             throw new Error(
                 `TALOS_SEARCH_BLOCKED: DuckDuckGo refused the request (HTTP ${response.status}) `
                 + '— rate limit or anti-bot check. Try again later or choose a keyed source.',

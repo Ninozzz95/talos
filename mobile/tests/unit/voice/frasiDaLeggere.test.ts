@@ -32,6 +32,16 @@ describe('⛔ si legge per frasi, mentre la risposta arriva', () => {
         expect(r.pronte).toEqual(['Prima riga'])
     })
 
+    it('una riga di soli segni non si dice, e una frase lunghissima si divide a uno spazio senza perdere parole', () => {
+        expect(talosFrasiDaLeggere('Uno\n---\n|--|\nDue', 0, true).pronte).toEqual(['Uno', 'Due'])
+        const lunga = 'parola '.repeat(1000).trim()
+        const { pronte } = talosFrasiDaLeggere(lunga, 0, true)
+        expect(pronte.length).toBe(3)
+        expect(pronte.every((p) => p.length <= 3000)).toBe(true)
+        expect(pronte.join(' ')).toBe(lunga)
+        expect(talosFrasiDaLeggere('x'.repeat(6500), 0, true).pronte.map((p) => p.length)).toEqual([3000, 3000, 500])
+    })
+
     it('⛔ non si ripete ciò che è già stato detto', () => {
         const testo = 'Uno. Due. Tre.'
         const primo = talosFrasiDaLeggere(testo, 0, false)
@@ -57,7 +67,9 @@ describe('⛔ si legge per frasi, mentre la risposta arriva', () => {
         // quello che c'è. Meglio una frase tagliata male che il silenzio.
         const lungo = 'parola '.repeat(700)
         const r = talosFrasiDaLeggere(lungo, 0, false)
-        expect(r.pronte.length).toBe(1)
+        // 4.900 caratteri: due pezzi, perché la voce di Android ne rifiuta uno così lungo (31/12/2026).
+        expect(r.pronte.length).toBe(2)
+        expect(r.pronte.join(' ')).toBe(lungo.trim())
         expect(r.resto).toBe('')
     })
 

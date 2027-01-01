@@ -272,6 +272,32 @@ describe('useTalosSpeech', () => {
             expect(svc.speak).toHaveBeenCalledWith('Unica frase.', expect.anything())
         })
 
+        it('VOICE-LONG-01 a very long message read by hand goes to the voice in pieces, on an emptied queue, and ends once', async () => {
+            const { toggle, speakingId } = useTalosSpeech()
+            const fini: (() => void)[] = []
+            svc.speak.mockImplementation(async (_t: string, opts?: { onend?: () => void }) => { if (opts?.onend) fini.push(opts.onend) })
+            await toggle('lungo', `${'Una frase di prova. '.repeat(500)}${'parola '.repeat(700)}`)
+            const detti = svc.speak.mock.calls.map((c) => c[0] as string)
+            expect(detti.length).toBeGreaterThan(500)
+            expect(Math.max(...detti.map((d) => d.length))).toBeLessThanOrEqual(3000)
+            expect(detti.join(' ').split(/\s+/).length).toBe(2000 + 700)
+            expect(svc.stop).toHaveBeenCalledTimes(1)
+            expect(speakingId.value).toBe('lungo')
+            for (const fine of fini) fine()
+            expect(speakingId.value).toBeNull()
+            svc.speak.mockImplementation(async (_t: string, opts?: { onend?: () => void }) => { svc._onend = opts?.onend })
+        })
+
+        it('VOICE-STOP-04 a stop between two sentences leaves the other sentences unspoken', async () => {
+            const { apriLetturaDiVoce, seguiIlTesto, stop } = useTalosSpeech()
+            apriLetturaDiVoce('turno-stop')
+            let fermata: Promise<void> | null = null
+            svc.speak.mockImplementationOnce(async () => { fermata = stop('prova'); await fermata })
+            await seguiIlTesto('turno-stop', 'Prima frase. Seconda frase. Terza frase.', true)
+            expect(fermata).not.toBeNull()
+            expect(svc.speak).toHaveBeenCalledTimes(1)
+        })
+
         it('a system-engine reading is unaffected - still speaks phrase by phrase as chunks arrive, exactly as before this fix', async () => {
             voiceState.engine = 'system'
             const speech = useTalosSpeech()

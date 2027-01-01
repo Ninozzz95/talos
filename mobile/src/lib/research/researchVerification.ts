@@ -1,3 +1,4 @@
+import { citationSource } from '@/lib/research/citationSource'
 import type { TalosResearchSource } from '@/lib/research/researchCollector'
 import type { TalosResearchClaim } from '@/lib/research/researchSynthesis'
 import {
@@ -394,7 +395,11 @@ async function contrarie(
     if (!deps.askOpposing) return []
     if (support !== 'yes' && support !== 'partial') return []
 
-    const candidata = talosResearchOpposingCandidate(claim.text, claim.sourceIndex - 1, sources, passage)
+    const citata = citationSource(sources, claim.sourceIndex)
+    if (!citata) return []
+
+    // Da qui in poi è una posizione dell’elenco, che parte da 0.
+    const candidata = talosResearchOpposingCandidate(claim.text, citata.index, sources, passage)
     if (!candidata) return []
 
     try {
@@ -419,7 +424,7 @@ export async function talosResearchVerify(
     const verified: TalosResearchVerifiedClaim[] = []
 
     for (const claim of claims) {
-        const source = sources[claim.sourceIndex - 1]
+        const source = citationSource(sources, claim.sourceIndex)?.source
         const span = source ? talosResearchLocate(source.text, claim.quote) : null
         const passage = source && span ? source.text.slice(span.from, span.to) : ''
 

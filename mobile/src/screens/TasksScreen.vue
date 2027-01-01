@@ -45,6 +45,8 @@ import TalosMobilePageHeader from '@/components/talos/ui/TalosMobilePageHeader.v
  *    «in corso» vive nel menu e nella pagina, dove vivono le decisioni.
  */
 import { computed, onMounted, ref } from 'vue'
+import { navigateRadioGroup } from '@/components/talos/ui/navigateRadioGroup'
+import '@/components/talos/tasks/taskViews.css'
 import { useRouter } from 'vue-router'
 import { useTalosI18n } from '@/i18n'
 import { LayoutGrid, List, Plus, Search, SlidersHorizontal, Trash2, X } from '@lucide/vue'
@@ -76,7 +78,7 @@ import type { TalosLocalTask } from '@/repositories/chatRepository'
 
 const controller = useChatController()
 const router = useRouter()
-const { t, locale } = useTalosI18n()
+const { t, tTesto, locale } = useTalosI18n()
 const { isTablet } = useTalosTabletLayout()
 
 const entries = ref<TalosLocalTask[]>([])
@@ -161,6 +163,7 @@ const filtrando = computed(() => query.value.trim().length > 0 || filtro.value !
 
 const bulk = useTalosBulkSelection()
 const bulkDeleteOpen = ref(false)
+const selectedTasks = computed(() => entries.value.filter(task => bulk.isSelected(task.id)))
 const visibleIds = computed(() => shown.value.map((task) => task.id))
 
 const etichetteRicorrenza = computed(() => ({
@@ -172,7 +175,7 @@ const etichetteRicorrenza = computed(() => ({
 }))
 
 function ricorrenza(task: TalosLocalTask): string {
-    return talosTaskScheduleSummary(task, etichetteRicorrenza.value, locale.value)
+    return talosTaskScheduleSummary({ ...task, paused: false }, etichetteRicorrenza.value, locale.value)
 }
 
 function statoEtichetta(task: TalosLocalTask): string {
@@ -206,10 +209,10 @@ function describeError(cause: unknown): string {
     return cause instanceof Error && cause.message ? cause.message : String(cause)
 }
 
-async function refresh(): Promise<void> {
+async function refresh(previousError: string | null = null): Promise<void> {
     try {
         entries.value = await controller.tasks.list()
-        error.value = null
+        error.value = previousError
         /*
          * ⛔ La selezione può solo significare ciò che è sullo schermo.
          *
@@ -292,17 +295,19 @@ async function esporta(task: TalosLocalTask): Promise<void> {
 
 const pendingDelete = ref<TalosLocalTask | null>(null)
 const deleting = ref(false)
+const deleteError = ref<string | null>(null)
 
 async function confermaEliminazione(): Promise<void> {
     const bersaglio = pendingDelete.value
     if (!bersaglio || deleting.value) return
     deleting.value = true
+    deleteError.value = null
     try {
         await controller.tasks.remove(bersaglio.id)
         pendingDelete.value = null
         await refresh()
     } catch (cause) {
-        error.value = describeError(cause)
+        deleteError.value = describeError(cause)
     } finally {
         deleting.value = false
     }
@@ -319,7 +324,8 @@ async function eliminaSelezionate(): Promise<void> {
         error.value = describeError(cause)
     } finally {
         bulk.exit()
-        await refresh()
+        // Refresh what remains, keeping any failure reported by the batch.
+        await refresh(error.value)
     }
 }
 
@@ -356,7 +362,7 @@ function esegui(task: TalosLocalTask, azione: string): void {
         // ⛔ Mai senza conferma da un ELENCO: qui l'attività è un titolo e due
         // righe, e decidere di cancellarla è decidere su un testo che non si è
         // riletto. Nella pagina, dove c'è tutta, la conferma è in linea.
-        case 'delete': pendingDelete.value = task; break
+        case 'delete': deleteError.value = null; pendingDelete.value = task; break
     }
 }
 
@@ -471,21 +477,25 @@ const sortOptions = computed<Array<{ value: TalosTaskSort; label: string }>>(() 
     { value: 'title', label: t('tasks.sortTitle') },
 ])
 useTalosSheetTitle(() => t('navigation.tasks'))
+
+function toggleLabel(task: TalosLocalTask): string {
+    if (bulk.active.value) return tTesto('tasks.selectNamed', { title: task.title })
+    return tTesto(task.status === 'done' ? 'tasks.reopenNamed' : 'tasks.completeNamed', { title: task.title })
+}
+
 </script>
 
 <template>
     <div
-        class="flex min-h-full flex-col px-[var(--talos-space-page)] pb-[max(var(--talos-space-page),env(safe-area-inset-bottom))] pt-[var(--talos-space-section)]"
+        class="task-view task-station"
         data-testid="talos-tasks-screen"
         @click.capture="clickInCattura"
     >
-        <!-- Che posto è questo. Il titolo, una riga che dice a cosa serve, e il
-             pulsante che comincia: è il primo pezzo del mockup, e serve perché
-             una stazione aperta dal menu deve dire da sola dove si è finiti. -->
-        <TalosMobilePageHeader
-            :title="t('navigation.tasks')"
-            :subtitle="t('tasks.subtitle')"
-        >
+        <div class="task-brand" aria-hidden="true">
+            <span class="talos-short-logo"><span class="talos-short-logo-mark" /></span>
+            TALOS
+        </div>
+        <TalosMobilePageHeader :title="t('navigation.tasks')">
             <template #action>
                 <Button
                     v-if="!isTablet"
@@ -505,8 +515,8 @@ useTalosSheetTitle(() => t('navigation.tasks'))
              prima di guardare. Il campo sta FUORI da ogni catena `v-if` — deve
              restare visibile anche quando la lista è vuota, perché è con la
              lista vuota che si cancella il filtro. -->
-        <div class="mt-[var(--talos-space-section)] flex flex-wrap items-stretch gap-[var(--talos-space-inline)]">
-            <label class="relative min-w-[8rem] flex-1">
+        <div class="task-tools">
+            <label class="task-search">
                 <Search class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--talos-muted)]" aria-hidden="true" />
                 <input
                     v-model="query"
@@ -515,7 +525,7 @@ useTalosSheetTitle(() => t('navigation.tasks'))
                     data-testid="talos-tasks-search"
                     :placeholder="t('common.search')"
                     :aria-label="t('tasks.searchPlaceholder')"
-                    class="min-h-touch w-full rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-panel)] pl-9 pr-3 text-sm text-[var(--talos-text)] outline-none placeholder:text-[var(--talos-muted)] focus:border-[var(--talos-accent)]"
+                    class="task-search-input"
                 >
             </label>
 
@@ -524,9 +534,10 @@ useTalosSheetTitle(() => t('navigation.tasks'))
                  screen reader. -->
             <div
                 ref="gruppoVista"
+                @keydown="navigateRadioGroup"
                 role="radiogroup"
                 :aria-label="t('tasks.viewLabel')"
-                class="flex shrink-0 items-center gap-[2px] rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-panel)] px-[3px]"
+                class="task-density"
             >
                 <button
                     v-for="modo in ([['list', t('tasks.viewList'), List], ['grid', t('tasks.viewGrid'), LayoutGrid]] as const)"
@@ -534,6 +545,7 @@ useTalosSheetTitle(() => t('navigation.tasks'))
                     type="button"
                     role="radio"
                     :aria-checked="vista === modo[0]"
+                    :tabindex="vista === modo[0] ? 0 : -1"
                     :aria-label="modo[1]"
                     :data-testid="`talos-tasks-view-${modo[0]}`"
                     :class="[
@@ -566,7 +578,7 @@ useTalosSheetTitle(() => t('navigation.tasks'))
                 :aria-label="t('tasks.options')"
                 aria-haspopup="dialog"
                 :aria-expanded="optionsOpen"
-                class="min-h-touch min-w-touch shrink-0 rounded-[var(--talos-radius-control)] border border-[var(--talos-border)]"
+                class="task-options" :class="{ 'task-active': ordine !== 'priority' }"
                 @click="optionsOpen = true"
             >
                 <SlidersHorizontal class="size-5" aria-hidden="true" />
@@ -599,10 +611,11 @@ useTalosSheetTitle(() => t('navigation.tasks'))
              resta pianificata, ed è lì che una persona la cerca. -->
         <div
             ref="gruppoFiltri"
+            @keydown="navigateRadioGroup"
             role="radiogroup"
             :aria-label="t('tasks.filterLabel')"
             data-testid="talos-tasks-filters"
-            class="mt-[var(--talos-space-card)] flex min-h-touch items-center gap-[var(--talos-space-inline)] overflow-x-auto border-b border-[var(--talos-border)] [scrollbar-width:none]"
+            class="task-filters"
         >
             <button
                 v-for="voce in filtri"
@@ -636,7 +649,7 @@ useTalosSheetTitle(() => t('navigation.tasks'))
         <div
             v-if="bulk.active.value"
             data-testid="talos-tasks-selection-bar"
-            class="mt-[var(--talos-space-inline)] flex min-h-touch items-center gap-[var(--talos-space-inline)] rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-panel)] py-1 pl-1 pr-2"
+            class="task-toolbar"
         >
             <Button type="button" size="icon" variant="ghost" class="min-h-touch min-w-touch rounded-full" :aria-label="t('tasks.cancelSelection')" @click="bulk.exit()">
                 <X class="size-4" aria-hidden="true" />
@@ -659,10 +672,11 @@ useTalosSheetTitle(() => t('navigation.tasks'))
             ><Trash2 class="size-4" aria-hidden="true" /></Button>
         </div>
 
-        <div v-else class="flex min-h-touch items-center justify-between gap-[var(--talos-space-inline)] text-xs text-[var(--talos-muted)]">
+        <div v-else class="task-count">
             <span role="status" aria-live="polite" data-testid="talos-tasks-count">
                 {{ caricato ? t('tasks.count', { count: shown.length }) : '' }}
             </span>
+            <span>{{ sortOptions.find(option => option.value === ordine)?.label }}</span>
         </div>
 
         <TalosMobileStationOptionsSheet
@@ -676,14 +690,16 @@ useTalosSheetTitle(() => t('navigation.tasks'))
             @close="optionsOpen = false"
         />
 
-        <p v-if="error" role="alert" data-testid="talos-tasks-error" class="py-[var(--talos-space-inline)] text-xs text-[var(--talos-danger)]">
+        <p v-if="error && !pendingDelete" role="alert" data-testid="talos-tasks-error" class="py-[var(--talos-space-inline)] text-xs text-[var(--talos-danger)]">
             {{ error }}
         </p>
+
+        <p v-if="!caricato" class="task-hint" role="status">{{ t('common.loading') }}</p>
 
         <!-- Due assenze diverse, due frasi diverse: «non ce ne sono» manda a
              crearne una, «il filtro le nasconde» manda a togliere il filtro. -->
         <div
-            v-if="caricato && shown.length === 0"
+            v-if="caricato && !error && shown.length === 0"
             :data-testid="filtrando ? 'talos-tasks-no-matches' : 'talos-tasks-empty'"
             role="status"
             class="flex flex-1 flex-col items-center justify-center gap-[var(--talos-space-inline)] py-[calc(var(--talos-space-page)*2)] text-center"
@@ -735,7 +751,7 @@ useTalosSheetTitle(() => t('navigation.tasks'))
             role="list"
             data-testid="talos-tasks-list"
             data-view="grid"
-            class="mt-[var(--talos-space-card)] grid grid-cols-[repeat(auto-fill,minmax(clamp(10.5rem,45%,17rem),1fr))] items-start gap-[calc(var(--talos-space-section)*1.25)]"
+            class="task-grid"
             move-class="talos-calm-move"
             leave-active-class="talos-calm-leave-active"
             leave-to-class="talos-calm-leave-to"
@@ -749,8 +765,8 @@ useTalosSheetTitle(() => t('navigation.tasks'))
                 :schedule-label="ricorrenza(task)"
                 :progress-label="avanzamento(task)"
                 :priority-label="t('tasks.priorityHigh')"
-                :check-label="t('tasks.completeNamed', { title: task.title })"
-                :actions-label="t('tasks.actionsNamed', { title: task.title })"
+                :check-label="toggleLabel(task)"
+                :actions-label="tTesto('tasks.actionsNamed', { title: task.title })"
                 :actions="azioni(task)"
                 :selecting="bulk.active.value"
                 :selected="bulk.isSelected(task.id)"
@@ -782,8 +798,8 @@ useTalosSheetTitle(() => t('navigation.tasks'))
                 :task="task"
                 :state-label="statoEtichetta(task)"
                 :schedule-label="ricorrenza(task)"
-                :check-label="t('tasks.completeNamed', { title: task.title })"
-                :actions-label="t('tasks.actionsNamed', { title: task.title })"
+                :check-label="toggleLabel(task)"
+                :actions-label="tTesto('tasks.actionsNamed', { title: task.title })"
                 :actions="azioni(task)"
                 :selecting="bulk.active.value"
                 :selected="bulk.isSelected(task.id)"
@@ -800,9 +816,10 @@ useTalosSheetTitle(() => t('navigation.tasks'))
         <TalosMobileConfirmDialog
             v-if="pendingDelete"
             :title="t('tasks.deleteTitle')"
-            :description="t('tasks.deleteDescription', { title: pendingDelete.title })"
+            :description="tTesto('tasks.deleteDescription', { title: pendingDelete.title })"
             @close="deleting ? undefined : pendingDelete = null"
         >
+            <p v-if="deleteError" class="task-error" role="alert">{{ deleteError }}</p>
             <template #footer>
                 <Button type="button" variant="outline" :disabled="deleting" class="min-h-12" @click="pendingDelete = null">
                     {{ t('common.cancel') }}
@@ -827,15 +844,18 @@ useTalosSheetTitle(() => t('navigation.tasks'))
                 : t('tasks.deleteSelectedDescriptionMany', { count: bulk.count.value })"
             @close="bulkDeleteOpen = false"
         >
-            <div class="flex justify-end gap-2 pt-2">
-                <Button type="button" variant="ghost" @click="bulkDeleteOpen = false">{{ t('common.cancel') }}</Button>
+            <ul class="task-selected">
+                <li v-for="task in selectedTasks" :key="task.id">{{ task.title }}</li>
+            </ul>
+            <template #footer>
+                <Button type="button" class="min-h-12" variant="ghost" @click="bulkDeleteOpen = false">{{ t('common.cancel') }}</Button>
                 <Button
                     type="button"
                     data-testid="talos-tasks-bulk-delete-confirm"
-                    class="border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] text-[var(--talos-danger)]"
+                    class="min-h-12 border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] text-[var(--talos-danger)]"
                     @click="eliminaSelezionate"
                 >{{ t('common.delete') }}</Button>
-            </div>
+            </template>
         </TalosMobileConfirmDialog>
     </div>
 </template>

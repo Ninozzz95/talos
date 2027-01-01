@@ -1,0 +1,14 @@
+{
+  "origine": {
+    "commit": "f4370c0e65d288ccb19b345f31b93d2608946c03",
+    "percorso": "harness-ui/frontend/src/i18n/testi/errori.js",
+    "sha256": "47c2933b441eaac384b9f5262d4079bc9915b66122d71d90430ed79c5223afee",
+    "prefisso": "turno.rifiuto.scegli"
+  },
+  "it": {
+    "turno.rifiuto.scegli": "Scegli un altro modello"
+  },
+  "en": {
+    "turno.rifiuto.scegli": "Choose another model"
+  }
+}

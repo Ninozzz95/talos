@@ -562,8 +562,9 @@ export const TALOS_METADATA_LIBRARY_CERCATA = 'library_searched'
  * CONT (25/09/2026): lo stesso fatto ha tre nomi — `length` (OpenAI, OpenRouter, Ollama), `max_tokens` (Anthropic),
  * `MAX_TOKENS` (Gemini). Il controller guardava solo il primo: una risposta di Claude o Gemini tagliata non lo diceva.
  * Fonti: OpenRouter API overview (finish_reason normalizzato), Anthropic «Handling stop reasons», lette il 25/09/2026.
+ * `model_length` (Mistral e simili, attraverso il nucleo): la finestra del modello è finita a metà risposta.
  */
-const MOTIVI_DI_LUNGHEZZA = new Set(['length', 'max_tokens', 'MAX_TOKENS'])
+const MOTIVI_DI_LUNGHEZZA = new Set(['length', 'max_tokens', 'MAX_TOKENS', 'model_length'])
 
 export function talosFermataDallaLunghezza(motivo: unknown): boolean {
     return typeof motivo === 'string' && MOTIVI_DI_LUNGHEZZA.has(motivo)

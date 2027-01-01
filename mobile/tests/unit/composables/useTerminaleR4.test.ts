@@ -133,4 +133,122 @@ describe('useTerminaleR4 (K3-TERM T3)', () => {
         expect(f.chiamate.filter(([n, o]) => n === 'richiesta' && String(o.percorso).endsWith('/close'))).toHaveLength(1)
         expect(f.quanti()).toBe(0)
     })
+
+    it.each([
+        ['rifiutata', async () => { throw Object.assign(new Error('ponte giù'), { code: 'TALOS_R4_IRRAGGIUNGIBILE' }) }],
+        ['con uno stato d\'errore', async () => ({ stato: 500, corpo: '{}' })],
+    ])('UTR4-06 chiusura %s senza eventi dal ponte: la scheda resta, si può ricollegare, l\'errore si vede; la seconda riuscita toglie tutti e due', async (_nome, guasto) => {
+        const f = clienteFinto({
+            [`GET ${base}`]: [passo('elenco-con-una-attiva')],
+            [`POST ${base}/${UNO}/close`]: [passo('chiudi')],
+        })
+        const t = useTerminaleR4({ sessioneId: () => SESSIONE, cliente: f.cliente })
+        await t.carica()
+        await t.collega(UNO, { scrivi: () => {}, azzera: () => {} })
+        f.emetti('r4TermControllo', { id: `term-${UNO}`, json: JSON.stringify({ evento: 'agganciato', shell: 'bash' }) })
+        expect(t.schede.value[0].stato).toBe('connesso')
+        vi.mocked(f.cliente.richiesta).mockImplementationOnce(guasto)
+        expect(await t.chiudi(UNO)).toBe(false)
+        expect(t.schede.value.map((s) => s.terminalId)).toEqual([UNO, DUE])
+        expect(t.schede.value[0].stato).toBe('disconnesso')
+        expect(t.errore.value).toBe('TERMINAL_CLOSE_FAILED')
+        expect(await t.chiudi(UNO)).toBe(true)
+        expect(t.schede.value.map((s) => s.terminalId)).toEqual([DUE])
+        expect(t.errore.value).toBeNull()
+    })
+
+    it('UTR4-07 dopo una chiusura rifiutata un «Ricollega» riuscito toglie l\'avviso', async () => {
+        const f = clienteFinto({ [`GET ${base}`]: [passo('elenco-con-una-attiva')] })
+        const t = useTerminaleR4({ sessioneId: () => SESSIONE, cliente: f.cliente })
+        await t.carica()
+        vi.mocked(f.cliente.richiesta).mockRejectedValueOnce(new Error('ponte giù'))
+        expect(await t.chiudi(UNO)).toBe(false)
+        expect(t.errore.value).toBe('TERMINAL_CLOSE_FAILED')
+        await t.collega(UNO, { scrivi: () => {}, azzera: () => {} })
+        expect(t.errore.value).toBeNull()
+    })
+
+    /** Screen destroyed while a close is still travelling: `fallisci` ends the request the way the caller says. */
+    async function chiusaMentreSiEsce(f: ReturnType<typeof clienteFinto>, fine: () => { stato: number; corpo: string }) {
+        const t = useTerminaleR4({ sessioneId: () => SESSIONE, cliente: f.cliente })
+        await t.carica()
+        let finisci = () => {}
+        vi.mocked(f.cliente.richiesta).mockImplementationOnce((o) => new Promise((si, no) => {
+            f.chiamate.push(['richiesta', o])
+            finisci = () => { try { si(fine()) } catch (e) { no(e) } }
+        }))
+        const chiusura = t.chiudi(UNO)
+        await flushPromises()
+        await t.distruggi()
+        finisci()
+        await chiusura
+        return t
+    }
+    const chiusure = (f: ReturnType<typeof clienteFinto>) => f.chiamate.filter(([n, o]) => n === 'richiesta' && String(o.percorso).endsWith('/close')).map(([, o]) => o.percorso)
+    const solaDue = () => {
+        const elenco = structuredClone(passo('elenco-con-una-attiva'))
+        const dati = elenco.risposta.data
+        const lista = Array.isArray(dati) ? dati : dati[Object.keys(dati).find((k) => Array.isArray(dati[k]))!]
+        lista.splice(0, lista.length, ...lista.filter((v: { terminalId: string }) => v.terminalId === DUE))
+        return elenco
+    }
+
+    it.each([
+        ['rejected', () => { throw new Error('bridge down') }],
+        ['answered with an error', () => ({ stato: 500, corpo: '{}' })],
+    ])('UTR4-08 a close %s while the screen goes away is asked again by the next screen, before the list', async (_nome, fine) => {
+        const f = clienteFinto({ [`GET ${base}`]: [passo('elenco-con-una-attiva'), solaDue()], [`POST ${base}/${UNO}/close`]: [passo('chiudi')] })
+        const vecchio = await chiusaMentreSiEsce(f, fine)
+        expect(vecchio.errore.value).toBeNull()
+        f.chiamate.length = 0
+        const t = useTerminaleR4({ sessioneId: () => SESSIONE, cliente: f.cliente })
+        await t.carica()
+        expect(f.chiamate.map(([, o]) => `${o.metodo} ${o.percorso}`)).toEqual([`POST ${base}/${UNO}/close`, `GET ${base}`])
+        expect(t.schede.value.map((s) => s.terminalId)).toEqual([DUE])
+        expect(t.errore.value).toBeNull()
+        await t.carica()
+        expect(chiusure(f)).toHaveLength(1)
+    })
+
+    it('UTR4-09 a close that went through while the screen went away is not asked again', async () => {
+        const f = clienteFinto({ [`GET ${base}`]: [passo('elenco-con-una-attiva')], [`POST ${base}/${UNO}/close`]: [passo('chiudi')] })
+        await chiusaMentreSiEsce(f, () => ({ stato: 200, corpo: '{}' }))
+        f.chiamate.length = 0
+        await useTerminaleR4({ sessioneId: () => SESSIONE, cliente: f.cliente }).carica()
+        expect(chiusure(f)).toEqual([])
+    })
+
+    it('UTR4-10 a close that fails under the eyes of the person is never repeated on its own', async () => {
+        const f = clienteFinto({ [`GET ${base}`]: [passo('elenco-con-una-attiva')], [`POST ${base}/${UNO}/close`]: [passo('chiudi')] })
+        const t = useTerminaleR4({ sessioneId: () => SESSIONE, cliente: f.cliente })
+        await t.carica()
+        vi.mocked(f.cliente.richiesta).mockImplementationOnce(async () => ({ stato: 500, corpo: '{}' }))
+        expect(await t.chiudi(UNO)).toBe(false)
+        await t.distruggi()
+        f.chiamate.length = 0
+        await useTerminaleR4({ sessioneId: () => SESSIONE, cliente: f.cliente }).carica()
+        expect(chiusure(f)).toEqual([])
+    })
+
+    it('UTR4-11 if the second close fails too, the tab is in the list with its notice, and there is no third one on its own', async () => {
+        const f = clienteFinto({ [`GET ${base}`]: [passo('elenco-con-una-attiva')], [`POST ${base}/${UNO}/close`]: [{ stato: 500, risposta: {} }] })
+        await chiusaMentreSiEsce(f, () => ({ stato: 500, corpo: '{}' }))
+        const t = useTerminaleR4({ sessioneId: () => SESSIONE, cliente: f.cliente })
+        await t.carica()
+        expect(t.schede.value.map((s) => s.terminalId)).toEqual([UNO, DUE])
+        expect(t.errore.value).toBe('TERMINAL_CLOSE_FAILED')
+        f.chiamate.length = 0
+        await t.carica()
+        expect(chiusure(f)).toEqual([])
+    })
+
+    it('UTR4-12 the pending close of one session is not sent when another session opens', async () => {
+        const f = clienteFinto({ [`GET ${base}`]: [passo('elenco-con-una-attiva')], [`POST ${base}/${UNO}/close`]: [passo('chiudi')] })
+        await chiusaMentreSiEsce(f, () => ({ stato: 500, corpo: '{}' }))
+        f.chiamate.length = 0
+        await useTerminaleR4({ sessioneId: () => DUE, cliente: f.cliente }).carica()
+        expect(chiusure(f)).toEqual([])
+        await useTerminaleR4({ sessioneId: () => SESSIONE, cliente: f.cliente }).carica()
+        expect(chiusure(f)).toEqual([`${base}/${UNO}/close`])
+    })
 })

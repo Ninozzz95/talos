@@ -17,6 +17,9 @@ const ACCESSIBLE_TEXT_ATTRIBUTES = new Set(['aria-label', 'placeholder', 'title'
 const CANONICAL_NON_LANGUAGE_TEXT = new Set([
     'TALOS',
     'HTTP',
+    // Names of file formats, the same in every language.
+    'Markdown',
+    'PDF',
 ])
 
 function normalize(value: string): string {
@@ -123,6 +126,8 @@ describe('localized Vue chrome', () => {
         for (const file of strictEmitters) inspectTypeScript(file, true)
         inspectTypeScript('stores/chat.ts', false)
         inspectTypeScript('stores/chatController.ts', false)
+        inspectTypeScript('stores/ricercaRapporto.ts', false)
+        inspectTypeScript('stores/ricercaPassi.ts', false)
         /*
          * ⛔ La sonda del kernel, iscritta il 2026-08-20 DOPO che questa
          * guardia l'ha mancata. Il difetto: quattro righe del Doctor con

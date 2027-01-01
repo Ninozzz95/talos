@@ -12,6 +12,7 @@
  */
 import dizionario from './testi/server-r4.json'
 import carte from './testi/server-carte-r4.json'
+import permessi from './testi/server-permessi-r4.json'
 import delTelefono from './testi/carte-del-telefono.json'
 
 export interface TestiServerR4 {
@@ -28,7 +29,9 @@ export const TESTI_SERVER_R4: TestiServerR4 = dizionario
  * Giudice v2133-v2135: PRIMA di tutto le parole proprie del telefono (`carte-del-telefono.json`, scritte a mano apposta, le sole), per
  * le frasi del nucleo che dicono «this PC»/«questo PC»: sul telefono è falso. Le copie e il nucleo non cambiano.
  */
-const TABELLE: ReadonlyArray<{ it: Record<string, string>; en: Record<string, string> }> = [delTelefono, dizionario, carte]
+const TABELLE: ReadonlyArray<{ it: Record<string, string>; en: Record<string, string> }> = [delTelefono, dizionario, carte, permessi]
+/** The session of a connected PC (`remoto`) runs there: its own words first; an entry only the phone has is still found. */
+const TABELLE_DEL_PC: typeof TABELLE = [dizionario, carte, permessi, delTelefono]
 
 /** La funzione che l'adattatore riceve: la chiave, i valori e la riserva inglese → la frase da mostrare. */
 export type TestoDelServerR4 = (chiave: string | null | undefined, params: unknown, riserva: string) => string
@@ -43,8 +46,8 @@ function propria(tabella: Record<string, string>, nome: string): string | undefi
     return Object.hasOwn(tabella, nome) ? tabella[nome] : undefined
 }
 
-function propriaIn(lingua: 'it' | 'en', nome: string): string | undefined {
-    for (const tabella of TABELLE) {
+function propriaIn(lingua: 'it' | 'en', nome: string, remoto = false): string | undefined {
+    for (const tabella of remoto ? TABELLE_DEL_PC : TABELLE) {
         const trovata = propria(tabella[lingua], nome)
         if (trovata !== undefined) return trovata
     }
@@ -60,9 +63,9 @@ function interpola(frase: string, valori: Record<string, unknown> | undefined): 
     return frase.replace(/\{([a-zA-Z0-9_]+)\}/g, (tutto, nome: string) => (nome in valori ? String(valori[nome]) : tutto))
 }
 
-function nellaLingua(chiave: string, lingua: string, valori: Record<string, unknown> | undefined): string {
+function nellaLingua(chiave: string, lingua: string, valori: Record<string, unknown> | undefined, remoto = false): string {
     const nome = chiave.slice(PREFISSO.length)
-    return interpola(propriaIn(italiano(lingua) ? 'it' : 'en', nome) ?? propriaIn('en', nome) ?? '', valori)
+    return interpola(propriaIn(italiano(lingua) ? 'it' : 'en', nome, remoto) ?? propriaIn('en', nome, remoto) ?? '', valori)
 }
 
 /*
@@ -90,27 +93,27 @@ function regolePlurale(lingua: string): Intl.PluralRules {
     try { return new Intl.PluralRules(lingua) } catch { return new Intl.PluralRules(RISERVA) }
 }
 
-/** Il testo di una chiave del server nella lingua data (`it`, `en`; un'altra ricade sull'inglese), o la riserva. */
-export function testoDelServerR4(chiave: string | null | undefined, params: unknown, riserva: string, lingua: string): string {
+/** Il testo di una chiave del server nella lingua data (`it`, `en`; un'altra ricade sull'inglese), o la riserva. `remoto`: the core is the one of a connected PC. */
+export function testoDelServerR4(chiave: string | null | undefined, params: unknown, riserva: string, lingua: string, { remoto = false }: { remoto?: boolean } = {}): string {
     if (typeof chiave !== 'string') return riserva
     const valori = valoriDellaFrase(params, lingua)
-    if (voce(chiave) !== undefined) return nellaLingua(chiave, lingua, valori)
+    if (voce(chiave) !== undefined) return nellaLingua(chiave, lingua, valori, remoto)
     const n = Number(valori?.n)
     if (voce(`${chiave}One`) !== undefined && voce(`${chiave}Many`) !== undefined && valori?.n !== undefined && Number.isFinite(n)) {
         const forma = regolePlurale(italiano(lingua) ? 'it' : RISERVA).select(n) === 'one' ? `${chiave}One` : `${chiave}Many`
-        return nellaLingua(forma, lingua, { ...valori, n })
+        return nellaLingua(forma, lingua, { ...valori, n }, remoto)
     }
     return riserva
 }
 
 /** `testoDelCampo` di r4 (`testo-server.js:52-55`): il campo di un oggetto del server (`<campo>`, `<campo>Chiave`, `<campo>Params`). */
-export function testoDelCampoR4(oggetto: unknown, campo: string, lingua: string): string | undefined {
+export function testoDelCampoR4(oggetto: unknown, campo: string, lingua: string, opzioni: { remoto?: boolean } = {}): string | undefined {
     if (!oggetto || typeof oggetto !== 'object') return undefined
     const o = oggetto as Record<string, unknown>
     const riserva = o[campo]
     const chiave = o[`${campo}Chiave`]
     if (typeof chiave !== 'string') return typeof riserva === 'string' ? riserva : undefined
-    const detto = testoDelServerR4(chiave, o[`${campo}Params`], '\u0000', lingua)
+    const detto = testoDelServerR4(chiave, o[`${campo}Params`], '\u0000', lingua, opzioni)
     if (detto !== '\u0000') return detto
     return typeof riserva === 'string' ? riserva : undefined
 }

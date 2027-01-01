@@ -58,7 +58,7 @@ defineExpose({ focus: focusField, clear })
 </script>
 
 <template>
-    <div class="relative" @click="focusField">
+    <div class="relative max-w-full" @click="focusField">
         <input
             ref="field"
             :value="modelValue"
@@ -68,7 +68,7 @@ defineExpose({ focus: focusField, clear })
             inputmode="numeric"
             autocomplete="one-time-code"
             :autofocus="autofocus"
-            class="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
+            class="absolute inset-x-0 -top-0.5 z-10 h-touch w-full cursor-pointer opacity-0"
             @input="onInput"
             @focus="focused = true"
             @blur="focused = false"
@@ -77,7 +77,7 @@ defineExpose({ focus: focusField, clear })
             <span
                 v-for="index in length"
                 :key="index"
-                class="flex size-11 items-center justify-center rounded-xl border text-lg font-semibold transition-colors"
+                class="flex size-11 min-w-0 items-center justify-center rounded-xl border text-lg font-semibold transition-colors"
                 :class="[
                     digits[index - 1] !== undefined
                         ? 'border-[var(--talos-accent,var(--primary))] bg-[var(--talos-panel)] text-[var(--talos-text)]'

@@ -9,7 +9,7 @@ import { inject, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import TalosThemedSwitch from '@/components/talos/ui/TalosThemedSwitch.vue'
 import { useTalosI18n } from '@/i18n'
-import { Check, RotateCcw } from '@lucide/vue'
+import { Check, Mic, RotateCcw, ShieldCheck } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import TalosMobileAppLockModal from '@/components/talos/settings/TalosMobileAppLockModal.vue'
 import TalosAccountAvatar from '@/components/talos/TalosAccountAvatar.vue'
@@ -18,11 +18,11 @@ import { useSettingsStore } from '@/stores/settings'
 import { useTalosAccountStore } from '@/stores/account'
 import { useChatController } from '@/stores/chatController'
 import { useTalosMobileToasts } from '@/stores/toasts'
-import { appLockPinIsWeak, biometricUnlockAvailable, clearAppLock } from '@/services/appLock'
-import {
-    disableTalosDatabaseProtection,
-    enableTalosDatabaseProtection,
-} from '@/services/databaseProtection'
+import { appLockPinIsWeak, biometricUnlockAvailable, clearAppLock, hasAppLockPin } from '@/services/appLock'
+import { talosErrorCode } from '@/i18n/uiErrors'
+import { armTalosAppLock } from '@/services/armAppLock'
+import { disableTalosDatabaseProtection } from '@/services/databaseProtection'
+import { talosScreenProtectionCameFromPin, talosScreenProtectionWillComeFromPin } from '@/services/schermoDelPin'
 import { talosDictationDiagnostics, type TalosDictationDiagnostics } from '@/services/dictationDiagnostica'
 
 const router = useRouter()
@@ -38,7 +38,10 @@ const toasts = useTalosMobileToasts()
 // «not yet». Sign-in comes back when it signs in.
 const nameDraft = ref(account.state.display_name)
 const nameSaved = ref(false)
+const nameError = ref(false)
 async function saveName(): Promise<void> {
+    nameError.value = false
+    nameSaved.value = false
     try {
         await account.setDisplayName(nameDraft.value)
         await controller.memories.upsertDisplayName(account.state.display_name)
@@ -46,6 +49,7 @@ async function saveName(): Promise<void> {
         nameSaved.value = true
         window.setTimeout(() => { nameSaved.value = false }, 1600)
     } catch {
+        nameError.value = true
         toasts.push({
             message: t('account.displayNameSyncError'),
             durationMs: 6000,
@@ -83,10 +87,15 @@ async function replayIntroduction(): Promise<void> {
     intro?.replayIntro()
 }
 
-function toggleAppLock(): void {
+async function toggleAppLock(): Promise<void> {
     // Disabling NEVER clears immediately: the fullscreen modal confirms the
     // owner (PIN or biometrics) before the lock may fall.
-    lockModal.value = settings.state.security.app_lock_enabled ? 'verify' : 'setup'
+    // Damaged settings can say «on» with no PIN saved: nothing to verify, so a new one is chosen.
+    // An unreadable keystore is not «no PIN»: that would let anyone replace it.
+    const saved = settings.state.security.app_lock_enabled && await hasAppLockPin().catch(() => true)
+    // With the chats closed a new PIN would wrap a key that is not theirs, whatever the flag says: the lock stays as it is.
+    protectionError.value = saved || controller.chat.state.persistenceStatus === 'ready' ? null : t('lock.chatsClosed')
+    if (!protectionError.value) lockModal.value = saved ? 'verify' : 'setup'
 }
 
 async function onLockModalCompleted(pin?: string): Promise<void> {
@@ -98,17 +107,19 @@ async function onLockModalCompleted(pin?: string): Promise<void> {
         if (pin) {
             protecting.value = true
             try {
-                await enableTalosDatabaseProtection(pin)
+                await armTalosAppLock(pin)
             } catch (cause) {
                 protecting.value = false
                 lockModal.value = null
-                protectionError.value = cause instanceof Error
-                    ? t('account.lockArmFailed', { detail: cause.message })
+                const detail = talosErrorCode(cause)
+                protectionError.value = detail
+                    ? t('account.lockArmFailed', { detail })
                     : t('account.lockArmFailedUnknown')
                 return
             }
             protecting.value = false
         }
+        if (!settings.state.security.app_lock_enabled) await talosScreenProtectionWillComeFromPin(settings.state.security.screen_secure)
         await settings.setSecurity({ app_lock_enabled: true, screen_secure: true })
         weakPin.value = false
     } else if (lockModal.value === 'verify') {
@@ -117,14 +128,16 @@ async function onLockModalCompleted(pin?: string): Promise<void> {
         } catch (cause) {
             // SF: this threw into an unhandled rejection and the toggle simply
             // did nothing — the user could not turn the lock off at all.
-            protectionError.value = cause instanceof Error
-                ? t('account.lockRemoveFailed', { detail: cause.message })
+            const detail = talosErrorCode(cause)
+            protectionError.value = detail
+                ? t('account.lockRemoveFailed', { detail })
                 : t('account.lockRemoveFailedUnknown')
             lockModal.value = null
             return
         }
         await clearAppLock()
-        await settings.setSecurity({ app_lock_enabled: false, app_lock_biometric: false })
+        const giveBack = await talosScreenProtectionCameFromPin() ? { screen_secure: false } : {}
+        await settings.setSecurity({ app_lock_enabled: false, app_lock_biometric: false, ...giveBack })
         weakPin.value = false
     }
     lockModal.value = null
@@ -134,6 +147,7 @@ async function onLockModalCompleted(pin?: string): Promise<void> {
 // a private recents card, and a user with a PIN still deserves screenshots if
 // they want them. Enabling the lock turns it on, visibly and reversibly.
 async function toggleScreenSecure(): Promise<void> {
+    await talosScreenProtectionCameFromPin() // from here on it is the choice of the person
     await settings.setSecurity({ screen_secure: !settings.state.security.screen_secure })
 }
 
@@ -151,57 +165,62 @@ async function toggleBiometric(): Promise<void> {
 </script>
 
 <template>
-    <div class="flex flex-col gap-5">
+    <div class="account-panels">
         <!-- Owner 2026-07-24: local identity — name + avatar initial. -->
         <section data-testid="talos-account-identity">
             <div class="flex items-center gap-3">
                 <TalosAccountAvatar size="lg" />
                 <div class="min-w-0 flex-1">
-                    <label for="talos-account-name" class="block text-xs font-medium text-[var(--talos-muted)]">{{ t('account.displayName') }}</label>
-                    <div class="mt-1 flex gap-2">
-                        <input
-                            id="talos-account-name"
-                            v-model="nameDraft"
-                            data-testid="talos-account-name"
-                            type="text"
-                            maxlength="60"
-                            autocomplete="name"
-                            :placeholder="t('account.yourName')"
-                            :aria-label="t('account.displayName')"
-                            class="min-h-touch min-w-0 flex-1 rounded-xl border border-[var(--talos-border)] bg-[var(--talos-input,var(--talos-background))] px-3 text-sm text-[var(--talos-text)] outline-none focus:border-[var(--talos-accent)]"
-                            @keydown.enter.prevent="saveName"
-                        >
-                        <Button type="button" data-testid="talos-account-name-save" class="min-h-touch gap-1.5 rounded-xl" :disabled="!nameDraft.trim() || nameDraft.trim() === account.state.display_name" @click="saveName">
-                            <Check class="size-4" aria-hidden="true" /> {{ nameSaved ? t('common.saved') : t('common.save') }}
-                        </Button>
-                    </div>
+                    <h3 class="text-base font-semibold">{{ account.state.display_name || t('b20Accesso.profile') }}</h3>
+                    <p class="account-note">{{ t('b20Accesso.device') }}</p>
                 </div>
             </div>
+            <div class="mt-4">
+                <label for="talos-account-name" class="block text-xs font-medium text-[var(--talos-muted)]">{{ t('account.displayName') }}</label>
+                <div class="mt-1 flex flex-wrap gap-2">
+                    <input
+                        id="talos-account-name"
+                        v-model="nameDraft"
+                        data-testid="talos-account-name"
+                        type="text"
+                        maxlength="60"
+                        autocomplete="name"
+                        :placeholder="t('account.yourName')"
+                        :aria-label="t('account.displayName')"
+                        class="min-h-touch min-w-0 flex-1 rounded-xl border border-[var(--talos-border)] bg-[var(--talos-input,var(--talos-background))] px-3 text-sm text-[var(--talos-text)] outline-none focus:border-[var(--talos-accent)]"
+                        @keydown.enter.prevent="saveName"
+                    >
+                    <Button type="button" data-testid="talos-account-name-save" aria-live="polite" class="min-h-touch gap-1.5 rounded-xl" :disabled="!nameDraft.trim() || nameDraft.trim() === account.state.display_name" @click="saveName">
+                        <Check class="size-4" aria-hidden="true" /> {{ nameSaved ? t('common.saved') : t('common.save') }}
+                    </Button>
+                </div>
+            </div>
+            <p v-if="nameError" class="mt-2 text-sm text-[var(--talos-danger)]">{{ t('account.displayNameSyncError') }}</p>
+            <p class="account-note mt-3">{{ t('b20Accesso.local') }}</p>
         </section>
 
         <section>
-            <h4 class="text-sm font-semibold text-[var(--talos-text)]">{{ t('account.localWorkspace') }}</h4>
-            <p class="mt-1 text-xs leading-5 text-[var(--talos-muted)]">
-                {{ t('account.localWorkspaceBody') }}
-            </p>
-        </section>
-
-        <section>
-            <h4 class="text-sm font-semibold text-[var(--talos-text)]">{{ t('account.appLock') }}</h4>
-            <p class="mt-1 text-xs leading-5 text-[var(--talos-muted)]">
-                {{ t('account.appLockBody') }}
+            <h3><ShieldCheck aria-hidden="true" />{{ t('account.appLock') }}</h3>
+            <p class="mt-1 text-xsm leading-normal text-[var(--talos-muted)]">
+                {{ t('b20Accesso.security') }}
             </p>
             <p
-                v-if="!settings.state.security.app_lock_enabled"
+                v-if="!settings.state.security.app_lock_enabled && !protecting"
                 data-testid="talos-applock-off-warning"
-                class="mt-2 rounded-lg border border-[var(--talos-border)] bg-[var(--talos-panel)] px-3 py-2 text-xs leading-5 text-[var(--talos-muted)]"
+                class="mt-2 rounded-lg border border-[var(--talos-border)] bg-[var(--talos-panel)] px-3 py-2 text-xsm leading-normal text-[var(--talos-muted)]"
             >
                 {{ t('account.appLockOffWarning') }}
             </p>
-            <div class="mt-1 flex items-center justify-between gap-3">
-                <span class="text-sm text-[var(--talos-text)]">{{ t('account.requirePin') }}</span>
+            <div class="account-toggle">
+                <span class="min-w-0 flex-1">
+                    {{ t('account.requirePin') }}
+                    <span id="talos-pin-effect" class="account-note">
+                        {{ t(settings.state.security.app_lock_enabled ? 'b20Accesso.disarm' : 'b20Accesso.arm') }}
+                    </span>
+                </span>
                 <TalosThemedSwitch
                     test-id="talos-applock-toggle"
+                    aria-describedby="talos-pin-effect"
                     :model-value="settings.state.security.app_lock_enabled"
                     :aria-label="t('account.requirePin')"
                     @update:model-value="toggleAppLock"
@@ -218,7 +237,7 @@ async function toggleBiometric(): Promise<void> {
                 v-if="protecting"
                 data-testid="talos-applock-protecting"
                 role="status"
-                class="mt-3 rounded-lg border border-[var(--talos-border)] bg-[var(--talos-panel)] px-3 py-2 text-xs leading-5 text-[var(--talos-text)]"
+                class="mt-3 rounded-lg border border-[var(--talos-border)] bg-[var(--talos-panel)] px-3 py-2 text-xsm leading-normal text-[var(--talos-text)]"
             >
                 {{ t('account.protecting') }}
             </p>
@@ -226,7 +245,7 @@ async function toggleBiometric(): Promise<void> {
                 v-if="protectionError"
                 data-testid="talos-applock-protect-error"
                 role="alert"
-                class="mt-3 rounded-lg border border-[var(--talos-danger)]/40 bg-[var(--talos-danger)]/10 px-3 py-2 text-xs leading-5 text-[var(--talos-text)]"
+                class="mt-3 rounded-lg border border-[var(--talos-danger)]/40 bg-[var(--talos-danger)]/10 px-3 py-2 text-xsm leading-normal text-[var(--talos-text)]"
             >
                 {{ protectionError }}
             </p>
@@ -236,27 +255,27 @@ async function toggleBiometric(): Promise<void> {
                 v-if="settings.state.security.app_lock_enabled && weakPin"
                 data-testid="talos-applock-weak"
                 role="status"
-                class="mt-3 rounded-lg border border-[var(--talos-danger)]/40 bg-[var(--talos-danger)]/10 px-3 py-2 text-xs leading-5 text-[var(--talos-text)]"
+                class="mt-3 rounded-lg border border-[var(--talos-danger)]/40 bg-[var(--talos-danger)]/10 px-3 py-2 text-xsm leading-normal text-[var(--talos-text)]"
             >
                 {{ t('account.weakPin') }}
             </p>
-            <div class="mt-3 flex items-center justify-between gap-3">
+            <div class="account-toggle">
                 <span class="min-w-0 flex-1 text-sm text-[var(--talos-text)]">
-                    {{ t('account.screenSecure') }}
-                    <span class="mt-0.5 block text-xs leading-5 text-[var(--talos-muted)]">
-                        {{ t('account.screenSecureBody') }}
+                    {{ t('b20Accesso.screen') }}
+                    <span class="mt-0.5 block text-xsm leading-normal text-[var(--talos-muted)]">
+                        {{ t('b20Accesso.screenDetail') }}
                     </span>
                 </span>
                 <TalosThemedSwitch
                     test-id="talos-screen-secure-toggle"
                     :model-value="settings.state.security.screen_secure"
-                    :aria-label="t('account.screenSecure')"
+                    :aria-label="t('b20Accesso.screen')"
                     @update:model-value="toggleScreenSecure"
                 />
             </div>
             <div
                 v-if="settings.state.security.app_lock_enabled && biometricAvailable"
-                class="mt-3 flex items-center justify-between gap-3"
+                class="account-toggle"
             >
                 <span class="text-sm text-[var(--talos-text)]">{{ t('account.biometrics') }}</span>
                 <TalosThemedSwitch
@@ -269,8 +288,8 @@ async function toggleBiometric(): Promise<void> {
         </section>
 
         <section>
-            <h4 class="text-sm font-semibold text-[var(--talos-text)]">{{ t('account.dictationDiagnostics') }}</h4>
-            <p class="mt-1 text-xs leading-5 text-[var(--talos-muted)]" data-testid="talos-dictation-diagnostics">
+            <h3><Mic aria-hidden="true" />{{ t('account.dictationDiagnostics') }}</h3>
+            <p class="mt-1 text-xsm leading-normal text-[var(--talos-muted)]" data-testid="talos-dictation-diagnostics">
                 <template v-if="dictationDiag">
                     {{ t('account.diagnosticsPlatform') }} {{ dictationDiag.native ? t('account.diagnosticsNative') : t('account.diagnosticsWeb') }} ·
                     {{ t('account.diagnosticsPlugin') }} {{ dictationDiag.pluginLoaded ? t('account.diagnosticsLoaded') : t('account.diagnosticsNotLoaded') }} ·
@@ -283,15 +302,15 @@ async function toggleBiometric(): Promise<void> {
         </section>
 
         <section>
-            <h4 class="text-sm font-semibold text-[var(--talos-text)]">{{ t('onboarding.replayTitle') }}</h4>
-            <p class="mt-1 text-xs leading-5 text-[var(--talos-muted)]">
+            <h3><RotateCcw aria-hidden="true" />{{ t('onboarding.replayTitle') }}</h3>
+            <p class="mt-1 text-xsm leading-normal text-[var(--talos-muted)]">
                 {{ t('onboarding.replayBody') }}
             </p>
             <Button
                 type="button"
                 variant="outline"
                 data-testid="talos-setup-replay"
-                class="talos-pressable mt-2 min-h-touch gap-2"
+                class="talos-pressable mt-3 h-auto min-h-touch w-full gap-2 whitespace-normal"
                 @click="replayIntroduction"
             >
                 <RotateCcw class="size-4" aria-hidden="true" />
@@ -300,3 +319,46 @@ async function toggleBiometric(): Promise<void> {
         </section>
     </div>
 </template>
+
+<style scoped>
+.account-panels {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    color: var(--talos-text);
+    overflow-wrap: anywhere;
+}
+.account-panels > section {
+    border: 1px solid var(--talos-border);
+    border-radius: 18px;
+    background: var(--talos-panel);
+    padding: 16px;
+}
+.account-panels > section > h3 {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-weight: 600;
+    font-size: var(--text-md);
+}
+.account-panels h3 svg { width: 18px; height: 18px; flex: none; color: var(--talos-accent); }
+.account-note {
+    display: block;
+    font-size: var(--text-xsm);
+    color: var(--talos-muted);
+    font-weight: 400;
+    line-height: 1.46;
+}
+.account-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    margin-top: 12px;
+    border-top: 1px solid var(--talos-border);
+    padding-top: 10px;
+    font-size: var(--text-sm);
+    font-weight: 550;
+}
+.account-toggle .account-note { margin-top: 3px; }
+</style>

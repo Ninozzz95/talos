@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { talosSorgenteDellaLingua } from '../../helpers/talosSorgentiLocali'
 
 /**
  * ⛔⛔⛔ IL PALLINO E IL PULSANTE FLOTTANTE NON TORNANO. MAI.
@@ -106,8 +107,8 @@ describe('⛔ il pallino e il pulsante flottante sono obliterati', () => {
         expect(scorciatoie).not.toMatch(/readonly id:[^\n]*'bottone'/)
 
         // E le parole con cui lo si proponeva non ci sono più.
-        for (const l of ['src/i18n/locales/it.ts', 'src/i18n/locales/en.ts']) {
-            const testo = c(l)
+        for (const l of ['it', 'en'] as const) {
+            const testo = talosSorgenteDellaLingua(l)
             expect(testo).not.toMatch(/bubble(Title|Body|On|Ask|Off):/)
             expect(testo).not.toMatch(/allowOverlay:/)
         }

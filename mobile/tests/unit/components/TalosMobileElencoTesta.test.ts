@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { h, nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import TalosMobileElencoTesta from '@/components/talos/ui/TalosMobileElencoTesta.vue'
@@ -84,7 +86,7 @@ describe('TalosMobileElencoTesta (UI-111)', () => {
         const numero = 'absolute -right-1.5 -top-1.5 grid min-h-[var(--talos-space-section)] min-w-[var(--talos-space-section)] place-items-center rounded-full bg-[var(--talos-accent)] px-[calc(var(--talos-space-inline)/2)] text-3xs font-semibold tabular-nums text-[var(--talos-accent-contrast)]'
         const riga = 'flex items-stretch gap-[var(--talos-space-inline)]'
         const rigaFuori = 'mt-[var(--talos-space-section)] px-[var(--talos-space-page)]'
-        const schede = 'mt-[var(--talos-space-card)] flex min-h-touch items-center gap-[var(--talos-space-inline)] overflow-x-auto border-b border-[var(--talos-border)] [scrollbar-width:none]'
+        const schede = 'mt-[var(--talos-space-card)] flex min-h-touch items-center gap-[var(--talos-space-inline)] overflow-x-auto border-b border-[var(--talos-border)] [scrollbar-width:none] talos-elenco-schede'
         const scheda = 'talos-pressable talos-wave-host relative inline-flex min-h-touch shrink-0 items-center gap-[var(--talos-space-inline)] whitespace-nowrap rounded-[var(--talos-radius-control)] px-[var(--talos-space-control)] text-xs'
         const filo = 'talos-calm-indicator absolute bottom-0 left-[var(--talos-space-control)] right-[var(--talos-space-control)] h-[2px] rounded-full bg-[var(--talos-accent)]'
         const conto = 'flex min-h-touch items-center text-xs text-[var(--talos-muted)]'
@@ -162,6 +164,33 @@ describe('TalosMobileElencoTesta (UI-111)', () => {
         expect(w.emitted('update:testo')?.at(-1)).toEqual(['login'])
     })
 
+    it('ELENCO-TESTA-06 Home e Fine mostrano la scheda nella sua striscia, senza muovere la pagina o perdere la ricerca', async () => {
+        const w = monta()
+        const cerca = w.get<HTMLInputElement>('input[type="search"]')
+        cerca.element.focus()
+        await cerca.setValue('bozza')
+        await w.setProps({ conteggio: '1 sessione' })
+        expect(document.activeElement).toBe(cerca.element)
+
+        const gruppo = w.get<HTMLElement>('[role="radiogroup"]')
+        const ultima = w.get<HTMLButtonElement>(`[data-testid="${P}-filter-concluse"]`)
+        Object.defineProperty(gruppo.element, 'clientWidth', { value: 160 })
+        Object.defineProperties(ultima.element, { offsetLeft: { value: 180 }, offsetWidth: { value: 100 } })
+        const fuoco = vi.spyOn(ultima.element, 'focus')
+        await gruppo.trigger('keydown', { key: 'End' })
+        await nextTick()
+        expect(ultima.attributes('aria-checked')).toBe('true')
+        expect(fuoco).toHaveBeenCalledWith({ preventScroll: true })
+        expect(gruppo.element.scrollLeft).toBe(120)
+
+        await gruppo.trigger('keydown', { key: 'Home' })
+        await nextTick()
+        expect(document.activeElement?.getAttribute('data-testid')).toBe(`${P}-filter-tutte`)
+        expect(gruppo.element.scrollLeft).toBe(0)
+        expect(cerca.element.value).toBe('bozza')
+        expect(w.emitted('update:testo')).toEqual([['bozza']])
+    })
+
     it('ELENCO-TESTA-03 il «+» quadrato solo sul telefono, accanto al titolo; «+ Nuova X» con l\'etichetta solo sul tablet', async () => {
         const telefono = monta({ tablet: false })
         const piu = telefono.findAll(`[data-testid="${P}-new"]`)
@@ -235,5 +264,18 @@ describe('TalosMobileElencoTesta (UI-111)', () => {
         expect(acceso.get(`[data-testid="${P}-options"]`).attributes()).toMatchObject({ 'aria-label': 'Opzioni, 2 filtri attivi', 'aria-expanded': 'true' })
         await acceso.setProps({ opzioniAccese: 0 })
         expect(acceso.find(`[data-testid="${P}-options-active"]`).exists()).toBe(false)
+    })
+
+    /*
+     * Pad, 29/12/2026: «Search sessi» nella colonna da 232 px. Misurato in Chromium col carattere vero (Manrope 14 px): la frase chiede
+     * 105,7 px e ne aveva 84, perché la crocetta del campo (invisibile a campo vuoto) ne occupa 14 e il margine destro 12. jsdom non
+     * calcola le misure: qui si tiene ferma la regola, la misura è nel commit.
+     */
+    it('ELENCO-TESTA-05 a campo vuoto la crocetta invisibile e il margine destro lasciano il posto alla frase', () => {
+        const stile = /<style scoped>([\s\S]*)<\/style>/u.exec(readFileSync(resolve(process.cwd(), 'src/components/talos/ui/TalosMobileElencoTesta.vue'), 'utf8'))?.[1] ?? ''
+        expect(stile).toMatch(/input\[type="search"\]:placeholder-shown\s*\{\s*padding-right:\s*0\.25rem;\s*\}/u)
+        expect(stile).toMatch(/input\[type="search"\]:placeholder-shown::-webkit-search-cancel-button\s*\{\s*display:\s*none;\s*\}/u)
+        // con del testo scritto la crocetta serve: la regola vale solo a campo vuoto
+        expect(stile).not.toMatch(/input\[type="search"\]::-webkit-search-cancel-button/u)
     })
 })

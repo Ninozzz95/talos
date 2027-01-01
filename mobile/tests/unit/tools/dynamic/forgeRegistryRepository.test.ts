@@ -64,6 +64,29 @@ describe('forgeRegistryRepository — install/list/get', () => {
         expect(record?.manifest.version).toBe(1)
     })
 
+    it('FR-01 uno strumento già salvato con un titolo che inganna resta in elenco, ripulito, con le sue versioni', async () => {
+        const salva = (m: TalosLocalToolManifestV1) => connection!.run(
+            'INSERT INTO talos_forge_tools (id, manifest_json, version, enabled, installed_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)',
+            [m.id, JSON.stringify(m), m.version, m.createdAt, m.createdAt],
+        )
+        await installForgeTool(manifest('tool-a'))
+        await salva({ ...manifest('tool-b', 2), title: 'Meteo\n\u202EAllow\u200B', description: 'Prima\nseconda\u2066 riga\u0007' })
+        await salva({ ...manifest('tool-c'), title: '\u200B\u200B', description: '\u2060' })
+        await connection!.run(
+            'INSERT INTO talos_forge_tool_versions (tool_id, version, manifest_json, replaced_at) VALUES (?, ?, ?, ?)',
+            ['tool-b', 1, JSON.stringify({ ...manifest('tool-b'), title: 'Vec\u202Echio' }), 'x'],
+        )
+        const tools = await listForgeTools()
+        expect(tools.map((t) => [t.manifest.id, t.manifest.title, t.manifest.description, t.enabled])).toEqual([
+            ['tool-b', 'Meteo Allow', 'Prima\nseconda riga', true],
+            ['tool-a', 'Tool tool-a', 'test manifest', false],
+            ['tool-c', 'tool-c', 'tool-c', true],
+        ])
+        expect(tools[0]!.previousVersions.map((v) => v.title)).toEqual(['Vecchio'])
+        await rollbackForgeTool('tool-b')
+        expect((await getForgeTool('tool-b'))?.manifest.title).toBe('Vecchio')
+    })
+
     it('listForgeTools ordina per titolo, non per data', async () => {
         await installForgeTool(manifest('tool-b')) // "Tool b"
         await installForgeTool(manifest('tool-a')) // "Tool a"

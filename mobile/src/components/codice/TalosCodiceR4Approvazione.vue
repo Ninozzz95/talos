@@ -17,13 +17,16 @@ import { useTalosI18n } from '@/i18n'
 import type { VoceApprovazioneR4 } from '@/lib/harness/r4/approvazioneChiave'
 import { TALOS_APPROVAZIONI_R4 } from '@/lib/harness/r4/approvazioniPonte'
 import { cartaApprovazioneR4, esitoApprovazioneR4, fraseSoloSulPcR4, politicaDellaFigliaR4, testoApprovazioneR4, type SceltaApprovazioneR4 } from '@/lib/harness/r4/approvazioniR4'
+import TalosCodiceR4CambiImpostazioni from '@/components/codice/TalosCodiceR4CambiImpostazioni.vue'
 import TalosCodiceR4ChiChiede from '@/components/codice/TalosCodiceR4ChiChiede.vue'
+import TalosCodiceR4NotaAltroLavoro from '@/components/codice/TalosCodiceR4NotaAltroLavoro.vue'
+import { useNotaAltroLavoroR4 } from '@/composables/useNotaAltroLavoroR4'
 import { nomeDiRipiegoAttrezzoR4, nomeUmanoAttrezzoR4 } from '@/lib/harness/r4/agentiR4'
 import { altreRigheSottoR4, testoPropostoR4 } from '@/lib/harness/r4/testoPropostoR4'
 
 const props = defineProps<{ voce: VoceApprovazioneR4 }>()
 const ponte = inject(TALOS_APPROVAZIONI_R4, null)
-const { locale } = useTalosI18n()
+const { t, locale } = useTalosI18n()
 const tr = (k: string, v?: Record<string, unknown>) => testoApprovazioneR4(k, locale.value, v)
 
 /** «da un'altra finestra» solo se la carta è nata in attesa e la risposta non è partita da qui (`rispostaDaUnAltraFinestra`). */
@@ -33,6 +36,7 @@ const inviando = ref(false)
 /** Partita: i pulsanti restano spenti finché r4 non manda l'esito (come il desktop); tornano solo se l'invio non riesce. */
 const partita = ref(false)
 const nonInviata = ref(false)
+const { nota: altroLavoro, soloUnaVolta, visto, spiegaIlRifiuto } = useNotaAltroLavoroR4(() => props.voce)
 const sempreNonSalvato = ref<string | null>(null)
 
 /** La lista passa la voce così com'è nei metadati: qui si controlla (un `requestId` e un'`azione` oggetto, o niente carta). */
@@ -44,9 +48,9 @@ const carta = computed(() => {
     // K3-AP3: la carta di una sotto-sessione si spiega con la politica che ha DECISO (`pending.politica`), mai con quella di qui
     if (props.voce.figlia) {
         const { politica, senzaPolitica } = politicaDellaFigliaR4(props.voce.figlia.politica)
-        return cartaApprovazioneR4(azione.value, politica, locale.value, { senzaPolitica })
+        return cartaApprovazioneR4(azione.value, politica, locale.value, { senzaPolitica, remoto: ponte?.pcRemoto?.() === true })
     }
-    return cartaApprovazioneR4(azione.value, ponte?.politica() ?? { permessi: null, perAttrezzo: {} }, locale.value)
+    return cartaApprovazioneR4(azione.value, ponte?.politica() ?? { permessi: null, perAttrezzo: {} }, locale.value, { remoto: ponte?.pcRemoto?.() === true })
 })
 /** Owner 20/12: sulla sessione di un PC alcune richieste si consentono solo lì (il segno della carta, o il 403 del PC); qui resta il no. */
 const rifiutatoDalPc = ref(false)
@@ -95,6 +99,15 @@ const pulsanti = ref<HTMLElement | null>(null)
 const esito = computed(() => (props.voce.esito
     ? esitoApprovazioneR4(props.voce.esito, { altrove: nataInAttesa && !rispostaQui.value }, locale.value)
     : null))
+/** Closed by a stop (the app or the engine went away), not by a No: the person can ask for the same step again, nothing restarts on its own. */
+const daRifare = computed(() => props.voce.esito?.approvato === false && props.voce.esito.motivo === 'fermato' && !props.voce.figlia
+    && ponte?.riprendibile?.(props.voce.requestId) === true)
+const riprendo = ref(false)
+async function chiediDiNuovo(): Promise<void> {
+    if (riprendo.value) return
+    riprendo.value = true
+    try { await ponte?.riprendi?.() } finally { riprendo.value = false }
+}
 const tono = computed(() => (props.voce.esito ? (props.voce.esito.approvato ? 'si' : 'no') : 'attesa'))
 
 async function rispondi(scelta: SceltaApprovazioneR4): Promise<void> {
@@ -102,7 +115,9 @@ async function rispondi(scelta: SceltaApprovazioneR4): Promise<void> {
     inviando.value = true
     nonInviata.value = false
     rispostaQui.value = true
-    const r = await ponte.rispondi(props.voce.requestId, scelta, tipo.value, props.voce.figlia ? { sessionId: props.voce.figlia.sessionId } : undefined)
+    const figlia = props.voce.figlia ? { sessionId: props.voce.figlia.sessionId } : undefined
+    const giaVisto = visto(scelta)
+    const r = await (giaVisto ? ponte.rispondi(props.voce.requestId, scelta, tipo.value, figlia, true) : ponte.rispondi(props.voce.requestId, scelta, tipo.value, figlia))
     if (r.sempreNonSalvato && tipo.value) {
         const nome = nomeUmanoAttrezzoR4(tipo.value, locale.value) || nomeDiRipiegoAttrezzoR4(tipo.value)
         sempreNonSalvato.value = nome.charAt(0).toLocaleUpperCase(locale.value) + nome.slice(1)
@@ -111,7 +126,7 @@ async function rispondi(scelta: SceltaApprovazioneR4): Promise<void> {
         // come il desktop: la risposta non è partita, i pulsanti tornano e la carta lo dice
         rispostaQui.value = false
         if (r.soloSulPC) rifiutatoDalPc.value = true
-        else nonInviata.value = true
+        else if (!spiegaIlRifiuto(r.mondoCambiato, giaVisto)) nonInviata.value = true
     } else partita.value = true
     inviando.value = false
 }
@@ -142,7 +157,11 @@ onMounted(() => {
             <span class="shrink-0">{{ carta.badge }}</span>
             <span v-if="carta.bersaglio" data-parte="bersaglio" class="min-w-0 truncate font-mono text-[var(--talos-text)]">{{ carta.bersaglio }}</span>
         </p>
-        <p data-parte="perche" class="mt-1 text-sm leading-5">{{ carta.perche }}</p>
+        <p v-if="carta.perche" data-parte="perche" class="mt-1 text-sm leading-5">{{ carta.perche }}</p>
+        <ul v-if="carta.motivi" data-parte="motivi" class="mt-1 list-disc pl-4 text-sm leading-5">
+            <li v-for="motivo in carta.motivi" :key="motivo">{{ motivo }}</li>
+        </ul>
+        <TalosCodiceR4CambiImpostazioni v-if="carta.impostazioni" :carta="carta.impostazioni" />
         <pre
             v-if="carta.codice"
             data-parte="codice"
@@ -182,6 +201,7 @@ onMounted(() => {
         <p v-if="carta.motivo" data-parte="motivo" class="mt-1.5 text-xs leading-5 text-[var(--talos-muted)]">{{ carta.motivo }}</p>
 
         <template v-if="!voce.esito">
+            <TalosCodiceR4NotaAltroLavoro :accesa="altroLavoro" :di-nuovo="voce.richiestoDiNuovo === true" />
             <div ref="pulsanti" data-parte="pulsanti" class="talos-codice-r4-approvazione__pulsanti mt-2">
                 <p v-if="soloSulPc" :id="idSolo" :role="rifiutatoDalPc ? 'alert' : undefined" data-parte="solo-sul-pc" class="w-full text-xs leading-5 text-[var(--talos-text)]">{{ soloSulPc }}</p>
                 <Button
@@ -199,13 +219,13 @@ onMounted(() => {
                         type="button"
                         data-scelta="unaVolta"
                         class="min-h-touch"
-                        :aria-describedby="carta.notaDi === 'unaVolta' ? idNota : undefined"
+                        :aria-describedby="carta.nota && carta.notaDi === 'unaVolta' ? idNota : undefined"
                         :disabled="inviando || partita || !ponte"
                         @click="rispondi('unaVolta')"
                     >{{ carta.unaVolta }}</Button>
-                    <p v-if="carta.notaDi === 'unaVolta'" :id="idNota" data-parte="nota" class="text-2xs leading-4 text-[var(--talos-muted)]">{{ carta.nota }}</p>
+                    <p v-if="carta.nota && carta.notaDi === 'unaVolta'" :id="idNota" data-parte="nota" class="text-2xs leading-4 text-[var(--talos-muted)]">{{ carta.nota }}</p>
                 </div>
-                <div v-if="carta.terzo && !soloSulPc" class="talos-codice-r4-approvazione__coppia talos-codice-r4-approvazione__terzo">
+                <div v-if="carta.terzo && !soloSulPc && !soloUnaVolta" class="talos-codice-r4-approvazione__coppia talos-codice-r4-approvazione__terzo">
                     <Button
                         type="button"
                         variant="outline"
@@ -222,6 +242,10 @@ onMounted(() => {
         </template>
         <template v-else>
             <p role="status" data-parte="esito" class="talos-codice-r4-approvazione__esito mt-2 text-sm font-medium leading-5" :data-esito="tono">{{ esito }}</p>
+            <template v-if="daRifare">
+                <p data-parte="non-eseguita" class="mt-1 text-xs leading-5 text-[var(--talos-muted)]">{{ t('harness.r4NotRun') }}</p>
+                <Button type="button" variant="outline" data-parte="chiedi-di-nuovo" class="mt-2 min-h-touch" :disabled="riprendo" @click="chiediDiNuovo">{{ t('harness.r4AskAgain') }}</Button>
+            </template>
             <p v-if="sempreNonSalvato && voce.esito.approvato" data-parte="sempre-non-salvato" class="mt-1 text-xs leading-5 text-[var(--talos-muted)]">
                 {{ tr('chat.approval.alwaysNotSaved', { attrezzo: sempreNonSalvato }) }}
             </p>

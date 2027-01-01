@@ -1,9 +1,16 @@
-import { describe, expect, it } from 'vitest'
+// @vitest-environment jsdom
+import { beforeAll, describe, expect, it } from 'vitest'
+import { createTalosI18n, useTalosLocalization } from '@/i18n'
 import {
     talosResearchContestedVerdict,
     talosResearchVerifiedStanding,
 } from '@/lib/research/researchVerification'
 import { talosResearchSupportLabel } from '@/lib/research/researchReport'
+
+beforeAll(async () => {
+    await createTalosI18n()
+    await useTalosLocalization().setMode('it')
+})
 
 /**
  * ⛔⛔ CONTESA-01 — «contesa» non è «parziale», e confonderle mente.

@@ -37,7 +37,10 @@ export function talosStorageDoctorRow(input: TalosStorageDoctorInput): TalosDoct
     const engine = input.native ? 'SQLCipher native' : 'sql.js web store'
     let hint = ''
     if (input.status === 'error') {
-        if (/TALOS_DB_MIGRATION_PENDING/i.test(input.error ?? '')) {
+        if (/TALOS_DB_MIGRATION_UNREADABLE/i.test(input.error ?? '')) {
+            // It also carries PENDING, but a retry may never work: promise nothing.
+            hint = ' · the interrupted update file cannot be read'
+        } else if (/TALOS_DB_MIGRATION_PENDING/i.test(input.error ?? '')) {
             // CR-CAND-01: the boot is refusing to build a database over an
             // unrestored export. Say the chats are held. "retry local storage"
             // reads like a shrug next to an app that has gone blank.

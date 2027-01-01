@@ -101,7 +101,8 @@ export async function eventoFinaleDelFlusso(testoOStream: string | ReadableStrea
     return finale
 }
 
-const STATO_PER_CODICE: Readonly<Record<string, number>> = Object.freeze({ subscription_sharing_usage_limit_exceeded: 429,
+/** The HTTP status each plan code stands for (the same table as the desktop, `harness-ui/src/chatgpt-richiesta.mjs`). */
+export const STATO_PER_CODICE: Readonly<Record<string, number>> = Object.freeze({ subscription_sharing_usage_limit_exceeded: 429,
     subscription_sharing_usage_unavailable: 503, subscription_sharing_user_unavailable: 503, subscription_sharing_user_not_eligible: 403,
     subscription_sharing_route_not_supported: 403, subscription_sharing_unsupported_capability: 400, subscription_sharing_invalid_user: 401 })
 

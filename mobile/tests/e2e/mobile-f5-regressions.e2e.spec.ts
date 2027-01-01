@@ -76,38 +76,22 @@ test('#28 scrolling up shows the back-to-bottom pill and tapping it rejoins the 
 })
 
 test('stations: tasks and notes persist across reload, doctor reports honestly', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
     await page.goto('/')
 
     // Tasks
     await page.locator(MENU).click()
     await page.locator(SIDEBAR).getByRole('button', { name: 'Open Tasks' }).click()
     await expect(page.locator('[data-testid="talos-tasks-screen"]')).toBeVisible()
+    // Creation has its own page; the run ID left the form, the description is what the person writes there now.
+    await page.locator('[data-testid="talos-tasks-new"]').click()
     await page.locator('[data-testid="talos-task-title"]').fill('Verifica claim EV')
-    await page.getByLabel('Optional run ID').fill('run-e2e-42')
+    await page.locator('[data-testid="talos-task-description"]').fill('Controllare la fonte run-e2e-42.')
     await page.locator('[data-testid="talos-task-save"]').click()
     const taskRow = page.locator('[data-testid="talos-task-row"]')
     await expect(taskRow).toHaveCount(1)
-    await expect(taskRow.first()).toContainText('run-e2e-42'.slice(0, 12))
-    await page.getByLabel('Cycle status of Verifica claim EV').click()
+    await expect(taskRow.first()).toContainText('Verifica claim EV')
+    await page.getByLabel('Actions for Verifica claim EV').click()
+    await page.getByTestId('talos-row-actions-menu').getByRole('menuitem', { name: 'Mark as in progress' }).click()
     await expect(taskRow.first()).toHaveAttribute('data-task-status', 'doing')
 
     // Notes
@@ -140,6 +124,8 @@ test('stations: tasks and notes persist across reload, doctor reports honestly',
     await page.locator(SIDEBAR).getByRole('button', { name: 'Open Tasks' }).click()
     await expect(page.locator('[data-testid="talos-task-row"]')).toHaveCount(1)
     await expect(page.locator('[data-testid="talos-task-row"]').first()).toHaveAttribute('data-task-status', 'doing')
+    await taskRow.first().getByText('Verifica claim EV').click()
+    await expect(page.locator('[data-testid="talos-task-item"]')).toContainText('Controllare la fonte run-e2e-42.')
     await closeToolSheet(page)
 
     // Doctor
@@ -158,8 +144,14 @@ test('stations: tasks and notes persist across reload, doctor reports honestly',
     await page.locator('[data-testid="talos-doctor-passing-toggle"]').click()
     await expect(page.locator('[data-doctor-id="storage"]')).toContainText('ready')
     await expect(page.locator('[data-doctor-id="platform"]')).toContainText('web preview')
-    // 7 rows: build stamp + platform + storage + speech + biometrics + share + network.
-    await expect(page.locator('[data-testid="talos-doctor-row"]')).toHaveCount(7)
+    // Eight of the device and six of the agent, by name: a count alone would not say which one went missing.
+    const doctorIds = [
+        'build', 'platform', 'storage', 'speech', 'voice', 'biometrics', 'share', 'network',
+        'agent-chain-private', 'agent-chain-untrusted', 'agent-plan-scope', 'agent-plan-current',
+        'agent-taint-static', 'agent-transmitters',
+    ]
+    await expect(page.locator('[data-testid="talos-doctor-row"]')).toHaveCount(doctorIds.length)
+    for (const id of doctorIds) await expect(page.locator(`[data-doctor-id="${id}"]`)).toHaveCount(1)
     await expect(page.locator('[data-doctor-id="build"]')).toBeVisible()
 
     // Timings are recorded only behind the debug switch — and the screen says

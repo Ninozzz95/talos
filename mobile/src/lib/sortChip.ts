@@ -18,7 +18,7 @@
  * fill, no state.
  */
 export function talosSortChipClass(selected: boolean): string {
-    const base = 'talos-pressable min-h-11 shrink-0 rounded-full px-3 text-sm transition-colors'
+    const base = 'talos-pressable min-h-touch shrink-0 rounded-full px-3 text-sm transition-colors'
     return selected
         ? `${base} bg-[var(--talos-accent)] text-[var(--talos-accent-contrast,var(--primary-foreground))]`
         : `${base} border border-[var(--talos-border)] text-[var(--talos-muted)]`

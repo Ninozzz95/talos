@@ -10,26 +10,21 @@
  * between chats. Deterministic on purpose: a phrase that changed on every
  * re-render would be noise, and one that never changed would be furniture.
  *
- * The lines say the same true thing from different angles — nothing is written
- * down. None of them promises anything about the provider, because that promise
- * is not ours to make; the subtitle carries that half, always, unchanged.
+ * Only describe TALOS history here. The selected model can change within a
+ * session, so ChatScreen explains online delivery or local use separately.
  */
 const LINES: Readonly<Record<string, readonly string[]>> = {
     it: [
-        'Questa non la vede nessuno',
-        'Qui non resta traccia',
-        'Nessuno saprà che l’hai chiesto',
-        'Fuori dai registri',
-        'Niente di tutto questo verrà ricordato',
-        'Come se non fosse mai successo',
+        'Questa chat non compare nella cronologia di TALOS.',
+        'TALOS non aggiunge questa conversazione alla cronologia.',
+        'Non troverai questa chat nella cronologia di TALOS.',
+        'Questa conversazione resta fuori dalla cronologia di TALOS.',
     ],
     en: [
-        'Nobody sees this one',
-        'No trace stays here',
-        'Nobody will know you asked',
-        'Off the record',
-        'None of this will be remembered',
-        'As if it never happened',
+        'This chat won’t appear in your TALOS history.',
+        'TALOS won’t add this conversation to your chat history.',
+        'You won’t find this chat in your TALOS history.',
+        'This conversation stays out of your TALOS history.',
     ],
 }
 

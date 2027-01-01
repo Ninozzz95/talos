@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { createTalosLineAccumulator, talosStreamText } from '@/lib/chat/providers/streamShared'
 import { parseOllamaToolCalls } from '@/lib/tools/wire'
 import { talosToolsForOpenAi } from '@/lib/tools/registry'
-import { talosCreateThinkSplitter, talosSplitFinalThink, type TalosThinkSlice } from '@/lib/chat/thinkStream'
+import { talosCreateThinkSplitter, talosFuoriDalRecinto, talosRaccogliDalRecinto, talosSplitFinalThink, type TalosThinkSlice } from '@/lib/chat/thinkStream'
 import { talosParseInlineToolCalls } from '@/lib/chat/inlineToolCall'
 import type { TalosMobileCompletionInput, TalosMobileProviderAdapter } from '@/lib/chat/providerContracts'
 import {
@@ -132,20 +132,15 @@ function ollamaCompletionData(input: TalosMobileCompletionInput, stream: boolean
  * ⛔ Pilota sul Pad, 19/12/2026 (giro 7, `talos-pilota-lfm24b`): LFM2 scrive la chiamata nel TESTO,
  * `<|tool_call_start|>[device_open_settings(action='theme_mode')]<|tool_call_end|>`, e la bolla la mostrava; quando Ollama
  * l'aveva già letta nel campo `tool_calls` compariva due volte. Il blocco passa dal separatore (mai a schermo); se Ollama
- * ha già le chiamate native il blocco è un doppione e si butta (come vLLM, che lo toglie dal testo quando lo estrae);
- * altrimenti diventa una chiamata, ma SOLO per uno strumento offerto in questo turno: un nome inventato non esegue nulla.
+ * ha già le chiamate native il blocco è un doppione e si butta (come vLLM, che lo toglie dal testo quando lo estrae).
+ *
+ * ⛔ PAR-087: altrimenti NON diventa una chiamata. Se nomina uno strumento offerto si segnala, e il ciclo chiede una volta di
+ * rifarla (`TALOS_NOTA_CHIAMATA_NEL_TESTO`), come in `openAiCompatibleAdapter.ts`. Un nome inventato non segnala nulla.
  */
-function chiamateDalTesto(
-    blocchi: readonly string[],
-    input: TalosMobileCompletionInput,
-    native: number,
-): ReturnType<typeof parseOllamaToolCalls> {
-    if (native > 0 || blocchi.length === 0) return []
+function chiamataNelTesto(blocchi: readonly string[], input: TalosMobileCompletionInput, native: number): boolean {
+    if (native > 0 || blocchi.length === 0) return false
     const offerti = new Set((input.tools ?? []).map((tool) => tool.name))
-    return blocchi
-        .flatMap((blocco) => talosParseInlineToolCalls(blocco))
-        .filter((call) => offerti.has(call.name))
-        .map((call) => ({ id: '', name: call.name, arguments: call.arguments }))
+    return blocchi.some((blocco) => talosParseInlineToolCalls(blocco).some((call) => offerti.has(call.name)))
 }
 
 export const ollamaAdapter: TalosMobileProviderAdapter = {
@@ -194,12 +189,13 @@ export const ollamaAdapter: TalosMobileProviderAdapter = {
         const parsed = completionSchema.safeParse(response.data)
         if (!parsed.success) throw malformedProviderResponse('ollama', 'complete', { received: response.data, issues: parsed.error.issues })
         const native = parseOllamaToolCalls(parsed.data.message)
-        const diviso = talosSplitFinalThink(parsed.data.message.content, null)
-        const toolCalls = [...native, ...chiamateDalTesto(diviso.calls ?? [], input, native.length)]
-            .map((call, index) => ({ ...call, id: `${call.name}-${index}` }))
+        const offerti = new Set(input.tools?.map((tool) => tool.name))
+        const diviso = talosSplitFinalThink(talosFuoriDalRecinto(parsed.data.message.content ?? '', offerti), null)
+        const toolCalls = native.map((call, index) => ({ ...call, id: `${call.name}-${index}` }))
+        const scrittaComeTesto = chiamataNelTesto(diviso.calls ?? [], input, native.length)
         // A tool-calling turn has an EMPTY content, which this used to treat as
         // a malformed response.
-        if (!diviso.text && !diviso.reasoning && toolCalls.length === 0) {
+        if (!diviso.text && !diviso.reasoning && toolCalls.length === 0 && !scrittaComeTesto) {
             throw malformedProviderResponse('ollama', 'complete', { received: response.data, note: 'no message content and no tool calls' })
         }
         return {
@@ -208,6 +204,7 @@ export const ollamaAdapter: TalosMobileProviderAdapter = {
             model: parsed.data.model ?? input.model.id,
             finishReason: parsed.data.done_reason ?? null,
             ...(toolCalls.length ? { toolCalls } : {}),
+            ...(scrittaComeTesto ? { chiamataNelTesto: true } : {}),
         }
     },
     // F2-T4: Ollama streams NDJSON lines (`message.content`), not SSE. The
@@ -258,17 +255,20 @@ export const ollamaAdapter: TalosMobileProviderAdapter = {
             onReasoning: handlers.onReasoning,
         }))
         accogli(separatore.flush())
+        // Solo a risposta finita si sa se era tutta un blocco di codice con la chiamata dentro.
+        testo = talosRaccogliDalRecinto(testo, blocchi, input.tools)
         // Ids are positional for Ollama, so they must be assigned once over the
         // whole stream rather than per line — otherwise every call is `-0`.
-        const calls = [...collected, ...chiamateDalTesto(blocchi, input, collected.length)]
-            .map((call, index) => ({ ...call, id: `${call.name}-${index}` }))
+        const calls = collected.map((call, index) => ({ ...call, id: `${call.name}-${index}` }))
+        const scrittaComeTesto = chiamataNelTesto(blocchi, input, collected.length)
         const ragionamento = stream.reasoning + ragionamentoDalTesto
-        if (!testo && !ragionamento && calls.length === 0) throw malformedProviderResponse('ollama', 'complete', { received: { text: stream.text, calls: calls.length }, note: 'stream ended with no text and no tool calls' })
+        if (!testo && !ragionamento && calls.length === 0 && !scrittaComeTesto) throw malformedProviderResponse('ollama', 'complete', { received: { text: stream.text, calls: calls.length }, note: 'stream ended with no text and no tool calls' })
         return {
             text: testo,
             model: input.model.id,
             reasoning: ragionamento || undefined,
             ...(calls.length ? { toolCalls: calls, finishReason: 'tool_calls' } : { finishReason: motivoDiFine }),
+            ...(scrittaComeTesto ? { chiamataNelTesto: true } : {}),
         }
     },
 }

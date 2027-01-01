@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
+import { useTalosBarraPieghevole } from '@/composables/useTalosBarraPieghevole'
 import { talosSegnaleAggiornamento } from '@/lib/updates/segnaleAggiornamento'
 import { useTalosI18n } from '@/i18n'
 import { ChevronLeft, ChevronRight, Menu } from '@lucide/vue'
@@ -65,11 +66,17 @@ const panelLabel = computed(() => (
     props.variant === 'harness' ? t('accessibility.harnessPanel') : t('accessibility.chatsPanel')
 ))
 const harnessCollapsed = computed(() => props.variant === 'harness' && props.collapsed)
+const barra = ref<HTMLElement | null>(null)
+const testa = ref<HTMLElement | null>(null)
+const { tocco, esceElenco } = useTalosBarraPieghevole({
+    barra, testa, chiusa: () => harnessCollapsed.value, larghezza: () => props.width,
+})
 </script>
 
 <template>
     <!-- SF6-F6: honor a left cutout/notch in landscape via safe-area-left. -->
     <aside
+        ref="barra"
         data-testid="talos-tablet-sidebar"
         :data-talos-tablet-sidebar-variant="variant"
         :data-talos-tablet-sidebar-collapsed="String(harnessCollapsed)"
@@ -78,6 +85,7 @@ const harnessCollapsed = computed(() => props.variant === 'harness' && props.col
         :style="{ width: `${width}px` }"
     >
         <div
+            ref="testa"
             data-testid="talos-tablet-head"
             class="talos-tablet-head flex items-center pb-1 pt-[max(0.75rem,env(safe-area-inset-top))]"
             :class="harnessCollapsed ? 'flex-col gap-1 px-2' : 'gap-2 px-4'"
@@ -116,7 +124,7 @@ const harnessCollapsed = computed(() => props.variant === 'harness' && props.col
                 class="min-h-touch min-w-touch aria-expanded:!bg-transparent"
                 :aria-label="$t(harnessCollapsed ? 'accessibility.expandHarnessSessions' : 'accessibility.collapseHarnessSessions')"
                 :aria-expanded="String(!harnessCollapsed)"
-                @click="emit('toggleCollapsed')"
+                @click="tocco(); emit('toggleCollapsed')"
             >
                 <ChevronRight v-if="harnessCollapsed" aria-hidden="true" />
                 <ChevronLeft v-else aria-hidden="true" />
@@ -133,8 +141,10 @@ const harnessCollapsed = computed(() => props.variant === 'harness' && props.col
             <div v-if="!harnessCollapsed" data-testid="talos-tablet-app-actions" class="ml-auto flex shrink-0 items-center"><TalosMobileNotificationBell /><TalosMobileUpdateSignal v-if="talosSegnaleAggiornamento.visibile" />
             <TalosMobileDownloadRing /></div>
         </div>
-        <HarnessScreen v-if="variant === 'harness' && !harnessCollapsed" embedded class="min-h-0 flex-1" />
-        <ChatsScreen v-else-if="variant === 'chat'" embedded class="min-h-0 flex-1" @activated="emit('activated')" />
+        <Transition :css="false" @leave="esceElenco">
+            <HarnessScreen v-if="variant === 'harness' && !harnessCollapsed" embedded data-talos-elenco-della-barra class="min-h-0 flex-1" />
+            <ChatsScreen v-else-if="variant === 'chat'" embedded class="min-h-0 flex-1" @activated="emit('activated')" />
+        </Transition>
     </aside>
 </template>
 

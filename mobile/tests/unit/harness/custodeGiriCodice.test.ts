@@ -25,7 +25,7 @@ function banco(opzioni: { inCasa?: boolean } = {}) {
     const segui = vi.fn(async () => true)
     const lascia = vi.fn(async () => {})
     const custode = creaCustodeGiriCodice({ segui, lascia })
-    const opzioniOsserva = { titolo: 'Sistema i test', testo: 'Il Codice sta lavorando', inCasa: async () => opzioni.inCasa ?? true }
+    const opzioniOsserva = { titolo: 'Sistema i test', testo: 'Il Codice sta lavorando', rotta: '/harness/sess-1', inCasa: async () => opzioni.inCasa ?? true }
     return { custode, segui, lascia, opzioniOsserva }
 }
 
@@ -38,7 +38,7 @@ describe('custode dei giri del Codice (F4)', () => {
         custode.osserva(URL_EVENTI, f.sorgente, opzioniOsserva)
         f.manda({ type: 'RunStarted' })
         await pausa()
-        expect(segui).toHaveBeenCalledWith('sess-1', 'Sistema i test', 'Il Codice sta lavorando')
+        expect(segui).toHaveBeenCalledWith('sess-1', 'Sistema i test', 'Il Codice sta lavorando', '/harness/sess-1')
         expect(lascia).not.toHaveBeenCalled()
     })
 

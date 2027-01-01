@@ -192,7 +192,7 @@ onBeforeUnmount(() => { molla?.cancel(); molla = null })
             :aria-label="title"
             tabindex="-1"
             :data-testid="testid"
-            class="relative z-10 flex max-h-[85dvh] touch-none flex-col overflow-hidden rounded-t-2xl border-t border-[var(--talos-border)] bg-[var(--talos-window-bg)] pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 text-[var(--talos-text)] outline-none md:mx-auto md:w-[clamp(480px,50vw,600px)] md:border-x"
+            class="relative z-10 flex max-h-[85dvh] touch-none flex-col overflow-hidden rounded-t-[calc(2*var(--talos-radius-card))] border-t border-[var(--talos-border)] bg-[var(--talos-window-bg)] pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 text-[var(--talos-text)] outline-none md:mx-auto md:w-[clamp(480px,50vw,600px)] md:border-x"
             :class="closing ? 'translate-y-full transition-transform duration-[210ms] ease-in-out' : ''"
             @keydown.escape="requestBack"
             @keydown="trapTab"
@@ -206,17 +206,17 @@ onBeforeUnmount(() => { molla?.cancel(); molla = null })
                 data-testid="talos-sheet-grab"
             >
                 <span
-                    class="absolute left-1/2 top-1.5 h-1 w-10 -translate-x-1/2 rounded-full bg-[var(--talos-border-strong)]"
+                    class="absolute left-1/2 top-1.5 h-1 w-10 -translate-x-1/2 rounded-full bg-[var(--talos-muted)]"
                     aria-hidden="true"
                 />
                 <!-- ⛔ SHEET-CENTRO-01 (25/09/2026): due lati GEMELLI (stessa flessione) ai fianchi del titolo, così il
                      titolo resta al centro anche quando a destra c'è qualcosa più largo della ✕ (l'«Azzera» dei filtri). -->
-                <div data-lato-intestazione="inizio" class="flex min-w-touch flex-1 basis-0 items-center justify-start">
+                <div data-lato-intestazione="inizio" class="flex min-w-touch flex-1 basis-0 items-center [&>button]:max-w-full [&>button]:wrap-anywhere justify-start">
                     <button
                         type="button"
                         :aria-label="indietro ? $t('common.back') : $t('common.close')"
                         :data-testid="indietro ? 'talos-sheet-indietro' : undefined"
-                        class="talos-pressable flex min-h-touch min-w-touch items-center justify-center rounded-full text-[var(--talos-muted)]"
+                        class="talos-pressable flex min-h-touch min-w-touch items-center justify-center rounded-full text-[var(--talos-muted)] hover:bg-[var(--talos-active)] focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
                         @click="requestBack"
                     >
                         <!-- The «←» comes from the sheet that has inner pages (slot `indietro`): an icon imported here becomes a shared
@@ -225,9 +225,12 @@ onBeforeUnmount(() => { molla?.cancel(); molla = null })
                         <X v-else class="size-5" aria-hidden="true" />
                     </button>
                 </div>
-                <h2 class="min-w-0 shrink truncate text-center text-base font-semibold">{{ title }}</h2>
+                <h2
+                    class="line-clamp-2 min-w-0 shrink wrap-anywhere text-center text-base font-semibold leading-tight tracking-tight"
+                    :class="{ 'max-w-[40%]': $slots['header-end'] }"
+                >{{ title }}</h2>
                 <!-- A3-84 (25/09/2026): chi vuole un'azione accanto al titolo (l'«Azzera» dei filtri) la mette qui. -->
-                <div data-lato-intestazione="fine" class="flex min-w-touch flex-1 basis-0 items-center justify-end">
+                <div data-lato-intestazione="fine" class="flex min-w-touch flex-1 basis-0 items-center [&>button]:max-w-full [&>button]:wrap-anywhere justify-end">
                     <slot name="header-end" />
                 </div>
             </header>
@@ -237,7 +240,7 @@ onBeforeUnmount(() => { molla?.cancel(); molla = null })
                  voce finiva a filo dell'area della barra dei gesti (16 px) senza un pixel di aria. -->
             <div
                 data-talos-sheet-body
-                class="min-h-0 flex-1 touch-pan-y space-y-3 overflow-y-auto px-4 pb-3 pt-1"
+                class="min-h-0 flex-1 touch-pan-y space-y-3 overflow-y-auto overscroll-y-contain px-4 pb-3 pt-1"
                 :style="alto ? { display: 'flex', flexDirection: 'column' } : undefined"
             >
                 <slot />

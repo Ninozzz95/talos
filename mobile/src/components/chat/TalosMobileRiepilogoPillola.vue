@@ -116,12 +116,14 @@ function apriFile(percorso: string): void {
             type="button"
             class="talos-riepilogo-pillola talos-pressable"
             data-testid="talos-riepilogo-pillola"
+            :data-errore="frase.passo?.nonRiuscito || undefined"
             :data-vivo="vivo ? 'true' : 'false'"
             :aria-label="etichettaDellaPillola(frase, passi.length, t)"
             aria-haspopup="dialog"
+            :aria-expanded="aperto"
             @click="aperto = true"
         >
-            <span class="talos-riepilogo-pillola__icona" :class="vivo ? 'talos-trace-live' : ''" aria-hidden="true">
+            <span class="talos-riepilogo-pillola__icona" aria-hidden="true">
                 <TalosMobileIconaDelPasso v-if="frase.passo" :passo="frase.passo" />
             </span>
             <span class="talos-riepilogo-pillola__testo"><b>{{ frase.forte }}</b>{{ frase.resto }}</span>
@@ -131,6 +133,8 @@ function apriFile(percorso: string): void {
             <span class="talos-riepilogo-pillola__n" data-testid="talos-riepilogo-conteggio">{{ passi.length }}</span>
             <ChevronRight class="talos-riepilogo-pillola__freccia" aria-hidden="true" />
         </button>
+        <!-- Only a live turn announces changes. A saved history stays quiet. -->
+        <span v-if="vivo && !aperto" class="sr-only" role="status" aria-atomic="true">{{ frase.forte }}</span>
         <TalosMobileRiepilogoPassi
             v-if="aperto"
             :passi="passi"
@@ -143,80 +147,120 @@ function apriFile(percorso: string): void {
 </template>
 
 <style scoped>
-/* The bozzetto's `.passi`, in the theme's tokens. The button is 44 px tall for the finger; the pill drawn inside it is the
-   bozzetto's 32. Scoped here, not in the start CSS: the pill loads with the turn timeline. */
 .talos-riepilogo-pillola-riga {
-    margin: 0.125rem 0 0.375rem;
+    min-width: 0;
+    margin: 0.125rem 0 0.25rem;
 }
 .talos-riepilogo-pillola {
-    position: relative;
-    display: inline-flex;
-    max-width: 100%;
-    min-height: var(--talos-touch-target, 2.75rem);
+    display: grid;
+    grid-template-columns: 1.2rem minmax(0, 1fr) max-content 1rem;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0 0.625rem;
-    border: 0;
-    background: none;
-    color: var(--talos-muted);
-    font-size: var(--text-xsm);
-    line-height: 1.25;
+    gap: 0.22rem 0.52rem;
+    width: fit-content;
+    max-width: 100%;
+    min-height: max(48px, var(--talos-touch-target, 44px));
+    padding: 0.65rem 0.75rem;
+    border: 1px solid color-mix(in srgb, var(--talos-text) 13%, transparent);
+    border-radius: 1.1rem;
+    background: color-mix(in srgb, var(--talos-text) 5%, transparent);
+    color: color-mix(in srgb, var(--talos-text) 45%, var(--talos-muted));
+    font-size: var(--text-sm);
+    line-height: 1.36;
     text-align: left;
-    isolation: isolate;
 }
-.talos-riepilogo-pillola::before {
-    content: "";
-    position: absolute;
-    inset: 0.375rem 0;
-    z-index: -1;
-    border: 1px solid var(--talos-border);
-    border-radius: 999px;
-    transition: border-color 150ms ease;
+.talos-riepilogo-pillola:is(:hover, :active) {
+    background: color-mix(in srgb, var(--talos-text) 8%, transparent);
 }
-.talos-riepilogo-pillola[data-vivo='true']::before {
-    border-color: var(--talos-accent);
+.talos-riepilogo-pillola:focus-visible {
+    outline: 2px solid var(--talos-text);
+    outline-offset: -3px;
 }
 .talos-riepilogo-pillola__icona {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
+    position: relative;
+    display: grid;
+    place-items: center;
+    align-self: start;
+    height: 1.2rem;
+    color: var(--talos-text);
+}
+.talos-riepilogo-pillola__icona :deep(svg) {
+    width: 1rem;
+    height: 1rem;
 }
 .talos-riepilogo-pillola__testo {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
 }
 .talos-riepilogo-pillola__testo b {
     color: var(--talos-text);
-    font-weight: 500;
+    font-weight: 600;
 }
-/* Riga 300, third Pad round: a failed step shows on the pill too, with the sheet's triangle and colour. */
 .talos-riepilogo-pillola__ko {
+    grid-area: 2 / 2;
     display: inline-flex;
-    flex: none;
     align-items: center;
     gap: 0.25rem;
-    color: var(--talos-warning);
-    font-size: var(--text-xs);
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-weight: 550;
+    font-size: var(--text-xsm);
+}
+.talos-riepilogo-pillola__ko,
+.talos-riepilogo-pillola[data-errore] .talos-riepilogo-pillola__icona {
+    color: color-mix(in srgb, var(--talos-danger) 62%, var(--talos-text));
 }
 .talos-riepilogo-pillola__avviso {
     width: 0.875rem;
     height: 0.875rem;
+    flex: none;
 }
 .talos-riepilogo-pillola__n {
-    flex: none;
+    grid-column: 3;
+    min-width: 1.48rem;
+    padding: 0.16rem 0.34rem;
     border-radius: 999px;
-    background: var(--talos-card, var(--talos-panel));
-    padding: 0 0.4375rem;
-    font-size: var(--text-xs);
+    background: color-mix(in srgb, var(--talos-text) 8%, transparent);
+    text-align: center;
+    color: var(--talos-text);
+    font-size: var(--text-xsm);
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
 }
 .talos-riepilogo-pillola__freccia {
-    width: 0.875rem;
-    height: 0.875rem;
-    flex: none;
-    opacity: 0.7;
+    grid-column: 4;
+    width: 1rem;
+    height: 1rem;
 }
+.talos-riepilogo-pillola__ko ~ :is(.talos-riepilogo-pillola__n, .talos-riepilogo-pillola__freccia) {
+    grid-row: 1 / 3;
+}
+.talos-riepilogo-pillola[data-vivo='true'] {
+    border-color: color-mix(in srgb, var(--talos-accent) 62%, var(--talos-border));
+    background: color-mix(in srgb, var(--talos-accent) 7%, transparent);
+}
+.talos-riepilogo-pillola[data-vivo='true'] .talos-riepilogo-pillola__icona {
+    color: color-mix(in srgb, var(--talos-accent) 36%, var(--talos-text));
+}
+.talos-riepilogo-pillola[data-vivo='true'] .talos-riepilogo-pillola__icona::after {
+    content: "";
+    position: absolute;
+    inset: -0.2rem;
+    border: 1.5px solid transparent;
+    border-top-color: var(--talos-accent);
+    border-right-color: var(--talos-accent);
+    border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .talos-riepilogo-pillola {
+        transition-property: background-color, border-color, transform;
+        transition-duration: var(--talos-motion-calm-marker, 160ms);
+    }
+    .talos-riepilogo-pillola:active { transform: scale(0.986); }
+    .talos-riepilogo-pillola[data-vivo='true'] .talos-riepilogo-pillola__icona::after {
+        animation: giro 1.6s linear infinite;
+        animation-play-state: var(--talos-motion-calm-orb-state, running);
+    }
+}
+@keyframes giro { to { transform: rotate(1turn); } }
 </style>

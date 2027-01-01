@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import TalosMobileCatalogProfileRow from '@/components/talos/models/TalosMobileCatalogProfileRow.vue'
@@ -29,10 +31,32 @@ describe('TalosMobileCatalogProfileRow', () => {
         })
 
         expect(wrapper.attributes('data-model-card')).toBeDefined()
-        expect(wrapper.get('[data-testid="talos-model-catalog-name"]').classes()).toContain('break-words')
+        // PR 96: the wrap rule comes from the sheet of the page (`.model-catalog`), no utility class on the name.
+        expect(readFileSync(join(process.cwd(), 'src/components/talos/models/modelHub.css'), 'utf8'))
+            .toMatch(/\.model-hub,\s*\.model-catalog \{[^}]*overflow-wrap: anywhere;/)
         expect(wrapper.get('[data-testid="talos-model-catalog-name"]').classes()).not.toContain('truncate')
         expect(wrapper.findAll('details')).toHaveLength(1)
         expect(wrapper.findAll('[data-primary-model-action]')).toHaveLength(2)
+    })
+
+    // `selectModel` refuses these profiles in silence: the button must not look alive, and the reason must be readable.
+    it.each([
+        ['a hidden model', { show_in_composer: false }, 'Hidden'],
+        ['a failed model', { status: 'failed' as const }, 'Probe failed'],
+        ['a model without a key', { has_secret: false }, 'This model has no provider key.'],
+    ])('turns the choice off for %s and says why', async (_name, change, reason) => {
+        const wrapper = mount(TalosMobileCatalogProfileRow, {
+            props: { profile: { ...profile, ...change }, selected: false, busy: false },
+            attachTo: document.body,
+        })
+        const use = wrapper.get('.model-catalog-actions button')
+        await use.trigger('click')
+        expect(wrapper.emitted('select')).toBeUndefined()
+        expect(use.attributes('disabled')).toBeDefined()
+        const described = (use.attributes('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '')
+        expect(described.join(' ')).toContain(reason)
+        expect(wrapper.text().split(reason)).toHaveLength(2)
+        wrapper.unmount()
     })
 
     it('emits selection, visibility, probe, and the edited display name without owning controller state', async () => {

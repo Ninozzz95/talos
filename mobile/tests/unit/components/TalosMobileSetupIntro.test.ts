@@ -31,6 +31,7 @@ const state = vi.hoisted(() => ({
     memoryNames: [] as string[],
     memoryFailure: false,
     memoryExisting: false,
+    chat: { persistenceStatus: 'ready' },
     // §1-bis: TalosMobileSettingsPrivacyPanel legge questo campo sempre, non
     // solo quando qualcuno tocca la sua riga — mancava qui e faceva cadere
     // OGNI test di questo file che monta quella pagina.
@@ -81,6 +82,7 @@ vi.mock('@/stores/chatController', () => ({
         // modello da sondare col comando manuale — il resto di quel comando
         // vive fuori dal controller, in `lib/localEngineProbeRun.ts`.
         selectedProfile: ref(null),
+        chat: { state: state.chat },
         memories: {
             list: async () => state.memoryExisting
                 ? [{
@@ -111,6 +113,7 @@ vi.mock('@/stores/account', () => ({
 
 vi.mock('@/services/appLock', () => ({
     setupAppLockPin: vi.fn(async () => {}),
+    assertAppLockPin: vi.fn(),
     clearAppLock: vi.fn(async () => {}),
     biometricUnlockAvailable: vi.fn(async () => false),
     requestBiometricUnlock: vi.fn(async () => false),
@@ -158,6 +161,42 @@ async function mountStory() {
     await wrapper.get('[data-testid="talos-language-continue"]').trigger('click')
     return wrapper
 }
+
+describe('the PIN step', () => {
+    async function mountPinStep() {
+        const wrapper = await mountSetup()
+        await wrapper.get('[data-testid="talos-setup-name"]').setValue('Ada')
+        await wrapper.get('[data-testid="talos-setup-next"]').trigger('click')
+        await flushPromises()
+        return wrapper
+    }
+
+    it('with the chats closed no PIN is chosen, and it says why', async () => {
+        state.chat.persistenceStatus = 'error'
+        try {
+            const wrapper = await mountPinStep()
+            await wrapper.get('[data-testid="talos-setup-pin"]').trigger('click')
+            await flushPromises()
+            expect(wrapper.get('[data-testid="talos-setup-pin-error"]').text()).toContain('Your chats stay closed')
+            expect(document.querySelector('[data-testid="talos-applock-modal"]')).toBeNull()
+            wrapper.unmount()
+        } finally { state.chat.persistenceStatus = 'ready' }
+    })
+
+    it('a protection that fails writes no PIN and does not say the raw error', async () => {
+        const { enableTalosDatabaseProtection } = await import('@/services/databaseProtection')
+        const { setupAppLockPin } = await import('@/services/appLock')
+        vi.mocked(enableTalosDatabaseProtection).mockRejectedValueOnce(new Error('osError: AEADBadTagException'))
+        const wrapper = await mountPinStep()
+        await wrapper.get('[data-testid="talos-setup-pin"]').trigger('click')
+        await vi.waitFor(() => expect(wrapper.findComponent({ name: 'TalosMobileAppLockModal' }).exists()).toBe(true))
+        wrapper.getComponent({ name: 'TalosMobileAppLockModal' }).vm.$emit('completed', '481902')
+        await vi.waitFor(() => expect(wrapper.find('[data-testid="talos-setup-pin-error"]').exists()).toBe(true))
+        expect(wrapper.get('[data-testid="talos-setup-pin-error"]').text()).toBe('The PIN was not armed.')
+        expect(setupAppLockPin).not.toHaveBeenCalled()
+        wrapper.unmount()
+    })
+})
 
 /** Past language and story, into identity/PIN/model setup. */
 async function mountSetup() {

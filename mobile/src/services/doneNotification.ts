@@ -15,7 +15,7 @@ import { registerPlugin } from '@capacitor/core'
  * a cost, losing the research would be a bug.
  */
 interface TalosDonePlugin {
-    notifyDone(options: { id?: number, title: string, text: string, route?: string }): Promise<void>
+    notifyDone(options: { id?: number, key?: string, title: string, text: string, route?: string }): Promise<void>
     /** The route the app was OPENED with, once. Null on every later call. */
     takeRoute(): Promise<{ route: string | null }>
     addListener(event: 'route', handler: (payload: { route: string }) => void): Promise<{ remove(): Promise<void> }>
@@ -28,7 +28,9 @@ export const TALOS_DONE_RESEARCH_ID = 4801
 export const TALOS_DONE_TRANSFER_ID = 4802
 
 export interface TalosDoneNotice {
-    readonly id: number
+    /** Uno dei due: `key` (`research:<id>`) dà a ogni lavoro la sua notifica, `id` è fisso per genere. */
+    readonly id?: number
+    readonly key?: string
     readonly title: string
     readonly text: string
     readonly route: string

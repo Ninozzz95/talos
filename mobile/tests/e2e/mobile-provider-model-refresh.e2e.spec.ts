@@ -112,7 +112,10 @@ test('failed discovery keeps chat reachable and does not reopen Settings', async
     if (await page.locator('[data-provider="gemini"] button[aria-controls="provider-gemini-body"]').getAttribute('aria-expanded') === 'false') await page.locator('[data-provider="gemini"] button[aria-controls="provider-gemini-body"]').click()
     await page.getByLabel('Google Gemini API key').fill('e2e-rejected-key')
     await page.getByLabel('Save Google Gemini key').click()
-    await expect(page.getByTestId('settings-models-providers-screen').getByRole('alert'))
+    const gemini = page.locator('[data-provider="gemini"]')
+    await expect(gemini.getByRole('alert')).toContainText('The provider operation failed.')
+    await expect(gemini).not.toContainText('e2e-rejected-key')
+    await expect(gemini.getByRole('status'))
         .toContainText('The test credential was rejected.')
 
     await closeToolSheet(page)

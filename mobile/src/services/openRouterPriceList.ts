@@ -77,6 +77,16 @@ function readStored(raw: string | null): Stored | null {
 const toList = (stored: Stored | null): TalosPriceList | null =>
     stored && stored.date && stored.prices.length ? { date: stored.date, prices: new Map(stored.prices) } : null
 
+/**
+ * Il listino che c'e' gia', e basta: nessuna richiesta di rete, a nessuna eta'.
+ *
+ * Per chi vuole mostrare un prezzo senza spendere un byte per averlo (il piano della
+ * ricerca, CODA 128). La data viaggia col listino: chi lo mostra dice di quando e'.
+ */
+export async function talosSavedOpenRouterPriceList(storage: Pick<TalosPriceListPorts['storage'], 'get'>): Promise<TalosPriceList | null> {
+    return toList(readStored(await storage.get(CACHE_KEY).catch(() => null)))
+}
+
 export async function talosLoadOpenRouterPriceList(ports: TalosPriceListPorts): Promise<TalosPriceList | null> {
     const stored = readStored(await ports.storage.get(CACHE_KEY).catch(() => null))
     const now = ports.now()

@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, type DirectiveBinding, type ObjectDirective } from 'vue'
+import './talosMarkdownRisposte.css'
 import { useTalosI18n } from '@/i18n'
 import {
     renderTalosMarkdownBlock,
     splitTalosMarkdownBlocks,
     type TalosMarkdownLabels,
 } from '@/lib/talosMessageMarkdown'
+import { talosTestoMostrato } from '@/lib/chat/testoMostrato'
+import TalosMobileReasoningBlock from '@/components/chat/TalosMobileReasoningBlock.vue'
 import { writeTalosClipboardText } from '@/services/clipboard'
 import { deliverTalosSessionExport } from '@/services/sessionExportDelivery'
 import TalosRowActions, { type TalosRowAction } from '@/components/talos/ui/TalosRowActions.vue'
@@ -25,9 +28,13 @@ const props = defineProps<{
     allowExternalImages?: boolean
     /** ACAPO (25/09/2026): testo scritto dal modello — un a capo singolo resta un a capo. */
     lineBreaks?: boolean
+    /** `assistant`: le chiamate rimaste nel testo salvato si tolgono, e se c'era solo quella si dice; `passi` (turno con strumenti): si tolgono e basta. */
+    ruolo?: string
 }>()
-
 const { t } = useTalosI18n()
+/** Solo in lettura: la chat salvata resta com'è. */
+const pulito = computed(() => talosTestoMostrato(props.content, props.ruolo, t('chat.toolCallMissed')))
+
 const copyStatus = ref('')
 const markdownLabels = computed<TalosMarkdownLabels>(() => ({
     completedTask: t('messageMarkdown.completedTask'),
@@ -55,7 +62,7 @@ const markdownLabels = computed<TalosMarkdownLabels>(() => ({
  * would unmount and remount a block the moment a character landed in it, which
  * is the very churn this removes.
  */
-const blocks = computed(() => splitTalosMarkdownBlocks(props.content))
+const blocks = computed(() => splitTalosMarkdownBlocks(pulito.value.text))
 /**
  * Parsed once per block, not once per keystroke.
  *
@@ -69,6 +76,47 @@ const renderedBlocks = computed(() => blocks.value.map(source => renderTalosMark
     lineBreaks: props.lineBreaks === true,
     allowExternalImages: props.allowExternalImages === true,
 })))
+
+// Il renderer sostituisce solo i blocchi cambiati. La direttiva segue lo stesso v-memo:
+// nessuna scansione del filo né misure a ogni token. Senza ResizeObserver la tabella scorre intera.
+const osservatori = new WeakMap<HTMLElement, ResizeObserver>()
+
+function scollegaTabelle(blocco: HTMLElement): void {
+    osservatori.get(blocco)?.disconnect()
+    osservatori.delete(blocco)
+}
+
+function osservaTabelle(blocco: HTMLElement, { value }: DirectiveBinding<string>): void {
+    scollegaTabelle(blocco)
+    if (!value.includes('<table') || typeof ResizeObserver === 'undefined'
+        || !blocco.closest('.talos-calm-thread .assistant-text')) return
+
+    const tabelle = blocco.querySelectorAll<HTMLTableElement>('.talos-message-table-scroll > table')
+    const osservatore = new ResizeObserver(() => {
+        for (const tabella of tabelle) {
+            const area = tabella.parentElement
+            const prima = tabella.tHead?.rows[0]
+            if (!area || !prima || prima.cells.length < 3) continue
+            // Lascia alla lettura delle altre colonne almeno il 54% dello spazio.
+            const fissa = area.scrollWidth > area.clientWidth && prima.cells[0].offsetWidth < area.clientWidth * 0.46
+            area.classList.toggle('talos-prima-colonna-fissa', fissa)
+        }
+    })
+    for (const tabella of tabelle) {
+        const prima = tabella.tHead?.rows[0]
+        if (!tabella.parentElement || !prima || prima.cells.length < 3) continue
+        osservatore.observe(tabella.parentElement)
+        osservatore.observe(tabella)
+        osservatore.observe(prima.cells[0])
+    }
+    osservatori.set(blocco, osservatore)
+}
+
+const vColonnaFissa: ObjectDirective<HTMLElement, string> = {
+    mounted: osservaTabelle,
+    updated: osservaTabelle,
+    beforeUnmount: scollegaTabelle,
+}
 
 // ---- blocchi di codice: menu ⋯, Comprimi, Scarica (bozzetto approvato dall'owner il 23/10, specifica unica col desktop) ----
 /*
@@ -231,6 +279,7 @@ async function handleContentClick(event: MouseEvent): Promise<void> {
 </script>
 
 <template>
+    <TalosMobileReasoningBlock v-if="pulito.reasoning" :reasoning="pulito.reasoning" />
     <div
         data-testid="talos-mobile-message-content"
         class="talos-message-content min-w-0 max-w-full"
@@ -245,6 +294,7 @@ async function handleContentClick(event: MouseEvent): Promise<void> {
             v-for="(html, index) in renderedBlocks"
             :key="index"
             v-memo="[blocks[index], html]"
+            v-colonna-fissa="html"
             class="talos-message-block"
             v-html="html"
         />

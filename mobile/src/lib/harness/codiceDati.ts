@@ -1,6 +1,7 @@
 import { newTalosMobileId } from '@/lib/mobileIds'
 import type { TalosLocalNote, TalosLocalTask, TalosLocalMemory } from '@/repositories/chatRepository'
 import { productionChatRepository } from '@/repositories/productionChatRepositorySingleton'
+import { talosCreateTask, talosRemoveTask, talosSetTaskStatus, talosUpdateTask } from '@/services/taskSchedules'
 import { talosResearchReplay, talosResearchRecover, type TalosResearchRun, type TalosResearchEvent } from '@/lib/research/researchRun'
 import { talosResearchReportRefOf } from '@/lib/research/researchCard'
 import { talosResearchParseReport } from '@/lib/research/researchReport'
@@ -149,7 +150,7 @@ export async function listCodiceTasks(): Promise<TalosCodiceTask[]> {
 }
 
 export async function createCodiceTask(input: { title: string, description: string | null, priority: 'low' | 'normal' | 'high' }): Promise<TalosCodiceTask> {
-    const saved = await productionChatRepository.createTask({
+    const saved = await talosCreateTask(productionChatRepository, {
         id: newTalosMobileId(),
         title: input.title,
         description: input.description,
@@ -161,17 +162,17 @@ export async function createCodiceTask(input: { title: string, description: stri
 }
 
 export async function setCodiceTaskStatus(id: string, status: 'todo' | 'doing' | 'done'): Promise<TalosCodiceTask> {
-    const saved = await productionChatRepository.setTaskStatus(id, status)
+    const saved = await talosSetTaskStatus(productionChatRepository, id, status)
     return mappaTask(saved)
 }
 
 export async function updateCodiceTask(id: string, patch: { title?: string, description?: string | null, priority?: 'low' | 'normal' | 'high' }): Promise<TalosCodiceTask> {
-    const saved = await productionChatRepository.updateTask(id, patch)
+    const saved = await talosUpdateTask(productionChatRepository, id, patch)
     return mappaTask(saved)
 }
 
 export async function deleteCodiceTask(id: string): Promise<void> {
-    await productionChatRepository.deleteTask(id)
+    await talosRemoveTask(productionChatRepository, id)
 }
 
 // ============================= Memoria ==============================
@@ -288,7 +289,7 @@ export async function readCodiceLibraryDoc(id: string): Promise<{ name: string, 
     const file = await voceDelCodice(id, 'leggi')
     if (!file) return null
     if (file.media_type.startsWith('image/')) {
-        return { name: file.display_name, text: '(questo file è un\'immagine: il kernel dell\'harness non può ancora leggerne il contenuto visivo)' }
+        return { name: file.display_name, text: '(questo file è un\'immagine: TALOS non può ancora leggerne il contenuto visivo da qui)' }
     }
     return { name: file.display_name, text: file.extracted_text ?? '' }
 }

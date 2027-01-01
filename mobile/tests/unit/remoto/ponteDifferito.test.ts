@@ -65,4 +65,16 @@ describe('il ponte differito verso il PC', () => {
         const chiuso = ponteDifferito(guasto('NOT_PAIRED'))
         await expect(chiuso.allegaFile!({ uri: 'content://a', nome: 'a.pdf', testo: false, sessionId: 's1' })).rejects.toMatchObject({ code: 'NOT_PAIRED' })
     })
+
+    it('PDIF-05 (owner 30/12) in una sessione appena nata il file si apre e si scarica passando dal ponte vero', async () => {
+        const vero = ponteVero()
+        vero.anteprimaFile = vi.fn(async () => ({ esito: 'non-mostrabile' as const }))
+        vero.scaricaFile = vi.fn(async () => ({ percorsoLocale: '/c/k.bin', mime: 'application/pdf', eseguibile: false, nome: 'a.pdf' }))
+        const ponte = ponteDifferito(Promise.resolve(vero))
+        await expect(ponte.anteprimaFile!({ sessionId: 's1', nome: 'a.pdf' })).resolves.toEqual({ esito: 'non-mostrabile' })
+        await expect(ponte.scaricaFile!({ sessionId: 's1', nome: 'a.pdf' })).resolves.toMatchObject({ nome: 'a.pdf' })
+        const chiuso = ponteDifferito(guasto('NOT_PAIRED'))
+        await expect(chiuso.scaricaFile!({ sessionId: 's1', nome: 'a.pdf' })).rejects.toMatchObject({ code: 'NOT_PAIRED' })
+        await expect(ponteDifferito(Promise.resolve(ponteVero())).scaricaFile!({ sessionId: 's1', nome: 'a.pdf' })).rejects.toMatchObject({ code: 'NOT_AVAILABLE_REMOTELY' })
+    })
 })

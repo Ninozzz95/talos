@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { TalosMobileModelProfileView } from '@/components/chat/mobileChatTypes'
 import {
     talosMobileModelProfileIsCallable,
+    talosMobileModelRefusal,
     talosMobileProviderById,
 } from '@/lib/mobileProviders'
 
@@ -42,6 +43,15 @@ describe('mobile provider presentation contract', () => {
             has_secret: false,
             status: 'untested',
         }))).toBe(true)
+    })
+
+    it('names one reason for every profile that cannot be chosen', () => {
+        expect(talosMobileModelRefusal(profile())).toBeNull()
+        expect(talosMobileModelRefusal(null)).toBe('models.selectedMissing')
+        expect(talosMobileModelRefusal(profile({ show_in_composer: false }))).toBe('models.hidden')
+        expect(talosMobileModelRefusal(profile({ status: 'failed' }))).toBe('models.probeFailed')
+        expect(talosMobileModelRefusal(profile({ status: 'disabled' }))).toBe('models.notChatCompatible')
+        expect(talosMobileModelRefusal(profile({ has_secret: false }))).toBe('chat.faultProviderKeyMissing')
     })
 
     it('fails closed for an unknown provider identity', () => {

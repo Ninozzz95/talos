@@ -155,6 +155,7 @@ import TalosCodiceR4Terminale from '@/components/codice/TalosCodiceR4Terminale.v
 import TalosCodiceR4File from '@/components/codice/TalosCodiceR4File.vue'
 import TalosCodiceR4Processi from '@/components/codice/TalosCodiceR4Processi.vue'
 import type { ProcessoGrezzoR4 } from '@/lib/harness/r4/processiR4'
+import { usoR4 } from '@/lib/harness/r4/usoR4'
 
 async function asciuga() { for (let i = 0; i < 5; i++) { await flushPromises(); await vi.dynamicImportSettled() } }
 async function schermata() {
@@ -179,12 +180,14 @@ describe('il Codice sulla sessione di un PC', () => {
         expect(stato.remote.some((r) => r.metodo === 'GET' && r.percorso === '/api/v1/sessions')).toBe(true)
         expect(stato.flussiRemoti.some((f) => f.percorso.startsWith(`/api/v1/sessions/${SESSIONE}/events`))).toBe(true)
         expect(stato.locali).toEqual([])
+        // the screen of a PC does not keep the engine of the phone on
+        expect(usoR4.tocco).toBe(0)
         w.unmount()
         await asciuga()
         expect(stato.ponteChiuso).toBe(true)
     })
 
-    it('REM-02 ⛔ scegliere un modello in remoto: nessuna chiave, nessun accesso, nessun motore locale va al PC; solo `/settings`', async () => {
+    it('REM-02⛔ scegliere un modello in remoto: nessuna chiave, nessun accesso, nessun motore locale va al PC; solo `/settings`', async () => {
         for (const p of [GLM, PIANO, LOCALE]) {
             azzera()
             const w = await schermata()
@@ -445,7 +448,9 @@ describe('il Codice sulla sessione di un PC', () => {
         const avviso = w.get('[data-testid="talos-codice-r4-terminale-solo-dal-pc"]')
         expect(avviso.attributes('role')).toBe('status')
         expect(avviso.isVisible()).toBe(true)
-        expect(avviso.text()).toBe('The terminal is used on the computer.')
+        // sopra la frase c'è il nome del PC
+        expect(avviso.get('strong').text()).toContain('Computer')
+        expect(avviso.get('p').text()).toBe('The terminal is used on the computer.')
         // il terminale del PC non passa dal telefono: nessuna shell montata, nessuna frase del terminale locale
         expect(w.findComponent(TalosCodiceR4Terminale).exists()).toBe(false)
         expect(w.find('[data-testid="talos-codice-r4-terminale-senza-sessione"]').exists()).toBe(false)

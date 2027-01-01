@@ -196,6 +196,12 @@ export function createTalosLibraryWriteTools(
              * recupero, quindi non e un giro in piu: e lo stesso giro, chiesto
              * anche quando le cose sono andate bene.
              */
+            // La scheda nomina il file, non il suo id; senza il nome non si chiede alla cieca.
+            async perLaScheda(input, contesto) {
+                const file = await sources.describe(input.id, contesto)
+                return file?.name ? { file_names: [file.name.slice(0, 512)] } : null
+            },
+            schedaObbligatoriaSe: () => true,
             async verify(input, _result, contesto) {
                 const resta = await sources.describe(input.id, contesto)
                 if (resta) return { held: false, reason: 'that file is still in the Library' }

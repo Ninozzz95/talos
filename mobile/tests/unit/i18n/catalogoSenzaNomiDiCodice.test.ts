@@ -1,6 +1,7 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { TALOS_EN_RIPRENDI } from '@/i18n/locales/riprendi.en'
+import { TALOS_IT_RIPRENDI } from '@/i18n/locales/riprendi.it'
+import { talosSorgenteDellaLingua } from '../../helpers/talosSorgentiLocali'
 
 /*
  * Visto sul Pad il 22/10/2026 (giro dei 5 modelli × 3 varianti): la scheda di un repository di Hugging Face spiegava l'analisi
@@ -10,7 +11,7 @@ import { describe, expect, it } from 'vitest'
 const NOME_DI_FUNZIONE = /\b[A-Za-z_][A-Za-z0-9_]*\(\)/
 
 function vociCon(lingua: 'en' | 'it', regola: RegExp): string[] {
-    const sorgente = readFileSync(resolve(__dirname, `../../../src/i18n/locales/${lingua}.ts`), 'utf8')
+    const sorgente = talosSorgenteDellaLingua(lingua)
     // apici E virgolette doppie (22/10/2026: le voci fra virgolette doppie sfuggivano)
     const voce = /^\s*([A-Za-z0-9_]+):\s*(['"])((?:(?!\2)[^\\]|\\.)*)\2/gm
     const trovate: string[] = []
@@ -25,5 +26,11 @@ describe('cataloghi senza nomi del codice', () => {
         // AL CONTRARIO: il controllo vede davvero un nome di funzione, e non scambia le parentesi di una frase per codice
         expect(NOME_DI_FUNZIONE.test('come fa talosExamineRepo() nello store')).toBe(true)
         expect(NOME_DI_FUNZIONE.test('Quantizzazioni (3)')).toBe(false)
+    })
+
+    it('I18N-CODE-02 il controllo legge anche i testi in un file loro, voce per voce', () => {
+        const viste = { en: vociCon('en', /./), it: vociCon('it', /./) }
+        for (const [chiave, testo] of Object.entries(TALOS_EN_RIPRENDI.resumeHome)) expect(viste.en).toContain(`${chiave}: ${testo}`)
+        for (const [chiave, testo] of Object.entries(TALOS_IT_RIPRENDI.resumeHome)) expect(viste.it).toContain(`${chiave}: ${testo}`)
     })
 })

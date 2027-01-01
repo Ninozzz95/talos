@@ -3,6 +3,8 @@ import type { ChatTurn, TalosToolCall } from '@/stores/chat'
 import { chiaveDiChiamata } from '@/lib/tools/chiaveDiChiamata'
 import { talosFermataDallaLunghezza } from '@/lib/tools/tracciaAzione'
 import { talosBloccoHtml } from '@/lib/tools/bloccoHtml'
+import { fotoInParole, TALOS_FOTO_FERMA, TALOS_FOTO_PERSA } from '@/lib/chat/fotoFuori'
+import { eRimando, rimandiAccoppiati, senzaRimandi } from '@/lib/chat/rimandoNucleo'
 import type {
     TalosMobileImageInputPart,
     TalosMobileInputPart,
@@ -110,7 +112,21 @@ export interface TalosEsitoDiStrumento {
     senzaEffetto?: boolean
     /** The executor's code for a failure (`TalosToolResult.code`): what the person is told, never the text written for the model. */
     code?: string | null
+    /** Non è partita e torna a chiedere nello stesso messaggio: non è un esito, e nel riepilogo del giro non si mostra. */
+    rimandata?: boolean
 }
+
+/** Il permesso che c'era alla barriera non c'è più all'esecuzione: la chiamata non è partita e nessuno ha detto no. */
+const daRichiedere = (esito: TalosEsitoDiStrumento | undefined): boolean => esito?.code === 'TALOS_TOOL_AWAITING_AUTHORIZATION'
+/** Per il modello: perché una chiamata mai partita non può più tornare una domanda in questo messaggio. */
+const FERMATA: TalosEsitoDiStrumento = {
+    ok: false,
+    content: 'Not run: the user stopped this answer before this call could start. Do not try it again unless the user asks.',
+    code: 'TALOS_TOOL_STOPPED',
+}
+const NON_PARTITA_MESSAGGIO_NUOVO = 'Not run: the user sent a new message before this call could be authorized. Follow the new message.'
+const NON_PARTITA_PERMESSO_CAMBIATO = 'Not run: the permission for this call changed again just before it started. The user has NOT '
+    + 'refused, and no request is on screen. Say that it was not done, or offer to try again.'
 
 export interface TalosAgentLoopDeps {
     /** One provider round trip. */
@@ -194,11 +210,11 @@ export interface TalosAgentLoopDeps {
      * checkpoint salva il riferimento e questo gancio rimette il contenuto
      * quando il turno riparte.
      *
-     * Assente, o se risponde `null`, la parte viene **tolta** invece di essere
-     * rimandata vuota: un'immagine senza byte è un allegato che il provider
-     * rifiuta, ed è il modo peggiore di perdere un turno.
+     * Assente, o se risponde `null` o `fermata`, al posto della parte va una
+     * riga di testo: un'immagine senza byte è un allegato che il provider
+     * rifiuta, e una tolta in silenzio fa rispondere il modello a caso.
      */
-    rehydrateImage?(attachmentId: string): Promise<{ base64: string, mediaType: string } | null>
+    rehydrateImage?(attachmentId: string): Promise<import('@/lib/chat/fotoFuori').FotoRipresa>
     /**
      * ⛔ Il modello che risponde può GUARDARE un'immagine?
      *
@@ -238,6 +254,8 @@ export interface TalosAgentLoopDeps {
      * riparte col suo messaggio come turno nuovo. Codex `turn/steer`, Hermes PR #12116, LibreChat PR #14220.
      */
     chiudiAlPuntoSicuro?(): boolean
+    /** Lo Stop della persona: dopo, nessuna domanda nuova. */
+    fermato?(): boolean
     maxRounds?: number
     maxCalls?: number
     /** How many of one round's calls may run at once. */
@@ -245,6 +263,8 @@ export interface TalosAgentLoopDeps {
 }
 
 export interface TalosAgentLoopOutcome extends TalosAgentCompletion {
+    /** Solo l'ultimo giro: `text` unisce anche ciò che il modello ha scritto prima di ogni strumento (riga 343). */
+    testoFinale?: string
     /** Every call that actually ran, in order — the record the UI renders. */
     executed: Array<{ call: TalosToolCall; ok: boolean }>
     rounds: number
@@ -284,6 +304,8 @@ export interface TalosAgentLoopCheckpointV1 {
     chiamateTroncate?: number
     /** ⭐ Il corpo html che `artifact_create` del motore locale aspetta. OPZIONALE: assente vale «nessuno». */
     bloccoAtteso?: TalosBloccoAtteso
+    /** Le chiamate in sospeso sono quelle rimaste di un giro già partito: nessuna è una ripetizione. OPZIONALE: assente vale «no». */
+    giroRimandato?: boolean
     turns: ChatTurn[]
     /** The exact provider completion to resume; null once results are durable. */
     completion: TalosAgentCompletion | null
@@ -377,6 +399,7 @@ interface MutableAgentLoopState {
     chiamateTroncate: number
     chiamataTroncata: boolean
     bloccoAtteso: TalosBloccoAtteso | null
+    giroRimandato: boolean
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -458,6 +481,7 @@ function assertCheckpoint(
         || (record.chiamateTroncate !== undefined
             && (!Number.isSafeInteger(record.chiamateTroncate) || (record.chiamateTroncate as number) < 0))
         || (record.bloccoAtteso !== undefined && !eUnBloccoAtteso(record.bloccoAtteso))
+        || (record.giroRimandato !== undefined && typeof record.giroRimandato !== 'boolean')
         || !Array.isArray(record.messageAttachments)
         || !record.messageAttachments.every(isAttachment)
         || (record.stage === 'before_tools'
@@ -492,6 +516,7 @@ function checkpointOf(
         ...(state.ripresaChiamataNelTesto ? { ripresaChiamataNelTesto: true } : {}),
         ...(state.chiamateTroncate ? { chiamateTroncate: state.chiamateTroncate } : {}),
         ...(state.bloccoAtteso ? { bloccoAtteso: { ...state.bloccoAtteso } } : {}),
+        ...(state.giroRimandato ? { giroRimandato: true } : {}),
     }
 }
 
@@ -516,35 +541,25 @@ function alleggerisci(turno: ChatTurn): ChatTurn {
 }
 
 /**
- * Rimette i byte prima di ripartire, e scarta ciò che non si riesce a rimettere.
+ * Rimette i byte prima di ripartire. Ciò che non si riesce a rimettere, o non
+ * può uscire, diventa una riga di testo.
  *
  * Una parte senza byte non si manda: il provider la rifiuterebbe e il turno
  * morirebbe per una ragione che nessuno riuscirebbe a spiegare.
  */
 async function reidrata(
     turni: readonly ChatTurn[],
-    rehydrate: NonNullable<TalosAgentLoopDeps['rehydrateImage']>,
+    rehydrate: TalosAgentLoopDeps['rehydrateImage'],
 ): Promise<ChatTurn[]> {
-    return Promise.all(turni.map(async (turno) => {
-        if (!turno.parts?.length) return turno
-        const parti = await Promise.all(turno.parts.map(async (parte): Promise<
-            TalosMobileInputPart | null
-        > => {
-            if (parte.type !== 'image') return parte
-            if (parte.base64 || !parte.attachmentId) return parte
-            const ripreso = await rehydrate(parte.attachmentId).catch(() => null)
-            if (!ripreso) return null
-            const ripieno: TalosMobileImageInputPart = {
-                ...parte,
-                base64: ripreso.base64,
-                mediaType: ripreso.mediaType as TalosMobileImageInputPart['mediaType'],
-            }
-            return ripieno
-        }))
-        return {
-            ...turno,
-            parts: parti.filter((parte): parte is TalosMobileInputPart => parte !== null),
-        }
+    return Promise.all(turni.map(async (turno) => !turno.parts?.length ? turno : {
+        ...turno,
+        parts: await Promise.all(turno.parts.map(async (parte): Promise<TalosMobileInputPart> => {
+            if (parte.type !== 'image' || parte.base64) return parte
+            const ripreso = await rehydrate?.(parte.attachmentId).catch(() => null)
+            if (!ripreso) return fotoInParole(parte, TALOS_FOTO_PERSA)
+            if ('fermata' in ripreso) return fotoInParole(parte, TALOS_FOTO_FERMA)
+            return { ...parte, base64: ripreso.base64, mediaType: ripreso.mediaType as TalosMobileImageInputPart['mediaType'] }
+        })),
     }))
 }
 
@@ -567,19 +582,19 @@ function outcomeOf(
     completion: TalosAgentCompletion,
     suspension?: TalosAgentLoopOutcome['suspension'],
 ): TalosAgentLoopOutcome {
+    // T2: il ragionamento del nucleo SOSTITUISCE il contenuto del messaggio, quindi vale solo per una risposta di un giro senza strumenti.
+    const unGiroSolo = state.rounds === 0 && !state.executed.length && !completion.toolCalls?.length
+        && state.blocchiDelFornitore.filter(eRimando).length === 1
+    const blocchi = unGiroSolo ? state.blocchiDelFornitore : senzaRimandi(state.blocchiDelFornitore)
     return {
         ...completion,
         text: state.spoken.join('\n\n'),
+        testoFinale: completion.toolCalls?.length ? '' : completion.text,
         /*
-         * ⛔ DOPO lo spread, e di proposito: `...completion` porterebbe qui i
-         * blocchi dell'ULTIMO giro soltanto, e la ricerca lato server sta nel
-         * primo. Questa riga li sostituisce con quelli raccolti lungo tutta la
-         * corsa — o li toglie, se non ce n'è nessuno, invece di lasciare un
-         * array vuoto che poi finisce salvato.
+         * ⛔ DOPO lo spread, e di proposito: `...completion` porterebbe i blocchi dell'ULTIMO giro soltanto, e la ricerca
+         * lato server sta nel primo. Qui ci sono quelli di tutta la corsa, o niente: mai un array vuoto da salvare.
          */
-        ...(state.blocchiDelFornitore.length
-            ? { providerBlocks: state.blocchiDelFornitore }
-            : { providerBlocks: undefined }),
+        ...(blocchi.length ? { providerBlocks: blocchi } : { providerBlocks: undefined }),
         executed: state.executed,
         rounds: state.rounds,
         stoppedByLimit: state.stoppedByLimit,
@@ -703,11 +718,71 @@ function risultatoDellaChiamataTroncata(call: TalosToolCall): string {
         + 'make it shorter or split it into smaller steps.'
 }
 
+/**
+ * ⛔ Revoca a metà giro: la barriera aveva detto «pronta», l'esecutore ha riletto e il piano non c'era più. Quelle chiamate non
+ * sono partite: escono da questo giro (segnate in `outcomes`) e ripassano dalla barriera, che apre la scheda. Una volta sola per
+ * chiamata. Quando non può più tornare (Stop, messaggio nuovo, secondo rifiuto) riceve il motivo vero: nessuna scheda è in attesa.
+ * Per questo `chiude` (il punto sicuro) si decide prima degli esiti.
+ */
+function rimandaInDomanda(
+    runnable: readonly TalosToolCall[], outcomes: (TalosEsitoDiStrumento | undefined)[], giaRimandate: Set<TalosToolCall>,
+    deps: TalosAgentLoopDeps, chiude: boolean,
+): Set<TalosToolCall> {
+    const rimandate = new Set<TalosToolCall>()
+    if (!deps.preflight) return rimandate
+    const chiuso = deps.fermato?.() ? FERMATA.content : chiude ? NON_PARTITA_MESSAGGIO_NUOVO : null
+    runnable.forEach((call, indice) => {
+        const esito = outcomes[indice]
+        if (!esito || !daRichiedere(esito)) return
+        if (chiuso !== null || giaRimandate.has(call)) {
+            outcomes[indice] = { ...esito, content: chiuso ?? NON_PARTITA_PERMESSO_CAMBIATO }
+            return
+        }
+        giaRimandate.add(call)
+        rimandate.add(call)
+        outcomes[indice] = { ...esito, rimandata: true }
+    })
+    return rimandate
+}
+
+/** La barriera del giro. Dopo lo Stop, anche arrivato durante la lettura dei permessi: nessuna scheda, e niente che parta. */
+async function barrieraDelGiro(nuove: readonly TalosToolCall[], deps: TalosAgentLoopDeps): ReturnType<typeof preflightDelGiro> {
+    const fermate = () => ({ requests: [], terminali: new Map(nuove.map((call) => [call.id, FERMATA])), eseguibili: [] })
+    if (deps.fermato?.()) return fermate()
+    if (!deps.preflight) return { requests: [], terminali: new Map(), eseguibili: [...nuove] }
+    const pre = await preflightDelGiro(nuove, deps.preflight)
+    return deps.fermato?.() ? fermate() : pre
+}
+
+/** Lo Stop si riguarda a ogni chiamata: può arrivare mentre il foglio del piano è aperto, o mentre lavorano le prime. */
+async function eseguiSeNonFermato(call: TalosToolCall, deps: TalosAgentLoopDeps): Promise<TalosEsitoDiStrumento> {
+    return deps.fermato?.() ? FERMATA : await deps.execute(call)
+}
+
+/** Anything a tool handed back to LOOK at, on a user turn. Results come first and an empty visual turn is never emitted. */
+function turnoDelleImmagini(seen: TalosMobileInputPart[], deps: TalosAgentLoopDeps): ChatTurn[] {
+    if (!seen.length || !(deps.modelSeesImages?.() ?? true)) return []
+    return [{ role: 'user', content: 'The images the tools returned, for you to look at.', parts: seen }]
+}
+
 /** Il messaggio della persona in questo turno (senza i blocchi di contesto e senza le note del ciclo). */
 function richiestaDelTurno(turns: readonly ChatTurn[]): string | undefined {
     const turno = [...turns].reverse().find((t) => t.role === 'user'
         && t.content !== TALOS_SOLLECITO_AZIONE_DICHIARATA && t.content !== TALOS_NOTA_CHIAMATA_NEL_TESTO)
     return turno?.content.split('USER_TASK:\n').at(-1)
+}
+
+/** Gli allegati che uno strumento consegna al messaggio: ognuno entra una volta sola, anche se torna in un altro giro. */
+function raccogliGliAllegati(
+    state: MutableAgentLoopState,
+    giaRaccolti: Set<string>,
+    allegati: TalosEsitoDiStrumento['messageAttachments'],
+): void {
+    for (const allegato of allegati ?? []) {
+        if (giaRaccolti.has(allegato.id)) continue
+        giaRaccolti.add(allegato.id)
+        state.messageAttachments.push(allegato)
+    }
 }
 
 async function continueTalosAgentLoop(
@@ -720,6 +795,7 @@ async function continueTalosAgentLoop(
     const maxParallel = deps.maxParallel ?? TALOS_AGENT_MAX_PARALLEL
     const messageAttachmentIds = new Set(state.messageAttachments.map((entry) => entry.id))
     const say = (text: string) => { if (text) state.spoken.push(text) }
+    const giaRimandate = new Set<TalosToolCall>()
 
     for (;;) {
         if (!state.completion) throw new Error('TALOS_AGENT_LOOP_CHECKPOINT_INVALID')
@@ -767,11 +843,7 @@ async function continueTalosAgentLoop(
                     call: { ...chiamata, arguments: JSON.stringify({ title: atteso.titolo, kind: atteso.tipo }) },
                     ok: esito.ok,
                 })
-                for (const allegato of esito.messageAttachments ?? []) {
-                    if (messageAttachmentIds.has(allegato.id)) continue
-                    messageAttachmentIds.add(allegato.id)
-                    state.messageAttachments.push(allegato)
-                }
+                raccogliGliAllegati(state, messageAttachmentIds, esito.messageAttachments)
                 state.completion = { ...completion, text: esito.ok ? restante : testo }
                 continue
             }
@@ -956,16 +1028,13 @@ async function continueTalosAgentLoop(
         for (const passato of state.executed) {
             giaFatte.set(chiaveDiChiamata(passato.call), passato.ok)
         }
-        const ripetuta = (call: TalosToolCall): boolean =>
-            giaFatte.has(chiaveDiChiamata(call))
+        const rinviate = state.giroRimandato
+        const ripetuta = (call: TalosToolCall): boolean => !rinviate && giaFatte.has(chiaveDiChiamata(call))
         const nuove = runnable.filter((call) => !ripetuta(call))
 
         // Whole-round barrier: one unresolved sibling means NO sibling runs.
         // This is what makes a durable before-tools checkpoint replayable.
-        const pre = deps.preflight
-            ? await preflightDelGiro(nuove, deps.preflight)
-            : { requests: [], terminali: new Map<string, TalosEsitoDiStrumento>(), eseguibili: nuove }
-        const requests = pre.requests
+        const { requests, ...pre } = await barrieraDelGiro(nuove, deps)
         /*
          * ⛔ Se un fratello va autorizzato, NIENTE parte — nemmeno i terminali.
          * Al resume si ricalcola tutto con lo stato fresco: un terminale è il
@@ -978,6 +1047,7 @@ async function continueTalosAgentLoop(
                 requests,
             })
         }
+        state.giroRimandato = false
 
         /*
          * ⛔ Il cancello del piano.
@@ -998,7 +1068,8 @@ async function continueTalosAgentLoop(
             : plannabili.filter((call) => ammesse.has(call.id))
 
         deps.onToolRound?.(eseguibili)
-        const risultati = await runCallsTogether(eseguibili, deps.execute, maxParallel)
+        const risultati = await runCallsTogether(eseguibili, (call) => eseguiSeNonFermato(call, deps), maxParallel)
+        const chiude = deps.chiudiAlPuntoSicuro?.() ?? false
         /*
          * I risultati tornano nelle posizioni del giro INTERO, non in quelle
          * degli eseguibili: chi è stato tolto dal piano deve comunque ricevere
@@ -1044,13 +1115,15 @@ async function continueTalosAgentLoop(
                 }
             }
         }
+        const rimandate = rimandaInDomanda(runnable, outcomes, giaRimandate, deps, chiude)
+        const risposte = requested.filter((call) => !rimandate.has(call))
         // Riga 300 (D1): the round that `onToolRound` announced, now with how each call went — same calls, same order.
         if (deps.onToolResults && eseguibili.length) {
             const perId = new Map(runnable.map((call, indice) => [call.id, outcomes[indice]]))
             deps.onToolResults(eseguibili.map((call) => perId.get(call.id) ?? { ok: false, content: '' }), eseguibili)
         }
-        const results: ChatTurn[] = requested.map((call, index) => {
-            const outcome = outcomes[index]
+        const results: ChatTurn[] = risposte.map((call) => {
+            const outcome = outcomes[requested.indexOf(call)]
             if (!outcome) {
                 // Every refused call still receives a result: dropping an ID
                 // produces an invalid next request for strict providers.
@@ -1105,41 +1178,39 @@ async function continueTalosAgentLoop(
         const seen: TalosMobileInputPart[] = []
         runnable.forEach((call, index) => {
             const toolOutcome = outcomes[index]!
+            // Mai partita e mai rifiutata: rifarla è lecito, quindi non entra nella memoria delle ripetizioni.
+            if ((deps.preflight && daRichiedere(toolOutcome)) || toolOutcome === FERMATA) return
             state.executed.push({ call, ok: toolOutcome.ok })
             // ⭐ Owner 2026-10-23: `artifact_create` del motore locale aspetta il documento nella risposta dopo.
             if (toolOutcome.ok && toolOutcome.attesaBlocco) {
                 state.bloccoAtteso = { ...toolOutcome.attesaBlocco, id: call.id, sollecitato: false }
             }
             if (toolOutcome.images?.length) seen.push(...toolOutcome.images)
-            for (const attachment of toolOutcome.messageAttachments ?? []) {
-                if (messageAttachmentIds.has(attachment.id)) continue
-                messageAttachmentIds.add(attachment.id)
-                state.messageAttachments.push(attachment)
-            }
+            raccogliGliAllegati(state, messageAttachmentIds, toolOutcome.messageAttachments)
         })
 
+        // T6: dentro lo stesso turno il ragionamento del nucleo torna con le SUE chiamate, giro per giro (gli altri blocchi restano fuori).
+        const rimandi = rimandiAccoppiati(completion.providerBlocks, risposte)
         state.turns = [
             ...state.turns,
-            { role: 'assistant', content: completion.text, toolCalls: requested },
+            ...(risposte.length ? [{
+                role: 'assistant' as const, content: completion.text, toolCalls: risposte, ...(rimandi.length ? { providerBlocks: rimandi } : {}),
+            }] : []),
             ...results,
-            /**
-             * Anything a tool handed back to LOOK at, on a user turn. Results
-             * come first and an empty visual turn is never emitted.
-             */
-            ...(seen.length && (deps.modelSeesImages?.() ?? true)
-                ? [{
-                    role: 'user' as const,
-                    content: 'The images the tools returned, for you to look at.',
-                    parts: seen,
-                }]
-                : []),
+            ...turnoDelleImmagini(seen, deps),
         ]
         state.completion = null
-        if (deps.chiudiAlPuntoSicuro?.()) {
+        if (chiude) {
             // Il lavoro di questo giro è dentro `executed` e `spoken`: si chiude come una risposta finita.
             return { ...outcomeOf(state, { text: '' }), chiusoPerIndirizzo: true }
         }
         await persistBeforeModel(state, deps)
+        if (rimandate.size) {
+            state.completion = { ...(risposte.length ? { text: '' } : completion), toolCalls: [...rimandate] }
+            resumeRequestedRound = true
+            state.giroRimandato = true
+            continue
+        }
         /*
          * ⭐⭐ IL GIRO A VUOTO: se non è arrivata NESSUNA chiamata nuova, il
          * modello sta girando su sé stesso e il prossimo turno si chiede senza
@@ -1185,6 +1256,7 @@ export async function runTalosAgentLoop(
         chiamateTroncate: 0,
         chiamataTroncata: false,
         bloccoAtteso: null,
+        giroRimandato: false,
     }, deps, false)
 }
 
@@ -1193,13 +1265,7 @@ export async function resumeTalosAgentLoop(
     deps: TalosAgentLoopDeps,
 ): Promise<TalosAgentLoopOutcome> {
     assertCheckpoint(checkpoint)
-    const turni = deps.rehydrateImage
-        ? await reidrata(checkpoint.turns, deps.rehydrateImage)
-        : checkpoint.turns.map((turno) => (turno.parts?.length
-            // Senza il gancio si tolgono comunque le immagini svuotate: mandarle
-            // vuote sarebbe peggio che non mandarle.
-            ? { ...turno, parts: turno.parts.filter((parte) => parte.type !== 'image' || parte.base64) }
-            : turno))
+    const turni = await reidrata(checkpoint.turns, deps.rehydrateImage)
     const state: MutableAgentLoopState = {
         turns: [...turni],
         completion: checkpoint.completion,
@@ -1217,6 +1283,7 @@ export async function resumeTalosAgentLoop(
         chiamateTroncate: checkpoint.chiamateTroncate ?? 0,
         chiamataTroncata: false,
         bloccoAtteso: checkpoint.bloccoAtteso ? { ...checkpoint.bloccoAtteso } : null,
+        giroRimandato: checkpoint.giroRimandato === true,
     }
     if (checkpoint.stage === 'before_model') {
         state.completion = await deps.complete(state.turns)

@@ -30,6 +30,8 @@ export interface TalosRunRecord {
     reportedCostUsd: number | null
     /** Quanti passaggi hanno riportato un costo: vero solo se === rounds. */
     reportedCostRounds: number
+    /** Ricerche web fatte dal fornitore, pagate a parte: gettoni e costo sono nelle somme, i passaggi no. Manca = nessuna. */
+    searches?: number
     callIds: string[]
     startedAt: string
     firstChunkMs: number | null
@@ -64,8 +66,11 @@ export function talosRunTokens(usage: Record<string, unknown> | null | undefined
 const sum = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : a + b)
 
 export interface TalosRunMeter {
-    /** Un passaggio del modello e' finito: il suo uso e l'id della chiamata. */
-    add(usage: Record<string, unknown> | null | undefined, callId?: string | null): void
+    /**
+     * Un passaggio del modello e' finito: il suo uso e l'id della chiamata. Con `searches` non e' un passaggio ma una ricerca web
+     * del fornitore; se non dice quanto e' costata, il costo riportato del giro diventa `null` invece di un totale piu' basso del vero.
+     */
+    add(usage: Record<string, unknown> | null | undefined, callId?: string | null, searches?: number): void
     /** Il primo pezzo di risposta e' arrivato (conta solo il primo del giro). */
     firstChunk(): void
     finish(context: { provider: string, model: string }): TalosRunRecord
@@ -80,10 +85,14 @@ export function createTalosRunMeter(options: { clock?: () => number, nowIso?: ()
     let tokens: TalosRunTokens = { input: null, output: null, reasoning: null, cached: null }
     let reportedCostUsd: number | null = null
     let reportedCostRounds = 0
+    let webSearches = 0
+    let costHole = false
     const callIds: string[] = []
     return {
-        add(usage, callId) {
-            rounds += 1
+        add(usage, callId, searches) {
+            const isRound = searches === undefined
+            if (isRound) rounds += 1
+            else webSearches += searches
             const round = talosRunTokens(usage)
             tokens = {
                 input: sum(tokens.input, round.input),
@@ -94,8 +103,8 @@ export function createTalosRunMeter(options: { clock?: () => number, nowIso?: ()
             const cost = usage?.cost
             if (typeof cost === 'number' && Number.isFinite(cost) && cost >= 0) {
                 reportedCostUsd = sum(reportedCostUsd, cost)
-                reportedCostRounds += 1
-            }
+                if (isRound) reportedCostRounds += 1
+            } else if (!isRound) costHole = true
             if (callId && !callIds.includes(callId)) callIds.push(callId)
         },
         firstChunk() {
@@ -108,8 +117,9 @@ export function createTalosRunMeter(options: { clock?: () => number, nowIso?: ()
                 model,
                 rounds,
                 tokens,
-                reportedCostUsd,
+                reportedCostUsd: costHole ? null : reportedCostUsd,
                 reportedCostRounds,
+                ...(webSearches && { searches: webSearches }),
                 callIds: [...callIds],
                 startedAt,
                 firstChunkMs,
@@ -136,5 +146,6 @@ export function talosReadRunRecord(metadata: Readonly<Record<string, unknown>> |
         || !Array.isArray(raw.callIds) || typeof raw.startedAt !== 'string'
         || !nullableNumber(raw.firstChunkMs) || !nullableNumber(raw.totalMs)
     ) return null
-    return raw as TalosRunRecord
+    const { searches, ...run } = raw as TalosRunRecord
+    return Number.isInteger(searches) && searches! > 0 ? { ...run, searches } : run
 }

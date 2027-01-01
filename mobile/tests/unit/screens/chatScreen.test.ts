@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { reactive, ref } from 'vue'
+import { defineComponent, h, reactive, ref } from 'vue'
+import { useIngressoRiprendi, type IngressoRiprendi } from '@/composables/useIngressoRiprendi'
+import { provideTalosTemporaryExit } from '@/composables/useTalosTemporaryExit'
 import { flushPromises, mount } from '@vue/test-utils'
 import TalosMobileComposer from '@/components/chat/TalosMobileComposer.vue'
 /*
@@ -197,6 +199,7 @@ function makeController(messages: FakeMessage[] = []) {
         toolAuthorizationRecoveries: ref([]),
         showToolAuthorization: vi.fn(),
         profiles: ref([]),
+        refreshingModels: ref(false),
         // Il mock parte da «letto»: i test che studiano la finestra di
         // caricamento lo rimettono a `false` esplicitamente.
         segretiLetti: ref(true),
@@ -285,6 +288,18 @@ function makeController(messages: FakeMessage[] = []) {
     }
 }
 
+function configuredChat(provider = 'anthropic') {
+    const controller = makeController()
+    controller.profiles.value = [{
+        id: 'profile-a', provider, model: provider === 'local' ? 'model.gguf' : 'claude',
+        display_name: 'Model', has_secret: true, status: 'healthy', effort_levels: ['high'],
+        show_in_composer: true, supports_thinking: true, capabilities: null, probe_ok: true,
+    }] as never
+    controller.selectedModelId.value = 'profile-a' as never
+    controller.canSend.value = true
+    return controller
+}
+
 beforeEach(() => {
     mockState.routerPush.mockReset()
     mockState.browserOpen.mockReset().mockResolvedValue(undefined)
@@ -312,6 +327,7 @@ afterEach(() => {
 
 describe('ChatScreen (functional, local-first)', () => {
     it('C04 accoda entrambe le chip alla bozza, senza inviare né perdere il testo', async () => {
+        mockState.controller = configuredChat()
         const wrapper = mount(ChatScreen, { attachTo: document.body, global: { stubs: { teleport: true } } })
         await flushPromises()
         const field = wrapper.get<HTMLTextAreaElement>('textarea')
@@ -396,14 +412,15 @@ describe('ChatScreen (functional, local-first)', () => {
      * facciamo oggi?» e un sottotitolo. La parola «TALOS» grande esce per
      * scelta dell'owner (piano C1): la sidebar la dice gia'.
      */
-    it('WELCOME-SCREEN-01/02 shows the Calm hero (mark, one title, one subtitle) and places the composer between hero and prompt chips when empty', () => {
+    it('WELCOME-SCREEN-01/02 shows the compact hero (mark and one title) and places the composer between hero and prompt chips when empty', () => {
+        mockState.controller = configuredChat()
         const wrapper = mount(ChatScreen)
         const hero = wrapper.get('[data-testid="talos-empty-brand"]')
         expect(hero.find('.talos-short-logo-mark').exists()).toBe(true)
         expect(hero.find('.talos-orbitron-brand').exists()).toBe(false)
         expect(hero.findAll('h1')).toHaveLength(1)
         expect(hero.get('h1').text().trim()).toBe('What shall we do today?')
-        expect(hero.get('[data-testid="talos-home-subtitle"]').text()).toBe('An idea, a question, a piece of work to move forward.')
+        expect(hero.find('[data-testid="talos-home-subtitle"]').exists()).toBe(false)
         expect(hero.find('[data-testid="talos-mobile-composer"]').exists()).toBe(true)
         const position = hero.get('[data-testid="talos-composer-position"]')
         expect(position.attributes('data-position')).toBe('docked')
@@ -412,6 +429,7 @@ describe('ChatScreen (functional, local-first)', () => {
     })
 
     it('CALM-HOME-01 the prompt chips prefill the composer, open the research, or open the «+» sheet — they never send', async () => {
+        mockState.controller = configuredChat()
         const wrapper = mount(ChatScreen, { global: { stubs: { teleport: true } } })
         const chips = wrapper.get('[data-testid="talos-prompt-chips"]')
         expect(chips.findAll('button').map(b => b.text())).toEqual(['Create a presentation', 'Analyze a file', 'Run a research', 'More'])
@@ -427,7 +445,7 @@ describe('ChatScreen (functional, local-first)', () => {
     })
 
     it('CALM-HOME-02 «Riprendi da qui» lists the two most recent other chats and opens one, or all of them', async () => {
-        mockState.controller = makeController()
+        mockState.controller = configuredChat()
         mockState.controller.chat.sessions.push(
             { id: 's-old', title: 'Older idea', updated_at: '2026-09-10T10:00:00.000Z' } as never,
             { id: 's-new', title: 'Newest idea', updated_at: '2026-09-12T10:00:00.000Z' } as never,
@@ -454,7 +472,7 @@ describe('ChatScreen (functional, local-first)', () => {
      * piega; resta la più recente, e «Tutte le chat» porta alle altre. Sul tablet restano due (CALM-HOME-02).
      */
     it('CALM-HOME-02b on the phone layout «Riprendi da qui» shows only the most recent chat; all the others stay one tap away', async () => {
-        mockState.controller = makeController()
+        mockState.controller = configuredChat()
         mockState.controller.chat.sessions.push(
             { id: 's-old', title: 'Older idea', updated_at: '2026-09-10T10:00:00.000Z' } as never,
             { id: 's-new', title: 'Newest idea', updated_at: '2026-09-12T10:00:00.000Z' } as never,
@@ -494,12 +512,13 @@ describe('ChatScreen (functional, local-first)', () => {
         expect(wrapper.get('[data-testid="talos-chat-scroll"]').classes()).toContain('relative')
     })
 
-    it('replaces the hero with the message thread once the conversation starts', () => {
+    it('replaces the hero with the message thread once the conversation starts', async () => {
         mockState.controller = makeController([
             { id: '1', role: 'user', content: 'benchmark this', created_at: '', state: 'persisted' },
             { id: '2', role: 'assistant', content: 'On it.', created_at: '', state: 'persisted' },
         ])
         const wrapper = mount(ChatScreen)
+        await vi.dynamicImportSettled()
         expect(wrapper.find('[data-testid="talos-empty-brand"]').exists()).toBe(false)
         expect(wrapper.find('[data-testid="talos-mobile-message-list"]').exists()).toBe(true)
         expect(wrapper.text()).toContain('benchmark this')
@@ -569,6 +588,7 @@ describe('ChatScreen (functional, local-first)', () => {
         expect(hero.attributes('data-composer-expanded')).toBe('true')
         expect(hero.classes()).toContain('justify-start')
         expect(hero.find('h1').exists()).toBe(true)
+        expect(hero.find('[data-testid="talos-make-temporary"]').exists()).toBe(false)
         expect(hero.find('[data-testid="talos-home-subtitle"]').exists()).toBe(false)
 
         controller.attachments.items.splice(0, controller.attachments.items.length)
@@ -576,8 +596,7 @@ describe('ChatScreen (functional, local-first)', () => {
 
         expect(hero.attributes('data-composer-expanded')).toBe('false')
         expect(hero.classes()).toContain('justify-center')
-        // Fase 2 Calm: chiuso il vassoio, il sottotitolo del mockup torna.
-        expect(hero.find('[data-testid="talos-home-subtitle"]').exists()).toBe(true)
+        expect(hero.find('[data-testid="talos-make-temporary"]').exists()).toBe(true)
     })
 
     it('sends an authorized attachment without text and blocks a failed tray item', async () => {
@@ -626,6 +645,75 @@ describe('ChatScreen (functional, local-first)', () => {
                 .toBe('Persisted mobile draft')
         })
         expect(controller.chat.loadComposerDraft).toHaveBeenCalledWith('chat-draft')
+    })
+
+    it('keeps the saved draft when the person types before it is read, and gives it back with one tap', async () => {
+        const controller = makeController()
+        controller.__drafts.set('new', 'Saved before closing')
+        let started!: () => void
+        controller.init = vi.fn(() => new Promise<void>((resolve) => { started = resolve }))
+        mockState.controller = controller
+
+        const wrapper = mount(ChatScreen)
+        const field = wrapper.get<HTMLInputElement>('[aria-label="Message TALOS"]')
+        await field.setValue('Typed at once')
+        started()
+
+        await vi.waitFor(() => expect(controller.__drafts.get('new')).toBe('Typed at once'), { timeout: 4000 })
+        expect(field.element.value).toBe('Typed at once')
+        await vi.waitFor(() => expect(wrapper.get('[data-testid="talos-saved-draft"]').text()).toContain('Saved before closing'), { timeout: 8000 })
+
+        await wrapper.get('[data-testid="talos-saved-draft-use"]').trigger('click')
+        await vi.waitFor(() => expect(controller.__drafts.get('new')).toBe('Saved before closing'))
+        expect(field.element.value).toBe('Saved before closing')
+        await vi.waitFor(() => expect(wrapper.get('[data-testid="talos-saved-draft"]').text()).toContain('Typed at once'))
+    })
+
+    /** The app around the screen, with the model lists still downloading and the archive opened by the test. */
+    function startWithSlowModelLists() {
+        const controller = makeController()
+        controller.__drafts.set('new', 'Saved before closing')
+        controller.init = vi.fn(() => new Promise<void>(() => undefined))
+        let openArchive!: () => void
+        mockState.controller = Object.assign(controller, { archivio: new Promise<void>((resolve) => { openArchive = resolve }) })
+        let ingresso!: IngressoRiprendi
+        const app = mount(defineComponent({
+            setup() {
+                ingresso = useIngressoRiprendi({
+                    bloccato: ref(false), introAperta: ref(false), uiDiRipiego: false,
+                    chat: { activeSession: ref(null), state: reactive({ sending: false, persistenceStatus: 'ready' }) },
+                    temporanea: () => false, inStazione: () => false, allaRadice: () => true, occupata: () => false, scegliChat: () => undefined,
+                })
+                return () => h('div', { onInputCapture: ingresso.interazioneChat }, [h(ChatScreen)])
+            },
+        }))
+        ingresso.decidiAvvio(null)
+        return { app, ingresso, openArchive, field: app.get<HTMLInputElement>('[aria-label="Message TALOS"]') }
+    }
+
+    it('reads the draft and offers Riprendi as soon as the archive is open, while the model lists still download', async () => {
+        const { app, ingresso, openArchive, field } = startWithSlowModelLists()
+        await flushPromises()
+        expect(ingresso.puoRiprendere.value).toBe(false)
+        // The place of the welcome is held, the welcome is not shown: it would be replaced a moment later.
+        expect(app.get('[data-testid="talos-empty-brand"]').classes()).toContain('invisible')
+
+        openArchive()
+        await vi.waitFor(() => expect(field.element.value).toBe('Saved before closing'))
+        await vi.waitFor(() => expect(ingresso.puoRiprendere.value).toBe(true))
+
+        ingresso.nienteDaRiprendere()
+        await flushPromises()
+        expect(app.get('[data-testid="talos-empty-brand"]').classes()).not.toContain('invisible')
+    })
+
+    it('keeps the page and the text of who types before the archive is open', async () => {
+        const { app, ingresso, openArchive, field } = startWithSlowModelLists()
+        await field.setValue('Typed at once')
+        openArchive()
+        await vi.waitFor(() => expect(app.get('[data-testid="talos-saved-draft"]').text()).toContain('Saved before closing'), { timeout: 8000 })
+        expect(field.element.value).toBe('Typed at once')
+        expect(ingresso.puoRiprendere.value).toBe(false)
     })
 
     it('restores the typed draft when persistence rejects a send', async () => {
@@ -688,6 +776,7 @@ describe('ChatScreen (functional, local-first)', () => {
         ])
         mockState.controller = controller
         const wrapper = mount(ChatScreen, { attachTo: document.body })
+        await vi.dynamicImportSettled()
         wrapper.getComponent(TalosMobileMessageList).vm.$emit('reuse', 'user-1')
         await wrapper.vm.$nextTick()
 
@@ -703,6 +792,7 @@ describe('ChatScreen (functional, local-first)', () => {
         ])
         mockState.controller = controller
         const wrapper = mount(ChatScreen)
+        await vi.dynamicImportSettled()
         wrapper.getComponent(TalosMobileMessageList).vm.$emit('resend', 'user-1')
         wrapper.getComponent(TalosMobileMessageList).vm.$emit('retry', 'assistant-1')
         await wrapper.vm.$nextTick()
@@ -718,6 +808,7 @@ describe('ChatScreen (functional, local-first)', () => {
         ])
         mockState.controller = controller
         const wrapper = mount(ChatScreen)
+        await vi.dynamicImportSettled()
         wrapper.getComponent(TalosMobileMessageList).vm.$emit('continueAfterLimit', 'assistant-1')
         await flushPromises()
         expect(controller.send).toHaveBeenCalledWith('Continue', null, false)
@@ -757,12 +848,13 @@ describe('ChatScreen (functional, local-first)', () => {
         controller.chat.activeSession.value = { id: 'tmp-abc', title: 'Chat temporanea' }
         mockState.controller = controller
         const wrapper = mount(ChatScreen, { attachTo: document.body })
+        await vi.dynamicImportSettled()
         await flushPromises()
 
         const notice = wrapper.get('[data-testid="talos-temporary-chat-notice"]')
-        // Both halves. The second is the one nobody else writes.
-        expect(notice.text()).toContain('Not saved on this device')
-        expect(notice.text()).toContain('provider still receives it')
+        expect(notice.text()).toContain('TALOS history')
+        expect(notice.text()).toContain('provider may keep')
+        expect(wrapper.get('[data-testid="talos-composer-position"]').element.contains(notice.element)).toBe(true)
         expect(wrapper.findComponent(TalosMobileMessageList).exists()).toBe(true)
     })
 
@@ -781,6 +873,99 @@ describe('ChatScreen (functional, local-first)', () => {
      * forgetting THIS one means typing something into a chat you believe is
      * kept, or trusting a kept chat to vanish.
      */
+    it('keeps the moving background away from the temporary disclosure', async () => {
+        const controller = configuredChat()
+        controller.chat.activeSession.value = { id: 'tmp-abc', title: 'Temporary' }
+        mockState.controller = controller
+        const motion = mockState.settings.state.motion_v6
+        const previous = motion.mode
+        try {
+            motion.mode = 'adaptive'
+            const wrapper = mount(ChatScreen)
+            await flushPromises()
+            expect(wrapper.get('[data-testid="talos-empty-brand"]').classes()).toContain(
+                'bg-[radial-gradient(ellipse_at_center,var(--talos-background)_35%,transparent_78%)]',
+            )
+            wrapper.unmount()
+        } finally {
+            motion.mode = previous
+        }
+    })
+
+    it('B11 explains online delivery before typing and hides ordinary history in a temporary chat', async () => {
+        const controller = configuredChat()
+        controller.chat.activeSession.value = { id: 'tmp-abc', title: 'Temporary' }
+        controller.chat.sessions.push({ id: 'recent', title: 'Private topic' })
+        mockState.controller = controller
+        const wrapper = mount(ChatScreen)
+        await flushPromises()
+        expect(wrapper.get('[data-testid="talos-temporary-welcome"]').text()).toBe('Temporary chat')
+        expect(wrapper.get('[data-testid="talos-home-subtitle"]').text()).toContain('TALOS')
+        expect(wrapper.get('[data-testid="talos-temporary-provider"]').text()).toContain('provider receives')
+        expect(wrapper.find('[data-testid="talos-resume-section"]').exists()).toBe(false)
+        expect(wrapper.get('[data-testid="talos-make-permanent"]').text()).toBe('Normal mode')
+        await wrapper.get('[data-testid="talos-temporary-chat-badge"]').trigger('click')
+        await vi.dynamicImportSettled()
+        const info = document.querySelector('[data-testid="talos-temporary-info"]')
+        expect(info?.getAttribute('role')).toBe('dialog')
+        expect(info?.textContent).toContain('exported files')
+        expect(controller.newSession).not.toHaveBeenCalled()
+        wrapper.unmount()
+    })
+
+    it('B11 distinguishes the local model on the welcome and after sending', async () => {
+        const controller = configuredChat('local')
+        controller.chat.activeSession.value = { id: 'tmp-abc', title: 'Temporary' }
+        mockState.controller = controller
+        const wrapper = mount(ChatScreen, { global: { stubs: { TalosMobileLocalOpenCard: true } } })
+        await flushPromises()
+        expect(wrapper.get('[data-testid="talos-temporary-provider"]').text()).toContain('local model')
+        controller.chat.messages.push({ id: 'question', role: 'user', content: 'Q', state: 'persisted',
+            created_at: '', metadata: {}, run_id: null, model_profile_id: 'profile-a' })
+        await flushPromises()
+        const text = wrapper.get('[data-testid="talos-temporary-chat-notice"]').text()
+        expect(text).toContain('local model')
+        expect(text).not.toContain('provider')
+    })
+
+    it('B11 checks the live draft before leaving via the switch, a session or /new', async () => {
+        const controller = configuredChat()
+        controller.chat.activeSession.value = { id: 'tmp-active', title: 'Temporary' }
+        controller.chat.sessions.push({ id: 'meeting', title: 'Planning' })
+        mockState.controller = controller
+        let guard!: ReturnType<typeof provideTalosTemporaryExit>
+        const wrapper = mount({
+            setup() {
+                guard = provideTalosTemporaryExit({
+                    activeId: () => controller.chat.activeSession.value?.id ?? null,
+                    hasMessages: () => controller.chat.messages.length > 0,
+                    blocked: () => false,
+                    route: () => 'chat',
+                })
+                return () => h(ChatScreen)
+            },
+        })
+        await flushPromises()
+        const field = wrapper.get<HTMLTextAreaElement>('textarea')
+        await field.setValue('My unsent draft')
+        await wrapper.get('[data-testid="talos-make-permanent"]').trigger('click')
+        expect(guard.pending.value).toMatchObject({ draft: true, messages: false, target: { kind: 'normal' } })
+        guard.stay()
+        wrapper.getComponent(ChatScreen).vm.selectSession('meeting')
+        expect(guard.pending.value?.target).toEqual({ kind: 'open', id: 'meeting', title: 'Planning' })
+        guard.stay()
+        expect(controller.selectSession).not.toHaveBeenCalled()
+        expect(field.element.value).toBe('My unsent draft')
+        await field.setValue('/new')
+        wrapper.getComponent(TalosMobileComposer).vm.$emit('selectSlashCommand', 'new_session')
+        expect(guard.pending.value?.target.kind).toBe('new')
+        expect(controller.newSession).not.toHaveBeenCalled()
+        expect(field.element.value).toBe('/new')
+        guard.leave()
+        await vi.waitFor(() => expect(controller.newSession).toHaveBeenCalledTimes(1))
+        wrapper.unmount()
+    })
+
     it('wears the mode before a single word is typed', async () => {
         const controller = makeController()
         controller.chat.activeSession.value = { id: 'tmp-abc', title: 'Temporanea' }
@@ -809,6 +994,7 @@ describe('ChatScreen (functional, local-first)', () => {
         await flushPromises()
 
         await wrapper.get('[data-testid="talos-make-permanent"]').trigger('click')
+        await vi.dynamicImportSettled()
 
         expect(controller.sessionLifecycle.newSession).toHaveBeenCalledWith(undefined)
     })
@@ -902,6 +1088,7 @@ describe('ChatScreen (functional, local-first)', () => {
         controller.chat.activeSession.value = { id: 'chat-1', title: 'Normale' }
         mockState.controller = controller
         const wrapper = mount(ChatScreen, { attachTo: document.body })
+        await vi.dynamicImportSettled()
         await flushPromises()
 
         expect(wrapper.find('[data-testid="talos-temporary-chat-notice"]').exists()).toBe(false)
@@ -934,14 +1121,28 @@ describe('ChatScreen (functional, local-first)', () => {
         await vi.waitFor(() => expect(controller.deleteSession).toHaveBeenCalledWith('chat-1'))
     })
 
+    it('says that the chats stay closed when their key is missing, not a code', async () => {
+        const controller = makeController()
+        controller.chat.state.persistenceStatus = 'error'
+        controller.chat.state.persistenceError = 'TALOS_CHAT_DB_KEY_MISSING: x'
+        mockState.controller = controller
+        const alert = mount(ChatScreen).get('[role="alert"]').text()
+        expect(alert).toContain('Your chats stay closed')
+        expect(alert).not.toContain('TALOS_')
+    })
+
     it('shows an actionable persistence failure and retries without opening Settings', async () => {
         const controller = makeController()
         controller.chat.state.persistenceStatus = 'error'
         controller.chat.state.persistenceError = 'Local chat storage is unavailable. sqlite locked'
+        controller.sendDisabledReason.value = controller.chat.state.persistenceError
         mockState.controller = controller
         const wrapper = mount(ChatScreen)
 
         expect(wrapper.get('[role="alert"]').text()).toContain('sqlite locked')
+        expect(wrapper.getComponent(TalosMobileComposer).props('sendDisabledReason')).toBe('')
+        expect(wrapper.find('[data-testid="talos-prompt-chips"]').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="talos-chat-loading"]').exists()).toBe(false)
         await wrapper.get('[data-testid="talos-chat-storage-retry"]').trigger('click')
         expect(controller.chat.retryPersistence).toHaveBeenCalledTimes(1)
     })
@@ -1049,15 +1250,145 @@ describe('ChatScreen (functional, local-first)', () => {
 // F2-T6 — first-run setup checklist in the welcome state: REAL progress only
 // (key present, model chosen), dismissible with persistence, no fake steps.
 describe('welcome setup checklist (F2-T6)', () => {
-    it('shows honest not-done steps when nothing is configured', () => {
+    it('B11 accepts a working Ollama endpoint without an API key', async () => {
+        const controller = configuredChat('ollama')
+        Object.assign(controller.profiles.value[0]!, { has_secret: false, model: 'llama3' })
+        controller.chat.sessions.push({ id: 'existing', title: 'Planning' })
+        mockState.controller = controller
         const wrapper = mount(ChatScreen)
+        await flushPromises()
+        expect(wrapper.find('[data-testid="talos-setup-checklist"]').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="talos-prompt-chips"]').exists()).toBe(true)
+        expect(wrapper.find('[data-testid="talos-resume-existing"]').exists()).toBe(true)
+        wrapper.unmount()
+    })
+
+    it('B11 retries a rejected profile check without losing a draft or reporting a missing key', async () => {
+        const controller = makeController()
+        controller.segretiLetti.value = false
+        controller.init.mockRejectedValueOnce(new Error('TALOS_KEYSTORE_GET'))
+        mockState.controller = controller
+        const errorHandler = vi.fn()
+        const wrapper = mount(ChatScreen, { global: { config: { errorHandler } } })
+        await flushPromises()
+        expect(wrapper.find('[data-testid="talos-setup-loading"]').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="talos-setup-checklist"]').exists()).toBe(false)
+        expect(wrapper.get('[role="alert"]').text()).toContain('Could not check profiles.')
+        expect(wrapper.text()).not.toContain('TALOS_KEYSTORE_GET')
+        expect(wrapper.getComponent(TalosMobileComposer).props('sendDisabledReason')).toBe('')
+        const field = wrapper.get<HTMLTextAreaElement>('textarea')
+        await field.setValue('Still here')
+        controller.segretiLetti.value = true
+        await wrapper.get('[data-testid="talos-profiles-retry"]').trigger('click')
+        await flushPromises()
+        expect(controller.init).toHaveBeenCalledTimes(2)
+        expect(controller.chat.retryPersistence).not.toHaveBeenCalled()
+        expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="talos-setup-checklist"]').exists()).toBe(true)
+        expect(field.element.value).toBe('Still here')
+        expect(errorHandler).not.toHaveBeenCalled()
+        wrapper.unmount()
+    })
+
+    it('B11 keeps the storage retry inside the measured dock when a thread is open', async () => {
+        const controller = makeController([{ id: 'm1', role: 'user', content: 'Hello', created_at: '', state: 'persisted' }])
+        mockState.controller = controller
+        const wrapper = mount(ChatScreen)
+        await flushPromises()
+        const dock = wrapper.get('[data-testid="talos-composer-position"]')
+        const field = wrapper.get('textarea').element
+        controller.chat.state.persistenceError = 'SQLite locked '.repeat(60)
+        controller.chat.state.persistenceStatus = 'error'
+        await wrapper.vm.$nextTick()
+        expect(wrapper.findAll('[data-testid="talos-chat-storage-retry"]')).toHaveLength(1)
+        expect(dock.get('[role="alert"]').text()).toContain('SQLite locked')
+        expect(wrapper.getComponent(TalosMobileComposer).props('sendDisabledReason')).toBe('')
+        await dock.get('[data-testid="talos-chat-storage-retry"]').trigger('click')
+        expect(controller.chat.retryPersistence).toHaveBeenCalledTimes(1)
+        controller.chat.state.persistenceStatus = 'ready'
+        await wrapper.vm.$nextTick()
+        expect(dock.find('[role="alert"]').exists()).toBe(false)
+        expect(wrapper.get('textarea').element).toBe(field)
+        wrapper.unmount()
+    })
+
+    it('B11 waits for catalogues after the secure store and avoids a false missing key', async () => {
+        const controller = makeController()
+        let finish!: () => void
+        controller.init.mockReturnValue(new Promise<void>(resolve => { finish = resolve }))
+        mockState.controller = controller
+        const wrapper = mount(ChatScreen)
+        await flushPromises()
+        expect(wrapper.find('[data-testid="talos-setup-checklist"]').exists()).toBe(false)
+        expect(wrapper.get('[data-testid="talos-setup-loading"]').attributes('role')).toBe('status')
+        finish()
+        await flushPromises()
+        expect(wrapper.find('[data-testid="talos-setup-loading"]').exists()).toBe(false)
+        expect(wrapper.get('[data-testid="talos-setup-step-key"]').attributes('aria-current')).toBe('step')
+        expect(wrapper.find('[data-testid="talos-prompt-chips"]').exists()).toBe(false)
+    })
+
+    it('B11 offers the missing model when a profile already exists', async () => {
+        const controller = configuredChat()
+        controller.selectedModelId.value = null
+        controller.canSend.value = false
+        controller.sendDisabledReason.value = 'Add a provider API key or local endpoint in Settings'
+        mockState.controller = controller
+        const wrapper = mount(ChatScreen)
+        await flushPromises()
+        expect(wrapper.get('[data-testid="talos-setup-step-key"]').text()).toContain('Profile available')
+        expect(wrapper.get('[data-testid="talos-setup-step-model"]').attributes('aria-current')).toBe('step')
+        expect(wrapper.getComponent(TalosMobileComposer).props('sendDisabledReason')).toBe('Choose a model to send a message.')
+    })
+
+    it('B11 keeps the catalogue and other-chat reasons separate from profile setup', async () => {
+        const controller = makeController()
+        controller.cataloghiNonLetti = new Set(['openai'])
+        mockState.controller = controller
+        const wrapper = mount(ChatScreen)
+        await flushPromises()
+        const composer = wrapper.getComponent(TalosMobileComposer)
+        expect(composer.props('sendDisabledReason')).toBe('Refresh the selected provider model catalog')
+        controller.composerBusy.value = 'other-chat'
+        controller.sendDisabledReason.value = 'Busy in another chat'
+        await wrapper.vm.$nextTick()
+        expect(composer.props('sendDisabledReason')).toBe('Busy in another chat')
+    })
+
+    it('B11 with no saved key and no chosen provider an unreadable model folder asks for a profile, never for a refresh', async () => {
+        const reason = async (change: (controller: Record<string, unknown>) => void) => {
+            const controller = makeController() as unknown as Record<string, unknown>
+            Object.assign(controller, {
+                cataloghiNonLetti: new Set(['local']), secrets: { openai: false, anthropic: false }, endpoints: { ollama: null },
+            })
+            change(controller)
+            mockState.controller = controller as never
+            const wrapper = mount(ChatScreen)
+            await flushPromises()
+            return wrapper.getComponent(TalosMobileComposer).props('sendDisabledReason')
+        }
+        const refresh = 'Refresh the selected provider model catalog'
+        expect(await reason(() => undefined)).toBe('Add a profile or choose a local model.')
+        // Opposite direction: whatever says «already configured», or is unknown, keeps the refresh.
+        expect(await reason((controller) => { controller.secrets = { openai: true, anthropic: false } })).toBe(refresh)
+        expect(await reason((controller) => { controller.endpoints = { ollama: 'http://127.0.0.1:11434' } })).toBe(refresh)
+        expect(await reason((controller) => { controller.cataloghiNonLetti = new Set(['local', 'openai']) })).toBe(refresh)
+        expect(await reason((controller) => { controller.secrets = undefined })).toBe(refresh)
+        Object.assign(mockState.settings.state.shell, { composer_model: 'openai:gpt' })
+        expect(await reason(() => undefined)).toBe(refresh)
+    })
+
+    it('shows honest not-done steps when nothing is configured', async () => {
+        const wrapper = mount(ChatScreen)
+        await flushPromises()
         const checklist = wrapper.get('[data-testid="talos-setup-checklist"]')
-        expect(checklist.text()).toContain('Add a provider key')
+        expect(checklist.text()).toContain('Add a profile')
         expect(checklist.text()).toContain('Choose your model')
     })
 
     it('routes setup and composer entry points to their dedicated Model Lab pages', async () => {
         const wrapper = mount(ChatScreen)
+        await flushPromises()
         await wrapper.get('[data-testid="talos-setup-step-key"]').trigger('click')
         expect(mockState.routerPush).toHaveBeenCalledWith({ name: 'settings-models-providers' })
 
@@ -1178,12 +1509,13 @@ describe('welcome setup checklist (F2-T6)', () => {
         expect(girello.element.parentElement?.getAttribute('data-testid')).toBe('mobile-screen')
     })
 
-    it('e riappare appena l archivio e pronto e manca davvero qualcosa', () => {
+    it('e riappare appena l archivio e pronto e manca davvero qualcosa', async () => {
         const controller = makeController()
         controller.chat.state.persistenceStatus = 'ready'
         controller.segretiLetti.value = true
         mockState.controller = controller
         const wrapper = mount(ChatScreen)
+        await flushPromises()
         expect(wrapper.find('[data-testid="talos-setup-checklist"]').exists()).toBe(true)
     })
 
@@ -1211,26 +1543,28 @@ describe('welcome setup checklist (F2-T6)', () => {
      *
      * Questo test morde su quella finestra. Col codice di prima era `true`.
      */
-    it('TACE quando nessun elenco modelli e stato letto: offline non e «non hai la chiave»', () => {
+    it('TACE quando nessun elenco modelli e stato letto: offline non e «non hai la chiave»', async () => {
         const controller = makeController()
         controller.chat.state.persistenceStatus = 'ready'
         controller.segretiLetti.value = true
         controller.cataloghiNonLetti = new Set(['openai', 'anthropic', 'openrouter'])
         mockState.controller = controller
         const wrapper = mount(ChatScreen)
+        await flushPromises()
         expect(wrapper.find('[data-testid="talos-setup-checklist"]').exists()).toBe(false)
     })
 
-    it('TACE finche il deposito SICURO non e stato letto, anche ad archivio pronto', () => {
+    it('TACE finche il deposito SICURO non e stato letto, anche ad archivio pronto', async () => {
         const controller = makeController()
         controller.chat.state.persistenceStatus = 'ready'
         controller.segretiLetti.value = false
         mockState.controller = controller
         const wrapper = mount(ChatScreen)
+        await flushPromises()
         expect(wrapper.find('[data-testid="talos-setup-checklist"]').exists()).toBe(false)
     })
 
-    it('hides when setup is genuinely complete', () => {
+    it('hides when setup is genuinely complete', async () => {
         const controller = makeController()
         controller.profiles.value = [{
             id: 'profile-a', provider: 'anthropic', model: 'claude', display_name: 'Claude',
@@ -1240,16 +1574,19 @@ describe('welcome setup checklist (F2-T6)', () => {
         controller.selectedModelId.value = 'profile-a' as never
         mockState.controller = controller
         const wrapper = mount(ChatScreen)
+        await flushPromises()
         expect(wrapper.find('[data-testid="talos-setup-checklist"]').exists()).toBe(false)
     })
 
     it('stays hidden once dismissed and persists the dismissal', async () => {
         const wrapper = mount(ChatScreen)
+        await flushPromises()
         await wrapper.get('[data-testid="talos-setup-dismiss"]').trigger('click')
         expect(mockState.settings.setOnboarding).toHaveBeenCalledWith({ setup_dismissed: true })
 
         mockState.settings.state.onboarding = { intro_version: 1, intro_outcome: 'completed', setup_dismissed: true }
         const fresh = mount(ChatScreen)
+        await flushPromises()
         expect(fresh.find('[data-testid="talos-setup-checklist"]').exists()).toBe(false)
     })
 })

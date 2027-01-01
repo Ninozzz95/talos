@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 const deviceSave = vi.hoisted(() => ({
     saveTalosVaultFileToDevice: vi.fn(),
 }))
@@ -66,15 +66,18 @@ const sourceHere = file(
     'text/markdown',
 )
 
-function mountPanel(overrides: Record<string, unknown> = {}) {
+function mountPanel(overrides: Record<string, unknown> = {}, attachTo?: HTMLElement) {
     const setShared = vi.fn(async () => {})
     const setSessionLibraryContextPolicy = vi.fn(async () => {})
     const wrapper = mount(TalosMobileChatMediaPanel, {
+        attachTo,
         props: {
             sessionId: 's1',
             sessionTitle: 'Conti di casa',
             files: [here, madeHere, elsewhere, withdrawn],
             attachedFileIds: [],
+            attachFile: vi.fn(async () => true),
+            deleteFile: vi.fn(async () => {}),
             libraryContextEnabled: true,
             globalLibraryContextPolicy: null,
             sessionLibraryContextPolicy: null,
@@ -85,7 +88,7 @@ function mountPanel(overrides: Record<string, unknown> = {}) {
             setSessionLibraryContextPolicy,
             ...overrides,
         },
-        global: { stubs: { teleport: true } },
+        global: { stubs: { teleport: !attachTo } },
     })
     return { wrapper, setShared, setSessionLibraryContextPolicy }
 }
@@ -109,6 +112,10 @@ function mediaAction(wrapper: VueWrapper, fileId: string, actionId: string) {
     return action!
 }
 
+// A panel left open by an earlier test redraws on its next frame and, once a later test uses the real Teleport, lands in
+// that test's page: the first panel found is then the wrong one.
+enableAutoUnmount(afterEach)
+
 describe('per-chat media panel', () => {
     beforeEach(() => {
         deviceSave.saveTalosVaultFileToDevice.mockReset()
@@ -126,6 +133,77 @@ describe('per-chat media panel', () => {
     it('shows this chat, and says WHICH chat it is showing', () => {
         const { wrapper } = mountPanel()
         expect(wrapper.get('[data-testid="talos-chat-media-scope"]').text()).toContain('Conti di casa')
+    })
+
+    it('B14-FOCUS keeps keyboard interaction in the viewer and restores the media row', async () => {
+        const { wrapper } = mountPanel({ files: [here] }, document.body)
+        try {
+            await flushPromises()
+            const opener = document.querySelector<HTMLButtonElement>('[data-testid="talos-chat-media-open-a"]')!
+            opener.focus()
+            expect(document.activeElement).toBe(opener)
+            opener.click()
+            await flushPromises()
+            const viewer = document.querySelector<HTMLElement>('[data-testid="talos-chat-media-viewer"]')!
+            expect(viewer).not.toBeNull()
+            expect(document.activeElement).toBe(viewer)
+            expect(viewer.querySelector('pre')!.closest('[inert]')).toBeNull()
+            expect(opener.closest('[inert]')).not.toBeNull()
+            viewer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+            await flushPromises()
+            expect(opener.closest('[inert]')).toBeNull()
+            expect(document.activeElement).toBe(opener)
+        } finally {
+            wrapper.unmount()
+        }
+    })
+
+    it('B14-PHOTO exposes one confirmation above Media and leaves the copy intact on cancel', async () => {
+        const image = file('photo', { origin: 'uploaded', origin_session_id: 's1' }, 'Lake.png', 'image/png')
+        const deleteFile = vi.fn(async () => {})
+        const { wrapper } = mountPanel({
+            files: [image], deleteFile, previewUrl: async () => 'blob:local-photo',
+        }, document.body)
+        try {
+            const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!
+            const opener = byId('talos-chat-media-open-photo')
+            opener.focus()
+            opener.click()
+            await flushPromises()
+            expect(document.querySelectorAll('[data-testid="talos-chat-media-viewer-save"]')).toHaveLength(1)
+            byId('talos-image-viewer-delete').click()
+            await flushPromises()
+            expect(document.querySelectorAll('[data-testid="talos-confirm-dialog"]')).toHaveLength(1)
+            expect(byId('talos-chat-media-panel').hasAttribute('inert')).toBe(true)
+            expect(byId('talos-chat-media-delete-confirm').closest('[inert]')).toBeNull()
+            const dialog = byId('talos-confirm-dialog')
+            expect(dialog.textContent).toContain('Lake.png')
+            dialog.querySelector('button')!.click()
+            await flushPromises()
+            expect(deleteFile).not.toHaveBeenCalled()
+            expect(byId('talos-chat-media-panel').hasAttribute('inert')).toBe(false)
+            expect(document.activeElement).toBe(opener)
+        } finally {
+            wrapper.unmount()
+        }
+    })
+
+    it('B14-MEDIA shows the full chat name and announces the effective policy and empty category', async () => {
+        const sessionTitle = 'Catalogo Forma ' + 'A'.repeat(150)
+        const { wrapper } = mountPanel({ sessionTitle, files: [here] })
+        const scope = wrapper.get('[data-testid="talos-chat-media-scope"]')
+        expect(scope.text()).toContain(sessionTitle)
+        expect(scope.classes()).not.toContain('truncate')
+        expect(wrapper.get('[data-testid="talos-chat-media-context-policy"] [role="status"]').text()).not.toBe('')
+
+        await wrapper.get('button[aria-label="Show Images"]').trigger('click')
+        const empty = '[data-testid="talos-chat-media-category-empty"]'
+        expect(wrapper.get(empty).attributes('role')).toBe('status')
+        expect(wrapper.find('[data-testid="talos-chat-media-empty"]').exists()).toBe(false)
+        await wrapper.get('button[aria-label="Show Files"]').trigger('click')
+        expect(wrapper.find(empty).exists()).toBe(false)
+        expect(wrapper.text()).toContain('Fattura.pdf')
+        wrapper.unmount()
     })
 
     it('includes what was uploaded here AND what TALOS generated here', () => {

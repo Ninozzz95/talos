@@ -128,6 +128,12 @@ describe('VOICE-BARRA-ASCOLTA-SE-STESSA', () => {
  * giusto è già nel campo: la barra manda subito, senza i 900 ms di grazia e senza riaprire il microfono «nel dubbio».
  */
 describe('VOICE-BARRA-SUBITO', () => {
+    it('VOICE-STOP-05 while TALOS reads by itself the button of the bar is Stop, and stops that reading', () => {
+        const barra = leggi('src/components/barra/TalosBarraRoot.vue')
+        expect(barra).toContain('const staLeggendo = computed(() => lettura.speakingId.value !== null)')
+        expect(barra).toContain('lettura.toggle(lettura.speakingId.value ?? ID_LETTURA, risposta)')
+    })
+
     it('turno chiuso dal motore locale ⇒ invio immediato, prima della grazia; col riconoscitore di sistema la grazia resta', () => {
         const barra = leggi('src/components/barra/TalosBarraRoot.vue')
         const subito = barra.indexOf('if (dettatura.chiusaDalMotore.value) {')

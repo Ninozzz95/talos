@@ -82,8 +82,12 @@ describe('le azioni di una memoria', () => {
         const spenta = talosMemoryRowActions({ status: 'disabled', kind: 'preference' }, ETICHETTE)
         expect(spenta.find((voce) => voce.id === 'toggle')?.label).toBe('attiva')
 
-        // E una proposta da rivedere si ACCENDE, non si mette in pausa.
-        const proposta = talosMemoryRowActions({ status: 'active', kind: 'rejected' }, ETICHETTE)
+        // Row 319: the label follows the real use in chat, and memoryContext.ts
+        // looks at the status alone. A row still to review but active IS used,
+        // so its button says pause; one kept aside says activate.
+        const usata = talosMemoryRowActions({ status: 'active', kind: 'rejected' }, ETICHETTE)
+        expect(usata.find((voce) => voce.id === 'toggle')?.label).toBe('pausa')
+        const proposta = talosMemoryRowActions({ status: 'quarantined', kind: 'rejected' }, ETICHETTE)
         expect(proposta.find((voce) => voce.id === 'toggle')?.label).toBe('attiva')
     })
 

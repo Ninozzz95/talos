@@ -9,6 +9,7 @@ import type {
     CreateTaskInput,
     CreateVaultFileInput,
     CreateToolActivityInput,
+    TalosBackupRestoreRow,
     TalosChatRepository,
     TalosMemoryStatus,
     TalosTaskStatus,
@@ -20,6 +21,20 @@ import type {
 } from '@/repositories/chatRepository'
 
 export type ChatRepositoryLoader = () => Promise<TalosChatRepository>
+
+/** Un deposito che non sa ripristinare lo dice: mai un ripristino che finge di aver scritto. */
+async function rimettiIn(deposito: TalosChatRepository, voce: TalosBackupRestoreRow): Promise<void> {
+    if (!deposito.restoreBackupRow) throw new Error('TALOS_BACKUP_RESTORE_UNSUPPORTED')
+    return deposito.restoreBackupRow(voce)
+}
+
+/** Le letture sui messaggi che non aprono la chat, passate al deposito vero. */
+function lettureSenzaAprire(ready: ChatRepositoryLoader): Pick<TalosChatRepository, 'searchMessages' | 'measureSession'> {
+    return {
+        searchMessages: async (term, options) => (await ready()).searchMessages(term, options),
+        measureSession: async (sessionId) => (await ready()).measureSession(sessionId),
+    }
+}
 
 export function createLazyChatRepository(loader: ChatRepositoryLoader): TalosChatRepository {
     let repository: TalosChatRepository | null = null
@@ -96,9 +111,7 @@ export function createLazyChatRepository(loader: ChatRepositoryLoader): TalosCha
             // time and sending the model each message twice.
             return (await ready()).listMessages(sessionId, options)
         },
-        async searchMessages(term, options) {
-            return (await ready()).searchMessages(term, options)
-        },
+        ...lettureSenzaAprire(ready),
         async appendMessage(input: AppendChatMessageInput) {
             return (await ready()).appendMessage(input)
         },
@@ -117,9 +130,8 @@ export function createLazyChatRepository(loader: ChatRepositoryLoader): TalosCha
         async listMessageToolActivities(messageId: string) {
             return (await ready()).listMessageToolActivities(messageId)
         },
-        async listSessionToolActivities(sessionId: string) {
-            return (await ready()).listSessionToolActivities(sessionId)
-        },
+        listSessionToolActivities: async (sessionId: string) => (await ready()).listSessionToolActivities(sessionId),
+        readSessionChain: async (sessionId: string) => (await ready()).readSessionChain(sessionId),
         async listVaultFiles() {
             return (await ready()).listVaultFiles()
         },
@@ -192,6 +204,7 @@ export function createLazyChatRepository(loader: ChatRepositoryLoader): TalosCha
         async upsertResearchRun(row) {
             return (await ready()).upsertResearchRun(row)
         },
+        restoreBackupRow: async (voce) => rimettiIn(await ready(), voce),
         async listResearchRuns() {
             return (await ready()).listResearchRuns()
         },
@@ -225,12 +238,11 @@ export function createLazyChatRepository(loader: ChatRepositoryLoader): TalosCha
         async deleteMemory(memoryId: string) {
             return (await ready()).deleteMemory(memoryId)
         },
-        async loadComposerDraft(scopeId: string) {
-            return (await ready()).loadComposerDraft(scopeId)
-        },
-        async saveComposerDraft(scopeId: string, draft: string) {
-            return (await ready()).saveComposerDraft(scopeId, draft)
-        },
+        loadComposerDraft: async (scopeId) => (await ready()).loadComposerDraft(scopeId),
+        saveComposerDraft: async (scopeId, draft) => (await ready()).saveComposerDraft(scopeId, draft),
+        forgetComposerDrafts: async (scopePrefix) => (await ready()).forgetComposerDrafts(scopePrefix),
+        savePartialReply: async (sessionId, userMessageId, reply) => (await ready()).savePartialReply(sessionId, userMessageId, reply),
+        listPartialReplies: async () => (await ready()).listPartialReplies(),
         async loadComposerAttachments(scopeId: string) {
             return (await ready()).loadComposerAttachments(scopeId)
         },

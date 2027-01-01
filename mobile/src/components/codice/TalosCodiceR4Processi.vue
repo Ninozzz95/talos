@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import TalosMobileConfirmDialog from '@/components/shell/TalosMobileConfirmDialog.vue'
 import { TALOS_DANGER_ACTION_CLASS } from '@/lib/dangerAction'
 import { useTalosI18n } from '@/i18n'
+import { apriPiega, chiudiPiega } from '@/composables/talosMovimenti'
 import {
     ATTESA_FERMATA_MS_R4, ETICHETTA_AZIONE_R4, STATI_PROCESSO_R4, TESTI_RICHIESTA_R4, TETTO_PROCESSI_R4, datiProcessoR4,
     richiestaConclusaR4, statoProcessoR4, testoProcessiR4, testoRisorseR4, vociDellaRigaR4,
@@ -244,7 +245,7 @@ const risorseDi = (p: ProcessoR4) => testoRisorseR4(p, risorse.value, locale.val
                     </div>
                     <p v-if="p.fermo" class="talos-codice-r4-processo-fermo">{{ p.fermo }}</p>
                     <p v-if="richieste.get(p.id ?? '')?.testo" role="status" class="talos-codice-r4-processo-avviso">{{ richieste.get(p.id ?? '')!.testo }}</p>
-                    <ul v-if="menuDi === p.id" role="list" class="talos-codice-r4-processo-azioni">
+                    <Transition :css="false" @enter="apriPiega" @leave="chiudiPiega"><ul v-if="menuDi === p.id" role="list" class="talos-codice-r4-processo-azioni">
                         <li v-for="a in vociDellaRigaR4(p.stato)" :key="a">
                             <button
                                 type="button"
@@ -254,12 +255,12 @@ const risorseDi = (p: ProcessoR4) => testoRisorseR4(p, risorse.value, locale.val
                                 @click="richiesta(p.id ?? '', a)"
                             >{{ tr(ETICHETTA_AZIONE_R4[a]) }}</button>
                         </li>
-                    </ul>
-                    <dl v-if="aperti.has(p.id ?? '')" :id="`talos-codice-r4-processo-dettaglio-${p.id}`" class="talos-codice-r4-processo-dettaglio">
+                    </ul></Transition>
+                    <Transition :css="false" @enter="apriPiega" @leave="chiudiPiega"><dl v-if="aperti.has(p.id ?? '')" :id="`talos-codice-r4-processo-dettaglio-${p.id}`" class="talos-codice-r4-processo-dettaglio">
                         <div v-for="(r, i) in p.dettaglio" :key="r[0]" class="talos-codice-r4-kv" :data-classe="r[2] === 'lungo' ? 'lungo' : null">
                             <dt>{{ r[0] }}</dt><dd :class="i === 0 || r[0] === tr('processi.process.detailOutputFile') ? 'font-mono' : ''">{{ r[1] }}</dd>
                         </div>
-                    </dl>
+                    </dl></Transition>
                 </li>
             </ul>
         </template>

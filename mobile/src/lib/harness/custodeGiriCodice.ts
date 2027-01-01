@@ -16,7 +16,7 @@ import { talosLasciaGiroCodice, talosSeguiGiroCodice } from '@/lib/harness/termi
  */
 
 export interface DipendenzeCustodeGiriCodice {
-    segui: (idSessione: string, titolo: string, testo: string) => Promise<boolean>
+    segui: (idSessione: string, titolo: string, testo: string, rotta?: string) => Promise<boolean>
     lascia: (idSessione: string) => Promise<void>
 }
 
@@ -24,6 +24,8 @@ export interface OpzioniOsservaGiri {
     /** Il nome della sessione: la notifica dice QUALE lavoro continua. */
     titolo: string
     testo: string
+    /** Riga 343: la pagina che il tocco sulla notifica apre, cioè questa sessione. */
+    rotta?: string
     /** Il server acceso è quello dentro l'app? Sulla strada del ponte non è nostro figlio e non serve niente. */
     inCasa: () => Promise<boolean>
 }
@@ -45,7 +47,7 @@ export function idSessioneDaUrlEventi(url: string): string | null {
 export function creaCustodeGiriCodice(dipendenze: DipendenzeCustodeGiriCodice): CustodeGiriCodice {
     async function inizio(id: string, opzioni: OpzioniOsservaGiri): Promise<void> {
         if (!await opzioni.inCasa().catch(() => false)) return
-        await dipendenze.segui(id, opzioni.titolo, opzioni.testo)
+        await dipendenze.segui(id, opzioni.titolo, opzioni.testo, opzioni.rotta)
     }
 
     return {

@@ -3,5 +3,8 @@
     <color name="colorPrimary">#c08b3c</color>
     <color name="colorPrimaryDark">#1e1f22</color>
     <color name="colorAccent">#c08b3c</color>
-    <color name="splashBackground">#f1f2f4</color>
+    <color name="splashChiaro">#f1f2f4</color>
+    <color name="splashScuro">#1e1f22</color>
+    <color name="splashBackground">@color/splashChiaro</color>
+    <drawable name="splash_talos">@drawable/splash_talos_chiaro</drawable>
 </resources>

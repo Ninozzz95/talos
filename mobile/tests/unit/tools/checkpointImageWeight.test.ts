@@ -96,7 +96,12 @@ describe('il peso del checkpoint', () => {
         expect(turniMandati[0]!.parts?.[0]?.base64).toBe('RIMESSA')
     })
 
-    it('se i byte non si ritrovano la parte si TOGLIE, non si manda vuota', async () => {
+    it.each([
+        ['non si ritrovano', async () => null, '[Image not sent: it could not be read again after the pause.]'],
+        ['danno errore', async () => { throw new Error('disco') }, '[Image not sent: it could not be read again after the pause.]'],
+        ['non hanno chi li rimette', undefined, '[Image not sent: it could not be read again after the pause.]'],
+        ['non possono uscire', async () => ({ fermata: true }), '[Image not sent: the user does not allow images to leave this device.]'],
+    ] as const)('se i byte %s, al posto della foto va una riga di testo: mai vuota, mai sparita', async (_nome, rehydrateImage, text) => {
         // Un'immagine senza byte e' un allegato che il provider rifiuta: il
         // turno morirebbe per una ragione che nessuno riuscirebbe a spiegare.
         const complete = vi.fn(async () => ({ text: 'ecco', toolCalls: [] }))
@@ -123,12 +128,14 @@ describe('il peso del checkpoint', () => {
             deps({
                 complete: complete as never,
                 preflight: undefined,
-                rehydrateImage: (async () => null) as never,
+                rehydrateImage: rehydrateImage as never,
             }),
         )
 
-        const turniMandati = complete.mock.calls[0]![0] as Array<{ parts?: unknown[] }>
-        expect(turniMandati[0]!.parts).toHaveLength(0)
+        const turniMandati = (complete.mock.calls as unknown[][])[0]![0] as Array<{ parts?: unknown[] }>
+        expect(turniMandati[0]!.parts).toEqual([
+            { type: 'document_text', attachmentId: 'sparito', name: 'x.png', mediaType: 'text/plain', sha256: '', text },
+        ])
     })
 })
 

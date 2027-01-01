@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { TalosNotificationEvent } from '@/lib/notifications/notificationCentre'
+import { talosRottaDellaSuperficie } from '@/lib/notifications/rottaNotifica'
 
 /**
  * Il ponte fra il registro dentro l'app e le notifiche di sistema.
@@ -75,7 +76,8 @@ export async function talosPostSystemNotification(event: TalosNotificationEvent)
             key: event.key,
             title: event.title,
             body: event.body ?? '',
-            route: ROTTE[event.channel] ?? '',
+            // Riga 343: una risposta apre la SUA chat, non la pagina delle chat.
+            route: talosRottaDellaSuperficie(event.surface) ?? ROTTE[event.channel] ?? '',
         })
     } catch {
         // Il registro dentro l'app ha già la voce: la notizia non è persa,

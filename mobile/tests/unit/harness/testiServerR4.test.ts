@@ -39,9 +39,9 @@ describe('testi del server r4 (K3-C3a2)', () => {
 
     it('TSR4-06 il dizionario viene dal commit fissato di r4, con le stesse chiavi e gli stessi segnaposto nelle due lingue', () => {
         expect(TESTI_SERVER_R4.origine).toEqual({
-            commit: 'a73a6a75fa92e8b7291db3ba54c52bc9815813ca',
+            commit: 'a0ea1de35d4750d09fc7a009724985b07b65a400',
             percorso: 'harness-ui/frontend/src/i18n/testi/server.js',
-            sha256: '3e3d924729c89a09573eb67ecf3909a44da4d2fad756d324edb216e00d68de15',
+            sha256: 'a428ad874d08be38f75b4783e0e0799ba0b2d39b3267a30db2c1a2d3ddd9f26f',
         })
         const it_ = Object.keys(TESTI_SERVER_R4.it).sort()
         expect(it_).toEqual(Object.keys(TESTI_SERVER_R4.en).sort())

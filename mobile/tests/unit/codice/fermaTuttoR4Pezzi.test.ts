@@ -71,7 +71,8 @@ describe('FT-UI-P — le Impostazioni', () => {
         expect(s.text()).toContain('Stop con agenti al lavoro')
         await radio[0]!.trigger('click')
         expect(s.emitted('update:modelValue')).toEqual([['chiedi']])
-        await s.get('[role="radiogroup"]').trigger('keydown', { key: 'ArrowDown' })
+        // la freccia arriva dove sta il fuoco: sulla scelta salvata, la sola con tabindex 0
+        await s.get('[role="radio"][tabindex="0"]').trigger('keydown', { key: 'ArrowDown' })
         expect(s.emitted('update:modelValue')!.at(-1)).toEqual(['solo-chat'])
     })
 })

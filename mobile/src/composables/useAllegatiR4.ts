@@ -4,6 +4,7 @@ import type { TalosNativeCamera } from '@/services/nativeCamera'
 import type { TalosNativeFilePicker, TalosPickedFile } from '@/services/nativeFilePicker'
 import type { TalosMobileAttachmentDraft } from '@/composables/useTalosMobileAttachments'
 import { talosImageSendDecision, type TalosImageConsentStance } from '@/lib/chat/consensoImmagini'
+import { PREFISSO_R4, creaSceltaFotoR4 } from '@/lib/harness/r4/fotoDellaStoriaR4'
 import {
     CARATTERI_PER_ALLEGATO_R4, MASSIMO_FILE_R4, controllaImmagineR4, testoAllegabileR4, testoAllegatiR4, type AllegatoR4,
 } from '@/lib/harness/r4/allegatiR4'
@@ -28,7 +29,6 @@ import type { StatoFileRemoto } from '@/lib/remoto/fileRemoti'
 
 /** `TETTI_ALLEGATI.quanti` del desktop (`components/allegati.js` @ 2161afb32): oltre, troppo contesto per un messaggio. */
 export const QUANTI_ALLEGATI_R4 = 10
-const PREFISSO_R4 = 'r4:'
 /** I rifiuti del nativo `allegaFile` (i codici dell'helper del desktop) che la persona legge come «il file non si è copiato». */
 const CODICI_DELLA_COPIA = new Set(['QUERY_INVALID', 'FOLDER_INVALID', 'FILE_EXISTS', 'FILE_WRITE_FAILED'])
 /** R5.13 F3: i guasti del canale verso il PC, che hanno la frase del controllo remoto (`computer.errors.*`). */
@@ -41,12 +41,14 @@ export interface OpzioniAllegatiR4 {
     fotocamera: () => TalosNativeCamera | Promise<TalosNativeCamera>
     /** A3: il selettore dei file della chat. */
     selettoreFile: () => TalosNativeFilePicker | Promise<TalosNativeFilePicker>
-    /** `shell.image_attachment_consent`, la stessa preferenza della chat. */
-    consenso: () => TalosImageConsentStance
+    /** `shell.image_attachment_consent`, la stessa preferenza della chat, riletta adesso; `unreadable` = non si sa. */
+    consenso: () => TalosImageConsentStance | 'unreadable' | Promise<TalosImageConsentStance | 'unreadable'>
     /** «Sempre»: la preferenza si alza ad `allow`, come la chat (`answerImageConsent`). */
     ricordaSempre: () => Promise<void> | void
-    /** Il fornitore del modello del Codice: l'id per la regola, il nome per la domanda. */
-    fornitore: () => { id: string | null; nome: string }
+    /** La conversazione aperta (`fotoDellaStoriaR4.ts`): il nucleo rimanda le sue foto a ogni giro. */
+    storia?: Parameters<typeof creaSceltaFotoR4>[0]['storia']
+    /** Il fornitore del modello del Codice: l'id per la regola, il nome per la domanda, l'indirizzo se l'ha scritto la persona. */
+    fornitore: () => { id: string | null; nome: string; indirizzo?: string | null; inCambio?: boolean }
     lingua: () => string
     /** I testi della chat (`chat.imageConsentDenied`). */
     t: (chiave: string) => string
@@ -65,12 +67,18 @@ export interface OpzioniAllegatiR4 {
 /** I byte di un'immagine scelta: dalla galleria arrivano come Blob, dal selettore dei file li legge il nativo. */
 type ByteImmagine = { blob: Blob } | { uri: string }
 
+function decisioneR4(letto: TalosImageConsentStance | 'unreadable', imageCount: number, provider: string | null, siDellaBozza: boolean) {
+    const stance = letto === 'unreadable' ? 'deny' : letto
+    // Il sì della bozza vale per «chiedi»: un «mai» arrivato dopo, dall'altra pagina, vince.
+    return talosImageSendDecision({ imageCount, provider, stance, alreadyAnsweredForDraft: siDellaBozza && stance !== 'deny' })
+}
+
 export function useAllegatiR4(opzioni: OpzioniAllegatiR4) {
     const vassoio = reactive<TalosMobileAttachmentDraft[]>([])
     const occupato = ref(false)
     const errore = ref<string | null>(null)
     const domanda = ref<{ count: number; provider: string } | null>(null)
-    let risolvi: ((r: RispostaConsensoR4) => void) | null = null
+    let risolvi: ((r: RispostaConsensoR4) => void) | null = null, aperta: Promise<RispostaConsensoR4> | null = null
     /** Il «sì» per QUESTA bozza (come `imageConsentGivenForDraft` della chat): si azzera quando la bozza parte. */
     const consensoDellaBozza = ref(false)
     /** La generazione della bozza: un caricamento finito dopo un cambio di sessione o un invio non entra nel vassoio sbagliato. */
@@ -122,12 +130,12 @@ export function useAllegatiR4(opzioni: OpzioniAllegatiR4) {
     /** I file fermati dal consenso del PC: su «Consentita» ripartono da sé (`riprovaDopoConsenso`). */
     const inAttesaDelConsenso = new Map<string, { s: TalosPickedFile; uri: string }>()
 
-    function chiedi(quante: number): Promise<RispostaConsensoR4> {
-        return new Promise((r) => {
-            if (risolvi) { r('deny'); return }
-            risolvi = r
-            domanda.value = { count: quante, provider: opzioni.fornitore().nome }
-        })
+    // Una domanda alla volta: la seconda aspetta la sua risposta, non riceve un «no» che nessuno ha detto.
+    async function chiedi(quante: number): Promise<RispostaConsensoR4> {
+        while (aperta) await aperta
+        aperta = new Promise((r) => { risolvi = r })
+        domanda.value = { count: quante, provider: opzioni.fornitore().nome }
+        return aperta.finally(() => { aperta = null })
     }
     async function rispondi(risposta: RispostaConsensoR4): Promise<void> {
         domanda.value = null
@@ -139,13 +147,13 @@ export function useAllegatiR4(opzioni: OpzioniAllegatiR4) {
     }
 
     /** Il consenso alla scelta, come la chat: «mai» lo dice, «chiedi» fa la domanda (una volta per bozza). */
-    async function consentito(quante: number): Promise<boolean> {
-        const decisione = talosImageSendDecision({
-            imageCount: quante, provider: opzioni.fornitore().id, alreadyAnsweredForDraft: consensoDellaBozza.value, stance: opzioni.consenso(),
-        })
+    async function consentito(quante: number, giaDetto = consensoDellaBozza.value): Promise<boolean> {
+        const letto = await opzioni.consenso()
+        const decisione = decisioneR4(letto, quante, opzioni.fornitore().id, giaDetto)
         if (decisione === 'send') return true
-        if (decisione === 'refuse') { errore.value = opzioni.t('chat.imageConsentDenied'); return false }
-        return (await chiedi(quante)) !== 'deny'
+        if (decisione === 'ask') return (await chiedi(quante)) !== 'deny'
+        errore.value = opzioni.t(letto === 'unreadable' ? 'chat.imageConsentUnreadable' : 'chat.imageConsentDenied')
+        return false
     }
 
     const leggiDataUrl = (blob: Blob) => new Promise<string>((ok, ko) => {
@@ -319,6 +327,7 @@ export function useAllegatiR4(opzioni: OpzioniAllegatiR4) {
         }))
     }
 
+    const foto = creaSceltaFotoR4(opzioni, errore, consensoDellaBozza, consentito)
     /** L'interruttore di una bozza, creato al primo uso; tolto quando la bozza esce dal vassoio. */
     function interruttore(id: string): AbortSignal {
         // una bozza già tolta (o mai nata) ha l'interruttore scattato: il suo invio non parte
@@ -351,7 +360,7 @@ export function useAllegatiR4(opzioni: OpzioniAllegatiR4) {
      * Prima dell'invio, la regola della chat (`talosImageSendDecision`): il fornitore può essere cambiato dopo la scelta. `false` = non
      * parte (il testo NON si manda senza le immagini).
      */
-    async function puoPartire(): Promise<boolean> {
+    async function puoPartire(segni: () => readonly unknown[] = () => []): Promise<boolean> {
         // R5.13 F3 (Desktop 25/10, «tutte e due le modalità, come la finestra»): un allegato ancora in viaggio non si perde dal
         // messaggio; la finestra blocca l'invio (`fileUploads`/`imageUploads`) e dice `attachments.loading`. Vale anche per «Accoda».
         if (vassoio.some((v) => v.status === 'ingesting')) {
@@ -359,8 +368,7 @@ export function useAllegatiR4(opzioni: OpzioniAllegatiR4) {
             errore.value = erroreDellAttesa
             return false
         }
-        const quante = pronte().immagini.length
-        return quante === 0 || consentito(quante)
+        return foto.possono(pronte().immagini.map(({ id }) => `${PREFISSO_R4}${id}`), () => [...segni(), ...vassoio.map((v) => v.id + v.status)])
     }
 
     /** Dopo un invio partito, o cambiando sessione: il vassoio si svuota e i caricamenti a metà non entrano più. */
@@ -396,5 +404,5 @@ export function useAllegatiR4(opzioni: OpzioniAllegatiR4) {
         }
     }
 
-    return { vassoio, occupato, errore, domanda, rispondi, scegli, togli, pronte, puoPartire, svuota, lettore, riprovaDopoConsenso }
+    return { vassoio, occupato, errore, domanda, rispondi, scegli, togli, pronte, puoPartire, svuota, fermoDellaStoria: foto.fermoDellaStoria, lettore, riprovaDopoConsenso }
 }

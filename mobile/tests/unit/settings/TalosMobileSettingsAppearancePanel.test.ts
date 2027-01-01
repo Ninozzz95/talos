@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
+
+const styles = readFileSync(resolve(__dirname, '../../../src/components/talos/settings/settingsAppearance.css'), 'utf8')
 
 const stores = vi.hoisted(() => ({
     theme: {
@@ -102,6 +106,20 @@ describe('TalosMobileSettingsAppearancePanel', () => {
         wrapper.unmount()
     })
 
+    it('0.2.11 every Motion slider can be touched on 48 px', async () => {
+        const wrapper = mount(TalosMobileSettingsAppearancePanel, {
+            attachTo: document.body,
+            global: { stubs: { TalosThemedSelect: true, TalosMobileVoiceSettings: true } },
+        })
+        await activateTab(wrapper, 'Motion')
+        const sliders = wrapper.findAll('input[type="range"]')
+        expect(sliders.length).toBeGreaterThan(3)
+        // The height comes from the panel's stylesheet: every slider must sit where that rule reaches it.
+        for (const slider of sliders) expect(slider.element.matches('.appearance-range input')).toBe(true)
+        expect(styles).toMatch(/\.appearance-range input\[type="range"\] \{[^}]*height: 48px;/u)
+        wrapper.unmount()
+    })
+
     it('offers all fourteen presets and changes preset and color mode through the theme store', async () => {
         const wrapper = mount(TalosMobileSettingsAppearancePanel, {
             attachTo: document.body,
@@ -112,7 +130,7 @@ describe('TalosMobileSettingsAppearancePanel', () => {
         const mode = selects.find((select) => select.props('ariaLabel') === 'Theme color mode')
         expect(grid.findAll('[role="radio"]')).toHaveLength(14)
         expect(grid.get('[data-theme-choice="telemetry"]').attributes('aria-checked')).toBe('true')
-        expect(grid.findAll('.swatches i')).toHaveLength(28)
+        expect(grid.findAll('.swatches i')).toHaveLength(42)
         await grid.get('[data-theme-choice="aurora"]').trigger('click')
         mode?.vm.$emit('update:modelValue', 'dark')
         expect(stores.theme.setTheme).toHaveBeenCalledWith('aurora')

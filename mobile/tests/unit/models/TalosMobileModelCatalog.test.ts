@@ -36,6 +36,7 @@ function profile(index: number) {
 function controller(count = 500) {
     return {
         profiles: ref(Array.from({ length: count }, (_, index) => profile(index))),
+        profiliCaricati: ref(true),
         selectedModelId: ref('anthropic:model-0'),
         selectModel: vi.fn().mockResolvedValue(undefined),
         setModelVisibility: vi.fn().mockResolvedValue(undefined),
@@ -47,6 +48,18 @@ function controller(count = 500) {
 beforeEach(() => { state.controller = controller() })
 
 describe('TalosMobileModelCatalog', () => {
+    it('says the list is pending, not that there is nothing, until every model list has been read', async () => {
+        const target = controller(0)
+        target.profiliCaricati.value = false
+        state.controller = target
+        const wrapper = mount(TalosMobileModelCatalog)
+        expect(wrapper.get('[data-testid="talos-model-catalog-count"]').text()).toBe('Pending')
+        expect(wrapper.get('[data-testid="talos-model-catalog-empty"]').text()).toBe('Pending')
+        target.profiliCaricati.value = true
+        await wrapper.vm.$nextTick()
+        expect(wrapper.get('[data-testid="talos-model-catalog-count"]').text()).toBe('0 of 0 profiles')
+    })
+
     /**
      * CATALOGO-FILTRO-01 (13/10/2026, N15): il filtro «fornitore» offriva solo i fornitori con una riga nelle impostazioni.
      * Il piano ChatGPT (che si collega dentro OpenAI) e il motore locale hanno modelli in elenco ma non una riga loro: i
@@ -68,15 +81,15 @@ describe('TalosMobileModelCatalog', () => {
     it('mounts forty of five hundred, advances by forty, and resets for every filter', async () => {
         const wrapper = mount(TalosMobileModelCatalog)
         expect(wrapper.findAll('[data-model-card]')).toHaveLength(40)
-        expect(wrapper.get('[role="status"]').text()).toContain('40 of 500 models')
+        expect(wrapper.get('[role="status"]').text()).toContain('40 of 500 profiles')
 
         await wrapper.get('[data-testid="talos-model-catalog-load-more"]').trigger('click')
         expect(wrapper.findAll('[data-model-card]')).toHaveLength(80)
-        expect(wrapper.get('[role="status"]').text()).toContain('80 of 500 models')
+        expect(wrapper.get('[role="status"]').text()).toContain('80 of 500 profiles')
 
         await wrapper.get('[aria-label="Search model catalog"]').setValue('Needle Reasoner')
         expect(wrapper.findAll('[data-model-card]')).toHaveLength(1)
-        expect(wrapper.get('[role="status"]').text()).toContain('1 of 500 models')
+        expect(wrapper.get('[role="status"]').text()).toContain('1 of 500 profiles')
         expect(wrapper.text()).toContain('Needle Reasoner')
 
         await wrapper.get('[aria-label="Search model catalog"]').setValue('')
@@ -85,7 +98,7 @@ describe('TalosMobileModelCatalog', () => {
         filter.vm.$emit('update:modelValue', 'openrouter')
         await wrapper.vm.$nextTick()
         expect(wrapper.findAll('[data-model-card]')).toHaveLength(40)
-        expect(wrapper.get('[role="status"]').text()).toContain('40 of 500 models')
+        expect(wrapper.get('[role="status"]').text()).toContain('40 of 500 profiles')
     }, 15_000)
 
     it('connects selection, composer visibility, probe, and display-name controls', async () => {
@@ -104,6 +117,34 @@ describe('TalosMobileModelCatalog', () => {
         expect(target.setModelVisibility).toHaveBeenCalledWith('anthropic:model-0', false)
         expect(target.probeModel).toHaveBeenCalledWith('anthropic:model-0')
         expect(target.setModelDisplayName).toHaveBeenCalledWith('anthropic:model-0', 'Primary Claude')
+    })
+
+    it('keeps an unsupported model listed and searchable, says why, and never lets it be chosen', async () => {
+        const target = controller(2)
+        Object.assign(target.profiles.value[1]!, { status: 'disabled', show_in_composer: false })
+        state.controller = target
+        const wrapper = mount(TalosMobileModelCatalog)
+        await wrapper.get('[aria-label="Search model catalog"]').setValue('Model 1')
+
+        const card = wrapper.get('[data-model-id="openrouter:model-1"]')
+        expect(card.text()).toContain('Not chat compatible')
+        const use = card.get<HTMLButtonElement>('[aria-label="Use Model 1 as default model"]')
+        expect(use.element.disabled).toBe(true)
+        await use.trigger('click')
+        expect(target.selectModel).not.toHaveBeenCalled()
+    })
+
+    it('keeps a model the person hid from the composer listed, with the switch off and free to bring it back', async () => {
+        const target = controller(2)
+        Object.assign(target.profiles.value[1]!, { show_in_composer: false })
+        state.controller = target
+        const wrapper = mount(TalosMobileModelCatalog)
+
+        const visibility = wrapper.get<HTMLButtonElement>('[data-model-id="openrouter:model-1"] [aria-label="Show Model 1 in composer"]')
+        expect(visibility.attributes('aria-checked')).toBe('false')
+        expect(visibility.element.disabled).toBe(false)
+        await visibility.trigger('click')
+        expect(target.setModelVisibility).toHaveBeenCalledWith('openrouter:model-1', true)
     })
 
     it('exposes observed or declared provenance and never turns a failed probe into a healthy claim', () => {

@@ -73,7 +73,7 @@ const why = computed(() => !variant.value ? t('localModelsPage.notFitNoVersion')
             <div class="lmp-rt">
                 <span class="lmp-rn">{{ name }}</span>
                 <span v-if="installed" class="lmp-chip lmp-ok"><TalosLmpIcon name="check" />{{ t('localModelsPage.mine') }}</span>
-                <span v-else-if="!out && progress !== null && progress !== undefined" class="lmp-chip lmp-busy lmp-num">{{ progress === 'failed' ? '!' : `${progress}%` }}</span>
+                <span v-else-if="!out && progress !== null && progress !== undefined" class="lmp-chip lmp-busy lmp-num">{{ progress === 'failed' ? t('models.local18Failed') : `${progress}%` }}</span>
             </div>
             <div class="lmp-rs">{{ publisher }} · {{ downloads }}</div>
             <TalosModelFitBar

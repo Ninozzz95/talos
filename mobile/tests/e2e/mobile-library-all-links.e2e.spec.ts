@@ -19,25 +19,6 @@ async function closeSettings(page: Page): Promise<void> {
 }
 
 test('LIB-ALL-LINK-E2E-01 carries a typoed web request through provider, Tavily, Vault, All/search/filters and reload', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
     test.setTimeout(120_000)
     await page.setViewportSize({ width: 390, height: 844 })
 
@@ -182,7 +163,8 @@ test('LIB-ALL-LINK-E2E-01 carries a typoed web request through provider, Tavily,
 
     // The default All surface aggregates semantic links and exposes no Markdown
     // transcript tile for the backing dossier.
-    await page.getByLabel('Choose grounding context').click()
+    await page.getByLabel('Add to chat').click()
+    await page.getByTestId('talos-composer-drawer').getByLabel('Choose grounding context').click()
     await expect(page).toHaveURL(/\/context$/)
     await expect(page.getByTestId('talos-library-type-all')).toHaveAttribute('aria-checked', 'true')
     // Owner 2026-07-30: in All, links and files now share ONE section per chat.
@@ -195,7 +177,7 @@ test('LIB-ALL-LINK-E2E-01 carries a typoed web request through provider, Tavily,
     await expect(links).toContainText('reuters.com')
     await expect(links).toContainText('Beta Concierge Report')
     await expect(page.locator('[data-vault-file-id]')).toHaveCount(0)
-    await expect(page.getByText('2 across every chat', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('talos-library-count')).toHaveText('2 files')
 
     const search = page.getByTestId('talos-library-search')
     await search.fill('REUTERS.COM')
@@ -217,5 +199,5 @@ test('LIB-ALL-LINK-E2E-01 carries a typoed web request through provider, Tavily,
     await expect(page.getByTestId('talos-library-type-all')).toHaveAttribute('aria-checked', 'true')
     await expect(page.locator('[data-talos-saved-link-row]')).toHaveCount(2)
     await expect(page.locator('[data-vault-file-id]')).toHaveCount(0)
-    await expect(page.getByText('2 across every chat', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('talos-library-count')).toHaveText('2 files')
 })

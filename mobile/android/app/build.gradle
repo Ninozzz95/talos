@@ -1728,7 +1728,7 @@ tasks.register('preparaAsrLocale') {
 
 /*
  * K2-B, B4: l'archivio del server r4 (`scripts/r4-mobile/archivio-r4.mjs`) e il portachiavi del telefono
- * (`scripts/r4-mobile/portachiavi-android.mjs`) negli asset di debug, in `talos-r4/`. Solo con -PtalosR4Archivio. Si controlla
+ * (`scripts/r4-mobile/portachiavi-android.mjs`) negli asset, in `talos-r4/`: optional in debug, required in a release (K4-E, below). Si controlla
  * che l'archivio sia ustar e cominci col manifesto del pacchetto: un file qualunque non diventa «il server».
  */
 tasks.register('preparaR4Sviluppo') {
@@ -1750,7 +1750,7 @@ tasks.register('preparaR4Sviluppo') {
         destinazione.mkdirs()
         project.copy { from archivio; into destinazione; rename { 'r4.tar' } }
         project.copy { from portachiavi; into destinazione }
-        logger.lifecycle("r4: ${archivio.length()} byte di archivio e il portachiavi del telefono negli asset di debug")
+        logger.lifecycle("r4: ${archivio.length()} byte di archivio e il portachiavi del telefono negli asset")
     }
 }
 tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn 'preparaPonteAdb', 'preparaOrecchioParola', 'preparaHexagon', 'preparaAsrLocale', 'preparaR4Sviluppo' }

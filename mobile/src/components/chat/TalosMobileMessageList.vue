@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, defineComponent, h, onBeforeUnmount, on
 import { useTalosI18n } from '@/i18n'
 import { useTalosMessageEntrance } from '@/composables/useTalosMessageEntrance'
 import './talosCalmMessages.css'
+import './talosRisposte.css'
 import TalosMobileAssistantHeader from './TalosMobileAssistantHeader.vue'
 import { BookMarked, CircleCheck, ChevronRight, Mic, ShieldQuestion } from '@lucide/vue'
 import { talosShortModelLabel } from '@/lib/models/modelLabel'
@@ -89,8 +90,14 @@ import { TALOS_METADATA_RISULTATO_DELEGA } from '@/lib/harness/r4/risultatoDeleg
 import { TALOS_METADATA_APPROVAZIONE } from '@/lib/harness/r4/approvazioneChiave'
 import { TALOS_METADATA_FERMATO } from '@/lib/harness/r4/fermatoChiave'
 import { TALOS_METADATA_FIGLIE_FERMATE } from '@/lib/harness/r4/figlieFermateChiave'
+import { TALOS_METADATA_SENZA_CARTA } from '@/lib/harness/r4/senzaCartaChiave'
+import { TALOS_METADATA_AGENTE_ESTERNO } from '@/lib/harness/r4/agenteEsternoChiave'
+import { TALOS_METADATA_AVVISO_NUCLEO } from '@/lib/harness/r4/avvisiNucleoChiave'
 import { TALOS_METADATA_DOMANDA } from '@/lib/harness/r4/domandaChiave'
 import { TALOS_METADATA_PIANO } from '@/lib/harness/r4/pianoChiave'
+import { TALOS_METADATA_LETTO, type VoceLettoR4 } from '@/lib/harness/r4/lettoChiave'
+// solo nel Codice, sotto un messaggio letto a metà lavoro: porta i dizionari di r4, quindi pigro
+const TalosCodiceR4Letto = defineAsyncComponent(() => import('@/components/codice/TalosCodiceR4Letto.vue'))
 import TalosMobileReasoningBlock from '@/components/chat/TalosMobileReasoningBlock.vue'
 // Le fonti web compaiono solo sui messaggi che ne citano: pigre come le ricevute dei permessi (20/10/2026: il pacchetto d'avvio era a
 // 668.133 su 668.000 dopo le cure del controllo remoto; la barra le carica già così, `TalosBarraRoot.vue`).
@@ -273,7 +280,7 @@ function annullamentoDi(message: TalosMobileMessageView): string | null {
     return typeof at === 'string' && at ? at : null
 }
 /** K3-RISDEL, K3-AP1 e K3 piano: le righe che solo il Codice su r4 produce (risultato di un sotto-agente, carte d'approvazione, domande, piano; «Ferma tutto», 29/10: gli agenti fermati). */
-const delCodiceR4 = (m: TalosMobileMessageView) => m.role === 'system' && Boolean(m.metadata?.[TALOS_METADATA_RISULTATO_DELEGA] || m.metadata?.[TALOS_METADATA_APPROVAZIONE] || m.metadata?.[TALOS_METADATA_DOMANDA] || m.metadata?.[TALOS_METADATA_FERMATO] || m.metadata?.[TALOS_METADATA_PIANO] || m.metadata?.[TALOS_METADATA_FIGLIE_FERMATE])
+const delCodiceR4 = (m: TalosMobileMessageView) => m.role === 'system' && Boolean(m.metadata?.[TALOS_METADATA_RISULTATO_DELEGA] || m.metadata?.[TALOS_METADATA_APPROVAZIONE] || m.metadata?.[TALOS_METADATA_DOMANDA] || m.metadata?.[TALOS_METADATA_FERMATO] || m.metadata?.[TALOS_METADATA_PIANO] || m.metadata?.[TALOS_METADATA_FIGLIE_FERMATE] || m.metadata?.[TALOS_METADATA_SENZA_CARTA] || m.metadata?.[TALOS_METADATA_AGENTE_ESTERNO] || m.metadata?.[TALOS_METADATA_AVVISO_NUCLEO])
 const TalosCodiceR4RigaDiSistema = defineAsyncComponent(() => import('@/components/codice/TalosCodiceR4RigaDiSistema.vue'))
 // ⛔ Nel `v-memo` di ogni riga: il separatore cambia per una riga che arriva DOPO di lui.
 const compattazioniAnnullate = computed(() => new Set(props.messages.map(annullamentoDi).filter((at): at is string => at !== null)))
@@ -461,9 +468,9 @@ const editTarget = ref<{ messageId: string; lastMessageId: string; hasLater: boo
 const testoDaSelezionare = ref<string | null>(null)
 // Owner 24/10/2026 «Testo reso, pulito» (revisione del blocco 3, S4): il foglio mostra il testo come appare, non il Markdown. Il
 // parser arriva con un import dinamico come `TalosMobileMessageContent`, che a quel punto l'ha già caricato.
-async function apriSelezione(contenuto: string): Promise<void> {
-    const { testoResoDelMarkdown } = await import('@/lib/chat/testoReso')
-    testoDaSelezionare.value = testoResoDelMarkdown(contenuto)
+async function apriSelezione(message: TalosMobileMessageView): Promise<void> {
+    const [{ testoResoDelMarkdown }, { talosMessaggioMostrato }] = await Promise.all([import('@/lib/chat/testoReso'), import('@/lib/chat/testoMostrato')])
+    testoDaSelezionare.value = testoResoDelMarkdown(talosMessaggioMostrato(message))
 }
 function editMessage(message: TalosMobileMessageView): void {
     if (props.sending) return
@@ -500,7 +507,8 @@ function onMessageContextMenu(event: MouseEvent): void {
 function onMessagePointerDown(event: PointerEvent): void {
     ultimoPuntatore = event.pointerType
     clearMessageHold()
-    if (event.target instanceof Element && event.target.closest('button, a, summary, input, textarea')) return
+    // Il dito può fermarsi prima dello scorrimento orizzontale o della selezione del codice.
+    if (event.target instanceof Element && event.target.closest('button, a, summary, input, textarea, pre, .talos-message-table-scroll')) return
     messageHoldOrigin = { x: event.clientX, y: event.clientY }
     const article = event.currentTarget as HTMLElement
     messageHoldTimer = setTimeout(() => {
@@ -609,8 +617,8 @@ const firstMemoryDisclosureMessageId = computed(
 async function copyMessage(message: TalosMobileMessageView): Promise<void> {
     try {
         // Pigro: gli appunti servono al tocco su «Copia», non alla prima schermata (pezzo d'avvio, 0.1.54).
-        const { writeTalosClipboardText } = await import('@/services/clipboard')
-        await writeTalosClipboardText(message.content)
+        const [{ writeTalosClipboardText }, { talosMessaggioMostrato }] = await Promise.all([import('@/services/clipboard'), import('@/lib/chat/testoMostrato')])
+        await writeTalosClipboardText(talosMessaggioMostrato(message))
         copyStatus.value = t('chat.messageCopied')
     } catch {
         copyStatus.value = t('chat.messageCopyFailed')
@@ -646,6 +654,13 @@ function messageStateLabel(state: string): string {
     if (state === 'failed') return t('chat.stateFailed')
     if (state === 'cancelled') return t('chat.stateCancelled')
     return state
+}
+
+// Le sessioni rilette dal Codice possono essere prive dell’ora.
+function tempoRisposta(message: TalosMobileMessageView): string {
+    const ora = relativeTime(message.created_at)
+    if (message.state === 'persisted') return ora
+    return [ora, messageStateLabel(message.state)].filter(Boolean).join(' · ')
 }
 </script>
 
@@ -713,10 +728,11 @@ function messageStateLabel(state: string): string {
             <TalosMobileStatusMessage v-else-if="message.role === 'system'" :message="message" />
             <template v-else>
                 <TalosMobileAssistantHeader v-if="message.role === 'assistant'">
-                    <!-- giudice v2245: si tronca il nome, non l'ora (regole in talosCalmMessages.css) -->
                     <span class="talos-meta-riga">
-                        <span v-if="modelLabel(message)" class="talos-meta-modello"><span class="talos-meta-nome">{{ modelLabel(message) }}</span><span> · </span></span>
-                        <span><span>{{ relativeTime(message.created_at) }}</span><span v-if="message.state !== 'persisted'"> · {{ messageStateLabel(message.state) }}</span></span>
+                        <span class="talos-meta-tempo">{{ tempoRisposta(message) }}</span>
+                        <span v-if="modelLabel(message)" class="talos-meta-modello">
+                            <bdi class="talos-meta-nome">{{ modelLabel(message) }}</bdi>
+                        </span>
                     </span>
                 </TalosMobileAssistantHeader>
                 <TalosMobileReasoningBlock
@@ -865,12 +881,12 @@ function messageStateLabel(state: string): string {
                                 :apri-percorso="apriPercorso"
                                 @apri-file="emit('apriAllegato', $event)"
                             />
-                            <TalosMobileMessageContent v-else :content="message.content" line-breaks />
+                            <TalosMobileMessageContent v-else :content="message.content" :ruolo="message.metadata?.cards ? 'passi' : message.role" line-breaks />
                             <button
                                 v-if="attesaViva(message)"
                                 type="button"
                                 data-testid="talos-authorization-pending-open"
-                                class="talos-pressable mt-2 flex min-h-touch w-full items-center gap-2 rounded-xl border border-[var(--talos-accent)]/50 bg-[var(--talos-active)] px-3 text-left text-sm"
+                                class="talos-pressable mt-2 flex min-h-touch w-full items-center gap-2 rounded-2xl border border-[var(--talos-border)] bg-[var(--talos-panel-soft)] px-3 py-2.5 text-left text-sm font-medium text-[var(--talos-text)]"
                                 @click="emit('reviewAuthorization')"
                             >
                                 <ShieldQuestion class="size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
@@ -896,7 +912,7 @@ function messageStateLabel(state: string): string {
                                     `Intl.PluralRules`, non aggiungere una terza
                                     chiave qui.
                                 -->
-                                <span class="min-w-0 flex-1">{{ quanteInAttesa(message) === 1
+                                <span class="min-w-0 flex-1 wrap-anywhere">{{ quanteInAttesa(message) === 1
                                     ? $t('chat.toolAuthorizationPendingOne')
                                     : $t('chat.toolAuthorizationPendingMany', { count: quanteInAttesa(message) }) }}</span>
                                 <ChevronRight class="size-4 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" />
@@ -994,6 +1010,7 @@ function messageStateLabel(state: string): string {
                     <TalosMobileMessageFile v-for="attachment in fileAttachments(message)" :key="attachment.id"
                         :attachment="attachment" :data-message-attachment-id="attachment.id" />
                 </div>
+                <TalosCodiceR4Letto v-if="message.metadata?.[TALOS_METADATA_LETTO]" :voce="(message.metadata[TALOS_METADATA_LETTO] as VoceLettoR4)" :ora-mostrata="oraMostrata" />
                 <div v-if="message.role !== 'assistant' || message.id === firstMemoryDisclosureMessageId" data-testid="talos-message-meta" class="talos-message-meta mt-1 flex max-w-[92%] flex-wrap items-center justify-end gap-1.5 px-1 text-2xs text-[var(--talos-muted)]">
                     <template v-if="message.role !== 'assistant'">
                         <!-- K3-B2 (Pad, 15/10): senza ora (storia rigiocata di r4) solo chi parla, mai «Tu ·» col punto appeso. -->
@@ -1021,7 +1038,7 @@ function messageStateLabel(state: string): string {
                     :busy="sending"
                     :can-retry="message.role === 'assistant' && hasPreviousUser(message.id)"
                     :azioni="azioni"
-                    @select-text="apriSelezione($event.content)"
+                    @select-text="apriSelezione"
                     @copy="copyMessage"
                     @edit="editMessage"
                     @reuse="emit('reuse', $event.id)"

@@ -1,5 +1,6 @@
 package ai.talos.agent
 
+import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -84,6 +85,12 @@ class TalosFlussoHttpPlugin : Plugin() {
             override fun onResponse(call: Call, response: Response) {
                 response.use { risposta ->
                     try {
+                        // 0156 (row 251): the NAMES — only the names, never a value — of the limit headers, on EVERY reply,
+                        // before any piece. Codex reads the same family (`codex-api/src/rate_limits.rs:23`, `x-codex-*`).
+                        manda("talosFlussoIntestazioni", id) {
+                            put("stato", risposta.code)
+                            put("nomi", JSArray(nomiDeiLimiti(risposta.headers.names())))
+                        }
                         if (!risposta.isSuccessful) {
                             val dettaglio = runCatching { risposta.peekBody(DETTAGLIO_MASSIMO.toLong()).string() }.getOrDefault("")
                             manda("talosFlussoFine", id) {
@@ -148,6 +155,25 @@ class TalosFlussoHttpPlugin : Plugin() {
 
         /** Oltre questa misura un pezzo si consegna comunque, anche se altro è già arrivato. */
         const val PEZZO_MASSIMO = 16 * 1024
+
+        /**
+         * 0156 (row 251): the response headers about usage limits whose NAMES reach the page. Names only: a value (how much
+         * is left, when it resets) is account data and never crosses the bridge.
+         */
+        val PREFISSI_DEI_LIMITI: List<String> = listOf("x-ratelimit-", "x-codex-", "retry-after", "ratelimit")
+
+        /** At most this many names per reply, each cut to [NOME_MASSIMO]: a header list is not a channel. */
+        const val NOMI_MASSIMI = 40
+        const val NOME_MASSIMO = 80
+
+        /** The limit header names of one reply: lower case, no repeats, sorted. */
+        fun nomiDeiLimiti(nomi: Iterable<String>): List<String> = nomi
+            .map { it.lowercase() }
+            .filter { nome -> PREFISSI_DEI_LIMITI.any { nome.startsWith(it) } }
+            .map { it.take(NOME_MASSIMO) }
+            .distinct()
+            .sorted()
+            .take(NOMI_MASSIMI)
 
         /** Solo `https`, solo un host ammesso scritto per intero, sulla porta di serie, senza credenziali nell'indirizzo. */
         fun ammesso(url: String): Boolean {

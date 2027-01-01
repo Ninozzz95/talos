@@ -22,7 +22,13 @@ import { TALOS_METADATA_DOMANDA, type VoceDomandaR4 } from '@/lib/harness/r4/dom
 import { TALOS_METADATA_FERMATO, type VoceFermatoR4 } from '@/lib/harness/r4/fermatoChiave'
 import { TALOS_METADATA_FIGLIE_FERMATE } from '@/lib/harness/r4/figlieFermateChiave'
 import type { VoceFiglieFermateR4 } from '@/lib/harness/r4/fermaTuttoR4'
+import TalosCodiceR4SenzaCarta from '@/components/codice/TalosCodiceR4SenzaCarta.vue'
+import { TALOS_METADATA_SENZA_CARTA, type VoceSenzaCartaR4 } from '@/lib/harness/r4/senzaCartaChiave'
 import { TALOS_METADATA_PIANO, type VocePianoR4 } from '@/lib/harness/r4/pianoChiave'
+import TalosCodiceR4AgenteEsterno from '@/components/codice/TalosCodiceR4AgenteEsterno.vue'
+import { TALOS_METADATA_AGENTE_ESTERNO, type VoceAgenteEsternoR4 } from '@/lib/harness/r4/agenteEsternoChiave'
+import TalosCodiceR4AvvisoNucleo from '@/components/codice/TalosCodiceR4AvvisoNucleo.vue'
+import { TALOS_METADATA_AVVISO_NUCLEO, type VoceAvvisoNucleoR4 } from '@/lib/harness/r4/avvisiNucleoChiave'
 
 const props = defineProps<{ message: TalosMobileMessageView }>()
 const risultato = computed(() => {
@@ -47,6 +53,21 @@ const figlieFermate = computed(() => {
     const voce = props.message.metadata?.[TALOS_METADATA_FIGLIE_FERMATE] as VoceFiglieFermateR4 | undefined
     return voce && typeof voce === 'object' && Number.isSafeInteger(voce.quante) && voce.quante > 0 ? voce : null
 })
+// Telefono 0.1.56: il cambio fatto senza carta in Accesso pieno (voce già letta da `eventiR4.ts`)
+const senzaCarta = computed(() => {
+    const voce = props.message.metadata?.[TALOS_METADATA_SENZA_CARTA] as VoceSenzaCartaR4 | undefined
+    return voce && typeof voce === 'object' && typeof voce.idAvviso === 'string' && Array.isArray(voce.file) ? voce : null
+})
+// Righe 321 e 322: il compito passato a Claude o Antigravity sul computer (voce già letta da `eventiR4.ts`)
+const agenteEsterno = computed(() => {
+    const voce = props.message.metadata?.[TALOS_METADATA_AGENTE_ESTERNO] as VoceAgenteEsternoR4 | undefined
+    return voce && typeof voce === 'object' && typeof voce.nome === 'string' && typeof voce.sessioneFiglia === 'string' ? voce : null
+})
+// Telefono 0.1.57: i cinque avvisi del nucleo che il PC mostra in chat, una riga sola per tutti
+const avvisoNucleo = computed(() => {
+    const voce = props.message.metadata?.[TALOS_METADATA_AVVISO_NUCLEO] as VoceAvvisoNucleoR4 | undefined
+    return voce && typeof voce === 'object' && typeof voce.tipo === 'string' && typeof voce.chiave === 'string' ? voce : null
+})
 // K3 automazioni e fornitori: la carta della bozza al posto di quella generica (come `legacy/app.js:15382-15384`); mai per una figlia
 const cartaAutomazione = computed(() => Boolean(approvazione.value && !approvazione.value.figlia
     && (eCartaAutomazioneR4(approvazione.value.azione) || eCartaFornitoriR4(approvazione.value.azione))))
@@ -64,6 +85,9 @@ const piano = computed(() => {
     <TalosCodiceR4Domanda v-else-if="domanda" :voce="domanda" />
     <TalosCodiceR4Fermato v-else-if="fermato" :voce="fermato" />
     <TalosCodiceR4FiglieFermate v-else-if="figlieFermate" :voce="figlieFermate" />
+    <TalosCodiceR4SenzaCarta v-else-if="senzaCarta" :voce="senzaCarta" />
+    <TalosCodiceR4AgenteEsterno v-else-if="agenteEsterno" :voce="agenteEsterno" />
+    <TalosCodiceR4AvvisoNucleo v-else-if="avvisoNucleo" :voce="avvisoNucleo" />
     <TalosCodiceR4Piano v-else-if="piano" :voce="piano" />
     <TalosMobileStatusMessage v-else :message="message" />
 </template>

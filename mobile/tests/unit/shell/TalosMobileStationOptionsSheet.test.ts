@@ -21,6 +21,26 @@ function monta(extra: Record<string, unknown> = {}) {
 afterEach(() => { document.body.innerHTML = '' })
 
 describe('TalosMobileStationOptionsSheet', () => {
+    it('OPZ-04 i nomi lunghi possono andare a capo e la spunta ha una colonna propria, anche con conteggio zero', async () => {
+        const nome = 'modello-senza-spazi-'.repeat(6)
+        const gruppi = (value: string) => [{
+            id: 'modello', label: 'Modello', value,
+            options: [{ value: '', label: 'Tutti' }, { value: 'lungo', label: nome, count: 0 }],
+        }]
+        const wrapper = monta({ groups: gruppi('') })
+        const opzione = document.querySelector('[data-testid="prova-modello-lungo"]') as HTMLButtonElement
+        expect(opzione.querySelector('span')?.textContent).toBe(nome)
+        expect(opzione.querySelector('span')?.classList.contains('wrap-anywhere')).toBe(true)
+        expect(opzione.querySelector('small')?.textContent).toBe('0')
+        opzione.click()
+        expect(wrapper.emitted('update:group')?.[0]).toEqual(['modello', 'lungo'])
+        await wrapper.setProps({ groups: gruppi('lungo') })
+        expect(opzione.getAttribute('aria-checked')).toBe('true')
+        expect(opzione.querySelector('svg')?.classList.contains('col-start-3')).toBe(true)
+        expect(opzione.querySelector('small')?.textContent).toBe('0')
+        wrapper.unmount()
+    })
+
     it('OPZ-01 senza gruppi né azzera il foglio è quello di sempre', () => {
         const wrapper = monta()
         expect(document.querySelectorAll('[data-testid^="prova-group-"]').length).toBe(0)

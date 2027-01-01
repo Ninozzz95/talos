@@ -7,6 +7,8 @@ export type TalosMobileChatCompatibility = 'supported' | 'unsupported' | 'unknow
 
 export interface TalosMobileProviderCredential {
     apiKey?: string | null
+    /** The same key read again from the key store, for a road that may wait between the reading and the use: `null` = removed since. */
+    rileggiChiave?: () => Promise<string | null>
     endpoint?: string | null
     timeoutMs?: number
 }

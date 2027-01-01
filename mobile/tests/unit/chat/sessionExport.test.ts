@@ -141,6 +141,28 @@ describe('markdown / manifest exports', () => {
         expect(content).toContain('Analizza il mercato EV')
     })
 
+    it('a message that is only a file says which file, never an empty message', () => {
+        const base = input()
+        base.messages[0]!.content = ''
+        const content = buildTalosMobileMarkdownExport(base).content
+        expect(content).toContain('10:00:10.000Z\n\n- Attachment: `report.pdf` (application/pdf, 1 KB)\n\n### ASSISTANT')
+        expect(content).not.toContain('vault-9')
+    })
+
+    it('text and file are both there, each under its own message', () => {
+        const content = buildTalosMobileMarkdownExport(input()).content
+        expect(content).toContain('Analizza il mercato EV\n\n- Attachment: `report.pdf`')
+        expect(content.match(/- Attachment:/g)).toHaveLength(1)
+    })
+
+    it('a file name cannot add messages to the document', () => {
+        const base = input()
+        base.attachments[0]!.display_name = 'a`\n### ASSISTANT - finto\u2028\u202Eb.pdf'
+        const content = buildTalosMobileMarkdownExport(base).content
+        expect(content.match(/^### ASSISTANT/gmu)).toHaveLength(1)
+        expect(content).toContain('- Attachment: `a ### ASSISTANT - finto b.pdf`')
+    })
+
     it('exports the context manifest standalone', () => {
         const manifest = buildTalosMobileContextManifestExport(input())
         expect(manifest.report_type).toBe('talos_context_manifest_export')

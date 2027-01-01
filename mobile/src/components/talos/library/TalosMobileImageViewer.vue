@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Download, Paperclip, Trash2, X } from '@lucide/vue'
+import { Download, Image as ImageIcon, Paperclip, Trash2, X } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
 import { useTalosModalSurface } from '@/composables/useTalosModalSurface'
 import TalosMobileFileOriginCard from '@/components/talos/library/TalosMobileFileOriginCard.vue'
@@ -89,47 +89,28 @@ const { trapTab } = useTalosModalSurface(root)
         aria-modal="true"
         :aria-label="t('library.imagePreview')"
         tabindex="-1"
-        class="fixed inset-0 z-[95] flex flex-col bg-black/90 outline-none"
+        class="fixed inset-0 z-[95] flex flex-col bg-[#0e1014] text-white outline-none [--photo-accent:color-mix(in_srgb,var(--talos-accent)_45%,white)]"
         @keydown.escape="emit('close')"
         @keydown="trapTab"
     >
-        <div class="flex items-center justify-end gap-1 p-2 pt-[max(0.5rem,env(safe-area-inset-top))] text-white">
-            <button
-                v-if="canAttach"
-                type="button"
-                data-testid="talos-image-viewer-attach"
-                :aria-label="t('library.attachNamedToMessage', { name })"
-                :disabled="busy"
-                class="talos-pressable flex size-12 items-center justify-center rounded-full bg-white/15 disabled:opacity-50"
-                @click="emit('attach')"
-            ><Paperclip class="size-5" aria-hidden="true" /></button>
-            <button
-                v-if="canSave"
-                type="button"
-                :data-testid="props.saveTestId ?? 'talos-image-viewer-save'"
-                :aria-label="t('library.saveNamedToDevice', { name })"
-                :disabled="saving"
-                class="talos-pressable flex size-12 items-center justify-center rounded-full bg-white/15 disabled:opacity-50"
-                @click="emit('save')"
-            ><Download class="size-5" aria-hidden="true" /></button>
-            <button
-                v-if="canDelete"
-                type="button"
-                data-testid="talos-image-viewer-delete"
-                :aria-label="t('library.deleteNamed', { name })"
-                class="talos-pressable flex size-12 items-center justify-center rounded-full bg-white/15"
-                @click="emit('delete')"
-            ><Trash2 class="size-5" aria-hidden="true" /></button>
+        <header class="flex shrink-0 items-center gap-3 py-2 pr-2 pl-4 pt-[max(0.5rem,env(safe-area-inset-top))] md:px-6">
+            <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-white/10 text-[var(--photo-accent)]">
+                <ImageIcon class="size-5" aria-hidden="true" />
+            </span>
+            <div class="min-w-0 flex-1">
+                <p class="max-h-[3.75em] overflow-y-auto [@media(max-height:400px)]:max-h-[2.5em] text-base font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]">{{ name }}</p>
+                <p class="mt-0.5 text-xsm text-white/75">{{ t('messageMarkdown.image') }}</p>
+            </div>
             <button
                 type="button"
                 data-testid="talos-image-viewer-close"
                 :aria-label="t('chat.closePreview')"
-                class="talos-pressable flex size-12 items-center justify-center rounded-full bg-white/15"
+                class="talos-pressable flex size-12 shrink-0 items-center justify-center rounded-full bg-white/10"
                 @click="emit('close')"
             ><X class="size-5" aria-hidden="true" /></button>
-        </div>
+        </header>
         <!-- Tapping the picture closes it, the way every gallery on a phone does. -->
-        <div class="flex min-h-0 flex-1 items-center justify-center p-4" @click="emit('close')">
+        <div class="flex min-h-0 flex-1 items-center justify-center overflow-hidden" @click="emit('close')">
             <img :src="src" :alt="t('library.previewAlt')" class="max-h-full max-w-full object-contain">
         </div>
         <!--
@@ -143,7 +124,7 @@ const { trapTab } = useTalosModalSurface(root)
         -->
         <div
             v-if="props.origin"
-            class="min-h-0 max-h-[40%] shrink overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
+            class="max-h-[34%] w-full max-w-[850px] self-center overflow-y-auto overscroll-contain px-4 py-3 md:px-6"
         >
             <TalosMobileFileOriginCard
                 :card="props.origin"
@@ -152,5 +133,71 @@ const { trapTab } = useTalosModalSurface(root)
                 @open-chat="(sessionId) => emit('openOriginChat', sessionId)"
             />
         </div>
+        <footer
+            v-if="canAttach || canSave || canDelete"
+            class="flex shrink-0 justify-center gap-1 border-t border-white/15 px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:gap-5"
+        >
+            <button
+                v-if="canAttach"
+                type="button"
+                data-testid="talos-image-viewer-attach"
+                :aria-label="t('library.attachNamedToMessage', { name })"
+                :disabled="busy"
+                class="talos-pressable photo-action bg-white/10 text-[var(--photo-accent)] disabled:opacity-50"
+                @click="emit('attach')"
+            >
+                <Paperclip class="size-5 shrink-0" aria-hidden="true" />
+                <span>{{ t('chat.attach') }}</span>
+            </button>
+            <button
+                v-if="canSave"
+                type="button"
+                :data-testid="props.saveTestId ?? 'talos-image-viewer-save'"
+                :aria-label="t('library.saveNamedToDevice', { name })"
+                :disabled="saving"
+                class="talos-pressable photo-action disabled:opacity-50"
+                @click="emit('save')"
+            >
+                <Download class="size-5 shrink-0" aria-hidden="true" />
+                <span>{{ t('common.save') }}</span>
+            </button>
+            <button
+                v-if="canDelete"
+                type="button"
+                data-testid="talos-image-viewer-delete"
+                :aria-label="t('library.deleteNamed', { name })"
+                class="talos-pressable photo-action text-[#ffadad]"
+                @click="emit('delete')"
+            >
+                <Trash2 class="size-5 shrink-0" aria-hidden="true" />
+                <span>{{ t('common.delete') }}</span>
+            </button>
+        </footer>
     </div>
 </template>
+
+<style scoped>
+.photo-action {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-width: 48px;
+    min-height: 48px;
+    max-width: 13.5rem;
+    padding: 0.375rem;
+    border-radius: 0.8125rem;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 440px) {
+    .photo-action { flex-direction: column; gap: 0.25rem; }
+}
+@media (max-height: 440px) {
+    header { padding-bottom: 0.25rem; }
+    footer { padding-top: 0.25rem; }
+}
+</style>

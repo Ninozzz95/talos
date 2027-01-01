@@ -58,15 +58,16 @@ describe('hook del progetto (K3-C2)', () => {
 
     it('FOG-04 «Trust» chiama fida per quell\'hook, è spento mentre lavora, poi la lista si ricarica', async () => {
         let fidato = false
-        const carica = vi.fn(async () => ({ hooks: [{ id: 'formatta', eventi: ['Stop'], fidato }], errore: null }))
+        const carica = vi.fn(async () => ({ hooks: [{ id: 'formatta', eventi: ['Stop'], fidato, comando: 'npm run fmt', impronta: 'imp-1' }], errore: null }))
         let finisci: (v: boolean) => void = () => undefined
         const fida = vi.fn(() => new Promise<boolean>((ok) => { finisci = ok }))
         const w = mount(TalosCodiceR4HookSheet, { attachTo: document.body, props: { carica, fida } })
         await flushPromises()
         const bottone = () => document.body.querySelector<HTMLButtonElement>('[data-hook="formatta"] button')!
+        expect(document.body.querySelector('[data-hook="formatta"]')!.textContent).toContain('npm run fmt')
         bottone().click()
         await flushPromises()
-        expect(fida).toHaveBeenCalledWith('formatta')
+        expect(fida).toHaveBeenCalledWith('formatta', 'imp-1')
         expect(bottone().disabled).toBe(true)
         fidato = true
         finisci(true)

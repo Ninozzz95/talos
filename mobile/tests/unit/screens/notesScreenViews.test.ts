@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import NotesScreen from '@/screens/NotesScreen.vue'
@@ -53,7 +54,7 @@ vi.mock('vue-router', () => ({
 }))
 
 vi.mock('@/i18n', () => ({
-    useTalosI18n: () => ({ t: (key: string) => key, locale: { value: 'it' } }),
+    useTalosI18n: () => ({ t: (key: string) => key, tTesto: (key: string) => key, locale: { value: 'it' } }),
 }))
 
 vi.mock('@/stores/notificationCentre', () => ({ talosNotify: vi.fn() }))
@@ -241,8 +242,10 @@ describe('the checklist filter and the sort', () => {
         const wrapper = await screen()
         const box = wrapper.get('button[role="checkbox"]')
         expect(box.element.parentElement?.closest('button')).toBeNull()
-        expect(box.classes()).toContain('min-h-[44px]')
-        expect(box.classes()).toContain('min-w-[44px]')
+        // Row 319: the size of the target moved to the stylesheet, and grew to 48.
+        expect(box.classes()).toContain('note-check')
+        expect(readFileSync('src/components/talos/notes/notePresentation.css', 'utf8'))
+            .toMatch(/^\.note-check \{[^}]*min-width: 48px; min-height: 48px;/m)
         await box.trigger('click')
         await flushPromises()
         expect(update).toHaveBeenLastCalledWith({ id: 'n1', content: 'Intro\n- [x] Pane' })

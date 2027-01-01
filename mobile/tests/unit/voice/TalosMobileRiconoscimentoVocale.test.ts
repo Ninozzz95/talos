@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import TalosMobileRiconoscimentoVocale from '@/components/talos/settings/TalosMobileRiconoscimentoVocale.vue'
 
 enableAutoUnmount(afterEach)
+
+const stili = readFileSync(resolve(__dirname, '../../../src/components/talos/settings/settingsVoice.css'), 'utf8')
 
 /**
  * N12 (mobile, 13/10/2026) — la voce «Riconoscimento vocale sul dispositivo» nelle Impostazioni: scaricare (~670 MB) e
@@ -62,7 +66,8 @@ describe('N12 — «Riconoscimento vocale sul dispositivo» nelle Impostazioni',
         await flushPromises()
         expect(t(w, 'talos-voice-recognition-status').text()).toBe('Ready on this device')
         await t(w, 'talos-voice-recognition-remove').trigger('click')
-        expect(t(w, 'talos-voice-recognition-confirm').classes()).toContain('flex-col')
+        expect(t(w, 'talos-voice-recognition-confirm').classes()).toContain('voice-confirm')
+        expect(stili).toMatch(/\.voice-confirm, \.voice-name \{[^}]*flex-direction: column;/u)
         await t(w, 'talos-voice-recognition-remove-no').trigger('click')
         expect(s.rimuovi).not.toHaveBeenCalled()
         await t(w, 'talos-voice-recognition-remove').trigger('click')

@@ -13,7 +13,9 @@ import type { TalosMobileHttpTransport } from '@/lib/chat/httpTransport'
  * `device_open_settings`. Il blocco finiva a schermo, e quando Ollama aveva GIÀ fatto la chiamata compariva due volte.
  *
  * ⇒ (Ollama `model/parsers/lfm2.go:30-31` i due tag, `:384-390` le parentesi quadre, `:627-661` i letterali Python; vLLM
- * toglie il blocco dal testo quando la chiamata è estratta.) Il blocco diventa una chiamata, mai testo; doppione mai.
+ * toglie il blocco dal testo quando la chiamata è estratta.) Il blocco non è mai testo a schermo; doppione mai.
+ *
+ * ⛔ PAR-087 (29/12/2026): il blocco non diventa più una chiamata. Si toglie, si segnala, e il ciclo chiede una volta di rifarla.
  */
 
 const nomi = ['tool_details', 'device_open_settings', 'device_open_app'] as const
@@ -88,8 +90,8 @@ describe('LFM-PARSER — la forma pythonic di LFM2', () => {
     })
 })
 
-describe('LFM-OLLAMA — il blocco nel testo diventa una chiamata e non si mostra', () => {
-    it('LFM-05 streaming, r23: niente a schermo, una chiamata vera', async () => {
+describe('LFM-OLLAMA — il blocco nel testo non si mostra, non si esegue e si segnala', () => {
+    it('LFM-05 streaming, r23: niente a schermo, nessuna chiamata, il segno', async () => {
         vi.stubGlobal('fetch', vi.fn(async () => streamResponse([
             { message: { content: '<|tool_call_start|>[device_open_settings(' }, done: false },
             { message: { content: "action='theme_mode')]<|tool_call_end|>" }, done: true, done_reason: 'stop' },
@@ -98,8 +100,9 @@ describe('LFM-OLLAMA — il blocco nel testo diventa una chiamata e non si mostr
         const r = await ollamaAdapter.streamComplete!(inputCon(), { endpoint: 'http://127.0.0.1:11434' }, { onChunk: (t) => visto.push(t) })
         expect(visto.join('')).not.toContain('tool_call')
         expect(r.text).not.toContain('tool_call')
-        expect(r.toolCalls?.map((c) => [c.name, c.arguments])).toEqual([['device_open_settings', JSON.stringify({ action: 'theme_mode' })]])
-        expect(r.finishReason).toBe('tool_calls')
+        expect(r.toolCalls).toBeUndefined()
+        expect(r.chiamataNelTesto).toBe(true)
+        expect(r.finishReason).toBe('stop')
     })
 
     it('LFM-06 streaming, r17: Ollama ha GIÀ la chiamata nel campo, il testo non la raddoppia', async () => {
@@ -112,6 +115,7 @@ describe('LFM-OLLAMA — il blocco nel testo diventa una chiamata e non si mostr
         expect(visto.join('')).toBe('')
         expect(r.toolCalls).toHaveLength(1)
         expect(r.toolCalls![0]!.name).toBe('tool_details')
+        expect(r.chiamataNelTesto).toBeUndefined()
     })
 
     it('LFM-07 uno strumento NON offerto non diventa chiamata, e non si mostra comunque', async () => {
@@ -120,6 +124,7 @@ describe('LFM-OLLAMA — il blocco nel testo diventa una chiamata e non si mostr
         ])))
         const r = await ollamaAdapter.streamComplete!(inputCon(), { endpoint: 'http://127.0.0.1:11434' }, { onChunk: () => {} })
         expect(r.toolCalls).toBeUndefined()
+        expect(r.chiamataNelTesto).toBeUndefined()
         expect(r.text).toBe('Ecco. ')
     })
 
@@ -149,7 +154,21 @@ describe('LFM-OLLAMA — il blocco nel testo diventa una chiamata e non si mostr
         })
         const r = await ollamaAdapter.complete(inputCon(), { endpoint: 'http://127.0.0.1:11434' }, { request } as unknown as TalosMobileHttpTransport)
         expect(r.text).toBe('')
-        expect(r.toolCalls?.map((c) => c.name)).toEqual(['device_open_app'])
-        expect(JSON.parse(r.toolCalls![0]!.arguments)).toEqual({ package: 'Calcolatrice' })
+        expect(r.toolCalls).toBeUndefined()
+        expect(r.chiamataNelTesto).toBe(true)
+    })
+
+    it('LFM-09 senza streaming, con la chiamata vera nel campo: il blocco è un doppione, nessun segno', async () => {
+        const request = vi.fn().mockResolvedValueOnce({
+            status: 200,
+            data: { model: 'lfm', done: true, message: {
+                role: 'assistant', content: "<|tool_call_start|>[device_open_app(package='Calcolatrice')]<|tool_call_end|>",
+                tool_calls: [{ function: { name: 'device_open_app', arguments: { package: 'Calcolatrice' } } }],
+            } },
+        })
+        const r = await ollamaAdapter.complete(inputCon(), { endpoint: 'http://127.0.0.1:11434' }, { request } as unknown as TalosMobileHttpTransport)
+        expect(r.text).toBe('')
+        expect(r.toolCalls).toHaveLength(1)
+        expect(r.chiamataNelTesto).toBeUndefined()
     })
 })

@@ -48,7 +48,7 @@ import '@/css/talos-native-fling-hotfix.css'
 import App from './App.vue'
 import { router } from './router'
 import { configureNativeFraming } from './services/nativeFraming'
-import { applyTalosTheme, DEFAULT_THEME_STATE, useThemeStore } from '@/stores/theme'
+import { applyTalosTheme, readRememberedTalosTheme, useThemeStore } from '@/stores/theme'
 import { applyTalosFontScale, readRememberedTalosFontScale } from '@/lib/talosFontScale'
 import { useSettingsStore } from '@/stores/settings'
 import { preloadTalosMobileRoutes } from '@/lib/mobileRoutes'
@@ -58,6 +58,8 @@ declare global {
     interface Window {
         __TALOS_ROUTES_WARM__?: boolean
         __TALOS_ROUTES_WARM_FAILED__?: boolean
+        /** L'intro partita con la pagina: vedi `src/avvio/intro.ts`. */
+        __talosAvvio?: { segno: HTMLElement, fine: Promise<void>, togli(): void }
         // Fail-closed degraded-mode switch (charter section 11). Names present
         // in this array disable the matching subsystem; the shell must stay
         // functional. Never set in production; used only by controlled tests.
@@ -79,9 +81,10 @@ const prefersDark = typeof window !== 'undefined'
 // Fail-closed: with the theme adapter disabled, or on any identity error, the
 // style.css defaults remain in place and the shell stays usable.
 if (!disabled.has('theme')) {
-    // Apply the default preset synchronously for first paint, then hydrate the
-    // persisted preset + color mode (async), which re-applies if it differs.
-    applyTalosTheme(DEFAULT_THEME_STATE.theme, DEFAULT_THEME_STATE.mode)
+    // Apply the last preset synchronously for first paint (its mirror; the default
+    // when there is none), then hydrate the persisted one, which re-applies if it differs.
+    const remembered = readRememberedTalosTheme()
+    applyTalosTheme(remembered.theme, remembered.mode)
     void useThemeStore().hydrate()
 }
 
@@ -163,8 +166,13 @@ async function bootstrapTalosMobileApp(): Promise<void> {
                 console.error('[mobile-routes] Packaged station preload failed; stations load on demand.', error)
             })
     }
-    if (typeof requestIdleCallback === 'function') requestIdleCallback(warm, { timeout: 3_000 })
-    else setTimeout(warm, 0)
+    // Do not race the initial route and the intro for WebView connections.
+    // The remaining routes still warm in the background if navigation fails.
+    function scheduleWarm(): void {
+        if (typeof requestIdleCallback === 'function') requestIdleCallback(warm, { timeout: 3_000 })
+        else setTimeout(warm, 0)
+    }
+    void router.isReady().then(scheduleWarm, scheduleWarm)
 }
 
 void bootstrapTalosMobileApp()

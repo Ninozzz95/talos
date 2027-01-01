@@ -1,5 +1,7 @@
 import type { TalosComposerAttachmentDraft } from '@/repositories/chatRepository'
 import { talosTurnToolActivities } from '@/lib/chat/turnActivities'
+import { talosTurnoNelleViste } from '@/lib/chat/turnoNelleViste'
+import { creaCancelloInvio, type TalosPuoPartire } from '@/lib/chat/cancelloInvio'
 import { computed, reactive, readonly, ref, type Ref } from 'vue'
 import { talosEphemeralSessionId, talosIsEphemeralSessionId } from '@/lib/chat/ephemeralSession'
 import type { TalosTranslate } from '@/i18n/contracts'
@@ -15,7 +17,8 @@ import type {
     TalosMobileBrowserActivityView,
 } from '@/components/chat/mobileChatTypes'
 import { parseTalosMobileBrowserEvidenceEnvelope } from '@/lib/browser/browserContracts'
-import { stripLibrarySaveMarkers } from '@/lib/chat/librarySave'
+import type { ParzialeDelGiro } from '@/lib/chat/parzialeDelGiro'
+import { capturedReasoning, caricaSequenza, metadatiDellaRisposta, rispostaInterrotta, visibile } from '@/lib/chat/rispostaInterrotta'
 import { talosMessageReasoning } from '@/lib/chat/messageReasoning'
 import { talosEsitoAutorizzazione } from '@/lib/chat/esitoAutorizzazione'
 import { TALOS_METADATA_SCHERMO } from '@/lib/tools/tracciaAzione'
@@ -107,47 +110,14 @@ export function talosDaIntitolare(title: string): boolean {
     return title.trim() === '' || title === NEW_CHAT_TITLE
 }
 
-/**
- * Defect #5: the trace is model output like any other — it can rehearse the
- * library-save syntax, and it can be enormous. Markers are stripped and the
- * text is capped, with the truncation stated rather than hidden.
- */
-const REASONING_MAX_CHARS = 64_000
-
-function capturedReasoning(text: string, translate: TalosTranslate): string {
-    const clean = stripLibrarySaveMarkers(text)
-    return clean.length <= REASONING_MAX_CHARS
-        ? clean
-        : `${clean.slice(0, REASONING_MAX_CHARS)}\n${translate('chat.reasoningTruncated', {
-            count: REASONING_MAX_CHARS,
-        })}`
-}
-
-/** Il testo che lo schermo mostra: senza i marcatori del salvataggio in Libreria (stessa regola di `streamingText`). */
-function visibile(streamed: string): string {
-    return streamed.includes('[TALOS_SAVE_LIBRARY') ? stripLibrarySaveMarkers(streamed) : streamed
-}
-
-/** ⭐ N13: il modulo della sequenza si carica al primo giro di attrezzi e al salvataggio, non all'avvio (un solo punto di carico). */
-const caricaSequenza = () => import('@/lib/chat/sequenzaDelTurno')
-
-/**
- * ⭐ N13: la sequenza ordinata da salvare nel messaggio, solo se il turno ha avuto giri di attrezzi (senza giri, `{}`: lo decide
- * `talosMetadataDellaSequenza`; il modulo è già precaricato dalla cronologia della chat).
- */
-async function sequenzaDaSalvare(
-    confini: readonly TalosConfineDelGiro[], streamed: string, reasoned: string, testoFinale: string, translate: TalosTranslate,
-): Promise<Record<string, unknown>> {
-    return (await caricaSequenza()).talosMetadataDellaSequenza(confini, visibile(streamed), reasoned, testoFinale, (testo) => capturedReasoning(testo, translate))
-}
-
-/** Debt A1: a provider-agnostic tool call (hub-and-spoke IR — each adapter
- *  translates this to its own wire shape). */
+/** Debt A1: a provider-agnostic tool call (hub-and-spoke IR — each adapter translates this to its own wire shape). */
 export interface TalosToolCall {
     id: string
     name: string
     /** JSON-encoded arguments, exactly as the provider emitted them. */
     arguments: string
+    /** ⛔ Owner 29/12 17:46, solo modelli LOCALI: `testo` = letta dalla risposta, chiede sempre conferma. Assente vale `testo`. */
+    provenienza?: 'motore' | 'testo'
 }
 
 export interface ChatTurn {
@@ -422,7 +392,11 @@ export interface ChatStoreOptions<Runtime = undefined> {
     translate: TalosTranslate
     makeId?: () => string
     now?: () => string
-    resolveMessageParts?: (messageId: string) => Promise<TalosMobileInputPart[]>
+    /** `modelProfileId`: a chi andranno. Senza, vale come un fornitore esterno. `righe`: la storia, che dice chi le ha già avute. */
+    resolveMessageParts?: (
+        messageId: string, modelProfileId?: string | null, righe?: readonly TalosLocalChatMessage[],
+    ) => Promise<TalosMobileInputPart[]>
+    puoPartire?: TalosPuoPartire
     /**
      * Synchronous boundary: copies controller-owned state after session capture
      * and before any retrieval await.
@@ -442,6 +416,8 @@ export interface ChatStoreOptions<Runtime = undefined> {
     deliverQueued?: (sessionId: string, voce: TalosCodaVoce) => Promise<boolean>
     /** ⭐ B3 — una chat con un permesso d'attrezzo in attesa non riceve la coda: la domanda aperta viene prima. */
     permissionPendingFor?: (sessionId: string) => boolean
+    /** Riga 343: una risposta non è arrivata, e non per uno Stop. `salvo`: un pezzo di testo è rimasto nella chat. */
+    rispostaFallita?: (fallita: { id: string; errore: unknown; modello: string | null; salvo: boolean }) => void
     /**
      * ⭐⭐ P4-ter passo 2 — la chiamata al modello per il riassunto: richiesta separata e oscurata per i fornitori remoti,
      * in coda alla conversazione viva per il locale (decisione owner 02/10). Assente = la chat non compatta.
@@ -458,6 +434,8 @@ export interface ChatStoreOptions<Runtime = undefined> {
      * Automatica la lingua di ogni messaggio della persona entra nella storia come nota (`storiaConLeChiamate.ts`). Assente = niente note.
      */
     linguaDelleRisposte?: () => string | null
+    /** Riga 319 — questo negozio è della barra (una seconda WebView): all'apertura non tocca le risposte a metà, le riprende l'app. */
+    barra?: boolean
 }
 
 declare const TALOS_CHAT_STORE_RUNTIME: unique symbol
@@ -482,6 +460,7 @@ export interface ChatStore<Runtime = undefined> {
     readonly state: Readonly<ChatState>
     initialize(): Promise<void>
     retryPersistence(): Promise<void>
+    reloadFromDisk(): Promise<void>
     createSession(
         title?: string,
         modelProfileId?: string | null,
@@ -503,6 +482,8 @@ export interface ChatStore<Runtime = undefined> {
     /** Le attivita' della coppia domanda-risposta di un messaggio in vista; null se il messaggio non c'e'. */
     listTurnToolActivities(messageId: string): Promise<TalosLocalToolActivity[] | null>
     setSessionArchived(sessionId: string, archived: boolean): Promise<void>
+    /** Il sì alle foto di un messaggio per il fornitore di questo modello, scritto con la chat. */
+    segnaFotoSi(sessionId: string, messageId: string, destinatario: string | null): Promise<void>
     setSessionLibraryContextPolicy(
         sessionId: string,
         patch: TalosSessionLibraryContextPolicyPatch,
@@ -803,6 +784,22 @@ function providerFault(
  */
 export const TALOS_TURN_UNDO_MS = 5_000
 
+/**
+ * Legge, e mette a schermo solo se nel frattempo la persona non ha toccato niente: un messaggio appena scritto non può
+ * sparire sotto una lettura cominciata prima. Se ha scritto, si rilegge. `segno` nullo = è andata altrove, e lì resta:
+ * `false`, e a schermo non cambia niente.
+ */
+async function rileggiSenzaCoprire<T>(segno: () => string | null, leggi: () => Promise<T>, mostra: (letto: T) => void): Promise<boolean> {
+    for (let prima = segno(); prima !== null; prima = segno()) {
+        const letto = await leggi()
+        if (segno() === prima) {
+            mostra(letto)
+            return true
+        }
+    }
+    return false
+}
+
 export function createChatStore<Runtime = undefined>(
     complete: ChatCompletion<Runtime>,
     options: ChatStoreOptions<Runtime>,
@@ -836,6 +833,7 @@ export function createChatStore<Runtime = undefined>(
         compattazioneInCorso: null,
         compattazioneControllo: [],
     })
+    const cancello = creaCancelloInvio(options.puoPartire, state)
 
     /**
      * ⭐ N13 + riga 300 (Pad 08/12/2026, D1 e D3): i giri di attrezzi di un invio, uguali per l'invio e per la ripresa. `onToolRound`
@@ -860,6 +858,7 @@ export function createChatStore<Runtime = undefined>(
         }
     }
     let initialization: Promise<void> | null = null
+    let parzialiRipresi = false
     let navigationRevision = 0
     const sessionMutationTails = new Map<string, Promise<void>>()
     const desiredModelProfileBySession = new Map<string, string | null>()
@@ -962,7 +961,9 @@ export function createChatStore<Runtime = undefined>(
         active: TalosLocalChatSession | null
         messages: TalosMobileMessageView[]
         sessionBrowserActivities: TalosMobileBrowserActivityView[]
+        righe: readonly unknown[]
     }> {
+        const revisione = navigationRevision
         let available = await repository.listSessions()
         /*
          * ⛔ 24/09/2026, trovato sul Pad: le sessioni del Codice stanno nello STESSO archivio (`metadata.codice`) e
@@ -984,13 +985,10 @@ export function createChatStore<Runtime = undefined>(
         let activeId = await repository.getActiveSessionId()
         if (!dellaChat.some((session) => session.id === activeId)) {
             activeId = dellaChat[0]?.id ?? null
-            if (activeId) await repository.selectSession(activeId)
+            if (activeId && revisione === navigationRevision) await repository.selectSession(activeId)
         }
         const active = dellaChat.find((session) => session.id === activeId) ?? null
-        const restoredRows = active
-            ? await repository.listMessages(active.id, { limit: TALOS_MESSAGE_PAGE_SIZE })
-            : []
-        markPageLoaded(restoredRows)
+        const restoredRows = active ? await repository.listMessages(active.id, { limit: TALOS_MESSAGE_PAGE_SIZE }) : []
         const restoredData = active
             ? await loadMessageViews(active.id, restoredRows)
             : { views: [], sessionActivities: [] }
@@ -1002,15 +1000,20 @@ export function createChatStore<Runtime = undefined>(
                     return view ? [view] : []
                 })
             : []
-        return { sessions: available, active, messages: restoredData.views, sessionBrowserActivities: browserActivities }
+        return { sessions: available, active, messages: restoredData.views, sessionBrowserActivities: browserActivities, righe: restoredRows }
     }
 
     function applySnapshot(snapshot: Awaited<ReturnType<typeof readSnapshot>>): void {
+        markPageLoaded(snapshot.righe)
         sessions.splice(0, sessions.length, ...snapshot.sessions)
         activeSession.value = snapshot.active
         messages.splice(0, messages.length, ...senzaLeRigheDelGiro(snapshot.active?.id, snapshot.messages))
         sessionBrowserActivities.splice(0, sessionBrowserActivities.length, ...snapshot.sessionBrowserActivities)
     }
+
+    const riprendiRisposte = async (sessionId?: string): Promise<boolean> => talosIsEphemeralSessionId(sessionId ?? '')
+        || import('@/lib/chat/parzialeDelGiro').then((modulo) => modulo.riprendiParziali(repository,
+            (p) => appendDurable(p.session_id, 'assistant', p.content, 'persisted', p.model_profile_id, p.metadata, [], p.created_at), sessionId), () => true)
 
     async function performInitialize(force: boolean): Promise<void> {
         if (!force && state.persistenceStatus === 'ready') return
@@ -1018,6 +1021,10 @@ export function createChatStore<Runtime = undefined>(
         state.persistenceError = null
         try {
             await repository.initialize()
+            // Riga 319: le risposte rimaste a metà da un'app chiusa diventano risposte interrotte, prima di leggere le chat. Una
+            // volta sola, e solo l'app: la barra apre lo stesso archivio mentre l'app può essere viva.
+            if (!options.barra && !parzialiRipresi) await riprendiRisposte()
+            parzialiRipresi = true
             applySnapshot(await readSnapshot())
             state.persistenceStatus = 'ready'
             state.persistenceError = null
@@ -1028,18 +1035,17 @@ export function createChatStore<Runtime = undefined>(
         }
     }
 
-    async function initialize(): Promise<void> {
-        if (!initialization) {
-            initialization = performInitialize(false).finally(() => { initialization = null })
-        }
-        await initialization
-    }
+    const avvia = (force: boolean): Promise<void> =>
+        (initialization ??= performInitialize(force).finally(() => { initialization = null }))
+    const initialize = (): Promise<void> => avvia(false)
+    const retryPersistence = (): Promise<void> => avvia(true)
 
-    async function retryPersistence(): Promise<void> {
-        if (!initialization) {
-            initialization = performInitialize(true).finally(() => { initialization = null })
-        }
-        await initialization
+    /** Dopo un ripristino: ciò che è a schermo è più vecchio del database, e non deve riscriverci sopra. Prima si tolgono dal disco i messaggi appena eliminati, o ricomparirebbero. */
+    async function reloadFromDisk(): Promise<void> {
+        const revisione = navigationRevision
+        const segno = (): string | null => revisione !== navigationRevision || talosIsEphemeralSessionId(activeSession.value?.id ?? '')
+            ? null : [activeSession.value?.id, ...messages.map((message) => message.id)].join()
+        if (!await flushMessageTurnDeletions().then(() => rileggiSenzaCoprire(segno, readSnapshot, applySnapshot))) await refreshSessionList()
     }
 
     function requirePersistence(): void {
@@ -1386,21 +1392,11 @@ export function createChatStore<Runtime = undefined>(
     }>()
     let turnDeletionListener = false
 
-    function turnRangeInViews(messageId: string): { start: number, end: number } | null {
-        const index = messages.findIndex(message => message.id === messageId)
-        if (index < 0) return null
-        let start = index
-        for (let i = index; i >= 0; i--) if (messages[i]!.role === 'user') { start = i; break }
-        let end = messages.length
-        for (let i = start + 1; i < messages.length; i++) if (messages[i]!.role === 'user') { end = i; break }
-        return { start, end }
-    }
-
     function hideMessageTurn(messageId: string): string | null {
         const session = activeSession.value
         // Mentre una risposta si sta scrivendo, togliere la sua coppia romperebbe il giro.
         if (!session || state.sending || state.editingMessage) return null
-        const range = turnRangeInViews(messageId)
+        const range = talosTurnoNelleViste(messages, messageId)
         if (!range) return null
         const views = messages.splice(range.start, range.end - range.start)
         const token = makeId()
@@ -1603,6 +1599,11 @@ export function createChatStore<Runtime = undefined>(
         }
     }
 
+    const segnaFotoSi: ChatStore['segnaFotoSi'] = (sessionId, messageId, destinatario) => enqueueSessionMutation(sessionId, async () => {
+        const updated = await (await import('@/lib/chat/fotoFuori')).salvaIlSi(repository, sessionId, messageId, destinatario, activeSession.value)
+        if (updated && activeSession.value?.id === sessionId) activeSession.value = updated
+        if (updated) replaceListedSession(sessionId, updated)
+    })
     async function setSessionLibraryContextPolicy(
         sessionId: string,
         patch: TalosSessionLibraryContextPolicyPatch,
@@ -1732,7 +1733,7 @@ export function createChatStore<Runtime = undefined>(
     }
 
     /** Le righe già salvate del giro in corso che aspettano la fine del giro per comparire (vedi `appendDurable`). */
-    let righeDelGiro: { sessionId: string, viste: TalosMobileMessageView[] } | null = null
+    let righeDelGiro: { sessionId: string, viste: TalosMobileMessageView[], tolte: string[] } | null = null
     /**
      * ⛔ Tester R3 sul tablet (381) e giudice v1603: una chat riletta dal disco MENTRE il suo giro scorre ancora (uscita e rientro
      * durante il riassunto dopo la risposta) ha già sul disco le righe del giro, che però a schermo porta `lasciaLaBolla` alla fine,
@@ -1760,7 +1761,19 @@ export function createChatStore<Runtime = undefined>(
         const giro = righeDelGiro
         righeDelGiro = null
         if (!giro || activeSession.value?.id !== giro.sessionId) return
+        for (let i = messages.length - 1; i >= 0; i -= 1) if (giro.tolte.includes(messages[i]!.id)) messages.splice(i, 1)
         for (const vista of giro.viste) if (!messages.some((m) => m.id === vista.id)) messages.push(vista)
+    }
+
+    /** Una risposta fallita: la riga nella chat, poi l'avviso (riga 343). Le tre strade passano da qui; dopo uno Stop niente avviso. */
+    async function segnaIlFallimento(sessionId: string, modello: string | null, errore: unknown, detto: string, salvo: boolean): Promise<void> {
+        state.lastError = detto
+        try {
+            await appendDurable(sessionId, 'system', detto, 'failed', modello, { chat_error: providerFault(errore, modello, translate) })
+        } catch (persistenceError) {
+            markPersistenceFailure(persistenceError)
+        }
+        if (!activeStreamAbort?.signal.aborted) options.rispostaFallita?.({ id: sessionId, errore, modello, salvo })
     }
 
     async function appendDurable(
@@ -1771,6 +1784,8 @@ export function createChatStore<Runtime = undefined>(
         modelProfileId: string | null,
         metadata: Record<string, unknown> = {},
         attachments: readonly AppendChatAttachmentInput[] = [],
+        quando = now(),
+        replaces: string[] = [],
     ): Promise<void> {
         const persisted = await repository.appendMessage({
             id: makeId(),
@@ -1781,7 +1796,8 @@ export function createChatStore<Runtime = undefined>(
             model_profile_id: modelProfileId,
             metadata,
             attachments,
-            created_at: now(),
+            created_at: quando,
+            ...(replaces.length ? { replaces } : {}),
         })
         const view = await loadMessageView(persisted)
         /*
@@ -1792,9 +1808,9 @@ export function createChatStore<Runtime = undefined>(
          * `lasciaLaBolla`, nello stesso passo sincrono in cui la bolla si spegne e il giro finisce: un solo aggiornamento di Vue.
          * Prima si svuota il vivo, poi si scrive la trascrizione, come Hermes (`turnController.ts:423-426`).
          */
-        if (role === 'assistant' && state.streamingSessionId === sessionId) righeDelGiro ??= { sessionId, viste: [] }
+        if (role === 'assistant' && state.streamingSessionId === sessionId) righeDelGiro ??= { sessionId, viste: [], tolte: replaces }
         if (righeDelGiro?.sessionId === sessionId) righeDelGiro.viste.push(view)
-        else if (activeSession.value?.id === sessionId) messages.push(view)
+        else if (activeSession.value?.id === sessionId && !messages.some((message) => message.id === view.id)) messages.push(view)
         bumpSessionRecency(sessionId, persisted.created_at, {
             role: persisted.role,
             state: persisted.state,
@@ -1817,6 +1833,11 @@ export function createChatStore<Runtime = undefined>(
         let streamed = ''
         let reasoned = ''
         const confini: TalosConfineDelGiro[] = []
+        let parziale: ParzialeDelGiro | null = null
+        const interrotta = async () => {
+            const { content, metadata } = await rispostaInterrotta([...confini], streamed, reasoned, translate)
+            return { content, metadata: { ...metadata, ...(reasoned ? { reasoning: capturedReasoning(reasoned, translate) } : {}) } }
+        }
         try {
             /**
              * The chat you are IN counts, even when no history lists it.
@@ -1851,6 +1872,10 @@ export function createChatStore<Runtime = undefined>(
 
             // Crash reconciliation: the final assistant row is the receipt.
             // If it exists, no provider or tool call may happen again.
+            // Riga 319: prima, la metà di un giro morto diventa una riga, o questo giro la cancellerebbe. Non ci riesce: ci si ferma, come in
+            // `send`, e la continuazione riparte dopo.
+            state.lastError = await riprendiRisposte(owner.id) ? null : translate('chat.localStorageFailed')
+            if (state.lastError) return false
             const existing = await repository.listMessages(owner.id)
             if (existing.some((message) =>
                 message.role === 'assistant'
@@ -1864,20 +1889,31 @@ export function createChatStore<Runtime = undefined>(
             // Il ragionamento arriva a token e non deve diventare DOM a token:
             // vedi `reasoningGate`. Uno per invio, così non sopravvive a niente.
             const ritmoRagionamento = talosCreateReasoningGate()
+            // Riga 319, come in `send`. La metà dice di quale punto di controllo è, ma NON ne è la ricevuta: riaprendo, il giro riparte
+            // da lì (l'attrezzo è già fatto), e la metà resta come riga interrotta finché la risposta intera prende il suo posto.
+            parziale = await import('@/lib/chat/parzialeDelGiro').then((modulo) => modulo.seguiParziale({
+                repository, sessionId: owner.id, now, modelProfileId: input.identity.modelProfileId,
+                userMessageId: existing.filter((message) => message.role === 'user').at(-1)?.id ?? '',
+                contenuto: async () => {
+                    if (!streamed && !reasoned) return null
+                    const parte = await interrotta()
+                    return { ...parte, metadata: { ...parte.metadata, tool_authorization_partial_of: input.checkpoint_id } }
+                },
+            }), () => null)
             const handlers: TalosStreamHandlers = {
                 onChunk: (text) => {
                     streamed += text
+                    parziale?.tocca()
                     // Owner 20/10/2026, come Hermes: qualsiasi altra uscita del modello dice che la chiamata in scrittura è finita.
                     state.streamingBozze = null
                     // Il primo carattere della risposta dice che il ragionamento
                     // è finito: quello che era trattenuto esce adesso, intero.
                     if (ritmoRagionamento.release()) state.streamingReasoning = reasoned
-                    state.streamingText = streamed.includes('[TALOS_SAVE_LIBRARY')
-                        ? stripLibrarySaveMarkers(streamed)
-                        : streamed
+                    state.streamingText = visibile(streamed)
                 },
                 onReasoning: (text) => {
                     reasoned += text
+                    parziale?.tocca()
                     state.streamingBozze = null
                     if (ritmoRagionamento.accept()) state.streamingReasoning = reasoned
                 },
@@ -1898,23 +1934,12 @@ export function createChatStore<Runtime = undefined>(
                 }),
             })
             const reply = await complete([], handlers, undefined, invocation)
-            const rawThinking = reply.reasoning ?? (reasoned || undefined)
-            const thinking = rawThinking ? capturedReasoning(rawThinking, translate) : undefined
+            if (abort.signal.aborted && reply.finishReason !== 'tool_authorization') throw new DOMException('Stopped', 'AbortError')
             const assistantMetadata = {
-                ...(reply.metadata ?? {}),
+                ...(await metadatiDellaRisposta(reply, confini, streamed, reasoned, translate)),
                 tool_authorization_checkpoint_id: input.checkpoint_id,
-                ...(reply.toolCalls?.length
-                    ? { tool_calls: reply.toolCalls, finish_reason: reply.finishReason ?? null }
-                    : {}),
-                // ⛔ Salvati, o la cura dura un messaggio solo: il perché sta
-                // accanto al lettore, in `storiaConLeChiamate`.
-                ...(reply.providerBlocks?.length
-                    ? { provider_blocks: reply.providerBlocks }
-                    : {}),
-                ...(thinking ? { reasoning: thinking } : {}),
-                ...(reply.sources?.length ? { sources: reply.sources } : {}),
-                ...(await sequenzaDaSalvare(confini, streamed, reasoned, reply.text, translate)),
             }
+            await parziale?.chiudi()
             await appendDurable(
                 owner.id,
                 'assistant',
@@ -1923,47 +1948,29 @@ export function createChatStore<Runtime = undefined>(
                 input.identity.modelProfileId,
                 assistantMetadata,
                 reply.attachments,
+                undefined,
+                existing.filter((m) => m.metadata.tool_authorization_partial_of === input.checkpoint_id).map((m) => m.id),
             )
             return true
         } catch (error) {
             const aborted = error instanceof Error && error.name === 'AbortError'
-            if (streamed || reasoned) {
+            await parziale?.chiudi(!streamed && !reasoned)
+            let salvo = false
+            if (streamed || reasoned || (aborted && confini.length)) {
                 try {
-                    await appendDurable(
-                        input.identity.sessionId,
-                        'assistant',
-                        stripLibrarySaveMarkers(streamed),
-                        'persisted',
-                        input.identity.modelProfileId,
-                        {
-                            interrupted: true,
-                            ...(reasoned
-                                ? { reasoning: capturedReasoning(reasoned, translate) }
-                                : {}),
-                            ...(await sequenzaDaSalvare(confini, streamed, reasoned, stripLibrarySaveMarkers(streamed), translate)),
-                        },
-                    )
+                    const { content, metadata } = await interrotta()
+                    await appendDurable(input.identity.sessionId, 'assistant', content, 'persisted', input.identity.modelProfileId, metadata)
+                    salvo = streamed.trim() !== ''
                 } catch (persistenceError) {
                     markPersistenceFailure(persistenceError)
                 }
             }
             if (!aborted) {
-                state.lastError = errorMessage(error, translate)
-                try {
-                    await appendDurable(
-                        input.identity.sessionId,
-                        'system',
-                        state.lastError,
-                        'failed',
-                        input.identity.modelProfileId,
-                        { chat_error: providerFault(error, input.identity.modelProfileId, translate) },
-                    )
-                } catch (persistenceError) {
-                    markPersistenceFailure(persistenceError)
-                }
+                await segnaIlFallimento(input.identity.sessionId, input.identity.modelProfileId, error, errorMessage(error, translate), salvo)
             }
             return false
         } finally {
+            parziale?.lascia()
             lasciaLaBolla()
             if (activeStreamAbort === abort) activeStreamAbort = null
             state.sending = false
@@ -2159,6 +2166,9 @@ export function createChatStore<Runtime = undefined>(
         const altraChat = targetSessionId !== null && targetSessionId !== activeSession.value?.id
         const destinazione = altraChat ? sessions.find((candidata) => candidata.id === targetSessionId) ?? null : null
         if (altraChat && !destinazione) return false
+        // Ogni invio passa di qui, da qualunque strada: si decide se una foto può partire.
+        const via = cancello({ attachments, modelProfileId, ripresa })
+        if (via !== true && (!await via || state.sending || state.editingMessage)) return false
 
         state.sending = true
         state.sendingSessionId = altraChat ? targetSessionId : activeSession.value?.id ?? null
@@ -2242,6 +2252,9 @@ export function createChatStore<Runtime = undefined>(
         }
 
         try {
+            // Riga 319: una risposta morta a metà in questa chat (domanda dalla barra ad app chiusa) va prima della domanda nuova. Se
+            // non si riesce a scriverla, la domanda resta nel campo: scritta adesso, cancellerebbe il testo già arrivato.
+            if (!await riprendiRisposte(session.id)) throw new Error(translate('chat.localStorageFailed'))
             if (!ripresa) await appendDurable(
                 session.id,
                 'user',
@@ -2268,6 +2281,7 @@ export function createChatStore<Runtime = undefined>(
         onPersisted?.()
 
         let turns: ChatTurn[]
+        let domandaId = ''
         const costruisciTurni = async (): Promise<ChatTurn[]> => {
             // Defect #4 follow-up (found while re-reviewing the six changes
             // together): the view is PAGED now, so building turns from it would
@@ -2276,6 +2290,7 @@ export function createChatStore<Runtime = undefined>(
             // had talked. The model's history is read in full, from the store.
             const storiaIntera = await repository.listMessages(session.id)
             const ultimoDellaPersona = storiaIntera.map((m) => m.role).lastIndexOf('user')
+            domandaId = storiaIntera[ultimoDellaPersona]?.id ?? ''
             const history = ripresa && ultimoDellaPersona >= 0 ? storiaIntera.slice(0, ultimoDellaPersona + 1) : storiaIntera
             const withAttachments = new Set(await repository.listSessionAttachmentMessageIds(session.id))
             /*
@@ -2292,7 +2307,7 @@ export function createChatStore<Runtime = undefined>(
             let turns = await talosTurniDallaStoria({
                 messaggi: history,
                 conAllegati: withAttachments,
-                pezziDelMessaggio: options.resolveMessageParts,
+                pezziDelMessaggio: options.resolveMessageParts && ((id) => options.resolveMessageParts!(id, modelProfileId, storiaIntera)),
                 ...(options.linguaDelleRisposte ? { lingua: options.linguaDelleRisposte() } : {}),
             })
             /*
@@ -2328,14 +2343,7 @@ export function createChatStore<Runtime = undefined>(
         try {
             turns = await costruisciTurni()
         } catch (error) {
-            state.lastError = errorMessage(error, translate)
-            try {
-                await appendDurable(session.id, 'system', state.lastError, 'failed', modelProfileId, {
-                    chat_error: providerFault(error, modelProfileId, translate),
-                })
-            } catch (persistenceError) {
-                markPersistenceFailure(persistenceError)
-            }
+            await segnaIlFallimento(session.id, modelProfileId, error, errorMessage(error, translate), false)
             await registraEsito(session.id, 'errore')
             finishSend()
             return true
@@ -2346,10 +2354,17 @@ export function createChatStore<Runtime = undefined>(
         let reasoned = ''
         const confini: TalosConfineDelGiro[] = []
         const ritmoRagionamento = talosCreateReasoningGate()
+        let parziale: ParzialeDelGiro | null = null
         try {
+            // Riga 319: il testo va sul disco mentre arriva. Se il modulo non si carica il giro va avanti lo stesso.
+            parziale = await import('@/lib/chat/parzialeDelGiro').then((modulo) => modulo.seguiParziale({
+                repository, sessionId: session.id, userMessageId: domandaId, modelProfileId, now,
+                contenuto: async () => (streamed || reasoned ? rispostaInterrotta([...confini], streamed, reasoned, translate) : null),
+            }), () => null)
             const handlers: TalosStreamHandlers = {
                 onChunk: (text) => {
                     streamed += text
+                    parziale?.tocca()
                     // Owner 20/10/2026, come Hermes: qualsiasi altra uscita del modello dice che la chiamata in scrittura è finita.
                     state.streamingBozze = null
                     // Il ragionamento trattenuto esce col primo carattere della
@@ -2359,12 +2374,11 @@ export function createChatStore<Runtime = undefined>(
                     // Round 3: stripping the WHOLE buffer on every chunk was O(n²)
                     // (measured 8.3s for a marker-heavy reply). Only pay for it once
                     // a marker character has actually appeared.
-                    state.streamingText = streamed.includes('[TALOS_SAVE_LIBRARY')
-                        ? stripLibrarySaveMarkers(streamed)
-                        : streamed
+                    state.streamingText = visibile(streamed)
                 },
                 onReasoning: (text) => {
                     reasoned += text
+                    parziale?.tocca()
                     state.streamingBozze = null
                     if (ritmoRagionamento.accept()) state.streamingReasoning = reasoned
                 },
@@ -2416,30 +2430,10 @@ export function createChatStore<Runtime = undefined>(
                     throw senzaPostoDopoIlRifiuto(ancora, abort.signal, true, classificaErroreFornitore(ancora)) ?? ancora
                 }
             }
-            // Debt A1: the loop dispatches on finishReason. No tool is registered
-            // yet, so 'tool_calls' cannot occur — but the turn is persisted with its
-            // calls so the round-trip is durable the moment tools land, instead of
-            // the send path being rewritten again.
-            const rawThinking = reply.reasoning ?? (reasoned || undefined)
-            const thinking = rawThinking ? capturedReasoning(rawThinking, translate) : undefined
-            const assistantMetadata = {
-                ...(reply.metadata ?? {}),
-                ...(reply.toolCalls?.length
-                    ? { tool_calls: reply.toolCalls, finish_reason: reply.finishReason ?? null }
-                    : {}),
-                // ⛔ Salvati, o la cura dura un messaggio solo: il perché sta
-                // accanto al lettore, in `storiaConLeChiamate`.
-                ...(reply.providerBlocks?.length
-                    ? { provider_blocks: reply.providerBlocks }
-                    : {}),
-                // Defect #5: persisted, so it survives the session and reaches
-                // the export — a reasoning trace you cannot revisit is a demo.
-                ...(thinking ? { reasoning: thinking } : {}),
-                // Persisted with the message: a citation that disappears on
-                // reload is not a citation.
-                ...(reply.sources?.length ? { sources: reply.sources } : {}),
-                ...(await sequenzaDaSalvare(confini, streamed, reasoned, reply.text, translate)),
-            }
+            // The on-device engine answers a Stop with the text written so far, not with an error: it is still a Stop.
+            if (abort.signal.aborted && reply.finishReason !== 'tool_authorization') throw new DOMException('Stopped', 'AbortError')
+            const assistantMetadata = await metadatiDellaRisposta(reply, confini, streamed, reasoned, translate)
+            await parziale?.chiudi()
             await appendDurable(
                 session.id,
                 'assistant',
@@ -2453,36 +2447,25 @@ export function createChatStore<Runtime = undefined>(
         } catch (error) {
             const aborted = error instanceof Error && error.name === 'AbortError'
             esitoGiro = aborted ? 'fermato' : 'errore'
-            // A streamed partial is preserved honestly, never re-fetched or dropped.
-            if (streamed || reasoned) {
+            await parziale?.chiudi(!streamed && !reasoned)
+            let salvo = false
+            // A streamed partial (or a stopped turn that only ran tools) is preserved honestly, never re-fetched or dropped.
+            if (streamed || reasoned || (aborted && confini.length)) {
                 try {
-                    // Sanitize at the PERSISTENCE boundary: an interrupted reply used
-                    // to store raw markers, which then fed back as in-context examples.
-                    await appendDurable(session.id, 'assistant', stripLibrarySaveMarkers(streamed), 'persisted', modelProfileId,
-                        reasoned
-                            // Stop after 30s of thinking and before the first
-                            // token used to discard everything — exactly the
-                            // case where the trace is the only artifact left.
-                            ? { interrupted: true, reasoning: stripLibrarySaveMarkers(reasoned), ...(await sequenzaDaSalvare(confini, streamed, reasoned, stripLibrarySaveMarkers(streamed), translate)) }
-                            : { interrupted: true, ...(await sequenzaDaSalvare(confini, streamed, reasoned, stripLibrarySaveMarkers(streamed), translate)) })
+                    const interrotta = await rispostaInterrotta(confini, streamed, reasoned, translate)
+                    await appendDurable(session.id, 'assistant', interrotta.content, 'persisted', modelProfileId, interrotta.metadata)
+                    salvo = streamed.trim() !== ''
                 } catch (persistenceError) {
                     markPersistenceFailure(persistenceError)
                 }
             }
             if (!aborted) {
                 error = fraseDiOllama(error, modelProfileId)
-                const providerError = talosTranslatableErrorMessage(error, translate)
-                    ?? errorMessage(error, translate)
-                state.lastError = providerError
-                try {
-                    await appendDurable(session.id, 'system', providerError, 'failed', modelProfileId, {
-                        chat_error: providerFault(error, modelProfileId, translate),
-                    })
-                } catch (persistenceError) {
-                    markPersistenceFailure(persistenceError)
-                }
+                await segnaIlFallimento(session.id, modelProfileId, error, talosTranslatableErrorMessage(error, translate)
+                    ?? errorMessage(error, translate), salvo)
             }
         } finally {
+            parziale?.lascia()
             await registraEsito(session.id, esitoGiro)
             finishSend()
         }
@@ -2513,6 +2496,7 @@ export function createChatStore<Runtime = undefined>(
         state: readonly(state),
         initialize,
         retryPersistence,
+        reloadFromDisk,
         createSession,
         selectSession,
         loadOlderMessages,
@@ -2525,6 +2509,7 @@ export function createChatStore<Runtime = undefined>(
         flushMessageTurnDeletions,
         listTurnToolActivities,
         setSessionArchived,
+        segnaFotoSi,
         setSessionLibraryContextPolicy,
         setSessionOrder,
         exportSnapshot,

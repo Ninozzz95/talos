@@ -91,7 +91,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ close: [], openMenu: [] }>()
 
 const { subView } = useTalosSheetNav()
-const { t } = useTalosI18n()
+const { t, tTesto } = useTalosI18n()
 
 /**
  * Un passo indietro, e sempre il piu' vicino.
@@ -135,7 +135,7 @@ const backLabel = computed(() => {
     if (subView.value) return t('common.back')
     if (props.parentBack) {
         return props.parentTitle
-            ? t('navigation.backToNamed', { name: props.parentTitle })
+            ? tTesto('navigation.backToNamed', { name: props.parentTitle })
             : t('common.back')
     }
     return t('navigation.backToChat')
@@ -285,7 +285,7 @@ function onSheetScroll(event: Event): void {
 <template>
     <!-- F6: on tablet the sheet covers only the CONTENT area — the persistent
          chat panel stays usable (--talos-tablet-rail is 0 on phones). -->
-    <div class="pointer-events-auto fixed inset-y-0 right-0 z-[70] flex flex-col justify-end" :style="{ left: 'var(--talos-tablet-rail, 0px)' }">
+    <div data-talos-accanto-alla-barra class="pointer-events-auto fixed inset-y-0 right-0 z-[70] flex flex-col justify-end" :style="{ left: 'var(--talos-tablet-rail, 0px)' }">
         <div
             data-testid="talos-mobile-sheet-backdrop"
             class="talos-mobile-tool-sheet-backdrop absolute inset-0 bg-black/30 backdrop-blur-[2px]"

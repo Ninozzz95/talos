@@ -85,10 +85,10 @@ describe('Calm settings save the choices consumed by the product', () => {
         expect(wrapper.text()).not.toContain('private detail')
     })
 
-    it('disables collective revocation with a readable reason when no grant exists', () => {
+    it('without a saved grant says so, and still lets the person close a plan approved in the bar', () => {
         const wrapper = panel(AgentTools)
         const button = wrapper.get('[data-testid="agent-tools-revoke-all"]')
-        expect(button.attributes('disabled')).toBeDefined()
+        expect(button.attributes('disabled')).toBeUndefined()
         expect(button.attributes('aria-describedby')).toBe('agent-tools-no-authorizations')
         expect(wrapper.get('[data-testid="agent-tools-no-authorizations"]').text()).toContain('No saved authorizations')
     })
@@ -113,7 +113,7 @@ describe('Calm settings save the choices consumed by the product', () => {
         expect(revoke.mock.calls.map(([id]) => id).sort()).toEqual(['document_create', 'dynamic:personal-helper', 'library_read'])
         expect(settings.state.tool_authorizations.grants).toEqual({})
         expect(settings.state.agent_tools).toEqual(enabled)
-        expect(wrapper.get('[data-testid="agent-tools-revoke-all"]').attributes('disabled')).toBeDefined()
+        expect(wrapper.get('[data-testid="agent-tools-revoke-all"]').attributes('aria-describedby')).toBe('agent-tools-no-authorizations')
         wrapper.unmount()
         __resetSettingsStoreForTests()
         await useSettingsStore().hydrate()

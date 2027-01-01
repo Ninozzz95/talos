@@ -37,7 +37,8 @@ const spie = vi.hoisted(() => ({
     raccogli: vi.fn(),
     ricontrolla: vi.fn(),
 }))
-vi.mock('@/lib/chat/providerRegistry', () => ({
+vi.mock('@/lib/chat/providerRegistry', async (originale) => ({
+    loadOpenAiCompatible: (await originale<typeof import('@/lib/chat/providerRegistry')>()).loadOpenAiCompatible,
     providerAdapterFor: (id: string) => ({
         provider: id, requiresSecret: false, requiresEndpoint: false,
         listModels: async () => ({ provider: id, models: [{
@@ -82,7 +83,7 @@ vi.mock('@/services/webSearchRuntime', async (originale) => ({
     readTalosWebImage: spie.leggiFoto,
 }))
 vi.mock('@/services/sourceCardService', () => ({ captureTalosSourceCards: spie.schede }))
-vi.mock('@/services/longRunKeeper', () => ({ createTalosRunKeeper: () => ({ engage() {}, release() {}, update() {} }) }))
+vi.mock('@/services/longRunKeeper', () => ({ createTalosRunKeeper: () => ({ engage() {}, release() {}, describe() {} }) }))
 vi.mock('@/services/researchRuntime', () => ({
     createTalosResearchRuntime: (deps: Record<string, unknown>) => {
         spie.runtimeDeps.push(deps)
@@ -128,14 +129,14 @@ afterEach(() => {
     expect(scritto).not.toContain(CHIAVE_RICERCA)
 })
 
-function setup() {
+function setup(fonte = 'searxng', modello: string | null = null, request = vi.fn(async (): Promise<unknown> => { throw new Error('Rete vietata') }), autore: string | null = null) {
     const state = reactive({
-        composer_defaults: { model_profile_id: null, effort: 'off', thinking: false },
+        composer_defaults: { model_profile_id: modello, effort: 'off', thinking: false },
         model_lab: { schema_version: 1, manual_models: [], model_overrides: {}, provider_runtime: {}, probe_results: {} },
         tone: { preset: 'balanced' }, shell: { library_context_enabled: false, library_autosave_generated: false },
-        search: { source: 'searxng', endpoint: 'https://ricerca.invalid' }, tools: { read: 'allow', write: 'ask', outbound: 'deny' },
+        search: { source: fonte, endpoint: 'https://ricerca.invalid' }, tools: { read: 'allow', write: 'ask', outbound: 'deny' },
         agent_tools: { time_now: true, notes_find: true, web_search: true }, tool_authorizations: TALOS_EMPTY_TOOL_AUTHORIZATIONS,
-        local_engine_probe: { consent: 'declined' }, research_models: { author: null, judge: null },
+        local_engine_probe: { consent: 'declined' }, research_models: { author: autore, judge: null },
     })
     const chatRepository = createMemoryChatRepository()
     // La ri-verifica rilegge il rapporto dalla Libreria: qui basta che ci sia.
@@ -143,7 +144,7 @@ function setup() {
     const getKey = vi.fn(async () => CHIAVE_MODELLO)
     const deps = {
         translate: talosTestT('en'), chatRepository,
-        transport: { request: vi.fn(async () => { throw new Error('Rete vietata') }) },
+        transport: { request },
         hasKey: async () => true, getKey, getEndpoint: async () => null,
         settings: {
             state, hydrate: async () => {},
@@ -157,8 +158,8 @@ function setup() {
 }
 
 /** Le fonti del web che il controller costruisce in un giro vero, prese dalla porta del toolset. */
-async function fontiDelGiro(): Promise<TalosWebToolSources> {
-    const { controller } = setup()
+async function fontiDelGiro(...scelte: Parameters<typeof setup>): Promise<TalosWebToolSources> {
+    const { controller } = setup(...scelte)
     await controller.init()
     await controller.send('cerca il meteo di Messina')
     const toolsetDeps = spie.toolsetDeps.at(-1) as { web?: () => TalosWebToolSources | null } | undefined
@@ -244,6 +245,94 @@ describe('CHIAVI-CTRL — le chiavi della Chat arrivano al controllo, dal contro
     })
 })
 
+describe('RICERCA-FORNITORE — «Quella del fornitore del modello» nel giro vero (owner 31/12)', () => {
+    const openAi = () => vi.fn(async (): Promise<unknown> => ({ status: 200, data: {
+        id: 'resp_1', status: 'completed', usage: { input_tokens: 9, output_tokens: 1, total_tokens: 10 },
+        output: [{ type: 'web_search_call', action: { type: 'search', sources: [{ type: 'url', url: 'https://example.org/meteo' }] } }],
+    } }))
+
+    it('con un modello OpenAI cerca OpenAI, e la chat non parte con la domanda', async () => {
+        const request = openAi()
+        const fonti = await fontiDelGiro('provider', 'openai:calm-test', request)
+        const r = await usa(fonti, 'web_search', { query: 'meteo di domani' })
+        expect(r.ok).toBe(true)
+        expect(String(r.content)).toContain('https://example.org/meteo')
+        expect(spie.cerca).not.toHaveBeenCalled()
+        expect(request).toHaveBeenCalledTimes(1)
+        const [inviata] = request.mock.calls[0] as unknown as [{ url: string, data: unknown }]
+        expect(inviata.url).toBe('https://api.openai.com/v1/responses')
+        expect(JSON.stringify(inviata.data)).toContain('meteo di domani')
+        expect(JSON.stringify(inviata.data)).not.toContain('Messina')
+    })
+
+    it('una domanda con una chiave è fermata prima di arrivare al fornitore', async () => {
+        const request = openAi()
+        const fonti = await fontiDelGiro('provider', 'openai:calm-test', request)
+        const r = await usa(fonti, 'web_search', { query: `meteo ${CHIAVE_ALTRO}` })
+        expect(r.content).toBe(`blocked: ${FRASE_CHIAVE_NELLA_RICERCA}`)
+        expect(request).not.toHaveBeenCalled()
+        expect(spie.cerca).not.toHaveBeenCalled()
+    })
+
+    it('un modello di un fornitore senza ricerca usa DuckDuckGo', async () => {
+        const request = openAi()
+        const fonti = await fontiDelGiro('provider', 'openrouter:calm-test', request)
+        expect((await usa(fonti, 'web_search', { query: 'meteo' })).ok).toBe(true)
+        expect(spie.cerca).toHaveBeenCalledWith('duckduckgo', {}, 'meteo', expect.any(Number))
+        expect(request).not.toHaveBeenCalled()
+    })
+
+    it('la ricerca approfondita passa dal fornitore del modello e ne conta i gettoni', async () => {
+        const request = openAi()
+        const { controller } = setup('provider', 'openai:calm-test', request)
+        await controller.init()
+        spie.ricontrolla.mockResolvedValue({ sources: [] })
+        await controller.research.recheck('run-1')
+        const runtime = spie.runtimeDeps.at(-1) as { perform: (branch: unknown) => Promise<{ spend: { tokens: number } }> }
+        spie.raccogli.mockImplementation(async (p: { search: (q: string, n: number) => Promise<unknown> }) => {
+            await p.search('meteo', 3)
+            return { branchId: 'b1', query: 'meteo', sources: [], unreachable: [], spend: { searches: 1, pages: 0, tokens: 5 } }
+        })
+        const esito = await runtime.perform({ id: 'b1', question: 'meteo', estimate: { pages: 1 } })
+        expect(request).toHaveBeenCalledTimes(1)
+        expect(spie.cerca).not.toHaveBeenCalled()
+        expect(esito.spend.tokens).toBe(15)
+    })
+
+    type Raccolta = { perform: (branch: unknown) => Promise<{ spend: { tokens: number } }> }
+    async function raccolta(request: ReturnType<typeof openAi>, autore: string | null = null): Promise<Raccolta> {
+        const { controller } = setup('provider', 'openai:calm-test', request, autore)
+        await controller.init()
+        spie.ricontrolla.mockResolvedValue({ sources: [] })
+        await controller.research.recheck('run-1')
+        spie.raccogli.mockImplementation(async (p: { search: (q: string, n: number) => Promise<unknown[]> }) => {
+            const sources = await p.search('meteo', 3)
+            return { branchId: 'b1', query: 'meteo', sources: [], unreachable: [], spend: { searches: 1, pages: sources.length, tokens: 5 } }
+        })
+        return spie.runtimeDeps.at(-1) as unknown as Raccolta
+    }
+    const ramo = { id: 'b1', question: 'meteo', estimate: { pages: 1 } }
+
+    it('se l’autore scelto non c’è più, la ricerca approfondita si ferma prima di cercare: mai il modello della Chat al suo posto', async () => {
+        const request = openAi()
+        const runtime = await raccolta(request, 'openai:sparito')
+        await expect(runtime.perform(ramo)).rejects.toThrow('TALOS_RESEARCH_AUTHOR_UNAVAILABLE')
+        expect(request).not.toHaveBeenCalled()
+        expect(spie.cerca).not.toHaveBeenCalled()
+    })
+
+    it('un ramo a cui il fornitore non nomina fonti resta senza fonti, e i gettoni pagati restano nel conto', async () => {
+        const request = vi.fn(async (): Promise<unknown> => ({ status: 200, data: {
+            id: 'resp_1', status: 'completed', usage: { input_tokens: 9, output_tokens: 1, total_tokens: 10 },
+            output: [{ type: 'web_search_call', status: 'completed', action: { type: 'search', sources: [] } }],
+        } }))
+        const esito = await (await raccolta(request)).perform(ramo)
+        expect(request).toHaveBeenCalledTimes(1)
+        expect(esito.spend).toMatchObject({ pages: 0, tokens: 15 })
+        expect(spie.cerca).not.toHaveBeenCalled()
+    })
+})
+
 describe('CHIAVI-CTRL — la ricerca approfondita, raccolta e ri-verifica', () => {
     type Porte = { search: (q: string, n: number) => Promise<unknown>, read: (url: string) => Promise<unknown> }
 
@@ -303,5 +392,21 @@ describe('CHIAVI-CTRL — la ricerca approfondita, raccolta e ri-verifica', () =
         await controller.research.recheck('run-1')
         await expect((leggi as (url: string) => Promise<unknown>)('https://example.org/meteo')).rejects.toThrow(FRASE_CHIAVI_ILLEGGIBILI_TESTO)
         expect(spie.leggi).not.toHaveBeenCalled()
+    })
+
+    it('RAPPORTO-06 il pezzo pigro del rapporto non si carica: errore al chiamante, nessuna lettura; poi riprovare funziona', async () => {
+        const { controller } = setup()
+        await controller.init()
+        spie.ricontrolla.mockResolvedValue({ sources: [] })
+        vi.resetModules()
+        vi.doMock('@/stores/ricercaRapporto', () => { throw new Error('pezzo assente') })
+        try {
+            await expect(controller.research.recheck('run-1')).rejects.toThrow()
+            expect(spie.ricontrolla).not.toHaveBeenCalled()
+            expect(spie.leggi).not.toHaveBeenCalled()
+        } finally {
+            vi.doUnmock('@/stores/ricercaRapporto')
+        }
+        await expect(controller.research.recheck('run-1')).resolves.toEqual({ sources: [] })
     })
 })

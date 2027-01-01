@@ -1,6 +1,7 @@
 import { talosSqliteRuntime } from '@/services/databaseProtection'
 import type { TalosSqlConnection, TalosSqlRow } from '@/persistence/sqliteTypes'
 import type { TalosLocalToolManifestV1 } from './contracts'
+import { testoRipulito } from './testoVisibile'
 import { validateTalosLocalTool } from './validator'
 
 /**
@@ -92,10 +93,17 @@ async function transaction<T>(operation: (db: TalosSqlConnection) => Promise<T>)
  */
 function parseManifest(json: string): TalosLocalToolManifestV1 | null {
     try {
-        return JSON.parse(json) as TalosLocalToolManifestV1
+        return coiTestiRipuliti(JSON.parse(json) as TalosLocalToolManifestV1 | null)
     } catch {
         return null
     }
+}
+
+/** Uno strumento salvato prima della regola sui testi visibili non sparisce dall'elenco: si mostra ripulito. */
+function coiTestiRipuliti(manifest: TalosLocalToolManifestV1 | null): TalosLocalToolManifestV1 | null {
+    if (typeof manifest?.title !== 'string' || typeof manifest.description !== 'string') return manifest
+    const title = testoRipulito(manifest.title, 'titolo', String(manifest.id))
+    return { ...manifest, title, description: testoRipulito(manifest.description, 'descrizione', title) }
 }
 
 async function loadVersions(db: TalosSqlConnection, toolId: string): Promise<TalosLocalToolManifestV1[]> {

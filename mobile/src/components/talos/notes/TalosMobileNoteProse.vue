@@ -31,44 +31,17 @@ const props = withDefaults(defineProps<{
 </script>
 
 <template>
-    <div
-        data-testid="talos-note-prose"
-        :class="[
-            'min-w-0 [overflow-wrap:anywhere]',
-            props.variant === 'full'
-                ? 'text-base leading-[1.9] text-[var(--talos-text)]'
-                : 'text-xsm leading-[1.75] text-[var(--talos-muted)]',
-        ]"
-    >
+    <div data-testid="talos-note-prose" class="note-prose" :data-variant="props.variant">
         <template v-for="(block, index) in props.blocks" :key="index">
-            <!-- Un titolo interno: stesso corpo, colore del testo pieno e peso.
-                 Non maiuscoletto e non un corpo più grande — dentro un appunto
-                 è un'intestazione, non un secondo titolo della pagina. -->
-            <p
+            <component
+                :is="props.variant === 'full' ? 'h2' : 'span'"
                 v-if="block.kind === 'heading'"
-                class="font-semibold text-[var(--talos-text)]"
-            >{{ block.text }}</p>
-            <!-- La citazione, col filo d'accento a sinistra: è l'unico posto in
-                 cui una nota alza la voce, e nel mockup è ciò che distingue un
-                 «Pensiero» da un appunto qualunque. -->
-            <blockquote
-                v-else-if="block.kind === 'quote'"
-                :class="[
-                    'border-l-2 border-[var(--talos-accent-border)] pl-[var(--talos-space-control)] text-[var(--talos-text)]',
-                    props.variant === 'full'
-                        ? 'my-[var(--talos-space-section)] text-xl leading-[1.8]'
-                        : 'my-[3px] text-md leading-[1.7]',
-                ]"
-            >{{ block.text }}</blockquote>
-            <p
-                v-else-if="block.kind === 'bullet'"
-                class="relative pl-[var(--talos-space-control)] before:absolute before:left-0 before:content-['·']"
-            >{{ block.text }}</p>
-            <p v-else-if="block.kind === 'paragraph'" class="whitespace-pre-wrap">{{ block.text }}</p>
-            <!-- Una riga vuota è uno STACCO, non un paragrafo vuoto: un `<p>`
-                 vuoto avrebbe l'altezza di una riga di testo e chi legge con lo
-                 screen reader sentirebbe un paragrafo che non c'è. -->
-            <span v-else aria-hidden="true" class="block h-[0.6em]" />
+                class="note-heading"
+            >{{ block.text }}</component>
+            <blockquote v-else-if="block.kind === 'quote'">{{ block.text }}</blockquote>
+            <p v-else-if="block.kind === 'bullet'" class="note-bullet">{{ block.text }}</p>
+            <p v-else-if="block.kind === 'paragraph'">{{ block.text }}</p>
+            <span v-else aria-hidden="true" class="note-gap" />
         </template>
     </div>
 </template>

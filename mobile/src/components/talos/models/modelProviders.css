@@ -1,0 +1,274 @@
+/* The runtime panel is also mounted in setup, without the providers page. */
+.provider-page, .provider-stack {
+    display: flex;
+    flex-direction: column;
+    gap: .75rem;
+    min-width: 0;
+    color: var(--talos-text);
+    overflow-wrap: anywhere;
+}
+/* ⛔ Scorre il foglio della stazione, non la pagina: un secondo contenitore che scorre, alto quanto il suo contenuto, si tiene il dito
+ * (da Chrome 144 `overscroll-behavior: contain` vale anche dove non c'è niente da scorrere) e la pagina resta ferma. */
+.provider-page {
+    min-height: 100%;
+    padding: var(--talos-space-page);
+    padding-bottom: max(2rem, env(safe-area-inset-bottom));
+    background: var(--talos-background);
+}
+.provider-page > * {
+    width: 100%;
+    max-width: 52.375rem;
+    margin-inline: auto;
+    flex: none;
+}
+.provider-title {
+    margin-top: .5rem;
+    font: 600 calc(1.125rem * var(--talos-ui-scale, 1))/1.22 var(--talos-font-display);
+    letter-spacing: -.026em;
+}
+.provider-stack > header .provider-title { margin-bottom: .3125rem; }
+.provider-card {
+    container: provider / inline-size;
+    min-width: 0;
+    border: 1px solid var(--talos-border);
+    border-radius: 1.125rem;
+    background: var(--talos-panel);
+    overflow-wrap: anywhere;
+}
+.provider-card:has(.provider-toggle[aria-expanded=true]), .provider-card[open] {
+    border-color: color-mix(in srgb, var(--talos-accent) 48%, var(--talos-border));
+}
+.provider-toggle {
+    display: flex;
+    gap: .75rem;
+    align-items: center;
+    width: 100%;
+    min-height: 48px;
+    padding: .875rem .75rem .875rem .875rem;
+    border-radius: 1.0625rem;
+    text-align: left;
+    cursor: pointer;
+    list-style: none;
+}
+.provider-toggle::-webkit-details-marker { display: none; }
+.provider-toggle[aria-expanded=true], .provider-card[open] > .provider-toggle {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+}
+.provider-toggle .provider-mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--talos-accent);
+    background-color: var(--talos-accent-soft);
+}
+.provider-mark :is(img, svg) { width: 22px; height: 22px; }
+.provider-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .375rem;
+    flex: 1;
+    min-width: 0;
+}
+.provider-heading strong {
+    font: 600 calc(1rem * var(--talos-ui-scale, 1))/1.2 var(--talos-font-display);
+    letter-spacing: -.014em;
+}
+.provider-hint {
+    margin: 0;
+    color: var(--talos-muted);
+    font-weight: 400;
+    font-size: calc(.8125rem * var(--talos-ui-scale, 1));
+    line-height: 1.48;
+}
+.provider-ready {
+    display: flex;
+    gap: .3125rem;
+    align-items: center;
+}
+.provider-ready svg { width: 16px; height: 16px; flex: none; color: var(--talos-accent); }
+.provider-chevron {
+    width: 20px;
+    height: 20px;
+    flex: none;
+    color: var(--talos-muted);
+}
+.provider-toggle[aria-expanded=true] .provider-chevron, .provider-card[open] > summary .provider-chevron { transform: rotate(180deg); }
+@media (prefers-reduced-motion: no-preference) {
+    .provider-chevron { transition: transform var(--talos-motion-duration-disclosure, 160ms) ease; }
+}
+.provider-body, .provider-key, .provider-options, .provider-plan {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: .8125rem;
+}
+.provider-body[hidden] { display: none; }
+.provider-body { padding: 1rem; border-top: 1px solid var(--talos-border); }
+.provider-plan {
+    padding: .875rem;
+    background: var(--talos-surface-2, var(--talos-background));
+    border-radius: .9375rem;
+    line-height: 1.42;
+}
+.provider-plan button, .provider-plan-action {
+    min-height: 48px;
+    min-width: 48px;
+    height: auto;
+    padding-block: .625rem;
+    line-height: 1.35;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.provider-key + .provider-options {
+    padding-top: .875rem;
+    border-top: 1px solid var(--talos-border);
+}
+.provider-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: .5rem;
+    min-width: 0;
+    font-size: calc(.9375rem * var(--talos-ui-scale, 1));
+    line-height: 1.32;
+    font-weight: 600;
+}
+.provider-field input {
+    min-height: 48px;
+    min-width: 0;
+    width: 100%;
+    font-weight: 400;
+}
+.provider-field input:not([type=range]) {
+    background: var(--talos-background);
+    border: 1px solid var(--talos-border);
+    border-radius: .875rem;
+    padding: .625rem .75rem;
+    color: var(--talos-text);
+    font-size: var(--text-sm);
+}
+.provider-field input::placeholder { opacity: 1; color: var(--talos-muted); }
+.provider-field input[aria-invalid=true] { border-color: var(--talos-danger); }
+.provider-card :is(button, summary, input):focus-visible {
+    outline: 2px solid var(--talos-ring, var(--talos-accent));
+    outline-offset: 2px;
+}
+.provider-timeout, .provider-timeout-heading {
+    display: flex;
+    align-items: center;
+    gap: .5625rem;
+    font-variant-numeric: tabular-nums;
+}
+.provider-timeout-heading { flex-wrap: wrap; justify-content: space-between; }
+.provider-timeout input[type=range] {
+    flex: 1;
+    min-width: 48px;
+    accent-color: var(--talos-accent);
+    cursor: pointer;
+}
+.provider-timeout input[type=number] {
+    width: max(5.25rem, 5em);
+    padding-inline: .5rem;
+}
+.provider-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.provider-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .5rem;
+    min-width: 48px;
+    min-height: 48px;
+    max-width: 100%;
+    padding: .625rem .8125rem;
+    background: var(--talos-surface-2, var(--talos-background));
+    border: 1px solid var(--talos-border);
+    border-radius: .875rem;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    text-align: center;
+    line-height: 1.35;
+    cursor: pointer;
+}
+.provider-actions > button { flex: 1 1 124px; }
+.provider-action:disabled { opacity: .5; cursor: default; }
+.provider-action svg, .provider-result svg { width: 18px; height: 18px; flex: none; }
+.provider-action.provider-primary {
+    border-color: transparent;
+    background: var(--talos-accent);
+    color: var(--talos-accent-text);
+}
+.provider-action:is(.provider-remove, .provider-link) {
+    background: transparent;
+    border-color: transparent;
+    color: var(--talos-accent);
+}
+.provider-action.provider-remove { color: var(--talos-danger); }
+.provider-result {
+    display: flex;
+    gap: .625rem;
+    align-items: flex-start;
+    padding: .75rem;
+    border-radius: .875rem;
+    background: var(--talos-accent-soft);
+    font-size: var(--text-sm);
+    line-height: 1.45;
+}
+.provider-card > .provider-result { margin: 0 .75rem .75rem; }
+.provider-result svg { margin-top: .0625rem; color: var(--talos-accent); }
+.provider-result.provider-error {
+    border: 1px solid var(--talos-danger-border);
+    background: var(--talos-danger-soft);
+}
+.provider-error svg { color: var(--talos-danger); }
+.provider-manual {
+    display: grid;
+    gap: .875rem;
+    grid-template-columns: minmax(0, 1fr);
+}
+.provider-manual .provider-field > button {
+    min-height: 48px;
+    height: auto;
+}
+.provider-capability {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    padding: .5rem .75rem;
+    min-height: 48px;
+    border-radius: .875rem;
+    background: var(--talos-background);
+    cursor: pointer;
+    font-size: var(--text-sm);
+    line-height: 1.4;
+}
+@container provider (max-width: 380px) {
+    .provider-actions > button { flex-basis: 100%; }
+}
+@container provider (max-width: 320px) {
+    .provider-toggle { padding-inline: .6875rem; gap: .5625rem; }
+    .provider-body { padding: .75rem; }
+    .provider-plan { padding: .6875rem; }
+}
+@container provider (min-width: 560px) {
+    .provider-toggle { padding: 1rem 1.125rem; gap: .9375rem; }
+    .provider-body { padding: 1.125rem; }
+    .provider-manual { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .provider-manual > :is(:first-child, button) { grid-column: 1 / -1; }
+    .provider-options {
+        display: grid;
+        gap: 1.125rem;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .provider-options > .provider-actions, .provider-options > div.provider-field:first-child { grid-column: 1 / -1; }
+    .provider-actions > button { flex: 0 1 auto; }
+    .provider-body > .provider-action { align-self: flex-start; }
+}
+@media (hover: hover) {
+    .provider-toggle:hover, .provider-action:is(.provider-link, .provider-remove):enabled:hover { background: var(--talos-active); }
+}

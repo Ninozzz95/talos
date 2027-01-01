@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import TalosThemedCheckbox from '@/components/talos/ui/TalosThemedCheckbox.vue'
+import './settingsVoice.css'
+import TalosThemedSwitch from '@/components/talos/ui/TalosThemedSwitch.vue'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useTalosI18n } from '@/i18n'
-import { Check, Pencil, Play, Trash2, User, Volume2 } from '@lucide/vue'
+import { Check, Download, Mic, Pencil, Play, Plus, Trash2, User, Volume2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import TalosThemedSelect from '@/components/talos/ui/TalosThemedSelect.vue'
 import { Capacitor } from '@capacitor/core'
@@ -35,7 +36,7 @@ const TalosMobilePersonalVoiceEnrollment = defineAsyncComponent(
  */
 const settings = useSettingsStore()
 const toasts = useTalosMobileToasts()
-const { t, locale } = useTalosI18n()
+const { t, tTesto, locale } = useTalosI18n()
 const service = useTalosSpeechService()
 const supported = service.supported()
 const voices = ref<TalosSpeechVoice[]>([])
@@ -156,11 +157,13 @@ const dictationLanguage = computed({
  * lingua stessa — `Intl.DisplayNames`, non una tabella nostra da tenere
  * aggiornata a mano.
  */
+const languagesLoaded = ref(false)
 const lingueDelDispositivo = ref<string[]>([])
 void import('@/services/dictationCasa')
     .then(({ talosLingueDichiarate }) => talosLingueDichiarate())
     .then((esito) => { lingueDelDispositivo.value = esito.languages })
     .catch(() => { lingueDelDispositivo.value = [] })
+    .finally(() => { languagesLoaded.value = true })
 
 const nomeDellaLingua = (tag: string): string => {
     try {
@@ -181,20 +184,35 @@ const nomeDellaLingua = (tag: string): string => {
  * volesse inchiodare una lingua non potrebbe. Le lingue di sistema sono un
  * fatto vero e disponibile: si usano quelle.
  */
-const lingueOfferte = computed(() => (
+const lingueOfferte = computed(() => [...new Set((
     lingueDelDispositivo.value.length
         ? lingueDelDispositivo.value
-        : [...new Set(typeof navigator === 'undefined' ? [] : (navigator.languages ?? []))]
-))
+        : typeof navigator === 'undefined' ? [] : (navigator.languages ?? [])
+).map(conRegione).filter((tag) => parseTalosDictationLanguageMode(tag) === tag))])
 
+/**
+ * A device can say plain `it`, but a saved `it` is the OLD menu and reads back as automatic (see `dictationPolicy`):
+ * offered as it is, the choice would be lost in silence. So the menu offers it with its most likely region.
+ */
+function conRegione(tag: string): string {
+    try {
+        const locale = new Intl.Locale(tag)
+        const region = locale.region ? undefined : locale.maximize().region
+        return region ? `${tag}-${region}` : tag
+    } catch {
+        return tag
+    }
+}
+
+const unlistedLanguage = computed(() => dictationLanguage.value !== TALOS_LINGUA_AUTOMATICA
+    && !lingueOfferte.value.includes(dictationLanguage.value))
 const dictationLanguageItems = computed(() => [
     { value: TALOS_LINGUA_AUTOMATICA, label: t('voice.dictationAuto') },
     ...lingueOfferte.value.map((tag) => ({ value: tag, label: nomeDellaLingua(tag) })),
     // ⛔ Una scelta salvata che il dispositivo non dichiara più (pacchetto
     // disinstallato) resterebbe invisibile nel menù, e il selettore mostrerebbe
     // il vuoto al posto di ciò che è davvero impostato.
-    ...(dictationLanguage.value !== TALOS_LINGUA_AUTOMATICA
-        && !lingueOfferte.value.includes(dictationLanguage.value)
+    ...(unlistedLanguage.value
         ? [{ value: dictationLanguage.value, label: nomeDellaLingua(dictationLanguage.value) }]
         : []),
 ])
@@ -347,6 +365,12 @@ function anteprimaFraPoco(): void {
 }
 onBeforeUnmount(() => { if (attesa !== null) window.clearTimeout(attesa) })
 
+const voiceNumber = computed(() => new Intl.NumberFormat(locale.value, {
+    minimumFractionDigits: 1, maximumFractionDigits: 1,
+}))
+const rateLabel = computed(() => voiceNumber.value.format(settings.state.voice.rate) + '×')
+const pitchLabel = computed(() => voiceNumber.value.format(settings.state.voice.pitch))
+
 function setRate(event: Event): void {
     void settings.setVoicePreferences({ rate: Number((event.target as HTMLInputElement).value) })
     anteprimaFraPoco()
@@ -363,7 +387,12 @@ function setPitch(event: Event): void {
  * `voice.previewPhrase` usata anche dal pulsante di anteprima per-profilo
  * sotto e dall'anteprima dentro il wizard: una sola verità, non tre.
  */
+const previewFailed = ref(false)
+let previewSequence = 0
+
 async function preview(): Promise<void> {
+    const attempt = ++previewSequence
+    previewFailed.value = false
     const scelta = selectedVoice.value
     if (scelta.startsWith(PERSONAL_VOICE_PREFIX)) {
         const profileId = scelta.slice(PERSONAL_VOICE_PREFIX.length)
@@ -383,6 +412,7 @@ async function preview(): Promise<void> {
         voiceURI: voceInUso.value ?? voceDiRipiego.value,
         rate: settings.state.voice.rate,
         pitch: settings.state.voice.pitch,
+        onerror: () => { if (attempt === previewSequence) previewFailed.value = true },
     })
 }
 
@@ -396,6 +426,8 @@ watch(selectedVoice, () => { anteprimaFraPoco() })
 // --- Voce personale (Fase 4, blueprint §11.1) ---------------------------
 
 const personalProfilesLoaded = ref(false)
+const unavailableProfile = computed(() => personalProfilesLoaded.value && settings.state.voice.engine === 'personal'
+    && !selectedVoice.value.startsWith(PERSONAL_VOICE_PREFIX))
 const showEnrollment = ref(false)
 const renamingProfileId = ref<string | null>(null)
 const renameDraft = ref('')
@@ -535,249 +567,157 @@ function onEnrollmentCommitted(): void {
 </script>
 
 <template>
-    <section data-testid="talos-voice-settings" class="border-t border-[var(--talos-border)] pt-3">
-        <h4 class="flex items-center gap-2 text-sm font-semibold text-[var(--talos-text)]">
-            <Volume2 class="size-4 text-[var(--talos-accent)]" aria-hidden="true" /> {{ t('voice.title') }}
-        </h4>
-        <p class="mt-1 text-xs leading-5 text-[var(--talos-muted)]">
-            {{ t('voice.body') }}
-        </p>
-
-        <div data-testid="talos-dictation-language" class="mt-3">
-            <span class="block text-xs font-medium text-[var(--talos-text)]">{{ t('voice.dictationTitle') }}</span>
-            <p class="mt-0.5 text-xs leading-5 text-[var(--talos-muted)]">
-                {{ t('voice.dictationBody') }}
-            </p>
+    <div data-testid="talos-voice-settings" class="voice-settings">
+        <section data-testid="talos-dictation-language" class="voice-box">
+            <header><Mic aria-hidden="true" /><h2>{{ t('voice.dictationTitle') }}</h2></header>
+            <p>{{ t('voice.dictationHint') }}</p>
             <TalosThemedSelect
                 v-model="dictationLanguage"
-                class="mt-2"
                 :items="dictationLanguageItems"
                 :aria-label="t('voice.dictationTitle')"
+                content-class="voice-picker"
             />
-        </div>
+            <p v-if="languagesLoaded && unlistedLanguage" data-testid="talos-dictation-unlisted" class="voice-status" role="status">
+                {{ t('voice.savedLanguage') }}
+            </p>
+        </section>
 
-        <!-- N12: il modello che dà alla dettatura il testo finale. Solo dove il motore locale esiste (Android, col plugin). -->
-        <TalosMobileRiconoscimentoVocale v-if="riconoscimentoLocale" />
-        <TalosMobileTestoDalVivo v-if="riconoscimentoLocale" />
-
-        <div v-if="supported" data-testid="talos-tts-controls" class="mt-4 border-t border-[var(--talos-border)] pt-3">
-            <h5 class="text-xs font-semibold text-[var(--talos-text)]">{{ t('voice.readAloudTitle') }}</h5>
-            <p class="mt-0.5 text-xs leading-5 text-[var(--talos-muted)]">{{ t('voice.readAloudBody') }}</p>
-
-            <label class="mt-3 block">
-                <span class="mb-1 block text-xs font-medium text-[var(--talos-muted)]">{{ t('voice.readAloudVoice') }}</span>
-                <!-- Cleanup 2026-07-24: the shared themed select (not a raw
-                     native <select>) keeps every Settings picker coherent. -->
+        <section class="voice-box">
+            <header>
+                <Volume2 aria-hidden="true" />
+                <h2>{{ t('voice.readAloudTitle') }}</h2>
+                <span v-if="supported" class="voice-wave" aria-hidden="true">
+                    <i v-for="(height, i) in [8, 14, 9, 23, 17, 29, 12, 22, 32, 14, 9, 17, 8]" :key="i" :style="{ height: height + 'px' }" />
+                </span>
+            </header>
+            <div v-if="supported" data-testid="talos-tts-controls" class="voice-stack">
+                <p>{{ t('voice.readHint') }}</p>
+                <span class="voice-label">{{ t('voice.readAloudVoice') }}</span>
                 <TalosThemedSelect
                     v-model="selectedVoice"
                     :items="voiceItems"
                     :aria-label="t('voice.readAloudVoice')"
+                    content-class="voice-picker"
                 />
-            </label>
+                <p v-if="unavailableProfile" data-testid="talos-voice-fallback" class="voice-status" role="status">
+                    {{ t(selectedVoice ? 'voice.systemFallback' : 'voice.profileUnavailable') }}
+                </p>
+                <label data-testid="talos-voice-all-languages" class="voice-toggle">
+                    <span>{{ t('voice.allLanguages') }}</span>
+                    <TalosThemedSwitch v-model="tutteLeLingue" test-id="talos-voice-all-switch" :aria-label="t('voice.allLanguages')" />
+                </label>
 
-            <!-- ⛔ Le altre lingue esistono ma non le paga chi non le usa:
-                 senza questo interruttore il selettore offriva 474 righe di
-                 473 lingue mescolate, misurato sul Pad. -->
-            <!-- ⛔ Il testid sta sulla LABEL, non sull'input: un <input> non ha
-                 testo, quindi un comando cercato per etichetta risultava
-                 «assente» su uno schermo dove si legge benissimo. Misurato. -->
-            <label
-                data-testid="talos-voice-all-languages"
-                class="mt-2 flex min-h-touch items-center gap-2 text-xs text-[var(--talos-muted)]"
-            >
-                <TalosThemedCheckbox v-model="tutteLeLingue" />
-                <span>{{ t('voice.allLanguages') }}</span>
-            </label>
+                <div class="voice-sliders">
+                    <label>
+                        <span>{{ t('voice.rate') }}<b>{{ rateLabel }}</b></span>
+                        <input type="range" min="0.5" max="2" step="0.1" :value="settings.state.voice.rate"
+                            :aria-label="t('voice.rateAria')" :aria-valuetext="rateLabel" @input="setRate">
+                    </label>
+                    <label>
+                        <span>{{ t('voice.pitch') }}<b>{{ pitchLabel }}</b></span>
+                        <input type="range" min="0" max="2" step="0.1" :value="settings.state.voice.pitch"
+                            :aria-label="t('voice.pitchAria')" :aria-valuetext="pitchLabel" @input="setPitch">
+                    </label>
+                </div>
 
-            <label class="mt-3 block">
-                <span class="mb-1 flex items-center justify-between text-xs font-medium text-[var(--talos-muted)]">
-                    <span>{{ t('voice.rate') }}</span><span>{{ settings.state.voice.rate.toFixed(1) }}×</span>
-                </span>
-                <input type="range" min="0.5" max="2" step="0.1" :value="settings.state.voice.rate" :aria-label="t('voice.rateAria')" class="w-full accent-[var(--talos-accent)]" @input="setRate">
-            </label>
-
-            <label class="mt-3 block">
-                <span class="mb-1 flex items-center justify-between text-xs font-medium text-[var(--talos-muted)]">
-                    <span>{{ t('voice.pitch') }}</span><span>{{ settings.state.voice.pitch.toFixed(1) }}</span>
-                </span>
-                <input type="range" min="0" max="2" step="0.1" :value="settings.state.voice.pitch" :aria-label="t('voice.pitchAria')" class="w-full accent-[var(--talos-accent)]" @input="setPitch">
-            </label>
-
-            <Button type="button" variant="outline" data-testid="talos-voice-preview" class="talos-pressable mt-3 min-h-touch gap-2 rounded-xl" @click="preview">
-                <Volume2 class="size-4" aria-hidden="true" /> {{ t('voice.preview') }}
-            </Button>
-        </div>
-
-        <div v-if="personalVoiceSupported && personalVoiceModelInstalled" data-testid="talos-personal-voice" class="mt-4 border-t border-[var(--talos-border)] pt-3">
-            <h5 class="flex items-center gap-2 text-xs font-semibold text-[var(--talos-text)]">
-                <User class="size-4 text-[var(--talos-accent)]" aria-hidden="true" /> {{ t('personalVoice.title') }}
-            </h5>
-            <p class="mt-0.5 text-xs leading-5 text-[var(--talos-muted)]">{{ t('personalVoice.body') }}</p>
-
-            <div v-if="personalProfilesLoaded && personalProfiles.length === 0" class="mt-3">
-                <Button
-                    type="button"
-                    variant="outline"
-                    data-testid="talos-personal-voice-create"
-                    class="talos-pressable min-h-touch w-full gap-2 rounded-xl"
-                    @click="showEnrollment = true"
-                >{{ t('personalVoice.create') }}</Button>
+                <Button type="button" variant="outline" data-testid="talos-voice-preview" class="talos-pressable voice-action" @click="preview">
+                    <Play aria-hidden="true" /> {{ t('voice.preview') }}
+                </Button>
+                <p v-if="previewFailed" role="alert">{{ t('personalVoice.previewFailed') }}</p>
             </div>
+            <p v-else data-testid="talos-voice-unavailable">{{ t('voice.unavailable') }}</p>
+        </section>
 
-            <div v-else-if="personalProfiles.length > 0" class="mt-3 flex flex-col gap-2">
-                <div
-                    v-for="profile in personalProfiles"
-                    :key="profile.id"
-                    data-testid="talos-personal-voice-profile"
-                    class="rounded-xl border border-[var(--talos-border)] p-3"
-                >
-                    <div v-if="renamingProfileId === profile.id" class="flex items-center gap-2">
-                        <input
-                            v-model="renameDraft"
-                            type="text"
-                            maxlength="60"
-                            class="min-h-10 flex-1 rounded-lg border border-[var(--talos-border)] bg-[var(--talos-input,var(--talos-background))] px-2 text-sm outline-none focus:border-[var(--talos-accent)]"
-                            @keydown.enter.prevent="confirmRename"
-                        >
-                        <Button type="button" size="sm" class="talos-pressable rounded-lg" @click="confirmRename">{{ t('common.continue') }}</Button>
-                        <Button type="button" size="sm" variant="outline" class="talos-pressable rounded-lg" @click="renamingProfileId = null">{{ t('personalVoice.cancel') }}</Button>
+        <!-- Keep the Android-only models behind the existing native plugin check. -->
+        <TalosMobileRiconoscimentoVocale v-if="riconoscimentoLocale" />
+        <TalosMobileTestoDalVivo v-if="riconoscimentoLocale" />
+
+        <section v-if="personalVoiceSupported" class="voice-box"
+            :data-testid="personalVoiceModelInstalled ? 'talos-personal-voice' : 'talos-personal-voice-install'">
+            <header><User aria-hidden="true" /><h2>{{ t('personalVoice.title') }}</h2></header>
+            <template v-if="personalVoiceModelInstalled">
+                <p>{{ t('personalVoice.body') }}</p>
+                <article v-for="profile in personalProfiles" :key="profile.id"
+                    data-testid="talos-personal-voice-profile" class="voice-profile">
+                    <div v-if="renamingProfileId === profile.id" class="voice-stack">
+                        <label class="voice-name">
+                            <span>{{ t('personalVoice.nameLabel') }}</span>
+                            <input v-model="renameDraft" type="text" maxlength="60" @keydown.enter.prevent="confirmRename">
+                        </label>
+                        <div class="voice-pair">
+                            <Button type="button" class="talos-pressable" @click="confirmRename">{{ t('common.continue') }}</Button>
+                            <Button type="button" variant="outline" data-testid="talos-personal-voice-rename-cancel"
+                                class="talos-pressable" @click="renamingProfileId = null">{{ t('personalVoice.cancel') }}</Button>
+                        </div>
                     </div>
                     <template v-else>
-                        <div class="flex items-center justify-between gap-2">
-                            <span class="flex items-center gap-1.5 text-sm font-semibold">
-                                {{ profile.name }}
-                                <!--
-                                    ⛔⛔ 22/8, owner: si deve poter dire QUALE
-                                    profilo legge davvero le risposte - il
-                                    menù «Voce di lettura» sta in una sezione
-                                    diversa dello schermo, e senza questo
-                                    segnalino chi ha più di una voce non
-                                    saprebbe quale è attiva senza aprirlo.
-                                -->
-                                <span
-                                    v-if="settings.state.voice.engine === 'personal' && settings.state.voice.personal_profile_id === profile.id"
-                                    data-testid="talos-personal-voice-in-use"
-                                    class="flex items-center gap-0.5 rounded-full border border-[var(--talos-accent-border)] bg-[var(--talos-accent-soft)] px-1.5 py-0.5 text-3xs font-semibold text-[var(--talos-accent)]"
-                                >
-                                    <Check class="size-3" aria-hidden="true" />{{ t('personalVoice.inUse') }}
-                                </span>
+                        <header>
+                            <h3>{{ profile.name }}</h3>
+                            <span v-if="!profile.compatible" class="voice-incompatible">{{ t('personalVoice.incompatible') }}</span>
+                            <span v-else-if="selectedVoice === PERSONAL_VOICE_PREFIX + profile.id"
+                                data-testid="talos-personal-voice-in-use" class="voice-status">
+                                <Check aria-hidden="true" />{{ t('personalVoice.inUse') }}
                             </span>
-                            <span
-                                class="rounded-full border px-2 py-0.5 text-3xs font-semibold uppercase tracking-wide"
-                                :class="profile.compatible
-                                    ? 'border-[var(--talos-accent-border)] bg-[var(--talos-accent-soft)] text-[var(--talos-accent)]'
-                                    : 'border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] text-[var(--talos-danger)]'"
-                            >{{ profile.compatible ? t('personalVoice.active') : t('personalVoice.incompatible') }}</span>
-                        </div>
-                        <p v-if="!profile.compatible" class="mt-1 text-xs leading-5 text-[var(--talos-danger)]">{{ t('personalVoice.incompatibleBody') }}</p>
-                        <div class="mt-2 flex gap-2">
-                            <!--
-                                ⛔⛔ 22/8, owner: «non c'è modo di avere
-                                un'anteprima» - questo pulsante non esisteva
-                                affatto. Solo su un profilo compatibile: uno
-                                incompatibile è esattamente quello che il
-                                motore rifiuterebbe di leggere.
-                            -->
-                            <Button
-                                v-if="profile.compatible"
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                data-testid="talos-personal-voice-preview"
-                                :disabled="previewingProfileId === profile.id"
-                                class="talos-pressable gap-1.5 rounded-lg"
-                                @click="previewPersonalProfile(profile)"
-                            >
-                                <Play class="size-3.5" aria-hidden="true" />{{ previewingProfileId === profile.id ? t('personalVoice.previewing') : t('personalVoice.preview') }}
+                            <span v-else class="voice-status">{{ t('voice.available') }}</span>
+                        </header>
+                        <p v-if="!profile.compatible" class="voice-incompatible">{{ t('personalVoice.incompatibleBody') }}</p>
+                        <div class="voice-tools">
+                            <Button v-if="profile.compatible" type="button" variant="ghost"
+                                data-testid="talos-personal-voice-preview" :disabled="previewingProfileId === profile.id"
+                                :aria-label="t(previewingProfileId === profile.id ? 'personalVoice.previewing' : 'personalVoice.preview') + ' · ' + profile.name"
+                                class="talos-pressable" @click="previewPersonalProfile(profile)">
+                                <Play aria-hidden="true" />{{ previewingProfileId === profile.id ? t('personalVoice.previewing') : t('personalVoice.preview') }}
                             </Button>
-                            <Button type="button" size="sm" variant="outline" class="talos-pressable gap-1.5 rounded-lg" @click="beginRename(profile)">
-                                <Pencil class="size-3.5" aria-hidden="true" />{{ t('personalVoice.rename') }}
+                            <Button type="button" variant="ghost" data-testid="talos-personal-voice-rename"
+                                :aria-label="t('personalVoice.rename') + ' · ' + profile.name"
+                                class="talos-pressable" @click="beginRename(profile)">
+                                <Pencil aria-hidden="true" />{{ t('personalVoice.rename') }}
                             </Button>
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                data-testid="talos-personal-voice-delete"
-                                class="talos-pressable gap-1.5 rounded-lg border-[var(--talos-danger-border)] text-[var(--talos-danger)]"
-                                @click="confirmingDeleteId = profile.id"
-                            >
-                                <Trash2 class="size-3.5" aria-hidden="true" />{{ t('personalVoice.delete') }}
+                            <Button type="button" variant="ghost" data-testid="talos-personal-voice-delete"
+                                :aria-label="t('personalVoice.delete') + ' · ' + profile.name"
+                                class="talos-pressable voice-remove" @click="confirmingDeleteId = profile.id">
+                                <Trash2 aria-hidden="true" />{{ t('personalVoice.delete') }}
                             </Button>
                         </div>
-                        <div v-if="confirmingDeleteId === profile.id" class="mt-2 rounded-lg border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] p-2 text-xs leading-5">
+                        <div v-if="confirmingDeleteId === profile.id" class="voice-confirm" data-testid="talos-personal-voice-confirm">
+                            <strong>{{ tTesto('personalVoice.deleteConfirmTitle', { name: profile.name }) }}</strong>
                             <p>{{ t('personalVoice.deleteConfirmBody') }}</p>
-                            <div class="mt-2 flex gap-2">
-                                <Button type="button" size="sm" variant="outline" class="talos-pressable rounded-lg" @click="confirmingDeleteId = null">{{ t('personalVoice.cancel') }}</Button>
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    data-testid="talos-personal-voice-delete-confirm"
-                                    class="talos-pressable rounded-lg border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] text-[var(--talos-danger)]"
-                                    @click="confirmDelete(profile.id)"
-                                >{{ t('personalVoice.deleteForever') }}</Button>
+                            <div class="voice-pair">
+                                <Button type="button" variant="outline" class="talos-pressable" @click="confirmingDeleteId = null">
+                                    {{ t('personalVoice.cancel') }}
+                                </Button>
+                                <Button type="button" variant="destructive" data-testid="talos-personal-voice-delete-confirm"
+                                    class="talos-pressable" @click="confirmDelete(profile.id)">
+                                    {{ t('personalVoice.deleteForever') }}
+                                </Button>
                             </div>
                         </div>
                     </template>
-                </div>
-                <Button
-                    type="button"
-                    variant="outline"
-                    data-testid="talos-personal-voice-add-another"
-                    class="talos-pressable min-h-touch w-full gap-2 rounded-xl"
-                    @click="showEnrollment = true"
-                >{{ t('personalVoice.addAnother') }}</Button>
-            </div>
-        </div>
-
-        <!--
-            ⭐⭐⭐ Fase 5, Blocco 3c — prima questa sezione spariva e basta
-            quando il modello non c'era (Blocco 4, quando non esisteva un
-            installer). Ora offre di scaricarlo davvero.
-
-            ⛔ `v-else-if`, non `v-else`: un dispositivo con `supported:
-            false` (architettura incompatibile, non solo "modello non
-            ancora scaricato") non deve vedere nemmeno il bottone
-            "Installa" — fallirebbe comunque, e la regola scritta più in
-            alto in questo file è "onestamente nascosto quando non
-            supportato", non "nascosto solo quando manca il profilo".
-        -->
-        <div v-else-if="personalVoiceSupported" data-testid="talos-personal-voice-install" class="mt-4 border-t border-[var(--talos-border)] pt-3">
-            <h5 class="flex items-center gap-2 text-xs font-semibold text-[var(--talos-text)]">
-                <User class="size-4 text-[var(--talos-accent)]" aria-hidden="true" /> {{ t('personalVoice.title') }}
-            </h5>
-            <p class="mt-0.5 text-xs leading-5 text-[var(--talos-muted)]">{{ t('personalVoice.installBody') }}</p>
-
-            <Button
-                type="button"
-                variant="outline"
-                data-testid="talos-personal-voice-install-start"
-                class="talos-pressable mt-3 min-h-touch w-full gap-2 rounded-xl"
-                :disabled="installing"
-                @click="beginModelInstall"
-            >{{ installing ? t('personalVoice.installing') : t('personalVoice.install') }}</Button>
-
-            <p
-                v-if="installProgress?.phase === 'downloading'"
-                data-testid="talos-personal-voice-install-progress"
-                class="mt-2 text-xs text-[var(--talos-muted)]"
-            >{{ t('personalVoice.installProgress', { percent: installPercent }) }}</p>
-            <p
-                v-else-if="installProgress?.phase === 'activating'"
-                class="mt-2 text-xs text-[var(--talos-muted)]"
-            >{{ t('personalVoice.installActivating') }}</p>
-            <p
-                v-else-if="installProgress?.phase === 'failed'"
-                data-testid="talos-personal-voice-install-error"
-                class="mt-2 text-xs text-[var(--talos-danger)]"
-            >{{ t('personalVoice.installFailed') }}</p>
-        </div>
-
-        <TalosMobilePersonalVoiceEnrollment
-            v-if="showEnrollment"
-            :existing-profile-count="personalProfiles.length"
-            @close="showEnrollment = false"
-            @committed="onEnrollmentCommitted"
-        />
-
-    </section>
+                </article>
+                <Button v-if="personalProfilesLoaded" type="button" variant="outline"
+                    :data-testid="personalProfiles.length ? 'talos-personal-voice-add-another' : 'talos-personal-voice-create'"
+                    class="talos-pressable voice-action" @click="showEnrollment = true">
+                    <Plus aria-hidden="true" />{{ t(personalProfiles.length ? 'personalVoice.addAnother' : 'personalVoice.create') }}
+                </Button>
+            </template>
+            <template v-else>
+                <p>{{ t('personalVoice.installBody') }}</p>
+                <Button type="button" data-testid="talos-personal-voice-install-start"
+                    class="talos-pressable voice-action" :disabled="installing" @click="beginModelInstall">
+                    <Download aria-hidden="true" />{{ installing ? t('personalVoice.installing') : t('personalVoice.install') }}
+                </Button>
+                <p v-if="installProgress?.phase === 'downloading'" data-testid="talos-personal-voice-install-progress" role="status">
+                    {{ t('personalVoice.installProgress', { percent: installPercent }) }}
+                </p>
+                <p v-else-if="installProgress?.phase === 'activating'" role="status">{{ t('personalVoice.installActivating') }}</p>
+                <p v-else-if="installProgress?.phase === 'failed'" data-testid="talos-personal-voice-install-error" role="alert">
+                    {{ t('personalVoice.installFailed') }}
+                </p>
+                <progress v-if="installing" max="100" :aria-label="t('personalVoice.installing')"
+                    :value="installProgress?.phase === 'downloading' && installProgress.totalBytes > 0 ? installPercent : undefined" />
+            </template>
+        </section>
+        <TalosMobilePersonalVoiceEnrollment v-if="showEnrollment" :existing-profile-count="personalProfiles.length"
+            @close="showEnrollment = false" @committed="onEnrollmentCommitted" />
+    </div>
 </template>

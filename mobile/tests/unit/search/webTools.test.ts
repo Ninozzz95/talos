@@ -529,6 +529,28 @@ describe('web tools', () => {
         expect(result.content).not.toMatch(/no results/i)
     })
 
+    it('31/12/2026 a refused search tells the model to stop searching, answer and say it did not verify; other failures do not', async () => {
+        const failing = async (message: string) => executeTalosTool(
+            byName(createTalosWebTools(sources({ search: vi.fn(async () => { throw new Error(message) }) })), 'web_search'),
+            '{"query":"height of the tower"}', deps(),
+        )
+        for (const [message, code] of [
+            ['TALOS_SEARCH_BLOCKED: refused the request (HTTP 202)', 'TALOS_SEARCH_BLOCKED:202'],
+            ['TALOS_SEARCH_RATE_LIMITED: the search provider is rate limiting this key.', 'TALOS_SEARCH_RATE_LIMITED'],
+            ['TALOS_SEARCH_KEY_REJECTED: the search provider refused the key.', 'TALOS_SEARCH_KEY_REJECTED'],
+        ] as const) {
+            const refused = await failing(message)
+            expect(refused).toMatchObject({ ok: false, code })
+            expect(refused.content).toMatch(/do not call web_search again in this message/iu)
+            expect(refused.content).toMatch(/answer now/iu)
+            expect(refused.content).toMatch(/could not verify it on the web/iu)
+        }
+        // a server error or an unknown failure may be about this question: another one can still work
+        const other = await failing('TALOS_SEARCH_FAILED: the search provider answered 500.')
+        expect(other).toMatchObject({ ok: false, code: 'TALOS_SEARCH_FAILED:500' })
+        expect(other.content).not.toMatch(/do not call web_search again/iu)
+    })
+
     it('a search that genuinely finds nothing is DIFFERENT from a failure', async () => {
         const rememberSearch = vi.fn()
         const tools = createTalosWebTools(sources({
@@ -561,6 +583,8 @@ describe('classificare un guasto del web', () => {
     it('i nostri rifiuti si riconoscono per nome, interi', () => {
         expect(talosWebFailureCode(new Error('java.io.IOException: TALOS_WEB_REDIRECT_DOWNGRADE')))
             .toBe('TALOS_WEB_REDIRECT_DOWNGRADE')
+        expect(talosWebFailureCode(new Error('TALOS_NETWORK_UNAVAILABLE: network request failed')))
+            .toBe('TALOS_NETWORK_UNAVAILABLE')
     })
 
     it('⛔ e AL CONTRARIO: un messaggio che non riconosciamo NON inventa un codice', () => {

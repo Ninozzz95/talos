@@ -67,14 +67,29 @@ const settings = vi.hoisted(() => ({
         },
     },
     setAgentToolEnabled: vi.fn(async () => {}),
+    setShell: vi.fn(async () => {}),
     revokeToolAuthorization: vi.fn(async () => {}),
     effectiveToolPermissions: () => settings.state.tools,
 }))
 
 vi.mock('@/stores/settings', () => ({ useSettingsStore: () => settings }))
 
+const disco = vi.hoisted(() => ({ voci: new Map<string, string>(), rifiuta: false }))
+vi.mock('@capacitor/preferences', () => ({
+    Preferences: {
+        get: async ({ key }: { key: string }) => ({ value: disco.voci.get(key) ?? null }),
+        set: async ({ key, value }: { key: string; value: string }) => {
+            if (disco.rifiuta) throw new Error('private')
+            disco.voci.set(key, value)
+        },
+    },
+}))
+
 import TalosMobileSettingsAgentToolsPanel from '@/components/talos/settings/TalosMobileSettingsAgentToolsPanel.vue'
 import { TALOS_AGENT_TOOL_CONTROLS } from '@/lib/tools/toolControlCatalog'
+import { talosPlanFor, talosResetPlans, talosSetPlan } from '@/lib/tools/planStore'
+import { talosPlanReplacesConsent, type TalosPlan } from '@/lib/tools/plan'
+import { TALOS_EMPTY_CHAIN } from '@/lib/tools/security'
 
 /*
  * ⛔ Contati dal CATALOGO, non scritti a mano.
@@ -97,6 +112,8 @@ const accesiAttesi = TALOS_AGENT_TOOL_CONTROLS.filter(
 
 beforeEach(() => {
     vi.clearAllMocks()
+    disco.voci.clear()
+    disco.rifiuta = false
     settings.setAgentToolEnabled.mockResolvedValue(undefined)
     settings.revokeToolAuthorization.mockResolvedValue(undefined)
     settings.state.tool_authorizations = {
@@ -104,6 +121,7 @@ beforeEach(() => {
         revision: 0,
         grants: {},
     }
+    settings.state.search.source = 'tavily'
     Object.assign(settings.state.agent_tools, enabled)
 })
 
@@ -225,4 +243,297 @@ describe('TalosMobileSettingsAgentToolsPanel', () => {
         )
         expect(wrapper.text()).not.toMatch(/Nothing in TALOS does this today/i)
     })
+})
+
+describe('B19-RULES · accessible tool groups', () => {
+    it('links each group to one body and allows multiple groups to remain open', async () => {
+        const panel = mount(TalosMobileSettingsAgentToolsPanel)
+        const buttons = panel.findAll('[data-agent-tool-group]')
+        for (const button of buttons) {
+            const id = button.attributes('aria-controls')
+            expect(id).toBeTruthy()
+            const bodies = panel.findAll('#' + id)
+            expect(bodies).toHaveLength(1)
+            expect(bodies[0]!.attributes('data-agent-tool-group-body')).toBe(button.attributes('data-agent-tool-group'))
+        }
+        await buttons[1]!.trigger('click')
+        expect(buttons[0]!.attributes('aria-expanded')).toBe('true')
+        expect(buttons[1]!.attributes('aria-expanded')).toBe('true')
+    })
+
+    it('names the affected tool and tells apart disabled and enabled tools without a search source', async () => {
+        settings.state.search.source = null
+        settings.state.agent_tools.web_search = false
+        const panel = mount(TalosMobileSettingsAgentToolsPanel)
+        const inactive = panel.get('[data-agent-tool="web_search"]')
+        expect(inactive.get('[data-agent-tool-missing]').text()).toMatch(/off.*search engine/i)
+        expect(panel.get('[data-agent-tool-missing="naviga"]').text()).toMatch(/on.*search engine/i)
+        const link = inactive.get('[data-agent-tool-fix]')
+        expect(link.attributes('aria-label')).toContain(link.text())
+        const toggle = inactive.get('[role="switch"]')
+        expect(toggle.attributes('aria-checked')).toBe('false')
+        expect(toggle.attributes('aria-describedby')?.split(' ')).toContain(inactive.get('[data-agent-tool-missing]').attributes('id'))
+        await link.trigger('click')
+        expect(panel.emitted('vaiAlMotore')).toHaveLength(1)
+        expect(settings.setAgentToolEnabled).not.toHaveBeenCalled()
+    })
+
+    it('distinguishes saved permissions from enabled tools, including grants outside the catalog', () => {
+        for (const tool of ['library_find', 'custom']) {
+            settings.state.tool_authorizations.grants[tool] = {
+                schema_version: 1, tool, actions: ['read'], scope: 'device', granted_at: '2026-07-29T12:00:00Z',
+            }
+        }
+        const panel = mount(TalosMobileSettingsAgentToolsPanel)
+        const toolbar = panel.get('[data-testid="agent-tools-toolbar"]')
+        expect(toolbar.text()).toContain('2 saved authorizations')
+        expect(toolbar.text()).toContain(`${accesiAttesi} of ${righeAttese} enabled`)
+        expect(panel.get('[data-agent-tool-revoke="library_find"]').attributes('aria-label'))
+            .toContain('Find in the Library')
+    })
+
+    it('reports the active operation inside the affected row until the store replies', async () => {
+        let finish!: () => void
+        settings.setAgentToolEnabled.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
+        const panel = mount(TalosMobileSettingsAgentToolsPanel)
+        const row = panel.get('[data-agent-tool="library_find"]')
+        await row.get('[role="switch"]').trigger('click')
+        expect(row.get('[role="status"]').text()).toMatch(/saving/i)
+        expect(row.get('[role="switch"]').attributes('disabled')).toBeDefined()
+        finish()
+        await flushPromises()
+        expect(row.find('[role="status"]').exists()).toBe(false)
+    })
+    it('keeps the previous duration and reports the failed save beside the selector', async () => {
+        settings.setShell.mockRejectedValueOnce(new Error('private'))
+        const panel = mount(TalosMobileSettingsAgentToolsPanel)
+        const scope = panel.getComponent('[data-testid="talos-plan-scope"]')
+        scope.vm.$emit('update:modelValue', 'conversation')
+        await flushPromises()
+        expect(settings.setShell).toHaveBeenCalledExactlyOnceWith({ plan_scope: 'conversation' })
+        expect(scope.props('modelValue')).toBe('turn')
+        const alert = panel.get('[role="alert"]')
+        expect(alert.text()).toContain('The previous choice is still active.')
+        expect(alert.element.closest('section')?.contains(scope.element)).toBe(true)
+        expect(panel.text()).not.toContain('private')
+    })
+
+    it('keeps one error visible when the affected group closes or opens again', async () => {
+        settings.setAgentToolEnabled.mockRejectedValueOnce(new Error('private'))
+        const panel = mount(TalosMobileSettingsAgentToolsPanel)
+        const group = panel.get('[data-agent-tool-group="library"]')
+        const row = panel.get('[data-agent-tool="library_find"]')
+        await row.get('[role="switch"]').trigger('click')
+        await flushPromises()
+        expect(row.get('[role="alert"]').text()).toContain('Find in the Library')
+        await group.trigger('click')
+        expect(panel.get('[data-testid="agent-tools-toolbar"] [role="alert"]').text()).toContain('Find in the Library')
+        expect(panel.findAll('[role="alert"]')).toHaveLength(1)
+        await group.trigger('click')
+        expect(row.get('[role="alert"]').text()).toContain('Find in the Library')
+        expect(panel.findAll('[role="alert"]')).toHaveLength(1)
+    })
+    const NESSUNA_REVOCA = { tutti: null, strumenti: new Map<string, string | null>() }
+
+    it('AT-REV-01 «revoca tutto» closes the approved plan of every chat, even when saving the revocation fails', async () => {
+        settings.state.tool_authorizations.grants.library_find = {
+            schema_version: 1, tool: 'library_find', actions: ['read'], scope: 'device', granted_at: '2026-07-29T12:00:00Z',
+        }
+        settings.revokeToolAuthorization.mockRejectedValueOnce(new Error('private'))
+        for (const [chat, scope] of [['chat-a', 'conversation'], ['chat-b', 'turn'], [null, 'conversation']] as const) {
+            talosSetPlan(chat, { id: 'piano', steps: [], state: 'approved', scope } as unknown as TalosPlan, NESSUNA_REVOCA)
+        }
+        const panel = mount(TalosMobileSettingsAgentToolsPanel, { attachTo: document.body })
+        try {
+            await panel.get('[data-testid="agent-tools-revoke-all"]').trigger('click')
+            expect(talosPlanFor('chat-a'), 'opening the dialog is not a revocation').not.toBeNull()
+            document.querySelector<HTMLButtonElement>('[data-testid="agent-tools-revoke-confirm"]')!.click()
+            await flushPromises()
+            expect([talosPlanFor('chat-a'), talosPlanFor('chat-b'), talosPlanFor(null)]).toEqual([null, null, null])
+        } finally {
+            panel.unmount()
+            talosResetPlans()
+        }
+    })
+
+    const pianoCon = (...tools: string[]) => ({
+        id: 'piano', state: 'approved', scope: 'conversation', matchArguments: false, risk: 'R2', approvedChain: TALOS_EMPTY_CHAIN,
+        steps: tools.map((tool) => ({ id: tool, tool, title: tool, input: {}, digest: tool, state: 'pending' })),
+    }) as unknown as TalosPlan
+    const concedi = (...tools: string[]) => {
+        for (const tool of tools) {
+            settings.state.tool_authorizations.grants[tool] = {
+                schema_version: 1, tool, actions: ['read'], scope: 'device', granted_at: '2026-07-29T12:00:00Z',
+            }
+        }
+    }
+
+    it('AT-REV-02 an approved plan alone can be closed here, and the note follows plans that start or end while the panel is open', async () => {
+        const panel = mount(TalosMobileSettingsAgentToolsPanel, { attachTo: document.body })
+        const button = () => panel.get('[data-testid="agent-tools-revoke-all"]')
+        const nota = () => panel.find(`#${button().attributes('aria-describedby')}`).text()
+        try {
+            // A plan approved in the side bar cannot be seen from here: the button stays usable.
+            expect(button().attributes('disabled')).toBeUndefined()
+            expect(nota()).toContain('No saved authorizations')
+            talosSetPlan('chat-a', pianoCon('library_find'), NESSUNA_REVOCA)
+            await flushPromises()
+            expect(button().attributes('disabled')).toBeUndefined()
+            expect(panel.find('[data-testid="agent-tools-no-authorizations"]').exists()).toBe(false)
+            expect(nota()).toContain('approved plan')
+            talosSetPlan('chat-a', null)
+            await flushPromises()
+            expect(nota(), 'the plan ended by itself').toContain('No saved authorizations')
+
+            talosSetPlan('chat-a', pianoCon('library_find'), NESSUNA_REVOCA)
+            await flushPromises()
+            await button().trigger('click')
+            document.querySelector<HTMLButtonElement>('[data-testid="agent-tools-revoke-confirm"]')!.click()
+            await flushPromises()
+            expect(talosPlanFor('chat-a')).toBeNull()
+            expect(settings.revokeToolAuthorization).not.toHaveBeenCalled()
+            expect(document.querySelector('[role="dialog"]')).toBeNull()
+            expect(nota()).toContain('No saved authorizations')
+        } finally {
+            panel.unmount()
+            talosResetPlans()
+        }
+    })
+
+    it('AT-REV-05 without anything saved or approved here, the button still writes the revocation for the side bar', async () => {
+        const panel = mount(TalosMobileSettingsAgentToolsPanel, { attachTo: document.body })
+        try {
+            await panel.get('[data-testid="agent-tools-revoke-all"]').trigger('click')
+            document.querySelector<HTMLButtonElement>('[data-testid="agent-tools-revoke-confirm"]')!.click()
+            await flushPromises()
+            expect([...disco.voci.keys()]).toEqual(['talos.planRevocations.v1'])
+            expect(document.querySelector('[role="dialog"]')).toBeNull()
+            expect(panel.find('[role="alert"]').exists()).toBe(false)
+        } finally {
+            panel.unmount()
+        }
+    })
+
+    /** Like the real store: a revoked authorization is gone. */
+    const revocaDavvero = () => settings.revokeToolAuthorization.mockImplementation((async (tool: string) => {
+        delete settings.state.tool_authorizations.grants[tool]
+    }) as never)
+    const PIANI = 'An approved plan may still be active. Try again.'
+
+    it.each([
+        ['only the plans', false, PIANI],
+        ['the plans and one authorization', true, `${PIANI} Some authorizations could not be revoked. You can retry those remaining.`],
+    ])('AT-REV-06 «revoca tutto»: a refused disk is said for what it is, and the saved authorizations are revoked anyway (%s)', async (_case, anche, atteso) => {
+        concedi('library_find', 'custom')
+        revocaDavvero()
+        if (anche) settings.revokeToolAuthorization.mockRejectedValueOnce(new Error('private'))
+        disco.rifiuta = true
+        const panel = mount(TalosMobileSettingsAgentToolsPanel, { attachTo: document.body })
+        const revocaTutto = async () => {
+            await panel.get('[data-testid="agent-tools-revoke-all"]').trigger('click')
+            document.querySelector<HTMLButtonElement>('[data-testid="agent-tools-revoke-confirm"]')!.click()
+            await flushPromises()
+        }
+        try {
+            await revocaTutto()
+            expect(settings.revokeToolAuthorization.mock.calls).toEqual([['library_find'], ['custom']])
+            expect(panel.get('[role="alert"]').text()).toBe(atteso)
+            disco.rifiuta = false
+            await revocaTutto()
+            expect(panel.find('[role="alert"]').exists()).toBe(false)
+            expect(disco.voci.has('talos.planRevocations.v1')).toBe(true)
+        } finally {
+            panel.unmount()
+        }
+    })
+
+    it('AT-REV-07 «Ask again» with the plan mark refused: says the plan may live, and the button stays until it is written', async () => {
+        concedi('library_find')
+        revocaDavvero()
+        disco.rifiuta = true
+        const panel = mount(TalosMobileSettingsAgentToolsPanel, { attachTo: document.body })
+        const row = () => panel.get('[data-agent-tool="library_find"]')
+        const button = () => panel.find('[data-agent-tool-revoke="library_find"]')
+        try {
+            expect(row().text()).toContain('Always allowed')
+            await button().trigger('click')
+            await flushPromises()
+            expect(settings.state.tool_authorizations.grants.library_find).toBeUndefined()
+            expect(row().get('[role="alert"]').text()).toBe(PIANI)
+            expect(row().text(), 'the saved authorization is really gone').not.toContain('Always allowed')
+            expect(button().exists(), 'without the button there is no way to try again').toBe(true)
+
+            disco.rifiuta = false
+            await button().trigger('click')
+            await flushPromises()
+            expect(disco.voci.has('talos.planRevocations.v1.library_find')).toBe(true)
+            expect(settings.revokeToolAuthorization.mock.calls, 'nothing left to revoke the second time').toEqual([['library_find']])
+            expect([button().exists(), panel.find('[role="alert"]').exists()]).toEqual([false, false])
+        } finally {
+            panel.unmount()
+        }
+    })
+
+    it.each([
+        // A plan approved in the side bar cannot be seen from here, but it is closed all the same: the words say so every time.
+        ['only authorizations', ['library_find', 'custom'], false, 'Revoke saved authorizations', ['saved authorizations (2)', 'every approved plan'], []],
+        ['only a plan', [], true, 'Close approved plans', ['every approved plan'], ['saved authorization']],
+        ['both', ['library_find'], true, 'Revoke saved authorizations', ['saved authorizations (1)', 'every approved plan'], []],
+    ] as const)('AT-REV-03 the confirmation says what will be closed: %s', async (_case, grants, piano, title, says, omits) => {
+        concedi(...grants)
+        if (piano) talosSetPlan('chat-a', pianoCon('library_find'), NESSUNA_REVOCA)
+        const panel = mount(TalosMobileSettingsAgentToolsPanel, { attachTo: document.body })
+        try {
+            await panel.get('[data-testid="agent-tools-revoke-all"]').trigger('click')
+            const text = document.querySelector('[role="dialog"]')?.textContent ?? ''
+            expect(text).toContain(title)
+            for (const words of says) expect(text).toContain(words)
+            for (const words of omits) expect(text).not.toContain(words)
+        } finally {
+            panel.unmount()
+            talosResetPlans()
+        }
+    })
+
+    it('AT-REV-04 «Ask again» on one tool also takes it out of the approved plans, and leaves the other tools there', async () => {
+        concedi('library_find')
+        talosSetPlan('chat-a', pianoCon('library_find', 'notes_find'), NESSUNA_REVOCA)
+        talosSetPlan('chat-b', pianoCon('library_find'), NESSUNA_REVOCA)
+        const copre = (chat: string, tool: string) => talosPlanReplacesConsent(talosPlanFor(chat), { tool, digest: 'nuovo' }, TALOS_EMPTY_CHAIN)
+        const panel = mount(TalosMobileSettingsAgentToolsPanel)
+        try {
+            expect(copre('chat-a', 'library_find')).toBe(true)
+            await panel.get('[data-agent-tool-revoke="library_find"]').trigger('click')
+            await flushPromises()
+            expect([copre('chat-a', 'library_find'), copre('chat-a', 'notes_find')]).toEqual([false, true])
+            expect(talosPlanFor('chat-b'), 'a plan left without tools is closed').toBeNull()
+        } finally {
+            panel.unmount()
+            talosResetPlans()
+        }
+    })
+
+    it('keeps the confirmation actions inside the dialog and reports a partial revocation', async () => {
+        for (const tool of ['library_find', 'custom']) {
+            settings.state.tool_authorizations.grants[tool] = {
+                schema_version: 1, tool, actions: ['read'], scope: 'device', granted_at: '2026-07-29T12:00:00Z',
+            }
+        }
+        settings.revokeToolAuthorization.mockRejectedValueOnce(new Error('private'))
+        const panel = mount(TalosMobileSettingsAgentToolsPanel, { attachTo: document.body })
+        try {
+            await panel.get('[data-testid="agent-tools-revoke-all"]').trigger('click')
+            const actions = document.querySelector('[role="dialog"] [data-testid="agent-tools-revoke-dialog"]')
+            expect(actions?.querySelectorAll('button')).toHaveLength(2)
+            actions!.querySelector<HTMLButtonElement>('[data-testid="agent-tools-revoke-confirm"]')!.click()
+            await flushPromises()
+            expect(settings.revokeToolAuthorization.mock.calls).toEqual([['library_find'], ['custom']])
+            expect(document.querySelector('[role="dialog"]')).toBeNull()
+            expect(panel.get('[role="alert"]').text()).toContain('retry those remaining')
+            expect(settings.setAgentToolEnabled).not.toHaveBeenCalled()
+        } finally {
+            panel.unmount()
+        }
+    })
+
 })

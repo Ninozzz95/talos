@@ -84,10 +84,10 @@ export async function clearProviderKey(
     await backend.remove(storageKey(provider))
 }
 
-/** The ChatGPT session (`chatgptCustodia.ts`) and the plain database key (`databaseKey.ts`): secrets too, outside the provider prefix. */
+/** The ChatGPT session (`chatgptCustodia.ts`) and the two database keys in the clear, the real one and the pending one (`databaseKey.ts`): secrets too, outside the provider prefix. */
 const CHATGPT_SESSION_KEY = 'talos.chatgpt.sessione'
 const CHATGPT_SESSION_TOKENS = ['accessToken', 'refreshToken', 'idToken'] as const
-const PLAIN_DATABASE_KEY = 'talos.db.key.v1'
+const DATABASE_KEYS = ['talos.db.key.v1', 'talos.db.key.pending.v1']
 
 /**
  * Riga 160, revisione avversaria F2: every secret value this phone holds, so that no web address or search the model drives can carry
@@ -124,7 +124,7 @@ export async function everyStoredSecretValue(backend: SecureKeyBackend = default
     let read = 0
     let unreadable = 0
     for (const name of await backend.keys()) {
-        if (!name.startsWith(KEY_PREFIX) && name !== CHATGPT_SESSION_KEY && name !== PLAIN_DATABASE_KEY) continue
+        if (!name.startsWith(KEY_PREFIX) && name !== CHATGPT_SESSION_KEY && !DATABASE_KEYS.includes(name)) continue
         let value: unknown
         try { value = await backend.get(name) } catch (error) {
             if (!entryDataUnreadable(error)) throw error

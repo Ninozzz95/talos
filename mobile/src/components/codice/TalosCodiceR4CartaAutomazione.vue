@@ -22,6 +22,8 @@ import { esitoApprovazioneR4, fraseSoloSulPcR4, testoApprovazioneR4, type Scelta
 import {
     bloccoCartaAutomazioneR4, bloccoCartaFornitoriR4, eCartaAutomazioneR4, notaDelTelefonoR4, testiCartaAutomazioneR4, testiCartaFornitoriR4, testoAutomazioniR4,
 } from '@/lib/harness/r4/automazioniR4'
+import { useNotaAltroLavoroR4 } from '@/composables/useNotaAltroLavoroR4'
+import TalosCodiceR4NotaAltroLavoro from '@/components/codice/TalosCodiceR4NotaAltroLavoro.vue'
 
 const props = defineProps<{ voce: VoceApprovazioneR4 }>()
 const ponte = inject(TALOS_APPROVAZIONI_R4, null)
@@ -38,6 +40,7 @@ const rispostaQui = ref(false)
 const inviando = ref(false)
 const partita = ref(false)
 const nonInviata = ref(false)
+const { nota: altroLavoro, visto, spiegaIlRifiuto } = useNotaAltroLavoroR4(() => props.voce)
 /** Owner 20/12: sulla sessione di un PC alcune richieste si consentono solo lì (il segno della carta, o il 403 del PC); qui resta il no. */
 const rifiutatoDalPc = ref(false)
 const soloSulPc = computed(() => (ponte?.pcRemoto?.() ? fraseSoloSulPcR4(props.voce.azione, locale.value) : null)
@@ -51,11 +54,12 @@ async function rispondi(scelta: SceltaApprovazioneR4): Promise<void> {
     inviando.value = true
     nonInviata.value = false
     rispostaQui.value = true
-    const r = await ponte.rispondi(props.voce.requestId, scelta, null)
+    const giaVisto = visto(scelta)
+    const r = await (giaVisto ? ponte.rispondi(props.voce.requestId, scelta, null, undefined, true) : ponte.rispondi(props.voce.requestId, scelta, null))
     if (!r.ok) {
         rispostaQui.value = false
         if (r.soloSulPC) rifiutatoDalPc.value = true
-        else nonInviata.value = true
+        else if (!spiegaIlRifiuto(r.mondoCambiato, giaVisto)) nonInviata.value = true
     } else partita.value = true
     inviando.value = false
 }
@@ -108,6 +112,7 @@ async function rispondi(scelta: SceltaApprovazioneR4): Promise<void> {
         <p v-if="telefono" data-parte="telefono" class="mt-1 text-xs leading-5 text-[var(--talos-muted)]">{{ t('harness.r4AutomationPhoneNote') }}</p>
 
         <template v-if="!voce.esito">
+            <TalosCodiceR4NotaAltroLavoro :accesa="altroLavoro" :di-nuovo="voce.richiestoDiNuovo === true" />
             <div class="talos-codice-r4-approvazione__pulsanti mt-2">
                 <p v-if="soloSulPc" :id="idSolo" :role="rifiutatoDalPc ? 'alert' : undefined" data-parte="solo-sul-pc" class="w-full text-xs leading-5 text-[var(--talos-text)]">{{ soloSulPc }}</p>
                 <Button type="button" variant="ghost" data-scelta="nega" class="min-h-touch" :aria-describedby="soloSulPc ? idSolo : undefined" :disabled="inviando || partita || !ponte" @click="rispondi('nega')">

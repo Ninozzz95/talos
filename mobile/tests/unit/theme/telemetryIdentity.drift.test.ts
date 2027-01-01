@@ -131,6 +131,14 @@ const ECCEZIONI_NOMINATE: readonly { file: string; percorso: string; righe: numb
         file: 'tests/unit/harness/percorsoSegretoR4.test.ts', percorso: `../../../../${UI}/path-policy.mjs`, righe: 1,
         motivo: 'tiene l’elenco dei file segreti del telefono uguale a quello del nucleo',
     },
+    {
+        file: 'tests/unit/harness/fraseDellaCartaR4.test.ts', percorso: `../../../../${UI}/kernel/frasi-della-carta.mjs`, righe: 1,
+        motivo: 'controlla che la carta del permesso dica sul telefono le stesse frasi del PC, tipo per tipo',
+    },
+    {
+        file: 'tests/unit/harness/fraseDellaCartaR4.test.ts', percorso: `../../../../${UI}/kernel/azione-della-carta.mjs`, righe: 1,
+        motivo: 'prende dal nucleo l’elenco delle carte: una nuova senza frase sul telefono fa rossa la prova',
+    },
 ]
 /** `file` è il percorso dentro `mobile/`: senza, nessuna eccezione nominata vale. */
 export const nominaAltreLane = (riga: string, file = ''): boolean => {
@@ -284,7 +292,7 @@ describe('LANE-01: il mobile non legge file delle altre lane', () => {
     })
 
     it('LANE-01h: ogni eccezione nominata vale per un solo file del telefono, un solo percorso del PC e le righe contate', () => {
-        expect(ECCEZIONI_NOMINATE).toHaveLength(7)
+        expect(ECCEZIONI_NOMINATE).toHaveLength(9)
         expect(new Set(ECCEZIONI_NOMINATE.map((e) => `${e.file} ${e.percorso}`)).size).toBe(ECCEZIONI_NOMINATE.length)
         for (const e of ECCEZIONI_NOMINATE) {
             const riga = `const x = '${e.percorso}'`
@@ -299,7 +307,7 @@ describe('LANE-01: il mobile non legge file delle altre lane', () => {
             // due percorsi sulla stessa riga, uno solo ammesso
             expect(nominaAltreLane(`${riga}; import('${e.percorso.replace(nome, 'altro.mjs')}')`, e.file), e.file).toBe(true)
             // lo stesso percorso da un altro file, dal vicino col nome simile, o senza dire da dove
-            for (const altro of ['src/App.vue', `${e.file}.bak`, `altro/${e.file}`, '', ...ECCEZIONI_NOMINATE.filter((a) => a.percorso !== e.percorso).map((a) => a.file)]) {
+            for (const altro of ['src/App.vue', `${e.file}.bak`, `altro/${e.file}`, '', ...ECCEZIONI_NOMINATE.filter((a) => a.file !== e.file && a.percorso !== e.percorso).map((a) => a.file)]) {
                 expect(nominaAltreLane(riga, altro), `${altro} ${e.percorso}`).toBe(true)
             }
             // niente jolly né cartelle, un motivo scritto, e le righe vere sono quelle contate: un'eccezione scaduta si toglie

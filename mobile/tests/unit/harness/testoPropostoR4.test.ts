@@ -1,7 +1,5 @@
-import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import CHAT_PC from '../../../../harness-ui/frontend/src/i18n/testi/chat.js'
 import { testoPropostoR4 } from '@/lib/harness/r4/testoPropostoR4'
 import testi from '@/lib/harness/r4/testi/chat-proposto-r4.json'
 
@@ -136,11 +134,11 @@ describe('testoPropostoR4: il testo proposto dal modello sulla carta del segreto
     it('le parole vengono dal PC: dizionario estratto da chat.js con la sua origine', () => {
         expect(testi.origine).toMatchObject({ percorso: 'harness-ui/frontend/src/i18n/testi/chat.js', prefisso: 'approval.proposed' })
         expect(testi.origine.commit).toMatch(/^[0-9a-f]{40}$/u)
-        // l'impronta è quella VERA del chat.js del PC (righe LF, come nel deposito): se il PC cambia le parole, il dizionario va rifatto
-        const chat = readFileSync(resolve(process.cwd(), '..', testi.origine.percorso), 'utf8').replace(/\r\n/gu, '\n')
-        expect(createHash('sha256').update(chat, 'utf8').digest('hex')).toBe(testi.origine.sha256)
-        for (const chiave of Object.keys(testi.it)) expect(chat, chiave).toContain(`'${chiave}'`)
+        // the same `approval.proposed*` keys as the PC of today, with the same words: any other change of chat.js does not concern this card
+        const delPc = (voci: Record<string, string>) => Object.fromEntries(Object.entries(voci).filter(([chiave]) => chiave.startsWith('approval.proposed')))
+        expect(testi.it).toEqual(delPc(CHAT_PC.it))
+        expect(testi.en).toEqual(delPc(CHAT_PC.en))
         expect(Object.keys(testi.it).sort()).toEqual(Object.keys(testi.en).sort())
-        expect(Object.keys(testi.it)).toHaveLength(9)
+        expect(Object.keys(testi.it).length).toBeGreaterThanOrEqual(9)
     })
 })

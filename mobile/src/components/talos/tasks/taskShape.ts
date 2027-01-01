@@ -130,22 +130,25 @@ export function talosTaskIsScheduled(task: Pick<TalosLocalTask, 'schedule_json'>
  *   3. **in corso** viene prima di «pianificata»: se qualcuno ci sta lavorando
  *      adesso, quello è lo stato, e l'ora del prossimo giro sta comunque
  *      scritta due centimetri sotto;
- *   4. **pianificata**, cioè «ha una ricorrenza e partirà»;
- *   5. altrimenti **da fare**.
+ *   4. **non partita** o **non parte da sola**, quando `taskSchedules` ha scritto che Android non la farà partire;
+ *   5. **pianificata**, cioè «ha una ricorrenza e partirà»;
+ *   6. altrimenti **da fare**.
  *
  * ⛔ `paused` su un'attività SENZA ricorrenza non produce «in pausa»: non c'è
  * niente da fermare, e una pastiglia che annuncia una pausa inesistente è una
  * riga che mente. (La stazione non offre nemmeno l'azione, ma una riga arrivata
  * da un backup o dalla chat può avere il campo acceso lo stesso.)
  */
-export type TalosTaskState = 'done' | 'paused' | 'doing' | 'scheduled' | 'todo'
+export type TalosTaskState = 'done' | 'paused' | 'doing' | 'scheduled' | 'missed' | 'stopped' | 'todo'
 
 export function talosTaskState(task: TalosLocalTask): TalosTaskState {
     if (task.status === 'done') return 'done'
     const pianificata = talosTaskIsScheduled(task)
     if (pianificata && task.paused) return 'paused'
     if (task.status === 'doing') return 'doing'
-    return pianificata ? 'scheduled' : 'todo'
+    if (!pianificata) return 'todo'
+    const { stopped } = talosTaskSchedule(task)!
+    return stopped ? (stopped === 'missed' ? 'missed' : 'stopped') : 'scheduled'
 }
 
 /**
@@ -158,7 +161,7 @@ export type TalosTaskTone = 'success' | 'warning' | 'info' | 'neutral'
 
 export function talosTaskTone(state: TalosTaskState): TalosTaskTone {
     if (state === 'done') return 'success'
-    if (state === 'paused') return 'warning'
+    if (state === 'paused' || state === 'missed' || state === 'stopped') return 'warning'
     if (state === 'doing') return 'info'
     return 'neutral'
 }
@@ -170,7 +173,8 @@ export function talosTaskTone(state: TalosTaskState): TalosTaskTone {
  * a decidere dove guardare, e quattro numeri che non fanno il totale sono
  * quattro numeri di cui non ci si fida più. «In pausa» quindi NON è un quinto
  * gruppo: un'attività in pausa resta pianificata — è il suo stato, sospeso —
- * e si trova dove una persona la cerca, cioè fra le pianificate.
+ * e si trova dove una persona la cerca, cioè fra le pianificate. Lo stesso vale
+ * per una che non parte più: ha ancora il suo piano, da sistemare.
  *
  * L'appartenenza usa la stessa precedenza della pastiglia, meno la pausa: così
  * quello che si legge sulla scheda e il gruppo in cui la si trova non possono
@@ -180,7 +184,7 @@ export type TalosTaskFilter = 'all' | 'todo' | 'doing' | 'scheduled' | 'done'
 
 export function talosTaskGroup(task: TalosLocalTask): Exclude<TalosTaskFilter, 'all'> {
     const stato = talosTaskState(task)
-    return stato === 'paused' ? 'scheduled' : stato
+    return stato === 'paused' || stato === 'missed' || stato === 'stopped' ? 'scheduled' : stato
 }
 
 export function talosTaskMatchesFilter(task: TalosLocalTask, filter: TalosTaskFilter): boolean {
@@ -193,7 +197,7 @@ export function talosTaskNextRun(task: TalosLocalTask, from = Date.now()): numbe
     // una cosa che domani alle 8 non partirà è il modo più preciso di mentire.
     if (task.paused) return null
     const schedule = talosTaskSchedule(task)
-    if (!schedule) return null
+    if (!schedule || schedule.stopped) return null
     return talosNextRunAt(schedule, from, task.last_run_at ? Date.parse(task.last_run_at) : null)
 }
 

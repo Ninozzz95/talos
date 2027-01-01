@@ -27,7 +27,7 @@ describe('TalosMobileSavedLinkRow', () => {
         expect(wrapper.text()).toContain('Primary research')
         expect(wrapper.text()).toContain('example.com')
         expect(wrapper.text()).toContain('today')
-        expect(wrapper.get('[data-testid="copy"]').classes()).toContain('min-h-14')
+        expect(wrapper.get('[data-testid="copy"]').classes()).toContain('min-h-12')
         expect(wrapper.get('[data-testid="browser"]').classes()).toContain('min-h-12')
         expect(wrapper.get('[data-testid="browser"]').classes()).toContain('min-w-12')
         /*

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { routeLocationKey } from 'vue-router'
+import { useTalosTemporaryExit } from '@/composables/useTalosTemporaryExit'
 import { Check, Download, EllipsisVertical, FoldVertical, Ghost, Images, MessageSquarePlus, Pencil, Trash2, X } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import TalosMobileConfirmDialog from '@/components/shell/TalosMobileConfirmDialog.vue'
 import TalosMobileDeleteChatDialog from '@/components/shell/TalosMobileDeleteChatDialog.vue'
 import type { TalosSessionCleanupPlan } from '@/lib/chat/sessionCleanup'
 import { useTalosOverlayBack } from '@/composables/useTalosOverlayBack'
+import { talosDaIntitolare } from '@/stores/chat'
 
 /**
  * The 3-dot chat-options menu (New / Rename / Export / Delete on the ACTIVE
@@ -69,6 +71,7 @@ const emit = defineEmits<{
 }>()
 
 const optionsOpen = ref(false)
+const requestExit = useTalosTemporaryExit(true)
 const renameOpen = ref(false)
 const deleteOpen = ref(false)
 /**
@@ -79,46 +82,40 @@ const deleteOpen = ref(false)
  */
 const pendingExit = ref<'normalMode' | 'newChat' | null>(null)
 
-/**
- * Leaving incognito destroys the conversation, and that is the promise it was
- * opened on — «non scritta, non ricordata, sparisce quando esci».
- *
- * Owner 2026-07-31 saw it happen and reported it as a defect. It is not, but
- * being right is not the same as being kind: it is irreversible, it is one tap
- * away, and nothing warned him. So it asks first — but only when there is
- * something to lose. `canGoIncognito` is false exactly when the chat has
- * something in it, so an empty incognito chat still leaves in one tap.
- */
-function leavesSomethingBehind(): boolean {
-    // `canGoIncognito` is false exactly when the chat has something in it.
-    return props.incognito && !props.canGoIncognito
+function leave(exit: 'normalMode' | 'newChat'): void {
+    if (props.busy) return
+    optionsOpen.value = false
+    if (exit === 'newChat') emit('newChat')
+    else emit('normalMode')
+}
+
+function requestLeave(exit: 'normalMode' | 'newChat'): void {
+    // The shell can also see an unsent draft. Keep the menu in place until the decision.
+    if (props.incognito && requestExit) {
+        requestExit({ kind: exit === 'newChat' ? 'new' : 'normal' }, () => leave(exit))
+        return
+    }
+    // Standalone headers keep their existing message-based confirmation.
+    if (props.incognito && !props.canGoIncognito) {
+        optionsOpen.value = false
+        pendingExit.value = exit
+    } else leave(exit)
 }
 
 function pressSwitch(): void {
+    if (props.incognito) return requestLeave('normalMode')
     optionsOpen.value = false
-    if (leavesSomethingBehind()) {
-        pendingExit.value = 'normalMode'
-        return
-    }
-    if (props.incognito) emit('normalMode')
-    else emit('temporaryChat')
+    emit('temporaryChat')
 }
 
-/** The other exit, and it costs the same. */
 function pressNewChat(): void {
-    optionsOpen.value = false
-    if (leavesSomethingBehind()) {
-        pendingExit.value = 'newChat'
-        return
-    }
-    emit('newChat')
+    requestLeave('newChat')
 }
 
 function confirmExit(): void {
     const exit = pendingExit.value
     pendingExit.value = null
-    if (exit === 'newChat') emit('newChat')
-    else if (exit === 'normalMode') emit('normalMode')
+    if (exit) leave(exit)
 }
 /*
  * Collaudo 0.1.53, giro 285 (foto 07, 10, 12, 14, 16): il menu restava aperto toccando fuori, passando alle
@@ -131,6 +128,7 @@ const radice = ref<HTMLElement | null>(null)
 const chiudi = (): void => { optionsOpen.value = false }
 function chiudiSeFuori(evento: Event): void {
     if (evento.target instanceof Node && radice.value?.contains(evento.target)) return
+    if (evento.target instanceof Element && evento.target.closest('[data-testid="talos-temporary-exit"]')) return
     chiudi()
 }
 watch(optionsOpen, (aperto) => {
@@ -146,16 +144,34 @@ const renameValue = ref('')
 const renameInput = ref<HTMLInputElement | null>(null)
 const optionsMenu = ref<HTMLElement | null>(null)
 
+function focusAction(key: string): void {
+    const items = Array.from(optionsMenu.value?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [])
+    if (!items.length) return
+    const index = items.findIndex((item) => item === document.activeElement)
+    const next = key === 'Home' ? 0
+        : key === 'End' ? items.length - 1
+        : key === 'ArrowUp' && index < 0 ? items.length - 1
+        : (index + (key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+    items[next]?.focus()
+}
+
+function menuKey(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+        event.preventDefault()
+        chiudi()
+        radice.value?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus()
+    } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+        event.preventDefault()
+        focusAction(event.key)
+    }
+}
+
 async function toggleOptions(): Promise<void> {
     optionsOpen.value = !optionsOpen.value
     if (optionsOpen.value) {
         await nextTick()
-        // The first entry is the one that gets disabled while a session action
-        // runs, and `.focus()` on a disabled button is a silent no-op — so the
-        // menu opened with focus nowhere. Focus what can actually take it.
-        optionsMenu.value
-            ?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')
-            ?.focus()
+        // New chat may be disabled while a session action is pending.
+        focusAction('Home')
     }
 }
 
@@ -198,10 +214,10 @@ function confirmDelete(choice: { deleteMedia: boolean }): void {
             <EllipsisVertical aria-hidden="true" />
         </Button>
         <Transition
-            enter-active-class="transition duration-150 ease-out"
+            enter-active-class="transition duration-[var(--talos-motion-duration-control,150ms)] ease-out motion-reduce:transition-none"
             enter-from-class="opacity-0 scale-95"
             enter-to-class="opacity-100 scale-100"
-            leave-active-class="transition duration-100 ease-in"
+            leave-active-class="transition duration-[var(--talos-motion-duration-control,100ms)] ease-in motion-reduce:transition-none"
             leave-from-class="opacity-100 scale-100"
             leave-to-class="opacity-0 scale-95"
         >
@@ -211,16 +227,20 @@ function confirmDelete(choice: { deleteMedia: boolean }): void {
                 data-testid="talos-chat-options-menu"
                 role="menu"
                 :aria-label="$t('chat.chatOptions')"
-                class="absolute right-0 top-full z-30 mt-2 w-48 origin-top-right rounded-xl border border-[var(--talos-border)] bg-[var(--talos-card)] p-1 shadow-[0_8px_30px_rgba(0,0,0,0.12)]"
+                class="chat-actions absolute right-0 top-full z-30 mt-1 origin-top-right overflow-y-auto overscroll-contain rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-card)] p-1.5 shadow-lg"
+                @keydown="menuKey"
             >
+                <div data-testid="talos-chat-options-title" class="wrap-anywhere border-b border-[var(--talos-border)] px-3 py-2 text-xs font-medium text-[var(--talos-muted)]">
+                    {{ talosDaIntitolare(activeTitle) ? $t('chat.newChat') : activeTitle.trim() }}
+                </div>
                 <!--
                     Owner 2026-07-31: a press that lands while another session
                     action is still running is DROPPED, silently, by the shell
                     guard — no toast, no spinner, nothing. That reads exactly
                     like "premo e non succede niente". It says so now instead.
                 -->
-                <button type="button" role="menuitem" data-testid="talos-chat-options-new" :disabled="props.busy" class="talos-pressable flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-[var(--talos-text)] hover:bg-[var(--talos-active)] disabled:opacity-50" @click="pressNewChat">
-                    <MessageSquarePlus class="size-4 text-[var(--talos-accent)]" aria-hidden="true" /> {{ $t('chat.newChat') }}
+                <button type="button" role="menuitem" data-testid="talos-chat-options-new" :disabled="props.busy" class="talos-pressable" @click="pressNewChat">
+                    <MessageSquarePlus class="size-4 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" /> {{ $t('chat.newChat') }}
                 </button>
                 <!--
                     F-14. Beside New chat, because it is the same act with one
@@ -234,30 +254,31 @@ function confirmDelete(choice: { deleteMedia: boolean }): void {
                     normale" and takes you out. Pressing it always changes what
                     it says, which is the whole of what a switch owes you.
                 -->
-                <button v-if="incognito || props.canGoIncognito" type="button" role="menuitem" data-testid="talos-chat-options-temporary" :disabled="props.busy" class="talos-pressable flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-[var(--talos-text)] hover:bg-[var(--talos-active)] disabled:opacity-50" @click="pressSwitch">
-                    <Ghost class="size-4 text-[var(--talos-accent)]" aria-hidden="true" />
+                <button v-if="incognito || props.canGoIncognito" type="button" role="menuitem" data-testid="talos-chat-options-temporary" :disabled="props.busy" class="talos-pressable" @click="pressSwitch">
+                    <Ghost class="size-4 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" />
                     {{ incognito ? $t('chat.normalMode') : $t('chat.temporaryChat') }}
                 </button>
                 <!-- Collaudo 0.1.53, giro 285 (foto 07): nella chat vuota Rinomina, Esporta ed Elimina parlavano di una
                      chat che non c'è ancora. `canGoIncognito` è vero proprio finché la chat non ha niente. -->
-                <button v-if="!props.canGoIncognito" type="button" role="menuitem" data-testid="talos-chat-options-rename" class="talos-pressable flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-[var(--talos-text)] hover:bg-[var(--talos-active)]" @click="openRename">
-                    <Pencil class="size-4 text-[var(--talos-accent)]" aria-hidden="true" /> {{ $t('chat.renameChat') }}
+                <button v-if="!props.canGoIncognito" type="button" role="menuitem" data-testid="talos-chat-options-rename" class="talos-pressable" @click="openRename">
+                    <Pencil class="size-4 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" /> {{ $t('chat.renameChat') }}
                 </button>
-                <button v-if="props.canCompact" type="button" role="menuitem" data-testid="talos-chat-options-compact" :disabled="props.busy" class="talos-pressable flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-[var(--talos-text)] hover:bg-[var(--talos-active)] disabled:opacity-50" @click="optionsOpen = false; emit('compact')">
-                    <FoldVertical class="size-4 text-[var(--talos-accent)]" aria-hidden="true" /> {{ $t('chat.compaction.menuItem') }}
+                <button v-if="props.canCompact" type="button" role="menuitem" data-testid="talos-chat-options-compact" :disabled="props.busy" class="talos-pressable" @click="optionsOpen = false; emit('compact')">
+                    <FoldVertical class="size-4 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" /> {{ $t('chat.compaction.menuItem') }}
                 </button>
                 <!-- Owner 2026-07-26: reachable from the menu in BOTH header
                      modes. Tapping the title only works in the solid header —
                      the immersive chrome renders no title at all, and it is the
                      default, so the menu is the entry that always exists. -->
-                <button v-if="props.canOpenMedia" type="button" role="menuitem" data-testid="talos-chat-options-media" class="talos-pressable flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-[var(--talos-text)] hover:bg-[var(--talos-active)]" @click="optionsOpen = false; emit('media')">
-                    <Images class="size-4 text-[var(--talos-accent)]" aria-hidden="true" /> {{ $t('library.thisChat') }}
+                <button v-if="props.canOpenMedia" type="button" role="menuitem" data-testid="talos-chat-options-media" class="talos-pressable" @click="optionsOpen = false; emit('media')">
+                    <Images class="size-4 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" /> {{ $t('library.thisChat') }}
                 </button>
-                <button v-if="!props.canGoIncognito" type="button" role="menuitem" data-testid="talos-chat-options-export" class="talos-pressable flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-[var(--talos-text)] hover:bg-[var(--talos-active)]" @click="optionsOpen = false; emit('export')">
-                    <Download class="size-4 text-[var(--talos-accent)]" aria-hidden="true" /> {{ $t('chat.exportChat') }}
+                <button v-if="!props.canGoIncognito" type="button" role="menuitem" data-testid="talos-chat-options-export" class="talos-pressable" @click="optionsOpen = false; emit('export')">
+                    <Download class="size-4 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" /> {{ $t('chat.exportChat') }}
                 </button>
-                <button v-if="!props.canGoIncognito" type="button" role="menuitem" data-testid="talos-chat-options-delete" class="talos-pressable flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-[var(--talos-danger,#dc5b5b)] hover:bg-[var(--talos-active)]" @click="optionsOpen = false; deleteOpen = true">
-                    <Trash2 class="size-4" aria-hidden="true" /> {{ $t('chat.deleteChat') }}
+                <div v-if="!props.canGoIncognito" role="separator" class="my-1 h-px bg-[var(--talos-border)]" />
+                <button v-if="!props.canGoIncognito" type="button" role="menuitem" data-testid="talos-chat-options-delete" class="talos-pressable delete-chat" @click="optionsOpen = false; deleteOpen = true">
+                    <Trash2 class="size-4 shrink-0" aria-hidden="true" /> {{ $t('chat.deleteChat') }}
                 </button>
             </div>
         </Transition>
@@ -285,15 +306,15 @@ function confirmDelete(choice: { deleteMedia: boolean }): void {
 
         <TalosMobileConfirmDialog
             v-if="pendingExit"
-            :title="$t('chat.leaveIncognitoTitle')"
-            :description="$t('chat.leaveIncognitoBody')"
+            :title="$t('chat.exitTemporaryTitle')"
+            :description="$t('chat.exitMessages')"
             @close="pendingExit = null"
         >
             <template #footer>
                 <!-- 44px, on the one gate protecting an unrecoverable
                      conversation: the shared Button defaults to 32. -->
                 <Button type="button" variant="ghost" class="min-h-12" @click="pendingExit = null">
-                    <X class="size-4" aria-hidden="true" /> {{ $t('common.cancel') }}
+                    <X class="size-4" aria-hidden="true" /> {{ $t('chat.exitStay') }}
                 </Button>
                 <Button
                     type="button"
@@ -317,3 +338,29 @@ function confirmDelete(choice: { deleteMedia: boolean }): void {
         />
     </div>
 </template>
+
+<style scoped>
+.chat-actions {
+    width: min(16.5rem, calc(100vw - 2rem));
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 6rem);
+}
+.chat-actions button {
+    display: flex;
+    align-items: center;
+    gap: var(--talos-space-control);
+    width: 100%;
+    min-height: var(--talos-touch-target);
+    padding: .5rem .75rem;
+    border-radius: var(--talos-radius-control);
+    font-size: var(--text-sm);
+    color: var(--talos-text);
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+.chat-actions button:disabled { opacity: .5; }
+.chat-actions button:enabled:not(.delete-chat):hover { background: var(--talos-active); }
+.chat-actions button.delete-chat {
+    background: var(--talos-danger-soft);
+    color: var(--talos-danger);
+}
+</style>

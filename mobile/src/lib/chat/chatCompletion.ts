@@ -5,7 +5,20 @@ import type { TalosMobileModelProfileView } from '@/components/chat/mobileChatTy
 import type { TalosMobileProviderModel } from '@/lib/chat/providerContracts'
 import { talosMobileHttpTransport, type TalosMobileHttpTransport } from '@/lib/chat/httpTransport'
 import { providerAdapterFor } from '@/lib/chat/providerRegistry'
+import { leggiLaChiave } from '@/lib/chat/providers/letturaChiave'
+import { eRimando } from '@/lib/chat/rimandoNucleo'
 import type { ChatCompletion, ChatCompletionResult, ChatTurn, TalosStreamHandlers } from '@/stores/chat'
+
+/** T1. The one point every request of the chat crosses, whatever its adapter: a saved chat brings its old blocks here too. */
+function rimandiSoloAChiLiHaScritti(turni: ChatTurn[], fornitore: string): ChatTurn[] {
+    const estraneo = (b: unknown): boolean => eRimando(b) && (b as { provider?: unknown }).provider !== fornitore
+    return turni.map((turno) => {
+        if (!turno.providerBlocks?.some(estraneo)) return turno
+        const { providerBlocks, ...resto } = turno
+        const restano = providerBlocks.filter((b) => !estraneo(b))
+        return restano.length ? { ...resto, providerBlocks: restano } : resto
+    })
+}
 
 export class ChatConfigError extends Error {
     readonly uiMessageKey: string
@@ -23,6 +36,8 @@ export interface CompletionContext {
     profile: TalosMobileModelProfileView | null
     providerModel?: TalosMobileProviderModel | null
     apiKey: string | null
+    /** Vedi providerContracts. */
+    rileggiChiave?: () => Promise<string | null>
     endpoint?: string | null
     timeoutMs?: number
     effort: string
@@ -32,6 +47,37 @@ export interface CompletionContext {
     locale?: string | null
     /** Vedi providerContracts: i nomi eseguibili, non solo gli esposti. */
     executableToolNames?: readonly string[]
+}
+
+/**
+ * WHERE the image is decides what happens to it.
+ *
+ * Owner 2026-07-27: switching a live conversation from Opus 5 to
+ * DeepSeek killed every further message, because the guard fired on any
+ * image anywhere in the history. One photo sent an hour earlier
+ * poisoned the chat for good.
+ *
+ * In the message being sent NOW, refusing is right: the user just
+ * attached something this model cannot see and deserves to know before
+ * paying for a reply about nothing. Further back, the image is dropped
+ * with a line in its place — you cannot un-send a photo, and a model
+ * handed a conversation with a silent hole in it answers as though it
+ * had seen something.
+ */
+function turnsTheModelCanSee(turns: ChatTurn[], model: TalosMobileProviderModel, displayName: string): ChatTurn[] {
+    const supportsImageInput = model.inputModalities.some((modality) =>
+        ['image', 'images'].includes(modality.toLowerCase()),
+    )
+    if (supportsImageInput) return turns
+    const last = turns[turns.length - 1]
+    if (last?.parts?.some((part) => part.type === 'image')) {
+        throw new ChatConfigError(
+            'TALOS_CHAT_IMAGE_INPUT_UNSUPPORTED',
+            'chat.modelCannotReadImages',
+            { model: displayName },
+        )
+    }
+    return adaptTurnsForTextOnlyModel(turns).turns
 }
 
 export function buildChatCompletion(
@@ -51,7 +97,11 @@ export function buildChatCompletion(
         }
 
         const adapter = providerAdapterFor(context.profile.provider)
-        if (adapter.requiresSecret && !context.apiKey) {
+        // read at every round: the person may remove or replace the key while the tools are working
+        const apiKey = context.rileggiChiave
+            ? await leggiLaChiave(context.profile.provider, 'complete', context.rileggiChiave)
+            : context.apiKey
+        if (adapter.requiresSecret && !apiKey) {
             throw new ChatConfigError(
                 'TALOS_CHAT_PROVIDER_KEY_REQUIRED',
                 'chat.addProviderKeyToChat',
@@ -76,39 +126,11 @@ export function buildChatCompletion(
             ? context.providerModel
             : { ...context.providerModel, id: context.profile.model }
         const compatibleTools = talosModelSupportsToolCalling(model) ? tools : undefined
-        const supportsImageInput = model.inputModalities.some((modality) =>
-            ['image', 'images'].includes(modality.toLowerCase()),
-        )
-        /**
-         * WHERE the image is decides what happens to it.
-         *
-         * Owner 2026-07-27: switching a live conversation from Opus 5 to
-         * DeepSeek killed every further message, because the guard fired on any
-         * image anywhere in the history. One photo sent an hour earlier
-         * poisoned the chat for good.
-         *
-         * In the message being sent NOW, refusing is right: the user just
-         * attached something this model cannot see and deserves to know before
-         * paying for a reply about nothing. Further back, the image is dropped
-         * with a line in its place — you cannot un-send a photo, and a model
-         * handed a conversation with a silent hole in it answers as though it
-         * had seen something.
-         */
-        let outbound = turns
-        if (!supportsImageInput) {
-            const last = turns[turns.length - 1]
-            if (last?.parts?.some((part) => part.type === 'image')) {
-                throw new ChatConfigError(
-                    'TALOS_CHAT_IMAGE_INPUT_UNSUPPORTED',
-                    'chat.modelCannotReadImages',
-                    { model: context.profile.display_name },
-                )
-            }
-            outbound = adaptTurnsForTextOnlyModel(turns).turns
-        }
+        const outbound = turnsTheModelCanSee(turns, model, context.profile.display_name)
         const input = {
             model,
-            turns: outbound,
+            // T1: the opaque reasoning of the engine goes back only to the provider that wrote it, whatever adapter this is.
+            turns: rimandiSoloAChiLiHaScritti(outbound, context.profile.provider),
             system: context.system,
             effort: context.effort,
             thinking: context.thinking,
@@ -116,7 +138,10 @@ export function buildChatCompletion(
             executableToolNames: context.executableToolNames,
             ...(compatibleTools?.length ? { tools: compatibleTools } : {}),
         }
-        const credential = { apiKey: context.apiKey, endpoint: context.endpoint, timeoutMs: context.timeoutMs }
+        const credential = {
+            apiKey, endpoint: context.endpoint, timeoutMs: context.timeoutMs,
+            ...(context.rileggiChiave ? { rileggiChiave: context.rileggiChiave } : {}),
+        }
         // ⛔ Owner 20/10/2026: una richiesta nuova non ha ancora chiamate in scrittura; quelle della richiesta prima non restano a schermo.
         stream?.onBozzeAttrezzi?.([])
 
@@ -152,6 +177,9 @@ export function buildChatCompletion(
                     finishReason: streamed.finishReason ?? null,
                     reasoning: streamed.reasoning,
                     toolCalls: streamed.toolCalls,
+                    toolCallMissed: streamed.toolCallMissed,
+                    // PAR-087: senza questa riga in diretta la chiamata scritta come testo lasciava una bolla vuota e nessuna ripresa.
+                    chiamataNelTesto: streamed.chiamataNelTesto,
                     // ⛔ Anche qui: sono DUE le strade che tornano un risultato,
                     // e curarne una sola vuol dire che il difetto resta per chi
                     // usa lo streaming — cioè per quasi tutti.

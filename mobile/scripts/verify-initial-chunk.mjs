@@ -887,6 +887,8 @@ const DEFAULT_MAXIMUM_BYTES = 671_000
  * scritto sopra (un foglio di utilita' per pezzo pigro).
  */
 const DEFAULT_MAXIMUM_CSS_BYTES = 240_000
+const INTRO_ENTRY = 'src/avvio/intro.ts'
+const INTRO_MAXIMUM_BYTES = 8_000
 const DYNAMIC_BOUNDARIES = [
     {
         suffix: 'src/repositories/productionChatRepository.ts',
@@ -1050,6 +1052,11 @@ const DYNAMIC_BOUNDARIES = [
         suffix: 'src/components/chat/TalosMobileLocalMetricsRow.vue',
         code: 'TALOS_LOCAL_METRICS_ROW_NOT_LAZY',
     },
+    /* Scrivere e ricontrollare il rapporto di una ricerca approfondita: solo dopo un comando, mai al primo disegno. */
+    {
+        suffix: 'src/stores/ricercaRapporto.ts',
+        code: 'TALOS_RESEARCH_REPORT_WRITER_NOT_LAZY',
+    },
 ]
 
 function argument(name, fallback) {
@@ -1116,6 +1123,23 @@ try {
     const entries = Object.entries(manifest).filter(([, value]) =>
         manifestRow(value, 'entry').isEntry === true,
     )
+    // The intro is an entry of its own, asked for before the app (owner 30/12/2026: no empty screen at start). It must stay tiny and
+    // never pull the app in: its whole static graph is weighed here, and only the app's entry goes through the rest of the gate.
+    const introAt = entries.findIndex(([key]) => key === INTRO_ENTRY)
+    if (introAt >= 0) {
+        entries.splice(introAt, 1)
+        const seen = new Set()
+        const weigh = (key) => {
+            if (seen.has(key)) return 0
+            seen.add(key)
+            const row = manifestRow(manifest[key], key)
+            return readFileSync(resolve(dist, row.file)).length + (row.imports ?? []).reduce((sum, imported) => sum + weigh(imported), 0)
+        }
+        const introBytes = weigh(INTRO_ENTRY)
+        if (introBytes > INTRO_MAXIMUM_BYTES) {
+            throw new Error(`TALOS_INTRO_NOT_ALONE: ${introBytes} bytes exceeds ${INTRO_MAXIMUM_BYTES} bytes, the intro would wait for the app`)
+        }
+    }
     if (entries.length !== 1) {
         throw new Error(`TALOS_BUILD_ENTRY_INVALID: expected 1, received ${entries.length}`)
     }

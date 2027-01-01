@@ -29,19 +29,17 @@
  * minuti non farebbe girare più spesso: farebbe MENTIRE l'interfaccia, perché
  * Android arrotonda in silenzio a quindici. Meglio dirlo dove si sceglie.
  */
-import TalosThemedCheckbox from '@/components/talos/ui/TalosThemedCheckbox.vue'
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 import { useTalosI18n } from '@/i18n'
-import TalosThemedSelect from '@/components/talos/ui/TalosThemedSelect.vue'
 import {
     TALOS_TASK_MIN_INTERVAL_MINUTES,
-    talosIsValidSchedule,
     talosNextRunAt,
     type TalosTaskSchedule,
     type TalosTaskScheduleKind,
 } from '@/lib/tasks/schedule'
 
-const { t } = useTalosI18n()
+const { t, locale } = useTalosI18n()
+const kindName = useId()
 
 const enabled = defineModel<boolean>('enabled', { required: true })
 const instruction = defineModel<string>('instruction', { required: true })
@@ -60,10 +58,12 @@ const generi = computed<{ value: TalosTaskScheduleKind, label: string }[]>(() =>
  * inglese, ed è il genere di svista che nessun test coglie.
  */
 const giorni = computed(() => {
-    const formato = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
+    const formato = new Intl.DateTimeFormat(locale.value, { weekday: 'short' })
+    const intero = new Intl.DateTimeFormat(locale.value, { weekday: 'long' })
     return Array.from({ length: 7 }, (_, indice) => ({
         valore: indice,
         // 2026-08-09 è una domenica: da lì scorrono i sette giorni in ordine.
+        nome: intero.format(new Date(2026, 7, 9 + indice)),
         etichetta: formato.format(new Date(2026, 7, 9 + indice)),
     }))
 })
@@ -79,142 +79,134 @@ function cambia<K extends keyof TalosTaskSchedule>(campo: K, valore: TalosTaskSc
     schedule.value = { ...schedule.value, [campo]: valore }
 }
 
-const prossima = computed(() => {
-    if (!enabled.value) return null
-    return talosNextRunAt(schedule.value, Date.now())
-})
 
-const completa = computed(() => talosIsValidSchedule(schedule.value))
-
+// Use the same instant for both the preview and the elapsed one-off check.
 const quando = computed(() => {
-    if (!completa.value) return t('tasks.schedule.incomplete')
-    if (prossima.value === null) return t('tasks.schedule.neverRuns')
-    // Etichetta e data restano SEPARATE: `escapeParameter` è acceso su tutta
-    // l'app e riscriverebbe le barre di una data breve in `&#x2F;`. Qui il
-    // formato lungo non ne ha, ma affidarsi a questo significherebbe rompersi
-    // nella prima lingua che le usa.
-    const formattata = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-        .format(new Date(prossima.value))
-    return `${t('tasks.schedule.nextRunLabel')} ${formattata}`
+    if (!enabled.value) return ''
+    const now = Date.now()
+    const next = talosNextRunAt(schedule.value, now)
+    if (next === null) return ''
+    if (schedule.value.kind === 'once' && next === now) return t('tasks.pastTime')
+    return new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(next)
 })
 </script>
 
 <template>
-    <section class="flex flex-col gap-3" data-testid="talos-task-schedule">
-        <label class="talos-pressable flex min-h-touch items-center justify-between gap-3 rounded-xl border border-[var(--talos-border)] px-3">
-            <span class="flex min-w-0 flex-col">
-                <span class="text-sm text-[var(--talos-text)]">{{ t('tasks.schedule.enable') }}</span>
-                <span class="text-xs text-[var(--talos-muted)]">{{ t('tasks.schedule.hint') }}</span>
+    <section class="task-fields" data-testid="talos-task-schedule">
+        <button
+            type="button"
+            role="switch"
+            class="task-switch"
+            data-testid="talos-task-schedule-enable"
+            :aria-checked="enabled"
+            @click="enabled = !enabled"
+        >
+            <span>
+                <strong>{{ t('tasks.schedule.section') }}</strong>
+                <small v-if="!enabled">{{ t('tasks.scheduleHint') }}</small>
             </span>
-            <TalosThemedCheckbox v-model="enabled" data-testid="talos-task-schedule-enable" />
-        </label>
-
+            <i aria-hidden="true" />
+        </button>
         <template v-if="enabled">
-            <textarea
-                v-model="instruction"
-                data-testid="talos-task-instruction"
-                rows="3"
-                :aria-label="t('tasks.schedule.instruction')"
-                :placeholder="t('tasks.schedule.instructionPlaceholder')"
-                class="min-h-[5rem] rounded-xl border border-[var(--talos-border)] bg-[var(--talos-background)] px-3 py-2 text-sm leading-5 text-[var(--talos-text)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
-            />
-
-            <label class="flex flex-col gap-1">
-                <span class="text-xs text-[var(--talos-muted)]">{{ t('tasks.schedule.kind') }}</span>
-                <TalosThemedSelect
-                    :model-value="schedule.kind"
-                    :items="generi"
-                    :aria-label="t('tasks.schedule.kind')"
-                    data-testid="talos-task-schedule-kind"
-                    @update:model-value="cambia('kind', $event as TalosTaskScheduleKind)"
+            <label class="task-field">
+                {{ t('tasks.schedule.instruction') }}
+                <textarea
+                    v-model="instruction"
+                    rows="3"
+                    data-testid="talos-task-instruction"
+                    :aria-label="t('tasks.schedule.instruction')"
+                    :placeholder="t('tasks.schedule.instructionPlaceholder')"
                 />
             </label>
+            <fieldset data-testid="talos-task-schedule-kind">
+                <legend>{{ t('tasks.schedule.kind') }}</legend>
+                <div class="task-frequencies">
+                    <label v-for="kind in generi" :key="kind.value">
+                        <input
+                            type="radio"
+                            :name="kindName"
+                            :value="kind.value"
+                            :checked="schedule.kind === kind.value"
+                            :data-testid="'talos-task-kind-' + kind.value"
+                            @change="cambia('kind', kind.value)"
+                        >
+                        <span>{{ kind.label }}</span>
+                    </label>
+                </div>
+            </fieldset>
 
-            <!-- L'ora serve a tutti tranne che agli intervalli, che non guardano
-                 l'orologio: chiederla lì sarebbe un campo che non fa niente. -->
-            <label v-if="schedule.kind !== 'interval'" class="flex flex-col gap-1">
-                <span class="text-xs text-[var(--talos-muted)]">{{ t('tasks.schedule.at') }}</span>
+            <label v-if="schedule.kind === 'interval'" class="task-field">
+                {{ t('tasks.schedule.everyMinutes') }}
                 <input
-                    :value="schedule.at ?? ''"
-                    type="time"
-                    data-testid="talos-task-schedule-at"
-                    class="min-h-touch rounded-xl border border-[var(--talos-border)] bg-[var(--talos-background)] px-3 text-sm text-[var(--talos-text)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
-                    @input="cambia('at', ($event.target as HTMLInputElement).value)"
+                    :value="schedule.everyMinutes ?? TALOS_TASK_MIN_INTERVAL_MINUTES"
+                    type="number"
+                    inputmode="numeric"
+                    :min="TALOS_TASK_MIN_INTERVAL_MINUTES"
+                    step="5"
+                    data-testid="talos-task-schedule-every"
+                    @input="cambia('everyMinutes', Number(($event.target as HTMLInputElement).value))"
                 >
+                <small>{{ t('tasks.schedule.minInterval', { minutes: TALOS_TASK_MIN_INTERVAL_MINUTES }) }}</small>
             </label>
+            <div v-else class="task-clock">
+                <label class="task-field">
+                    {{ t('tasks.schedule.at') }}
+                    <input
+                        :value="schedule.at ?? ''"
+                        type="time"
+                        data-testid="talos-task-schedule-at"
+                        @input="cambia('at', ($event.target as HTMLInputElement).value)"
+                    >
+                </label>
+                <label v-if="schedule.kind === 'once'" class="task-field">
+                    {{ t('tasks.schedule.date') }}
+                    <input
+                        :value="schedule.date ?? ''"
+                        type="date"
+                        data-testid="talos-task-schedule-date"
+                        @input="cambia('date', ($event.target as HTMLInputElement).value)"
+                    >
+                </label>
+            </div>
 
-            <label v-if="schedule.kind === 'once'" class="flex flex-col gap-1">
-                <span class="text-xs text-[var(--talos-muted)]">{{ t('tasks.schedule.date') }}</span>
-                <input
-                    :value="schedule.date ?? ''"
-                    type="date"
-                    data-testid="talos-task-schedule-date"
-                    class="min-h-touch rounded-xl border border-[var(--talos-border)] bg-[var(--talos-background)] px-3 text-sm text-[var(--talos-text)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
-                    @input="cambia('date', ($event.target as HTMLInputElement).value)"
-                >
-            </label>
-
-            <fieldset v-if="schedule.kind === 'weekly'" class="flex flex-col gap-1">
-                <legend class="text-xs text-[var(--talos-muted)]">{{ t('tasks.schedule.days') }}</legend>
-                <div class="flex flex-wrap gap-2">
+            <fieldset v-if="schedule.kind === 'weekly'">
+                <legend>{{ t('tasks.schedule.days') }}</legend>
+                <div class="task-days">
                     <button
                         v-for="giorno in giorni"
                         :key="giorno.valore"
                         type="button"
-                        :data-testid="`talos-task-schedule-day-${giorno.valore}`"
+                        :data-testid="'talos-task-schedule-day-' + giorno.valore"
+                        :aria-label="giorno.nome"
                         :aria-pressed="(schedule.days ?? []).includes(giorno.valore)"
-                        class="talos-pressable min-h-touch rounded-full border px-3 text-xs"
-                        :class="(schedule.days ?? []).includes(giorno.valore)
-                            ? 'border-[var(--talos-accent)] bg-[var(--talos-accent)] text-[var(--talos-accent-contrast,var(--primary-foreground))]'
-                            : 'border-[var(--talos-border)] text-[var(--talos-text)]'"
                         @click="alternaGiorno(giorno.valore)"
                     >
                         {{ giorno.etichetta }}
                     </button>
                 </div>
             </fieldset>
-
-            <label v-if="schedule.kind === 'interval'" class="flex flex-col gap-1">
-                <span class="text-xs text-[var(--talos-muted)]">{{ t('tasks.schedule.everyMinutes') }}</span>
-                <input
-                    :value="schedule.everyMinutes ?? TALOS_TASK_MIN_INTERVAL_MINUTES"
-                    type="number"
-                    :min="TALOS_TASK_MIN_INTERVAL_MINUTES"
-                    step="5"
-                    data-testid="talos-task-schedule-every"
-                    class="min-h-touch rounded-xl border border-[var(--talos-border)] bg-[var(--talos-background)] px-3 text-sm text-[var(--talos-text)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
-                    @input="cambia('everyMinutes', Number(($event.target as HTMLInputElement).value))"
-                >
-                <span class="text-xs text-[var(--talos-muted)]">
-                    {{ t('tasks.schedule.minInterval', { minutes: TALOS_TASK_MIN_INTERVAL_MINUTES }) }}
-                </span>
-            </label>
-
-            <label class="talos-pressable flex min-h-touch items-center justify-between gap-3 rounded-xl border border-[var(--talos-border)] px-3">
-                <span class="flex min-w-0 flex-col">
-                    <span class="text-sm text-[var(--talos-text)]">{{ t('tasks.schedule.onlyIfChanged') }}</span>
-                    <span class="text-xs text-[var(--talos-muted)]">{{ t('tasks.schedule.onlyIfChangedHint') }}</span>
-                </span>
-                <TalosThemedCheckbox
-                    :model-value="schedule.onlyIfChanged === true"
-                    data-testid="talos-task-schedule-only-if-changed"
-                    @update:model-value="cambia('onlyIfChanged', $event)"
-                />
-            </label>
-
-            <!--
-                La riga che risponde alla domanda vera: quando succederà. Vive
-                accanto ai campi e cambia mentre si scrive, perché una
-                pianificazione che non parte mai è invisibile finché qualcuno non
-                aspetta invano.
-            -->
-            <p
-                data-testid="talos-task-schedule-next"
-                class="text-xs"
-                :class="completa && prossima !== null ? 'text-[var(--talos-muted)]' : 'text-[var(--talos-danger,#dc5b5b)]'"
+            <div role="status" class="task-next" data-testid="talos-task-schedule-next">
+                <template v-if="quando">
+                    <small>{{ t('tasks.nextEstimate') }}</small>
+                    <strong>{{ quando }}</strong>
+                    <small>{{ t('tasks.timingHint') }}</small>
+                </template>
+                <span v-else class="task-error">{{ t('tasks.schedule.incomplete') }}</span>
+            </div>
+            <button
+                type="button"
+                role="switch"
+                class="task-switch"
+                data-testid="talos-task-schedule-only-if-changed"
+                :aria-checked="schedule.onlyIfChanged === true"
+                @click="cambia('onlyIfChanged', schedule.onlyIfChanged !== true)"
             >
-                {{ quando }}
-            </p>
+                <span>
+                    <strong>{{ t('tasks.schedule.onlyIfChanged') }}</strong>
+                    <small>{{ t('tasks.notifyHint') }}</small>
+                </span>
+                <i aria-hidden="true" />
+            </button>
         </template>
     </section>
 </template>

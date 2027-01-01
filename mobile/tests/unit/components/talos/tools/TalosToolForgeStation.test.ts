@@ -40,7 +40,7 @@ function record(id: string, overrides: Partial<ForgeInstalledRecord> = {}, manif
 
 beforeEach(() => {
     listForgeTools.mockReset().mockResolvedValue([])
-    setForgeToolEnabled.mockClear()
+    setForgeToolEnabled.mockReset()
     removeForgeTool.mockClear()
     writeTalosClipboardText.mockClear()
 })
@@ -155,5 +155,102 @@ describe('TalosToolForgeStation — azioni di riga', () => {
         document.querySelector<HTMLButtonElement>('[data-testid="talos-tool-forge-delete-confirm"]')?.click()
         await flushPromises()
         expect(removeForgeTool).toHaveBeenCalledWith('tool-a')
+    })
+})
+
+describe('B19-FORGE-LIST', () => {
+    it('distingue lettura in corso, errore e lista vuota', async () => {
+        listForgeTools.mockRejectedValueOnce(new Error('READ_FAILED'))
+        const Station = (await import('@/components/talos/tools/TalosToolForgeStation.vue')).default
+        const wrapper = mount(Station)
+        expect(wrapper.get('[role="status"]').text()).toContain('Loading')
+        expect(wrapper.find('h2').exists()).toBe(false)
+        await flushPromises()
+        expect(wrapper.get('[role="alert"]').text()).toContain('Could not load')
+        expect(wrapper.find('h2').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="talos-tool-forge-import-cta"]').exists()).toBe(true)
+        wrapper.unmount()
+    })
+
+    it('mantiene il nome dello switch e mostra attesa e stato effettivo dopo la rilettura', async () => {
+        let finish!: () => void
+        setForgeToolEnabled.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
+        const title = "Today's A/B"
+        listForgeTools.mockResolvedValueOnce([record('tool-a', {}, { title })])
+            .mockResolvedValueOnce([record('tool-a', { enabled: true }, { title })])
+        const Station = (await import('@/components/talos/tools/TalosToolForgeStation.vue')).default
+        const wrapper = mount(Station)
+        await flushPromises()
+        const control = wrapper.get('[role="switch"]')
+        expect(control.attributes('aria-label')).toBe(title)
+        expect(control.attributes('aria-checked')).toBe('false')
+        expect(wrapper.text()).toContain('Disabled')
+        await control.trigger('click')
+        expect(control.attributes('disabled')).toBeDefined()
+        expect(wrapper.text()).toContain('Saving')
+        expect(control.attributes('aria-checked')).toBe('false')
+        finish()
+        await flushPromises()
+        expect(control.attributes('aria-label')).toBe(title)
+        expect(control.attributes('aria-checked')).toBe('true')
+        expect(wrapper.text()).toContain('Enabled')
+        wrapper.unmount()
+    })
+
+    it('non presenta un salvataggio fallito come attivazione riuscita', async () => {
+        setForgeToolEnabled.mockRejectedValueOnce(new Error('SAVE_FAILED'))
+        listForgeTools.mockResolvedValueOnce([record('tool-a')])
+        const Station = (await import('@/components/talos/tools/TalosToolForgeStation.vue')).default
+        const wrapper = mount(Station)
+        await flushPromises()
+        await wrapper.get('[role="switch"]').trigger('click')
+        await flushPromises()
+        expect(wrapper.get('[role="alert"]').text()).toContain('Tool tool-a')
+        expect(wrapper.get('[role="switch"]').attributes('aria-checked')).toBe('false')
+        expect(wrapper.text()).toContain('Disabled')
+        wrapper.unmount()
+    })
+
+    it('ripristina il focus sulla voce di riga dopo Annulla e su Importa eliminando l’ultima voce', async () => {
+        listForgeTools.mockResolvedValueOnce([record('tool-a')])
+        const Station = (await import('@/components/talos/tools/TalosToolForgeStation.vue')).default
+        const wrapper = mount(Station, { attachTo: document.body })
+        await flushPromises()
+        const trigger = wrapper.get('[data-testid="talos-tool-forge-row-actions"]')
+        async function openDelete() {
+            await trigger.trigger('click')
+            document.querySelector<HTMLButtonElement>('[data-testid="talos-tool-forge-action-delete"]')!.click()
+            await flushPromises()
+        }
+        await openDelete()
+        expect(document.activeElement?.textContent).toBe('Cancel')
+        ;(document.activeElement as HTMLElement).click()
+        await flushPromises()
+        expect(removeForgeTool).not.toHaveBeenCalled()
+        expect(document.activeElement).toBe(trigger.element)
+        await openDelete()
+        document.querySelector<HTMLButtonElement>('[data-testid="talos-tool-forge-delete-confirm"]')!.click()
+        await flushPromises()
+        expect(removeForgeTool).toHaveBeenCalledExactlyOnceWith('tool-a')
+        expect(document.activeElement).toBe(wrapper.get('[data-testid="talos-tool-forge-import-cta"]').element)
+        wrapper.unmount()
+    })
+})
+
+describe('B19-FORGE-LIST · copia', () => {
+    it('mantiene la voce e annuncia il rifiuto senza confermare la copia', async () => {
+        listForgeTools.mockResolvedValueOnce([record('tool-a')])
+        writeTalosClipboardText.mockRejectedValueOnce(new Error('DENIED'))
+        const Station = (await import('@/components/talos/tools/TalosToolForgeStation.vue')).default
+        const wrapper = mount(Station, { attachTo: document.body })
+        await flushPromises()
+        await wrapper.get('[data-testid="talos-tool-forge-row-actions"]').trigger('click')
+        document.querySelector<HTMLButtonElement>('[data-testid="talos-tool-forge-action-export"]')!.click()
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        expect(wrapper.get('[role="alert"]').text()).toContain('Could not copy')
+        expect(wrapper.text()).not.toContain('Copied')
+        expect(wrapper.get('[data-testid="talos-tool-forge-row"]').text()).toContain('Tool tool-a')
+        wrapper.unmount()
     })
 })

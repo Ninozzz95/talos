@@ -61,7 +61,7 @@ const props = withDefaults(defineProps<{
     optionClass?: (selected: boolean) => string
 }>(), {
     groupClass: 'flex flex-wrap gap-1.5',
-    optionClass: () => '',
+    optionClass: () => 'rounded-[var(--talos-radius-control)] px-3 text-sm text-[var(--talos-text)] aria-checked:bg-[var(--talos-active)] aria-checked:font-semibold',
 })
 
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
@@ -134,6 +134,7 @@ function onKeydown(event: KeyboardEvent, option: TalosFilterOption): void {
             :aria-label="option.ariaLabel"
             :disabled="option.disabled === true"
             :tabindex="option.value === tabStop ? 0 : -1"
+            class="min-h-touch min-w-touch focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--talos-ring)] disabled:cursor-not-allowed disabled:opacity-50"
             :class="optionClass(option.value === modelValue)"
             @click="choose(option)"
             @keydown="onKeydown($event, option)"

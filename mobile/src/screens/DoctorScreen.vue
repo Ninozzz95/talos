@@ -11,7 +11,8 @@ import { TabsContent } from 'reka-ui'
 import TalosThemedSwitch from '@/components/talos/ui/TalosThemedSwitch.vue'
 import TalosThemedTabs from '@/components/talos/ui/TalosThemedTabs.vue'
 import {
-    Activity, ChevronDown, CircleCheck, CircleX, ClipboardCopy, Timer,
+    Activity, ChevronDown, CircleAlert, CircleCheck, CircleX, ClipboardCopy, Cpu,
+    Clock, Gauge, Layers, ShieldCheck, Timer, Trash2,
 } from '@lucide/vue'
 import { Capacitor } from '@capacitor/core'
 import { talosLocalEngineDoctorRows } from '@/services/localEngineDoctor'
@@ -23,6 +24,7 @@ import { talosPersonalVoiceDiagnostics } from '@/services/personalVoiceDiagnosti
 import { talosDatabaseLockFailure, talosDatabaseLockState } from '@/services/databaseProtection'
 import { talosDeviceIssues, talosWithTimeout, type TalosDeviceIssue } from '@/lib/talosDeviceLog'
 import { biometricUnlockAvailable } from '@/services/appLock'
+import { ultimaCopiaDaParte } from '@/persistence/giornaleSuDisco'
 import { writeTalosClipboardText } from '@/services/clipboard'
 import {
     splitTalosDoctorRows,
@@ -43,7 +45,7 @@ interface DoctorRow {
 
 const controller = useChatController()
 const settings = useSettingsStore()
-const { t } = useTalosI18n()
+const { t, locale } = useTalosI18n()
 
 /**
  * Owner 2026-07-26: technical codes belong to whoever is debugging, not to
@@ -345,7 +347,9 @@ async function scan(): Promise<void> {
             ? t('doctor.storageConnectionClosed')
             : /TALOS_(?:CHAT_)?DB_KEY_LOCKED/i.test(storageError ?? '')
                 ? t('doctor.storageUnlockRequired')
-                : t('doctor.storageRetry')
+                : /TALOS_DB_MIGRATION_UNREADABLE/i.test(storageError ?? '')
+                    ? t('doctor.storageMigrationUnreadable')
+                    : t('doctor.storageRetry')
     collected.push({
         ...storage,
         label: t('doctor.storage'),
@@ -355,6 +359,17 @@ async function scan(): Promise<void> {
             hint: storageHint,
         }),
     })
+    const daParte = native ? await ultimaCopiaDaParte().catch(() => null) : null
+    if (daParte) {
+        collected.push({
+            id: 'storage-kept',
+            label: t('doctor.storageKept'),
+            value: t('doctor.storageKeptValue', {
+                date: new Intl.DateTimeFormat(locale.value, { dateStyle: 'long' }).format(daParte),
+            }),
+            ok: true,
+        })
+    }
 
     const dictation = await talosWithTimeout(talosDictationDiagnostics(), 12000, 'TALOS_DOCTOR_SPEECH').catch(() => null)
     // Owner deep-debug: the build stamp is its OWN row — the single fact that
@@ -551,29 +566,30 @@ onBeforeUnmount(() => { if (copyTimer !== null) clearTimeout(copyTimer) })
 </script>
 
 <template>
-    <div class="flex min-h-full flex-col gap-3 px-[var(--talos-space-page)] pb-[max(var(--talos-space-page),env(safe-area-inset-bottom))] pt-[var(--talos-space-section)]" data-testid="talos-doctor-screen">
-        <!-- ⛔ G1 (14/10/2026): l'intestazione delle stazioni — titolo e la riga che dice che posto è (la frase di sempre). -->
-        <TalosMobilePageHeader :title="t('navigation.doctor')" :subtitle="t('doctor.intro')" />
+    <div class="doctor flex min-h-full flex-col gap-3.5 px-[var(--talos-space-page)] pb-[max(var(--talos-space-page),env(safe-area-inset-bottom))] pt-[var(--talos-space-section)]" data-testid="talos-doctor-screen">
+        <TalosMobilePageHeader :title="t('navigation.doctor')" />
 
-        <p v-if="scanning" role="status" class="flex items-center gap-2 py-6 text-sm text-[var(--talos-muted)]">
-            <Activity class="size-4 animate-pulse text-[var(--talos-accent)]" aria-hidden="true" />
-            {{ t('doctor.scanning') }}
-        </p>
+        <div v-if="scanning" role="status" class="summary">
+            <span class="icon"><Activity aria-hidden="true" class="animate-pulse" /></span>
+            <h2>{{ t('doctor.scanning') }}</h2>
+        </div>
 
-        <!-- The one line that lets a healthy user leave without reading. -->
-        <p
-            v-if="!scanning && verdict.message"
+        <div
+            v-else-if="verdict.message"
             data-testid="talos-doctor-verdict"
             role="status"
-            class="flex items-center gap-2 rounded-2xl border px-3 py-2.5 text-sm font-semibold"
-            :class="verdict.ok
-                ? 'border-[var(--talos-border)] text-[var(--talos-success,#3f9d6b)]'
-                : 'border-[var(--talos-danger,#dc5b5b)] text-[var(--talos-danger,#dc5b5b)]'"
+            class="summary"
+            :class="{ attention: !verdict.ok }"
         >
-            <CircleCheck v-if="verdict.ok" class="size-4 shrink-0" aria-hidden="true" />
-            <CircleX v-else class="size-4 shrink-0" aria-hidden="true" />
-            {{ verdict.message }}
-        </p>
+            <span class="icon">
+                <CircleCheck v-if="verdict.ok" aria-hidden="true" />
+                <CircleAlert v-else aria-hidden="true" />
+            </span>
+            <div>
+                <span class="note">{{ t('doctor.intro') }}</span>
+                <h2>{{ verdict.message }}</h2>
+            </div>
+        </div>
 
         <TalosThemedTabs
             v-if="!scanning"
@@ -584,36 +600,39 @@ onBeforeUnmount(() => { if (copyTimer !== null) clearTimeout(copyTimer) })
             @update:model-value="chooseSection"
         >
             <!-- STATUS -->
-            <TabsContent value="status" class="talos-motion-tab-panel flex flex-col gap-2 outline-none">
-                <ul v-if="split.problems.length" class="flex flex-col gap-2">
+            <TabsContent value="status" class="talos-motion-tab-panel flex flex-col gap-3 outline-none">
+                <ul v-if="split.problems.length" class="flex flex-col gap-3">
                     <li
                         v-for="row in split.problems"
                         :key="row.id"
                         data-testid="talos-doctor-row"
                         :data-doctor-id="row.id"
-                        class="flex items-start gap-2 rounded-2xl border border-[var(--talos-danger,#dc5b5b)] bg-[var(--talos-panel)]/70 p-3"
+                        class="card details attention"
                     >
-                        <CircleX class="mt-0.5 size-4 shrink-0 text-[var(--talos-danger,#dc5b5b)]" aria-hidden="true" />
-                        <div class="min-w-0">
-                            <div class="text-sm font-semibold text-[var(--talos-text)]">{{ row.label }}</div>
-                            <p class="mt-0.5 text-xs leading-5 text-[var(--talos-muted)]">{{ row.value }}</p>
+                        <span class="icon">
+                            <Activity v-if="row.id === 'doctor-scan-failed'" aria-hidden="true" />
+                            <CircleX v-else aria-hidden="true" />
+                        </span>
+                        <div>
+                            <h3>{{ row.label }}</h3>
+                            <p class="note">{{ row.value }}</p>
                         </div>
                     </li>
                 </ul>
 
-                <div v-if="split.passing.length" class="overflow-hidden rounded-2xl border border-[var(--talos-border)]">
+                <div v-if="split.passing.length" class="card passing">
                     <h3>
                         <button
                             type="button"
                             data-testid="talos-doctor-passing-toggle"
                             :aria-expanded="showPassing"
                             aria-controls="talos-doctor-passing"
-                            class="talos-pressable flex min-h-touch w-full items-center gap-2 px-3 text-left text-sm text-[var(--talos-text)]"
+                            class="talos-pressable flex min-h-touch w-full items-center gap-2.5 py-1 text-left text-md"
                             @click="showPassing = !showPassing"
                         >
-                            <CircleCheck class="size-4 shrink-0 text-[var(--talos-success,#3f9d6b)]" aria-hidden="true" />
+                            <CircleCheck class="size-5 shrink-0 text-[var(--talos-success)]" aria-hidden="true" />
                             {{ t(etichettaPiega.key, { count: etichettaPiega.count ?? 0 }) }}
-                            <ChevronDown class="ml-auto size-4 transition-transform" :class="showPassing ? '' : '-rotate-90'" aria-hidden="true" />
+                            <ChevronDown class="ml-auto size-5 shrink-0 motion-safe:transition-transform" :class="{ 'rotate-180': showPassing }" aria-hidden="true" />
                         </button>
                     </h3>
                     <ul v-show="showPassing" id="talos-doctor-passing" class="divide-y divide-[var(--talos-border)] border-t border-[var(--talos-border)]">
@@ -622,10 +641,10 @@ onBeforeUnmount(() => { if (copyTimer !== null) clearTimeout(copyTimer) })
                             :key="row.id"
                             data-testid="talos-doctor-row"
                             :data-doctor-id="row.id"
-                            class="px-3 py-2"
+                            class="py-2.5"
                         >
-                            <div class="text-sm text-[var(--talos-text)]">{{ row.label }}</div>
-                            <p class="mt-0.5 text-xs leading-5 text-[var(--talos-muted)]">{{ row.value }}</p>
+                            <span>{{ row.label }}</span>
+                            <p class="note">{{ row.value }}</p>
                         </li>
                     </ul>
                 </div>
@@ -633,53 +652,60 @@ onBeforeUnmount(() => { if (copyTimer !== null) clearTimeout(copyTimer) })
             </TabsContent>
 
             <!-- DATA -->
-            <TabsContent value="data" class="talos-motion-tab-panel flex flex-col gap-2 outline-none">
-                <p v-if="!settings.state.shell.debug_diagnostics" data-testid="talos-doctor-timings-off" class="rounded-2xl border border-dashed border-[var(--talos-border)] px-3 py-6 text-center text-sm text-[var(--talos-muted)]">
-                    {{ t('doctor.timingsOff') }}
-                </p>
-                <p v-else-if="!traces.length" class="rounded-2xl border border-dashed border-[var(--talos-border)] px-3 py-6 text-center text-sm text-[var(--talos-muted)]">
-                    {{ t('doctor.noSends') }}
-                </p>
+            <TabsContent value="data" class="talos-motion-tab-panel flex flex-col gap-3 outline-none">
+                <section
+                    v-if="!settings.state.shell.debug_diagnostics || !traces.length"
+                    :data-testid="settings.state.shell.debug_diagnostics ? 'talos-doctor-no-sends' : 'talos-doctor-timings-off'"
+                    class="card empty"
+                >
+                    <span class="icon"><Timer aria-hidden="true" /></span>
+                    <h3>{{ t(settings.state.shell.debug_diagnostics ? 'doctor.noSendsTitle' : 'doctor.timingsOffTitle') }}</h3>
+                    <p class="note">{{ t(settings.state.shell.debug_diagnostics ? 'doctor.noSends' : 'doctor.timingsOff') }}</p>
+                </section>
                 <template v-else>
                     <div
                         v-for="(trace, index) in traces"
                         :key="index"
                         data-testid="talos-doctor-trace"
-                        class="rounded-2xl border border-[var(--talos-border)] bg-[var(--talos-panel)]/70 p-3"
+                        class="card"
                     >
-                        <div class="flex items-center gap-2">
-                            <Timer class="size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
-                            <span class="text-sm font-semibold text-[var(--talos-text)]">{{ millis(trace.clockSuspect && trace.wallDurationMs !== null ? trace.wallDurationMs : trace.durationMs) }}</span>
-                            <span class="min-w-0 truncate text-xs text-[var(--talos-muted)]">{{ trace.provider }} · {{ trace.model }}</span>
-                            <span v-if="trace.outcome !== 'ok'" class="ml-auto shrink-0 text-2xs uppercase text-[var(--talos-danger,#dc5b5b)]">{{ trace.outcome }}</span>
+                        <div class="details">
+                            <span class="icon"><Timer aria-hidden="true" /></span>
+                            <div>
+                                <h3>{{ millis(trace.clockSuspect && trace.wallDurationMs !== null ? trace.wallDurationMs : trace.durationMs) }}</h3>
+                                <p class="note">{{ trace.provider }} · {{ trace.model }}</p>
+                                <p v-if="trace.outcome !== 'ok'" class="text-xsm text-[var(--talos-danger)]">{{ trace.outcome }}</p>
+                            </div>
                         </div>
                         <!-- The device slept, or the clock was corrected: this
                              duration is not a measurement. Saying so beats a
                              confident wrong number. -->
-                        <p v-if="trace.clockSuspect" class="mt-1 text-2xs leading-4 text-[var(--talos-muted)]">
+                        <p v-if="trace.clockSuspect" class="note rounded-xl bg-[var(--talos-active)] p-3">
                             {{ t('doctor.clocksDisagree') }}
                         </p>
-                        <ul class="mt-2 flex flex-col gap-1">
-                            <li v-for="(round, roundIndex) in trace.rounds" :key="roundIndex" class="rounded-xl bg-[var(--talos-active)] px-2 py-1.5">
-                                <div class="flex flex-wrap items-center gap-x-2 text-xs text-[var(--talos-text)]">
-                                    <span>{{ t('doctor.round', { count: roundIndex + 1, duration: millis(round.durationMs) }) }}</span>
+                        <ul class="flex flex-col gap-3">
+                            <li v-for="(round, roundIndex) in trace.rounds" :key="roundIndex" class="rounded-xl bg-[var(--talos-active)] p-3">
+                                <div class="flex flex-col gap-1 text-xsm">
+                                    <strong class="text-md">{{ t('doctor.round', { count: roundIndex + 1, duration: millis(round.durationMs) }) }}</strong>
                                     <span v-if="round.timeToFirstChunkMs !== null" class="text-[var(--talos-muted)]">
                                         {{ t('doctor.firstWord', { duration: millis(round.timeToFirstChunkMs) }) }}
                                     </span>
                                 </div>
                                 <div v-if="round.tools.length" class="mt-1 flex flex-col gap-0.5">
-                                    <span
-                                        v-for="(tool, toolIndex) in round.tools"
-                                        :key="toolIndex"
-                                        class="font-mono text-2xs text-[var(--talos-muted)]"
-                                    >
-                                        {{ tool.ok ? '+' : 'x' }} {{ tool.name }} · {{ millis(tool.durationMs) }}<template v-if="tool.waitedForConsentMs">{{ t('doctor.waitingForYou', { duration: millis(tool.waitedForConsentMs) }) }}</template><template v-if="tool.errorCode"> · {{ tool.errorCode }}</template>
-                                    </span>
+                                    <div v-for="(tool, toolIndex) in round.tools" :key="toolIndex" class="note">
+                                        <span class="font-mono">
+                                            {{ tool.ok ? '+' : 'x' }} {{ tool.name }} · {{ millis(tool.durationMs) }}<template v-if="tool.errorCode"> · {{ tool.errorCode }}</template>
+                                        </span>
+                                        <p v-if="tool.waitedForConsentMs" data-testid="talos-doctor-wait" class="my-1 flex items-center gap-2 text-[var(--talos-link)]">
+                                            <Clock class="size-4 shrink-0" aria-hidden="true" />
+                                            {{ t('doctor.waitingForYou', { duration: millis(tool.waitedForConsentMs) }) }}
+                                        </p>
+                                    </div>
                                     <!-- The diagnosis the owner is after: "one
                                          after another" means his provider asked
                                          for one tool per turn, so the
                                          concurrency has nothing to work with. -->
-                                    <span class="text-2xs" :class="round.parallel ? 'text-[var(--talos-success,#3f9d6b)]' : 'text-[var(--talos-muted)]'">
+                                    <span class="text-xsm" :class="round.parallel ? 'text-[var(--talos-success,#3f9d6b)]' : 'text-[var(--talos-muted)]'">
                                         {{ t(round.tools.length === 1 ? 'doctor.callCountOne' : 'doctor.callCountMany', { count: round.tools.length }) }}<template v-if="round.tools.length > 1">, {{ t(round.parallel ? 'doctor.runTogether' : 'doctor.oneAfterAnother') }}</template>
                                     </span>
                                 </div>
@@ -688,282 +714,258 @@ onBeforeUnmount(() => { if (copyTimer !== null) clearTimeout(copyTimer) })
                     </div>
                     <button
                         type="button"
-                        class="talos-pressable min-h-touch rounded-xl border border-[var(--talos-border)] px-3 text-sm text-[var(--talos-muted)]"
+                        class="talos-pressable action"
                         @click="controller.clearTraces()"
                     >
+                        <Trash2 class="size-4 shrink-0" aria-hidden="true" />
                         {{ t('doctor.clearTimings') }}
                     </button>
                 </template>
             </TabsContent>
 
             <!-- ADVANCED -->
-            <TabsContent value="advanced" class="talos-motion-tab-panel flex flex-col gap-2 outline-none">
-                <div class="flex items-start justify-between gap-3 rounded-xl border border-[var(--talos-border)] px-3 py-2.5">
-                    <span class="min-w-0">
-                        <span class="block text-sm text-[var(--talos-text)]">{{ t('doctor.showTechnicalDetail') }}</span>
-                        <span class="mt-1 block text-2xs leading-4 text-[var(--talos-muted)]">
-                            {{ t('doctor.technicalDetailBody') }}
-                        </span>
-                    </span>
-                    <TalosThemedSwitch
-                        class="mt-1"
-                        data-testid="talos-debug-diagnostics"
-                        :aria-label="t('doctor.showTechnicalDetailAria')"
-                        :model-value="settings.state.shell.debug_diagnostics"
-                        @update:model-value="toggleDiagnostics"
-                        @click.stop
-                    />
+            <TabsContent value="advanced" class="talos-motion-tab-panel flex flex-col gap-3 outline-none">
+                <div class="card">
+                    <div class="flex items-center justify-between gap-3">
+                        <h3>{{ t('doctor.showTechnicalDetail') }}</h3>
+                        <TalosThemedSwitch
+                            data-testid="talos-debug-diagnostics"
+                            :aria-label="t('doctor.showTechnicalDetailAria')"
+                            aria-describedby="talos-doctor-timing-warning"
+                            :model-value="settings.state.shell.debug_diagnostics"
+                            @update:model-value="toggleDiagnostics"
+                            @click.stop
+                        />
+                    </div>
+                    <p id="talos-doctor-timing-warning" class="note">{{ t('doctor.technicalDetailBody') }}</p>
                 </div>
 
-                <!--
-                    ⭐ «Entra?» sta ACCANTO a «è più veloce?», e non dentro:
-                    sono due domande, con due costi e due risposte. Stessa forma
-                    della riga della parità qui sotto — nessuno stile nuovo, e
-                    un solo bottone per riga come vuole la regola sull'overflow.
-                -->
-                <section
-                    class="rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)]/70 p-3"
-                    data-testid="talos-doctor-backend-load"
-                >
-                    <div class="flex min-w-0 items-start gap-3">
-                        <span class="min-w-0 flex-1">
-                            <span class="block text-sm font-semibold text-[var(--talos-text)]">
-                                {{ t('doctor.backendLoadTitle') }}
-                            </span>
-                        </span>
+                <div class="probes" :class="{ paired: selectedLocalModel }">
+                    <section class="card" data-testid="talos-doctor-backend-load">
+                        <div class="details items-center">
+                            <span class="icon"><Layers aria-hidden="true" /></span>
+                            <h3>{{ t('doctor.backendLoadTitle') }}</h3>
+                        </div>
+                        <p class="note">{{ t('doctor.backendLoadBody') }}</p>
                         <button
                             type="button"
                             data-testid="talos-doctor-backend-load-run"
                             :disabled="backendLoadRunning"
-                            class="talos-pressable min-h-touch shrink-0 rounded-xl border border-[var(--talos-border)] px-3 text-xs font-semibold text-[var(--talos-text)] disabled:opacity-60"
+                            class="talos-pressable action"
                             @click="runBackendLoad"
                         >
-                            {{ t(backendLoadRunning
-                                ? 'doctor.backendLoadRunning'
-                                : 'doctor.backendLoadRun') }}
+                            {{ t(backendLoadRunning ? 'doctor.backendLoadRunning' : 'doctor.backendLoadRun') }}
                         </button>
-                    </div>
-                    <p class="mt-2 text-2xs leading-4 text-[var(--talos-muted)]">
-                        {{ t('doctor.backendLoadBody') }}
-                    </p>
-                    <p
-                        v-if="backendLoadDone"
-                        data-testid="talos-doctor-backend-load-result"
-                        role="status"
-                        class="mt-2 text-2xs leading-4 text-[var(--talos-text)]"
-                    >
-                        {{ backendLoadSummary === null
-                            ? t('doctor.backendLoadNone')
-                            : t('doctor.backendLoadResult', {
-                                entrati: String(backendLoadSummary.entrati),
-                                provati: String(backendLoadSummary.provati),
-                            }) }}
-                    </p>
-                    <!--
-                        ⛔ L'elenco per nome, non solo il conteggio: «due su nove»
-                        non dice QUALE manca, ed è esattamente la domanda per cui
-                        questa sonda esiste.
-                    -->
-                    <ul
-                        v-if="backendLoad"
-                        class="mt-1.5 space-y-0.5 font-mono text-3xs text-[var(--talos-muted)]"
-                    >
-                        <li
-                            v-for="tentativo in backendLoad.attempts"
-                            :key="tentativo.library"
-                            class="flex min-w-0 items-center gap-1.5"
+                        <p
+                            v-if="backendLoadDone"
+                            data-testid="talos-doctor-backend-load-result"
+                            role="status"
+                            class="mt-2 text-xsm leading-normal text-[var(--talos-text)]"
                         >
-                            <span
-                                aria-hidden="true"
-                                :class="tentativo.loaded
-                                    ? 'text-[var(--talos-success)]'
-                                    : 'text-[var(--talos-danger)]'"
-                            >{{ tentativo.loaded ? '✓' : '✗' }}</span>
-                            <span class="min-w-0 truncate">{{ tentativo.library }}</span>
-                            <span v-if="tentativo.deviceCount !== undefined" class="shrink-0">
-                                &#183; {{ tentativo.deviceCount }}
-                            </span>
-                        </li>
-                    </ul>
-                </section>
+                            {{ backendLoadSummary === null
+                                ? t('doctor.backendLoadNone')
+                                : t('doctor.backendLoadResult', {
+                                    entrati: String(backendLoadSummary.entrati),
+                                    provati: String(backendLoadSummary.provati),
+                                }) }}
+                        </p>
+                        <!--
+                            ⛔ L'elenco per nome, non solo il conteggio: «due su nove»
+                            non dice QUALE manca, ed è esattamente la domanda per cui
+                            questa sonda esiste.
+                        -->
+                        <ul v-if="backendLoad" class="results">
+                            <li v-for="tentativo in backendLoad.attempts" :key="tentativo.library">
+                                <span class="font-mono">{{ tentativo.library }}</span>
+                                <strong :class="tentativo.loaded ? 'text-[var(--talos-success)]' : 'text-[var(--talos-danger)]'">
+                                    {{ t(tentativo.loaded ? 'doctor.loaded' : 'doctor.notLoaded') }}
+                                    <template v-if="tentativo.deviceCount !== undefined"> · {{ tentativo.deviceCount }}</template>
+                                </strong>
+                            </li>
+                        </ul>
+                    </section>
 
-                <!-- Five real model rounds, never an automatic startup tax. -->
-                <section
-                    v-if="selectedLocalModel"
-                    class="rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)]/70 p-3"
-                    data-testid="talos-doctor-local-parity"
-                >
-                    <div class="flex min-w-0 items-start gap-3">
-                        <span class="min-w-0 flex-1">
-                            <span class="block text-sm font-semibold text-[var(--talos-text)]">
-                                {{ t('doctor.localParityTitle') }}
-                            </span>
-                            <span class="mt-0.5 block truncate text-2xs text-[var(--talos-muted)]">
-                                {{ selectedLocalModel.displayName }}
-                            </span>
-                        </span>
+                    <section v-if="selectedLocalModel" class="card" data-testid="talos-doctor-local-parity">
+                        <div class="details">
+                            <span class="icon"><Cpu aria-hidden="true" /></span>
+                            <div>
+                                <h3>{{ t('doctor.localParityTitle') }}</h3>
+                                <p class="note">{{ selectedLocalModel.displayName }}</p>
+                            </div>
+                        </div>
+                        <p class="note">{{ t('doctor.localParityBody') }}</p>
                         <button
                             type="button"
                             data-testid="talos-doctor-local-parity-run"
                             :disabled="localParityRunning"
-                            class="talos-pressable min-h-touch shrink-0 rounded-xl border border-[var(--talos-border)] px-3 text-xs font-semibold text-[var(--talos-text)] disabled:opacity-60"
+                            class="talos-pressable action"
                             @click="runLocalParity"
                         >
-                            {{ t(localParityRunning
-                                ? 'doctor.localParityRunning'
-                                : 'doctor.localParityRun') }}
+                            {{ t(localParityRunning ? 'doctor.localParityRunning' : 'doctor.localParityRun') }}
                         </button>
-                    </div>
-                    <p class="mt-2 text-2xs leading-4 text-[var(--talos-muted)]">
-                        {{ t('doctor.localParityBody') }}
-                    </p>
 
-                    <div
-                        v-if="localParity"
-                        data-testid="talos-doctor-local-parity-result"
-                        role="status"
-                        class="mt-3 border-t border-[var(--talos-border)] pt-2"
-                    >
-                        <p
-                            class="flex items-center gap-2 text-xs font-semibold"
-                            :class="localParity.verdict === 'compatible'
-                                ? 'text-[var(--talos-success)]'
-                                : localParity.verdict === 'incompatible'
-                                    ? 'text-[var(--talos-danger)]'
-                                    : 'text-[var(--talos-muted)]'"
+                        <div
+                            v-if="localParity"
+                            data-testid="talos-doctor-local-parity-result"
+                            role="status"
+                            class="mt-3 border-t border-[var(--talos-border)] pt-2"
                         >
-                            <CircleCheck v-if="localParity.verdict === 'compatible'" class="size-4" aria-hidden="true" />
-                            <CircleX v-else class="size-4" aria-hidden="true" />
-                            {{ localParityMessage }}
-                        </p>
-                        <p
-                            data-testid="talos-doctor-local-parity-transport"
-                            class="mt-1 text-2xs text-[var(--talos-muted)]"
-                        >
-                            {{ t('doctor.localParityTransportLabel') }}:
-                            {{ t(`doctor.localParityTransport.${localParity.toolTransport}`) }}
-                        </p>
-                        <!--
-                            ⛔⛔ SE LE RICHIESTE DI QUESTO MODELLO SI POSSONO TENERE.
-                            Misurato sul Pad l'11/09/2026: alla domanda «Come ti
-                            chiami», Llama-3.2-3B ha scaricato sei documenti della
-                            Libreria e ha chiesto di aprire una pagina web. Il log
-                            della stessa generazione diceva `grammatica: no`: per
-                            quel modello llama.cpp non produce nessuna grammatica,
-                            e niente tiene a freno cio' che chiede.
-
-                            ⛔ Fino a stasera questa differenza non si vedeva da
-                            nessuna parte: `supportsToolCalls` dice «si» per
-                            questo modello e per gemma-4 allo stesso modo. Una
-                            riga sola, accanto a quella del trasporto, perche' e'
-                            la stessa domanda — COME parla questo modello agli
-                            attrezzi — e non merita un riquadro suo.
-                        -->
-                        <p
-                            data-testid="talos-doctor-local-parity-grammar"
-                            class="mt-1 text-2xs leading-4"
-                            :class="localParity.templateCapabilities?.grammarForTools
-                                ? 'text-[var(--talos-muted)]'
-                                : 'text-[var(--talos-danger)]'"
-                        >
-                            {{ localParity.templateCapabilities?.grammarForTools
-                                ? t('doctor.localParityGrammarHeld')
-                                : t('doctor.localParityGrammarLoose') }}
-                        </p>
-                        <!--
-                            ⭐⭐⭐ E SE IL SUO RAGIONAMENTO SI PUO' SPEGNERE.
-                            ⛔ Non «questo modello ragiona» — quello e' gia'
-                            detto altrove, e per LFM2 llama.cpp lo dichiara vero
-                            senza guardare il file. Questa riga dice se
-                            l'interruttore ESISTE su questo template, e vale
-                            quanto una misura: sul Pad, LFM2.5 spende ~130 token
-                            di ragionamento prima di ogni risposta, cioe' 7,6
-                            secondi in cui la persona non legge niente.
-                        -->
-                        <p
-                            data-testid="talos-doctor-local-parity-thinking"
-                            class="mt-1 text-2xs leading-4 text-[var(--talos-muted)]"
-                        >
-                            {{ localParity.templateCapabilities?.thinkingCanBeDisabled
-                                ? t('doctor.localParityThinkingOptional')
-                                : t('doctor.localParityThinkingAlways') }}
-                        </p>
-                        <ul class="mt-2 grid gap-1 sm:grid-cols-2">
-                            <li
-                                v-for="entry in localParity.checks"
-                                :key="entry.id"
-                                class="flex min-w-0 items-center gap-1.5 rounded-lg bg-[var(--talos-active)] px-2 py-1.5 text-2xs"
-                                :class="entry.status === 'fail'
-                                    ? 'text-[var(--talos-danger)]'
-                                    : 'text-[var(--talos-muted)]'"
+                            <p
+                                class="flex items-center gap-2 text-xs font-semibold"
+                                :class="localParity.verdict === 'compatible'
+                                    ? 'text-[var(--talos-success)]'
+                                    : localParity.verdict === 'incompatible'
+                                        ? 'text-[var(--talos-danger)]'
+                                        : 'text-[var(--talos-muted)]'"
                             >
-                                <CircleCheck v-if="entry.status === 'pass'" class="size-3.5 shrink-0 text-[var(--talos-success)]" aria-hidden="true" />
-                                <CircleX v-else class="size-3.5 shrink-0" aria-hidden="true" />
-                                <span class="min-w-0 truncate">{{ t(`doctor.localParityChecks.${entry.id}`) }}</span>
-                                <span class="ml-auto shrink-0 font-mono">{{ millis(entry.durationMs) }}</span>
-                            </li>
-                        </ul>
-                    </div>
-                    <p v-if="localParityError" role="alert" class="mt-2 text-2xs text-[var(--talos-danger)]">
-                        {{ t('doctor.localParityError', { code: localParityError }) }}
-                    </p>
-                </section>
+                                <CircleCheck v-if="localParity.verdict === 'compatible'" class="size-4" aria-hidden="true" />
+                                <CircleX v-else class="size-4" aria-hidden="true" />
+                                {{ localParityMessage }}
+                            </p>
+                            <p
+                                data-testid="talos-doctor-local-parity-transport"
+                                class="mt-1 text-xsm text-[var(--talos-muted)]"
+                            >
+                                {{ t('doctor.localParityTransportLabel') }}:
+                                {{ t(`doctor.localParityTransport.${localParity.toolTransport}`) }}
+                            </p>
+                            <!--
+                                ⛔⛔ SE LE RICHIESTE DI QUESTO MODELLO SI POSSONO TENERE.
+                                Misurato sul Pad l'11/09/2026: alla domanda «Come ti
+                                chiami», Llama-3.2-3B ha scaricato sei documenti della
+                                Libreria e ha chiesto di aprire una pagina web. Il log
+                                della stessa generazione diceva `grammatica: no`: per
+                                quel modello llama.cpp non produce nessuna grammatica,
+                                e niente tiene a freno cio' che chiede.
+
+                                ⛔ Fino a stasera questa differenza non si vedeva da
+                                nessuna parte: `supportsToolCalls` dice «si» per
+                                questo modello e per gemma-4 allo stesso modo. Una
+                                riga sola, accanto a quella del trasporto, perche' e'
+                                la stessa domanda — COME parla questo modello agli
+                                attrezzi — e non merita un riquadro suo.
+                            -->
+                            <p
+                                data-testid="talos-doctor-local-parity-grammar"
+                                class="mt-1 text-xsm leading-normal"
+                                :class="localParity.templateCapabilities?.grammarForTools
+                                    ? 'text-[var(--talos-muted)]'
+                                    : 'text-[var(--talos-danger)]'"
+                            >
+                                {{ localParity.templateCapabilities?.grammarForTools
+                                    ? t('doctor.localParityGrammarHeld')
+                                    : t('doctor.localParityGrammarLoose') }}
+                            </p>
+                            <!--
+                                ⭐⭐⭐ E SE IL SUO RAGIONAMENTO SI PUO' SPEGNERE.
+                                ⛔ Non «questo modello ragiona» — quello e' gia'
+                                detto altrove, e per LFM2 llama.cpp lo dichiara vero
+                                senza guardare il file. Questa riga dice se
+                                l'interruttore ESISTE su questo template, e vale
+                                quanto una misura: sul Pad, LFM2.5 spende ~130 token
+                                di ragionamento prima di ogni risposta, cioe' 7,6
+                                secondi in cui la persona non legge niente.
+                            -->
+                            <p
+                                data-testid="talos-doctor-local-parity-thinking"
+                                class="mt-1 text-xsm leading-normal text-[var(--talos-muted)]"
+                            >
+                                {{ localParity.templateCapabilities?.thinkingCanBeDisabled
+                                    ? t('doctor.localParityThinkingOptional')
+                                    : t('doctor.localParityThinkingAlways') }}
+                            </p>
+                            <ul class="results mt-2">
+                                <li v-for="entry in localParity.checks" :key="entry.id">
+                                    <span>{{ t(`doctor.localParityChecks.${entry.id}`) }}</span>
+                                    <strong :class="{ 'text-[var(--talos-danger)]': entry.status === 'fail' }">
+                                        {{ t(entry.status === 'pass' ? 'doctor.checkPassed' : entry.status === 'fail' ? 'doctor.checkFailed' : 'doctor.checkSkipped') }}
+                                        <template v-if="entry.status !== 'skipped'"> · {{ millis(entry.durationMs) }}</template>
+                                    </strong>
+                                </li>
+                            </ul>
+                        </div>
+                        <p v-if="localParityError" role="alert" class="mt-2 text-xsm text-[var(--talos-danger)]">
+                            {{ t('doctor.localParityError', { code: localParityError }) }}
+                        </p>
+                    </section>
+
+                </div>
 
                 <!-- F5.1: recent device issues (fenced timeouts, swallowed native
                      errors) — the evidence channel for device-only failures. -->
-                <section v-if="issues.length">
-                    <h3 class="px-1 pb-1 text-xs font-semibold text-[var(--talos-muted)]">{{ t('doctor.recentIssues') }}</h3>
+                <section v-if="issues.length" class="card">
+                    <h3>{{ t('doctor.recentIssues') }}</h3>
                     <ul class="flex flex-col gap-1">
                         <li
                             v-for="(issue, index) in issues"
                             :key="index"
                             data-testid="talos-doctor-issue"
-                            class="rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)]/70 p-2 font-mono text-2xs leading-4 text-[var(--talos-muted)]"
+                            class="border-t border-[var(--talos-border)] pt-2 text-xsm"
                         >
                             <!-- The repeat count is the difference between "it
                                  happened" and "it is happening thirty times a
                                  minute", and that is usually the diagnosis. -->
-                            {{ issue.at.slice(11, 19) }} · {{ issue.tag }}<template v-if="issue.count > 1"> · ×{{ issue.count }}</template> · {{ issue.detail }}
+                            <strong>{{ issue.tag }}</strong> · {{ issue.at.slice(11, 19) }}<template v-if="issue.count > 1"> · ×{{ issue.count }}</template>
+                            <p class="note">{{ issue.detail }}</p>
                         </li>
                     </ul>
                 </section>
 
-                <p class="px-1 font-mono text-2xs text-[var(--talos-muted)]">{{ t('doctor.buildLabel', { build: buildId }) }}</p>
+                <p class="px-1 font-mono text-xsm text-[var(--talos-muted)]">{{ t('doctor.buildLabel', { build: buildId }) }}</p>
             </TabsContent>
         </TalosThemedTabs>
 
-        <p class="mt-1 text-2xs leading-4 text-[var(--talos-muted)]">
-            {{ t('doctor.reportPrivacy') }}
-        </p>
-        <button
-            type="button"
-            data-testid="talos-doctor-copy"
-            class="talos-pressable flex min-h-touch w-full items-center justify-center gap-2 rounded-xl bg-[var(--talos-accent)] px-3 text-sm font-semibold text-[var(--talos-accent-contrast,#000)]"
-            @click="copyReport"
-        >
-            <ClipboardCopy class="size-4" aria-hidden="true" />
-            {{ copied ? t('common.copied') : t('doctor.copyDiagnostics') }}
-        </button>
-        <button
-            type="button"
-            data-testid="talos-doctor-tune-threads"
-            :disabled="tuning.running"
-            class="talos-pressable mt-2 flex min-h-touch w-full items-center justify-center gap-2 rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] px-3 text-sm font-semibold text-[var(--talos-text)] disabled:opacity-60"
-            @click="measureThreads"
-        >
-            {{ tuning.running ? t('doctor.threadTuningRunning') : t('doctor.threadTuning') }}
-        </button>
-        <p class="text-2xs leading-4 text-[var(--talos-muted)]">{{ t('doctor.threadTuningHint') }}</p>
-        <p
-            v-if="tuning.summary"
-            data-testid="talos-doctor-tune-threads-result"
-            aria-live="polite"
-            class="text-xs"
-            :class="tuning.ok ? 'text-[var(--talos-text)]' : 'text-[var(--talos-danger,#dc5b5b)]'"
-        >{{ tuning.summary }}</p>
-        <p aria-live="polite" class="sr-only">{{ copied ? t('doctor.diagnosticsCopied') : '' }}</p>
-        <p v-if="copyError" role="alert" class="text-xs text-[var(--talos-danger,#dc5b5b)]">{{ copyError }}</p>
-
-
+        <footer class="utilities">
+            <section class="card">
+                <div class="details">
+                    <span class="icon"><ShieldCheck aria-hidden="true" /></span>
+                    <div>
+                        <h3>{{ t('doctor.fullReport') }}</h3>
+                        <p id="talos-doctor-privacy" class="note">{{ t('doctor.reportPrivacy') }}</p>
+                    </div>
+                </div>
+                <button
+                    type="button"
+                    data-testid="talos-doctor-copy"
+                    class="talos-pressable action primary"
+                    aria-describedby="talos-doctor-privacy"
+                    @click="copyReport"
+                >
+                    <CircleCheck v-if="copied && !copyError" class="size-4 shrink-0" aria-hidden="true" />
+                    <ClipboardCopy v-else class="size-4 shrink-0" aria-hidden="true" />
+                    {{ copied && !copyError ? t('common.copied') : t('doctor.copyDiagnostics') }}
+                </button>
+                <p aria-live="polite" class="sr-only">{{ copied && !copyError ? t('doctor.diagnosticsCopied') : '' }}</p>
+                <p v-if="copyError" role="alert" class="text-xsm text-[var(--talos-danger)]">{{ copyError }}</p>
+            </section>
+            <section class="card">
+                <div class="details">
+                    <span class="icon"><Gauge aria-hidden="true" /></span>
+                    <div>
+                        <h3>{{ t('doctor.performance') }}</h3>
+                        <p id="talos-doctor-measurement" class="note">{{ t('doctor.threadTuningHint') }}</p>
+                    </div>
+                </div>
+                <button
+                    type="button"
+                    data-testid="talos-doctor-tune-threads"
+                    :disabled="tuning.running"
+                    class="talos-pressable action"
+                    aria-describedby="talos-doctor-measurement"
+                    @click="measureThreads"
+                >
+                    {{ tuning.running ? t('doctor.threadTuningRunning') : t('doctor.threadTuning') }}
+                </button>
+                <p
+                    v-if="tuning.summary"
+                    data-testid="talos-doctor-tune-threads-result"
+                    role="status"
+                    class="text-xsm"
+                    :class="{ 'text-[var(--talos-danger)]': !tuning.ok }"
+                >{{ tuning.summary }}</p>
+            </section>
+        </footer>
     </div>
 </template>
+
+<style scoped src="./doctorViews.css"></style>

@@ -1,9 +1,10 @@
 package ai.talos;
 
+import android.app.NotificationManager;
 import android.app.job.JobInfo;
 import android.app.job.JobScheduler;
-import android.content.ComponentName;
-import android.os.PersistableBundle;
+import android.content.Context;
+import android.service.notification.StatusBarNotification;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -12,8 +13,11 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
-import java.util.ArrayList;
+import org.json.JSONException;
+
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Le attività che si eseguono da sole: da qui si programmano e si tolgono.
@@ -44,18 +48,24 @@ import java.util.List;
 public class TalosTaskRunPlugin extends Plugin {
 
     /**
-     * Quanto prima del momento esatto il sistema può svegliarci.
-     *
-     * Un `JobScheduler` non promette la puntualità al secondo — e non serve:
-     * un'attività che riassume le notizie del mattino non cambia se arriva alle
-     * 7:00 o alle 7:03. La puntualità esatta costerebbe `USE_EXACT_ALARM`, che
-     * ha senso chiedere per una sveglia e non per questo.
+     * ⛔ Col Keystore che non risponde l'app riceve un rifiuto e riprova: un'eccezione che uscisse da qui la chiuderebbe, e un
+     * elenco vuoto le farebbe credere che non c'è niente di programmato.
      */
-    private static final long FINESTRA_MS = 5 * 60 * 1000L;
+    private static void colDeposito(PluginCall call, Runnable lavoro) {
+        try {
+            lavoro.run();
+        } catch (TalosTaskStore.Occupato occupato) {
+            call.reject("TALOS_TASK_STORE_BUSY");
+        }
+    }
 
     @PluginMethod
     public void schedule(PluginCall call) {
-        String id = call.getString("id");
+        colDeposito(call, () -> programma(call));
+    }
+
+    private void programma(PluginCall call) {
+        final String id = call.getString("id");
         String modelPath = call.getString("modelPath");
         String instruction = call.getString("instruction");
         if (id == null || id.isEmpty() || modelPath == null || modelPath.isEmpty()
@@ -68,80 +78,79 @@ public class TalosTaskRunPlugin extends Plugin {
             call.reject("TALOS_TASK_NO_TIME");
             return;
         }
-
-        List<TalosTaskStore.Entry> entries = new ArrayList<>();
-        for (TalosTaskStore.Entry entry : TalosTaskStore.read(getContext())) {
-            // Riprogrammare la stessa attività la SOSTITUISCE. Due copie con
-            // orari diversi sono due notifiche per un lavoro solo.
-            if (!entry.id.equals(id)) entries.add(entry);
-        }
-        entries.add(new TalosTaskStore.Entry(
-                id, runAt, modelPath, instruction,
-                call.getString("title", ""),
-                // L'impronta precedente si conserva attraverso la
-                // riprogrammazione: cambiare l'orario non è cambiare il
-                // risultato, e azzerarla farebbe notificare una volta di troppo.
-                improntaPrecedente(id),
-                Boolean.TRUE.equals(call.getBoolean("onlyIfChanged", false))));
-        TalosTaskStore.write(getContext(), entries);
-
-        JobScheduler scheduler = getContext().getSystemService(JobScheduler.class);
-        if (scheduler == null) {
-            call.reject("TALOS_TASK_NO_SCHEDULER");
-            return;
-        }
-        PersistableBundle extras = new PersistableBundle();
-        extras.putString("taskId", id);
-        final long ritardo = Math.max(0L, runAt - System.currentTimeMillis());
-        /*
-         * ⛔ Un rifiuto del sistema NON deve uccidere l'applicazione.
-         *
-         * MISURATO il 2026-08-06: `setPersisted(true)` senza il permesso
-         * `RECEIVE_BOOT_COMPLETED` non viene ignorato — lancia, e l'eccezione
-         * ha portato giù il processo mentre l'app era in primo piano. Il
-         * permesso adesso c'è, ma la lezione resta: qui passano regole di
-         * Android che cambiano da una versione all'altra, e programmare
-         * un'attività è la cosa meno importante che l'app stia facendo.
-         */
-        int esito;
-        try {
-            esito = scheduler.schedule(new JobInfo.Builder(
-                jobId(id), new ComponentName(getContext(), TalosTaskRunJob.class))
-                .setMinimumLatency(ritardo)
-                .setOverrideDeadline(ritardo + FINESTRA_MS)
-                // Sopravvive al riavvio: un'attività dimenticata perché il
-                // telefono si è spento nella notte è un'attività che non ci si
-                // fida più a programmare.
-                .setPersisted(true)
-                .setExtras(extras)
-                .build());
-        } catch (RuntimeException rifiutata) {
-            call.reject("TALOS_TASK_REFUSED", rifiutata.getMessage() == null
-                    ? "TALOS_TASK_REFUSED" : rifiutata.getMessage());
+        final Context context = getContext();
+        final TalosTaskStore.Entry nuova = new TalosTaskStore.Entry(
+                id, runAt, modelPath, instruction, call.getString("title", ""), "",
+                Boolean.TRUE.equals(call.getBoolean("onlyIfChanged", false)));
+        nuova.repeatKind = call.getString("repeatKind", "");
+        nuova.repeatAt = call.getString("repeatAt", "");
+        nuova.repeatMinutes = call.getInt("repeatMinutes", 0);
+        JSArray giorni = call.getArray("repeatDays", new JSArray());
+        nuova.repeatDays = new int[giorni.length()];
+        for (int i = 0; i < nuova.repeatDays.length; i++) nuova.repeatDays[i] = giorni.optInt(i, -1);
+        if (nuova.repeats() && nuova.nextAfter(runAt) <= 0L) {
+            // Una ripetizione che non si sa calcolare girerebbe una volta e poi mai più, in silenzio.
+            call.reject("TALOS_TASK_BAD_REPEAT");
             return;
         }
 
+        final Set<Integer> esposte = notificheEsposte(context);
+        final TalosTaskStore.Entry[] prima = new TalosTaskStore.Entry[1];
+        final boolean[] pieno = new boolean[1];
+        boolean scritta = TalosTaskStore.update(context, (state) -> {
+            prima[0] = state.find(id);
+            pieno[0] = !state.place(nuova, esposte);
+            return !pieno[0];
+        });
+        if (!scritta) {
+            call.reject(pieno[0] ? "TALOS_TASK_TOO_MANY" : "TALOS_TASK_NOT_SAVED");
+            return;
+        }
+
+        String rifiuto = TalosTaskRunJob.arma(context, nuova);
+        if (rifiuto != null) {
+            // Com'era prima: un'attività che Android non ha preso non resta scritta come programmata.
+            TalosTaskStore.update(context, (state) -> {
+                state.entries.removeIf((entry) -> entry.id.equals(id));
+                if (prima[0] != null) state.entries.add(prima[0]);
+                return true;
+            });
+            call.reject("TALOS_TASK_REFUSED", rifiuto);
+            return;
+        }
         JSObject result = new JSObject();
-        result.put("scheduled", esito == JobScheduler.RESULT_SUCCESS);
-        result.put("inMillis", ritardo);
+        result.put("scheduled", true);
+        result.put("inMillis", Math.max(0L, runAt - System.currentTimeMillis()));
         call.resolve(result);
     }
 
+    /**
+     * ⛔ Riesce anche se il deposito non si apre o non si scrive: senza il suo lavoro in Android un'attività non parte. La riga
+     * rimasta lì la toglie l'app quando il deposito risponde di nuovo, perché non trova più la sua attività.
+     */
     @PluginMethod
     public void cancel(PluginCall call) {
-        String id = call.getString("id");
+        final String id = call.getString("id");
         if (id == null || id.isEmpty()) {
             call.resolve();
             return;
         }
-        JobScheduler scheduler = getContext().getSystemService(JobScheduler.class);
-        if (scheduler != null) scheduler.cancel(jobId(id));
-        List<TalosTaskStore.Entry> restano = new ArrayList<>();
-        for (TalosTaskStore.Entry entry : TalosTaskStore.read(getContext())) {
-            if (!entry.id.equals(id)) restano.add(entry);
+        try {
+            TalosTaskStore.update(getContext(), (state) -> state.entries.removeIf((entry) -> entry.id.equals(id)));
+        } catch (TalosTaskStore.Occupato occupato) {
+            // Basta togliere il lavoro, qui sotto.
         }
-        TalosTaskStore.write(getContext(), restano);
-        call.resolve();
+        JSObject result = new JSObject();
+        result.put("cancelled", TalosTaskRunJob.disarma(getContext(), id));
+        call.resolve(result);
+    }
+
+    /** Le partenze si erano rotte e sono ripartite da capo: risponde sì una volta sola, a chi lo sta per dire alla persona. */
+    @PluginMethod
+    public void takeRestarted(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("restarted", TalosTaskStore.takeRestarted(getContext()));
+        call.resolve(result);
     }
 
     /**
@@ -149,23 +158,34 @@ public class TalosTaskRunPlugin extends Plugin {
      *
      * ⛔ Non è una pulizia opzionale. Da quel momento la promessa è che senza il
      * PIN non si legga nulla, e una copia che il sistema può aprire da solo la
-     * contraddirebbe.
+     * contraddirebbe. Vale anche per i risultati già scritti in una notifica.
      */
     @PluginMethod
     public void clearAll(PluginCall call) {
-        JobScheduler scheduler = getContext().getSystemService(JobScheduler.class);
+        Context context = getContext();
+        synchronized (TalosTaskStore.class) {
+            TalosTaskStore.clear(context);
+            NotificationManager notifiche = context.getSystemService(NotificationManager.class);
+            if (notifiche != null) for (int numero : notificheEsposte(context)) notifiche.cancel(numero);
+        }
+        JobScheduler scheduler = context.getSystemService(JobScheduler.class);
         if (scheduler != null) {
-            for (TalosTaskStore.Entry entry : TalosTaskStore.read(getContext())) {
-                scheduler.cancel(jobId(entry.id));
+            // Dai lavori di Android e non dal deposito: così se ne va anche uno rimasto senza la sua riga.
+            for (JobInfo lavoro : scheduler.getAllPendingJobs()) {
+                if (TalosTaskRunJob.class.getName().equals(lavoro.getService().getClassName())) scheduler.cancel(lavoro.getId());
             }
         }
-        TalosTaskStore.clear(getContext());
         call.resolve();
     }
 
     /** Cosa è programmato adesso — per mostrarlo, e per provarlo. */
     @PluginMethod
     public void scheduled(PluginCall call) {
+        colDeposito(call, () -> elenca(call));
+    }
+
+    private void elenca(PluginCall call) {
+        JobScheduler scheduler = getContext().getSystemService(JobScheduler.class);
         JSArray rows = new JSArray();
         for (TalosTaskStore.Entry entry : TalosTaskStore.read(getContext())) {
             JSObject row = new JSObject();
@@ -176,6 +196,9 @@ public class TalosTaskRunPlugin extends Plugin {
             // ⛔ L'istruzione NON esce di qui. È contenuto personale, e chi
             // chiede «cosa è programmato» vuole sapere quando, non cosa.
             row.put("hasResult", entry.lastResultHash != null && !entry.lastResultHash.isEmpty());
+            row.put("running", TalosTaskRunJob.running(entry.id));
+            row.put("armed", scheduler != null && scheduler.getPendingJob(entry.number) != null);
+            row.put("startedAt", entry.startedAt);
             rows.put(row);
         }
         JSObject result = new JSObject();
@@ -183,21 +206,57 @@ public class TalosTaskRunPlugin extends Plugin {
         call.resolve(result);
     }
 
-    private String improntaPrecedente(String id) {
-        for (TalosTaskStore.Entry entry : TalosTaskStore.read(getContext())) {
-            if (entry.id.equals(id)) return entry.lastResultHash;
-        }
-        return "";
+    /** Com'è andata mentre TALOS era chiuso. Restano qui finché l'app non dice di averli messi al sicuro. */
+    @PluginMethod
+    public void outcomes(PluginCall call) {
+        colDeposito(call, () -> racconta(call));
     }
 
-    /**
-     * Un numero stabile per un identificatore testuale.
-     *
-     * Stabile è il requisito: riprogrammare deve SOSTITUIRE il lavoro
-     * precedente, e con un numero diverso ne resterebbero due. Il valore
-     * assoluto tiene il numero positivo, che `JobScheduler` pretende.
-     */
-    private static int jobId(String id) {
-        return 4900 + Math.abs(id.hashCode() % 1000);
+    private void racconta(PluginCall call) {
+        JSArray rows = new JSArray();
+        for (TalosTaskStore.Outcome outcome : TalosTaskStore.outcomes(getContext())) {
+            JSObject row = new JSObject();
+            row.put("key", outcome.key());
+            row.put("id", outcome.id);
+            row.put("ranAtMillis", outcome.ranAtMillis);
+            row.put("text", outcome.text);
+            row.put("ok", outcome.reason.isEmpty());
+            if (!outcome.reason.isEmpty()) row.put("reason", outcome.reason);
+            rows.put(row);
+        }
+        JSObject result = new JSObject();
+        result.put("outcomes", rows);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void forgetOutcomes(PluginCall call) {
+        colDeposito(call, () -> dimentica(call));
+    }
+
+    private void dimentica(PluginCall call) {
+        final List<String> chiavi;
+        try {
+            chiavi = call.getArray("keys", new JSArray()).toList();
+        } catch (JSONException storte) {
+            call.reject("TALOS_TASK_INCOMPLETE");
+            return;
+        }
+        boolean[] cera = new boolean[1];
+        boolean tolti = TalosTaskStore.update(getContext(), (state) ->
+                cera[0] = state.outcomes.removeIf((outcome) -> chiavi.contains(outcome.key())));
+        if (cera[0] && !tolti) call.reject("TALOS_TASK_NOT_SAVED");
+        else call.resolve();
+    }
+
+    private static Set<Integer> notificheEsposte(Context context) {
+        Set<Integer> numeri = new HashSet<>();
+        NotificationManager notifiche = context.getSystemService(NotificationManager.class);
+        if (notifiche == null) return numeri;
+        for (StatusBarNotification una : notifiche.getActiveNotifications()) {
+            int numero = una.getId();
+            if (numero >= TalosNotificationIds.TASKS[0] && numero <= TalosNotificationIds.TASKS[1]) numeri.add(numero);
+        }
+        return numeri;
     }
 }

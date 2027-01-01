@@ -68,9 +68,75 @@
         <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
         <meta name="color-scheme" content="light dark" />
         <title>TALOS Mobile</title>
+        <!-- L'intro sta già qui: si vede dal primo fotogramma, prima dell'app. La anima `src/avvio/intro.ts` (file a parte, messo qui
+             dal build); la toglie `TalosBootLogo.vue`. I colori di serie sono quelli della schermata di Android (`splashBackground`),
+             e misure e posizioni quelle di `splash_talos.webp` (scripts/disegna-splash.mjs): se cambiano, cambiano insieme. -->
+        <style>
+            #talos-avvio {
+                --f: var(--talos-background, var(--avvio-fondo, #f1f2f4));
+                --model-shadow: drop-shadow(0 5px 5px #0e101736);
+                position: fixed;
+                inset: 0;
+                z-index: 2147483000;
+                background-color: var(--f);
+                background-image: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--talos-accent, var(--avvio-accento, #c08b3c)) 12%, transparent), transparent 60%);
+                transition: opacity 0.12s ease;
+            }
+            #talos-avvio[data-leaving='true'] { opacity: 0; pointer-events: none; }
+            #talos-avvio [data-talos-glyph] {
+                position: absolute;
+                top: calc(50% - 27px);
+                left: 50%;
+                width: 248px;
+                height: 248px;
+                transform: translate(-50%, calc(-50% + 27px)) scale(0.78);
+                transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+                color: var(--talos-accent, var(--avvio-accento, #c08b3c));
+                pointer-events: none;
+            }
+            #talos-avvio [data-talos-glyph] :is(img, canvas) { position: absolute; inset: 0; width: 100%; height: 100%; }
+            #talos-avvio [data-talos-glyph] :is(img, canvas[data-model]) { filter: var(--model-shadow); }
+            #talos-avvio-nome {
+                position: absolute;
+                top: calc(50% + 107px);
+                left: 50%;
+                transform: translateX(-50%);
+                font: 600 26px/1 Orbitron, sans-serif;
+                font-synthesis: none;
+                letter-spacing: 0.35em;
+                padding-left: 0.35em;
+                white-space: nowrap;
+                -webkit-text-size-adjust: none;
+                color: var(--talos-text, var(--avvio-testo, #1e1f22));
+                opacity: 0;
+                transition: opacity 0.36s ease;
+            }
+            /* Android mostra la sua immagine dentro un cerchio di 192 punti: si comincia da lì, col logo al centro e appena più piccolo,
+               e appena parte l'intro va al suo posto col nome sotto. */
+            #talos-avvio[data-parte] [data-talos-glyph] { transform: translate(-50%, -50%); }
+            #talos-avvio[data-parte] #talos-avvio-nome { opacity: 1; }
+            @media (prefers-reduced-motion: reduce) { #talos-avvio :is([data-talos-glyph], #talos-avvio-nome) { transition: none; } }
+            @media (prefers-color-scheme: dark) {
+                #talos-avvio {
+                    --f: var(--talos-background, var(--avvio-fondo, #1e1f22));
+                    --model-shadow: drop-shadow(0 6px 6px #0008) drop-shadow(0 0 0.7px #cbd9ed77);
+                }
+                #talos-avvio-nome { color: var(--talos-text, var(--avvio-testo, #edf2f7)); }
+            }
+            :root[data-theme-mode='light'] #talos-avvio, #talos-avvio[data-chiaro='true'] { --model-shadow: drop-shadow(0 5px 5px #0e101736); }
+            :root[data-theme-mode='dark'] #talos-avvio, #talos-avvio[data-chiaro='false'] { --model-shadow: drop-shadow(0 6px 6px #0008) drop-shadow(0 0 0.7px #cbd9ed77); }
+            @media (max-height: 309px) {
+                #talos-avvio [data-talos-glyph] { width: 80vh; height: 80vh; top: calc(50% - 8.7vh); }
+                #talos-avvio-nome { top: calc(50% + 34.5vh); font-size: 8.4vh; }
+            }
+        </style>
     </head>
     <body>
         <div id="app"></div>
+        <div id="talos-avvio" data-testid="talos-boot-logo" data-leaving="false" role="status" aria-label="Loading TALOS">
+            <span data-talos-glyph aria-hidden="true"><img alt="" decoding="sync" src="/src/assets/intro/poster.webp" /></span>
+            <span id="talos-avvio-nome">TALOS</span>
+        </div>
         <script type="module" src="/src/main.ts"></script>
     </body>
 </html>

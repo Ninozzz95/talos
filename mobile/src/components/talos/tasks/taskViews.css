@@ -1,0 +1,250 @@
+/* Shared only by the three lazy task screens. Keep narrow sheets in a single column. */
+.task-view {
+    --task-gap: 16px;
+    --task-dim: color-mix(in srgb, var(--talos-muted) 65%, var(--talos-text));
+    --task-accent: color-mix(in srgb, var(--talos-accent) 42%, var(--talos-text));
+    --task-wash: color-mix(in srgb, var(--talos-text) 6%, var(--talos-background));
+    --task-tint: color-mix(in srgb, var(--talos-accent) 11%, var(--talos-background));
+    --task-danger: color-mix(in srgb, var(--talos-danger) 55%, var(--talos-text));
+    color: var(--talos-text);
+    overflow-wrap: anywhere;
+    line-height: 1.45;
+    container: task / inline-size;
+}
+.task-view :where(button, input, select) { min-width: 48px; min-height: 48px; }
+.task-view :where(button, input, textarea, select):focus-visible {
+    outline: 2px solid var(--task-accent);
+    outline-offset: -2px;
+}
+.task-view button { white-space: normal; height: auto; }
+.task-view :where(h1, h2, h3, strong, legend) { font-weight: 600; }
+.task-view h1 { font-size: calc(clamp(1.45rem, 3.8vw, 1.75rem) * var(--talos-ui-scale, 1)); line-height: 1.17; letter-spacing: -.032em; }
+.task-view :is(.task-hint, small), .task-count, .task-progress {
+    font-size: var(--text-sm);
+    color: var(--task-dim);
+    font-weight: 450;
+}
+.task-view .task-danger, .task-error { color: var(--task-danger, var(--talos-danger)); }
+.task-error { padding-block: 12px; }
+.task-view :where(.task-primary, [data-testid="talos-tasks-new"]) {
+    color: var(--talos-accent-text);
+    background-color: var(--talos-accent);
+    border-radius: 15px;
+}
+
+/* Search, density and filters. */
+.task-station, .task-detail {
+    width: 100%;
+    max-width: 1070px;
+    margin-inline: auto;
+    padding: 18px var(--talos-space-page, 16px) max(env(safe-area-inset-bottom), 26px);
+}
+.task-brand {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font: 600 calc(.72rem * var(--talos-ui-scale, 1))/1 var(--talos-font-mono);
+    color: var(--task-accent);
+    letter-spacing: .15em;
+    margin-bottom: 6px;
+}
+.task-brand .talos-short-logo { width: 24px; height: 24px; }
+.task-tools, .task-density, .task-filters, .task-toolbar, .task-count, .task-detail-nav, .task-actions, .task-links {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.task-tools { margin-top: 16px; flex-wrap: wrap; }
+.task-search { position: relative; flex: 1 1 98px; min-width: 0; color: var(--task-dim); }
+.task-view .task-search-input {
+    width: 100%;
+    min-width: 0;
+    border-radius: 15px;
+    padding: 4px 4px 4px 34px;
+    background: var(--task-wash);
+    font-size: calc(.9rem * var(--talos-ui-scale, 1));
+    color: var(--talos-text);
+}
+.task-density { padding: 2px; gap: 0; background: var(--task-wash); border-radius: 15px; }
+.task-density button { padding: 0 8px; border-radius: 13px; color: var(--task-dim); }
+.task-density [aria-checked=true] { background: var(--talos-panel); color: var(--task-accent); box-shadow: 0 1px 5px #0001; }
+.task-tools .task-active { color: var(--task-accent); background: var(--task-tint); }
+.task-filters {
+    gap: 18px;
+    margin-top: 8px;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--talos-border);
+    scrollbar-width: none;
+}
+.task-filters button { padding: 0; white-space: nowrap; gap: 6px; color: var(--task-dim); font-size: var(--text-sm); }
+.task-filters small { padding: 2px 6px; border-radius: 8px; font: 500 var(--text-xs)/1.4 var(--talos-font-mono); background: var(--task-wash); }
+.task-filters [aria-checked=true] { font-weight: 600; color: var(--task-accent); }
+.task-filters [aria-checked=true] small { background: var(--task-tint); color: inherit; }
+.task-filters [data-talos-indicator] { inset-inline: 0; height: 3px; }
+.task-toolbar, .task-count, .task-links, .task-detail-nav {
+    flex-wrap: wrap;
+    min-height: 52px;
+    justify-content: space-between;
+}
+.task-toolbar { background: var(--task-tint); border-radius: 14px; padding: 2px 4px; margin-block: 6px; }
+.task-toolbar > span { flex: 1; min-width: 6em; }
+.task-toolbar button, .task-actions button { min-height: 48px; min-width: 48px; }
+.task-selected li { border-top: 1px solid var(--talos-border); padding-block: 10px; font-size: calc(.95rem * var(--talos-ui-scale, 1)); overflow-wrap: anywhere; }
+
+/* Both densities keep the title whole and the completion control separate. */
+.task-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(10.3em, calc(34% - 13px))), 1fr));
+    gap: 12px;
+    align-items: start;
+}
+.task-card, .task-row {
+    display: grid;
+    min-width: 0;
+    grid-template-columns: 48px minmax(0, 1fr) 48px;
+    align-items: start;
+    row-gap: 3px;
+    padding-block: 7px;
+}
+.task-row + .task-row { border-top: 1px solid var(--talos-border); }
+.task-card {
+    border: 1px solid var(--talos-border);
+    border-radius: 18px;
+    padding: 5px;
+    grid-template-columns: minmax(0, 1fr) 48px;
+    background: var(--talos-panel);
+}
+.task-view [data-selected=true] { background: var(--task-tint); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--talos-accent); }
+.task-selector { display: grid; place-items: center; justify-self: start; }
+.task-selector span { width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--task-dim); font-size: var(--text-md); }
+.task-selector[aria-checked=true] span { background: var(--talos-accent); border-color: var(--talos-accent); color: var(--talos-accent-text); }
+.task-view .task-open {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    align-items: start;
+    min-width: 0;
+    padding: 11px 0;
+    text-align: left;
+    line-height: 1.35;
+}
+.task-open > * { min-width: 0; max-width: 100%; }
+.task-card > [role=checkbox] { justify-self: start; }
+.task-card .task-open { grid-column: 1 / -1; grid-row: 2; padding: 4px 9px 10px; gap: 10px; }
+.task-open strong { font-size: calc(1.03rem * var(--talos-ui-scale, 1)); letter-spacing: -.014em; }
+[data-task-status=done] .task-open strong { color: var(--task-dim); text-decoration: line-through; }
+.task-summary, .task-card-progress { color: var(--task-dim); font-size: var(--text-sm); }
+.task-card-progress { grid-column: 1/-1; padding: 0 9px 10px; }
+.task-meta, .task-status { display: inline-flex; align-items: center; gap: 5px; font-size: calc(.845rem * var(--talos-ui-scale, 1)); font-weight: 550; color: var(--task-dim); }
+.task-meta { flex-wrap: wrap; gap: 6px 12px; }
+.task-status:not([data-state=todo]) { color: var(--task-accent); }
+.task-status[data-state=paused], .task-important { color: color-mix(in srgb, var(--talos-warning, var(--talos-accent)) 45%, var(--talos-text)); }
+
+/* Detail and editor share the same reading width and controls. */
+.task-heading, .task-columns, .task-detail-nav, .task-detail > p, .task-scroll > p { max-width: 650px; margin-inline: auto; }
+.task-heading { padding-bottom: 20px; }
+.task-columns, .task-fields, .task-field, .task-next { min-width: 0; display: flex; flex-direction: column; gap: var(--task-gap); }
+.task-detail-nav { margin-bottom: 20px; border-bottom: 1px solid var(--talos-border); }
+.task-detail-nav button { display: inline-flex; align-items: center; gap: 7px; color: var(--task-accent); }
+.task-lead { display: flex; align-items: start; margin-inline-start: -8px; }
+.task-lead h1 { margin-top: 6px; }
+.task-progress { border-bottom: 1px solid var(--talos-border); padding-bottom: 10px; }
+.task-prose { white-space: pre-wrap; line-height: 1.55; }
+.task-detail-line { padding-block: 8px 4px; min-height: 1.4em; }
+.task-view [data-testid="talos-task-check-item"] { text-align: left; min-height: 48px; white-space: pre-wrap; }
+.task-panel { border-radius: 18px; border: 1px solid var(--talos-border); background: var(--talos-panel); padding: 16px; }
+.task-panel h2 { display: flex; align-items: center; gap: 8px; font-size: calc(1.1rem * var(--talos-ui-scale, 1)); letter-spacing: -.02em; }
+.task-panel h2 svg { flex: none; width: 20px; color: var(--task-accent); }
+.task-panel h3 { font-size: calc(.93rem * var(--talos-ui-scale, 1)); margin-bottom: 6px; }
+.task-actions { align-items: stretch; gap: 10px; }
+.task-actions button { flex: 1; }
+.task-links, .task-confirm { padding-top: 8px; border-top: 1px solid var(--talos-border); }
+.task-links button { padding-inline: 6px; color: var(--task-accent); }
+.task-editor { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.task-scroll { flex: 1; overflow-y: auto; padding: 18px var(--talos-space-page, 16px); scroll-padding: 12px; }
+.task-save-bar {
+    padding: 10px var(--talos-space-page, 16px) max(10px, env(safe-area-inset-bottom));
+    background: var(--talos-background);
+    border-top: 1px solid var(--talos-border);
+}
+.task-save-bar > * { max-width: 650px; margin-inline: auto; }
+.task-save-bar p:not(:empty) { margin-bottom: 8px; }
+.task-field, .task-view legend { font-weight: 550; font-size: calc(.935rem * var(--talos-ui-scale, 1)); gap: 7px; }
+.task-view legend { padding-bottom: 7px; }
+.task-field :is(input,textarea,select) {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 48px;
+    border: 1px solid var(--talos-border);
+    border-radius: 12px;
+    background: var(--talos-panel);
+    padding: 10px 12px;
+    font-size: var(--text-base);
+    font-weight: 450;
+    color: var(--talos-text);
+}
+.task-field textarea { resize: vertical; min-height: 95px; }
+.task-panel :is(input, textarea) { background: var(--talos-background); }
+.task-properties, .task-clock, .task-frequencies { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); }
+.task-clock { grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
+.task-switch { display: flex; width: 100%; gap: 12px; text-align: start; align-items: center; justify-content: space-between; }
+.task-switch small { display: block; margin-top: 4px; }
+.task-switch i {
+    width: 48px;
+    height: 28px;
+    padding: 4px;
+    flex: none;
+    border-radius: 20px;
+    background: var(--task-wash);
+    box-shadow: inset 0 0 0 1px var(--task-dim);
+}
+.task-switch i::after { content: ''; display: block; width: 20px; height: 20px; border-radius: 50%; background: var(--task-dim); }
+.task-switch[aria-checked=true] i { background: var(--talos-accent); box-shadow: none; }
+.task-switch[aria-checked=true] i::after { background: var(--talos-accent-text); margin-left: auto; }
+.task-frequencies label { position: relative; display: flex; }
+.task-frequencies input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.task-frequencies span, .task-days button {
+    display: grid;
+    place-items: center;
+    text-align: center;
+    width: 100%;
+    min-height: 48px;
+    border-radius: 12px;
+    border: 1px solid var(--talos-border);
+    font-size: calc(.9rem * var(--talos-ui-scale, 1));
+    padding: 6px;
+}
+.task-frequencies input:checked + span, .task-days [aria-pressed=true] {
+    background: var(--task-tint);
+    color: var(--task-accent);
+    border-color: var(--talos-accent);
+    font-weight: 600;
+}
+.task-frequencies input:focus-visible + span { outline: 2px solid var(--task-accent); outline-offset: 2px; }
+.task-days { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(48px, 3.5em), 1fr)); gap: 6px; }
+.task-next, .task-removal { gap: 6px; padding: 14px; background: var(--task-wash); border-radius: 14px; }
+.task-removal { display: grid; grid-template-columns: 100%; gap: 12px; font-size: calc(.935rem * var(--talos-ui-scale, 1)); }
+.task-removal h2, .task-removal h2 svg { color: var(--task-danger); }
+.task-removal dl { border-block: 1px solid var(--talos-border); padding-block: 10px; }
+.task-removal dt { color: var(--task-dim); font-size: calc(.865rem * var(--talos-ui-scale, 1)); }
+.task-removal dd { white-space: pre-wrap; }
+.task-removal dd + dt { margin-top: 10px; }
+@container task (min-width: 700px) {
+    .task-columns, .task-detail-nav, .task-heading, .task-scroll > p { max-width: 1014px; }
+    .task-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; align-items: start; }
+    .task-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 16px; }
+    .task-row .task-open { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; }
+    .task-row .task-meta { grid-column: 2; grid-row: 1/3; align-self: center; max-width: 165px; }
+    .task-view [data-testid="talos-task-description"] { min-height: 210px; }
+    .task-panel { padding: 20px; }
+}
+@container task (max-width: 322px) {
+    .task-grid { grid-template-columns: minmax(0, 1fr); }
+    .task-panel { padding: 12px; }
+    .task-filters { gap: 12px; }
+}
+@media (max-height: 430px) {
+    .task-scroll { padding-block: 10px; }
+    .task-save-bar { padding-block: 5px max(5px, env(safe-area-inset-bottom)); }
+}

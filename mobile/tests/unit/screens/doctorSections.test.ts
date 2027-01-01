@@ -141,6 +141,14 @@ describe('the encrypted-storage check', () => {
         expect(row.value).not.toContain('chat_messages')
         expect(row.ok).toBe(false)
     })
+
+    it('an unreadable migration file is named, and nothing is promised about it', () => {
+        const row = talosStorageDoctorRow({
+            native: true, status: 'error',
+            error: 'TALOS_DB_MIGRATION_PENDING: TALOS_DB_MIGRATION_UNREADABLE: the migration file cannot be read',
+        })
+        expect(row.value).toBe('SQLCipher native — error · the interrupted update file cannot be read')
+    })
 })
 
 describe('l etichetta della piega dice il conto SOLO quando il verdetto non lo porta gia', () => {

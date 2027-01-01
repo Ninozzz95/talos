@@ -9,6 +9,7 @@
  * catalogo del PC (`models.list`, id `vendor/modello`). Il piano ChatGPT del PC: un elenco solo se è collegato.
  */
 import type { TalosR4ClientePonte } from '@/lib/harness/r4/clienteR4'
+import { nomeAgenteEsternoR4 } from '@/lib/harness/r4/agentiEsterniR4'
 import type { TalosMobileModelProfileView, TalosMobileProviderId } from '@/components/chat/mobileChatTypes'
 
 export interface ModelliDelPc {
@@ -80,6 +81,19 @@ function profilo(v: Voce, fornitore: string, modello: string): TalosMobileModelP
 
 const modelloDi = (v: Voce): string | null => (typeof v.id === 'string' && v.id ? v.id : null)
 
+/**
+ * Righe 321 e 322 (owner 30/12/2026): perché un agente sul computer (`external-agents.list`) si vede ma non si sceglie. Installato e
+ * acceso devono essere detti (fail-closed); `accesso` ferma solo se il PC dice che manca, perché può anche non saperlo.
+ */
+const ACCESSO_MANCANTE = new Set(['manca', 'mancante', 'assente', 'scaduto', 'richiesto', 'missing', 'no'])
+function motivoSenzaScelta(v: Voce): string | null {
+    if (v.stato !== 'installato') return 'chat.computerAgentMissing'
+    if (v.acceso !== true) return 'chat.computerAgentOff'
+    const a = v.accesso
+    const manca = a === false || (typeof a === 'string' && ACCESSO_MANCANTE.has(a)) || (a as { collegato?: unknown } | null | undefined)?.collegato === false
+    return manca ? 'chat.computerAgentSignIn' : null
+}
+
 export async function leggiModelliDelPc(ponte: Pick<TalosR4ClientePonte, 'richiesta'>, {
     nessunFornitore = 'No provider is connected on the computer: connect one on the PC.',
     modelliIlleggibili = 'The computer’s models couldn’t be read. Try again with Refresh.',
@@ -92,13 +106,15 @@ export async function leggiModelliDelPc(ponte: Pick<TalosR4ClientePonte, 'richie
     // D-REM-4: quando il PC dirà se un fornitore ha un catalogo (`catalogo`, campo additivo promesso dal Desktop), si chiede
     // solo a quelli; finché il campo manca vale il 404 (`NESSUN_CATALOGO`), che funziona con ogni PC già spedito.
     const diretti = vociUsabili.filter((f) => f.id !== 'openrouter' && f.catalogo !== false).map((f) => f.id as string)
-    const [perFornitore, catalogo, piano, locali] = await Promise.all([
+    const [perFornitore, catalogo, piano, locali, agenti] = await Promise.all([
         Promise.all(diretti.map(async (id): Promise<{ id: string, dati: Voce | null | typeof NESSUN_CATALOGO }> => ({
             id, dati: await leggi(ponte, `/api/v1/providers/${encodeURIComponent(id)}/models`),
         }))),
         usabili.includes('openrouter') ? leggi(ponte, '/api/v1/models').then(comeDati) : Promise.resolve(null),
         diretti.includes('chatgpt') ? Promise.resolve(null) : leggi(ponte, '/api/v1/providers/chatgpt/models').then(comeDati),
         leggi(ponte, '/api/v1/local-models').then(comeDati),
+        // righe 321 e 322: un PC che non li conosce risponde 403 o 404, e il gruppo non c'è (nessun errore)
+        leggi(ponte, '/api/v1/external-agents').then(comeDati),
     ])
 
     const profili: TalosMobileModelProfileView[] = []
@@ -116,8 +132,15 @@ export async function leggiModelliDelPc(ponte: Pick<TalosR4ClientePonte, 'richie
     // (`TalosMobileComposerModelPicker.vue:179`). Questi girano sul PC: gruppo «computer», sotto l'id vero (`local:<id>`).
     for (const v of comeVoci(locali?.items)) aggiungi(v, 'computer', typeof v.modello === 'string' && v.modello ? v.modello : null)
 
+    for (const v of comeVoci(agenti?.items)) {
+        const nome = nomeAgenteEsternoR4(v.modello)
+        if (!nome || profili.some((p) => p.model === v.modello)) continue
+        const motivo = motivoSenzaScelta(v)
+        profili.push({ ...profilo({ nome }, 'esterno', v.modello as string), ...(motivo ? { status: 'disabled' as const, unavailable_key: motivo } : {}) })
+    }
+
     // ⛔ D-RM5-1 (dal Pad, 21/10/2026): «nessun fornitore» solo se davvero non ce n'è uno usabile; un elenco illeggibile o un
     // fornitore usabile che non risponde è un'altra cosa, e la frase lo dice (prima: «non c'è un fornitore» con LM Studio presente)
     const illeggibile = !elenco || perFornitore.some((f) => f.dati === null) || (usabili.includes('openrouter') && catalogo === null)
-    return { profili, problemi: profili.length ? [] : [{ message: illeggibile ? modelliIlleggibili : nessunFornitore }] }
+    return { profili, problemi: profili.some((p) => p.status !== 'disabled') ? [] : [{ message: illeggibile ? modelliIlleggibili : nessunFornitore }] }
 }

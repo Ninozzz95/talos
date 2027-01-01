@@ -75,7 +75,7 @@ watch(aperta, misura, { flush: 'post' })
                 class="talos-risultato-delega__corpo mt-1 min-w-0 text-sm"
                 :class="aperta ? '' : 'is-chiuso'"
             >
-                <TalosMobileMessageContent :content="corpo" line-breaks />
+                <TalosMobileMessageContent :content="corpo" ruolo="assistant" line-breaks />
             </div>
             <Button
                 v-if="tagliata || aperta"

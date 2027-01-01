@@ -8,6 +8,7 @@
  * `errore` (il PC risponde male o non risponde). Una sessione che il PC non conosce più (`session-not-found`) è un errore, non un PC vecchio.
  */
 import testi from './testi/consumo-r4.json'
+import { modelloLeggibileR4 } from './agentiEsterniR4'
 
 type Tabella = Record<string, string>
 const TESTI: { it: Tabella; en: Tabella } = { it: testi.it, en: testi.en }
@@ -169,7 +170,7 @@ export function vistaConsumoR4(rapporto: unknown, lingua: string, {
     const totale = somma(tot)
     const chiamate = Number(r.chiamate ?? r.riassunto?.chiamate) || 0
     const tasso = percento(r.tassoCache)
-    const nome = (m: unknown) => (m ? nomeModello(String(m)) || String(m) : '?')
+    const nome = (m: unknown) => (m ? nomeModello(modelloLeggibileR4(String(m))) || String(m) : '?')
 
     const rotture: Voce[] = [...(Array.isArray(r.rotture) ? r.rotture : [])]
         .sort((a, b) => (Number.isFinite(a.alle) ? a.alle : Infinity) - (Number.isFinite(b.alle) ? b.alle : Infinity))

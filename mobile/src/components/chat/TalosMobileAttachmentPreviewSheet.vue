@@ -8,22 +8,27 @@
  * Due fonti: il vault del dispositivo (la chat), oppure `carica` per una sessione del PC (`ponte.anteprimaFile`: `file.list` +
  * `file.read`, in sola lettura). Dal PC un file che non c'è più o che non si può mostrare lo dice, ognuno col suo perché.
  */
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import DOMPurify from 'dompurify'
 import type { TalosMobileMessageAttachmentView } from './mobileChatTypes'
 import TalosMobileMessageContent from './TalosMobileMessageContent.vue'
 import TalosMobileComposerSheet from './TalosMobileComposerSheet.vue'
 import { useChatController } from '@/stores/chatController'
 import type { AnteprimaDalPc } from '@/lib/remoto/fileRemoti'
+import type { ScaricaDalPc } from '@/composables/useFileDelPcSulDispositivo'
 
-const props = defineProps<{ attachment: TalosMobileMessageAttachmentView; carica?: () => Promise<AnteprimaDalPc> }>()
+/** ⛔ Owner 30/12: «Salva» e «Condividi», caricati solo per un file del PC: la partenza della chat non li porta con sé. */
+const Azioni = defineAsyncComponent(() => import('./TalosMobileFileDalPcAzioni.vue'))
+
+/** `scarica`: solo per un file del PC, e solo dove si può tenere (l'app Android). Senza, nessun pulsante. */
+const props = defineProps<{ attachment: TalosMobileMessageAttachmentView; carica?: () => Promise<AnteprimaDalPc>; scarica?: ScaricaDalPc }>()
 const emit = defineEmits<{ close: [] }>()
 const controller = props.carica ? null : useChatController()
 const text = ref<string | null>(null)
 const html = ref<string | null>(null)
 const loading = ref(true)
 /** Solo dal PC: perché il testo non c'è. */
-const dalPc = ref<'assente' | 'non-mostrabile' | null>(null)
+const dalPc = ref<'assente' | 'ambiguo' | 'non-mostrabile' | null>(null)
 let chiuso = false
 
 async function dalVault(): Promise<void> {
@@ -47,7 +52,7 @@ async function dalComputer(carica: () => Promise<AnteprimaDalPc>): Promise<void>
         const esito = await carica()
         if (chiuso) return
         if (esito.esito === 'testo') text.value = esito.testo
-        else dalPc.value = esito.esito === 'assente' ? 'assente' : 'non-mostrabile'
+        else dalPc.value = esito.esito
     } catch {
         // un guasto del canale (PC spento, rete): non si mostra, e lo si dice
         if (!chiuso) dalPc.value = 'non-mostrabile'
@@ -71,9 +76,13 @@ onBeforeUnmount(() => { chiuso = true })
         <p v-if="loading" role="status">{{ $t('library.opening') }}</p>
         <iframe v-else-if="html" :srcdoc="html" sandbox="" :title="attachment.display_name" data-testid="talos-message-attachment-preview-html" class="h-[60dvh] w-full rounded-lg bg-white" />
         <TalosMobileMessageContent v-else-if="text !== null && attachment.media_type === 'text/markdown'" :content="text" />
-        <pre v-else-if="text !== null" data-testid="talos-message-attachment-preview-text" class="whitespace-pre-wrap break-words text-xs leading-6">{{ text }}</pre>
+        <pre v-else-if="text !== null" data-testid="talos-message-attachment-preview-text" class="whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">{{ text }}</pre>
         <p v-else-if="dalPc === 'assente'" role="status" data-testid="talos-message-attachment-preview-gone">{{ $t('chat.remoteFileGone') }}</p>
-        <p v-else-if="dalPc" role="status" data-testid="talos-message-attachment-preview-unavailable">{{ $t('chat.remotePreviewUnavailable') }}</p>
+        <p v-else-if="dalPc" role="status" data-testid="talos-message-attachment-preview-unavailable">{{ scarica && dalPc !== 'ambiguo' ? $t('chat.pcFile.notShown') : $t('chat.remotePreviewUnavailable') }}</p>
         <p v-else role="status" data-testid="talos-message-attachment-preview-unavailable">{{ $t('chat.attachmentPreviewUnavailable') }}</p>
+        <!-- anche quando il file non si può mostrare; mai se non c'è più o se ce ne sono due con lo stesso nome -->
+        <template v-if="scarica && !loading && dalPc !== 'assente' && dalPc !== 'ambiguo'" #piede>
+            <Azioni :nome="attachment.display_name" :scarica="scarica" />
+        </template>
     </TalosMobileComposerSheet>
 </template>

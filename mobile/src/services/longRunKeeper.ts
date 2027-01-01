@@ -15,9 +15,14 @@ import { registerPlugin } from '@capacitor/core'
  * leaves the app, and turning that into an exception would make long answers
  * impossible rather than merely fragile.
  */
+interface TalosNotificaDiLavoro { title: string; text: string; route?: string }
+
+/** Riga 343: il testo prima del primo passo e la pagina che il tocco apre (assente = l'app com'è). */
+export interface TalosOpzioniCustode { readonly testo?: string; readonly rotta?: string }
+
 interface TalosRunServicePlugin {
-    start(options: { title: string; text: string }): Promise<{ ok: boolean }>
-    update(options: { title: string; text: string }): Promise<{ ok: boolean }>
+    start(options: TalosNotificaDiLavoro): Promise<{ ok: boolean }>
+    update(options: TalosNotificaDiLavoro): Promise<{ ok: boolean }>
     stop(): Promise<{ ok: boolean }>
 }
 
@@ -53,22 +58,29 @@ export interface TalosRunKeeper {
  * insieme (un giro e l'attesa dell'accesso a ChatGPT, o due giri) il primo che rilasciava lo spegneva anche all'altro.
  * Qui stanno i custodi PARTITI: il servizio si ferma solo quando l'ultimo rilascia, e chi resta riprende la notifica.
  */
-const vivi: Array<() => { title: string; text: string }> = []
+const vivi: Array<() => TalosNotificaDiLavoro> = []
 
-export function createTalosRunKeeper(title: string): TalosRunKeeper {
-    const io = () => ({ title, text: description })
+export function createTalosRunKeeper(title: string, opzioni: TalosOpzioniCustode = {}): TalosRunKeeper {
+    const io = () => ({ title, text: description, ...(opzioni.rotta ? { route: opzioni.rotta } : {}) })
     let started = false
     let released = false
-    let description = ''
+    let description = opzioni.testo ?? ''
     let timer: ReturnType<typeof setTimeout> | null = null
 
     function begin(): void {
         if (started || released) return
         started = true
         vivi.push(io)
-        void plugin.start({ title, text: description }).catch(() => {
+        void plugin.start(io()).catch(() => {
             // The work continues unprotected; see the note at the top.
         })
+    }
+
+    /** Un testo già a schermo non si rimanda: Android limita gli aggiornamenti e scarterebbe quello che conta. */
+    function racconta(text: string): void {
+        if (released || text === description) return
+        description = text
+        if (started) void plugin.update(io()).catch(() => {})
     }
 
     // The delayed start: a reply that finishes first never starts anything.
@@ -76,15 +88,12 @@ export function createTalosRunKeeper(title: string): TalosRunKeeper {
 
     return {
         engage(text: string) {
-            description = text
+            // ⛔ Riga 343: a servizio già acceso il passo nuovo non arrivava mai alla notifica, che restava sul primo.
+            racconta(text)
             if (timer !== null) { clearTimeout(timer); timer = null }
             begin()
         },
-        describe(text: string) {
-            description = text
-            if (!started || released) return
-            void plugin.update({ title, text }).catch(() => {})
-        },
+        describe: racconta,
         release() {
             if (released) return
             released = true

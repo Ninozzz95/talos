@@ -21,6 +21,13 @@ describe('M8-25 regole di backup', () => {
         expect(nuove.match(USCITE)).toHaveLength(2)
     })
 
+    it.each(['talos-db-migration.json', 'talos-db-migration.json.tmp', 'talos-db-kept/'])('le chat esportate in %s non escono dal telefono', (percorso) => {
+        const riga = `<exclude domain="file" path="${percorso}" />`
+        expect(sezione(xml('backup_rules.xml'), 'full-backup-content')).toContain(riga)
+        expect(sezione(xml('data_extraction_rules.xml'), 'cloud-backup')).toContain(riga)
+        expect(sezione(xml('data_extraction_rules.xml'), 'device-transfer')).toContain(riga)
+    })
+
     it('la cartella è quella che il nucleo r4 usa davvero', () => {
         const avvio = readFileSync(resolve(process.cwd(), 'android/app/src/main/java/ai/talos/terminal/TalosR4Avvio.kt'), 'utf8')
         expect(avvio).toContain('File(context.filesDir, "codice-r4")')

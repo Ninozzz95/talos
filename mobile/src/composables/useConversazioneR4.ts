@@ -8,7 +8,7 @@
  * metà si butta, e r4 rimanda tutto ciò che viene dopo.
  */
 import { computed, getCurrentScope, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { applicaEventoR4, chiudiGiroInterrottoR4, conRigaVivaAMano, creaConversazioneR4, leggiFlussoSse, type OpzioniEventiR4 } from '@/lib/harness/r4/eventiR4'
+import { applicaEventoR4, attesaDelPianoQuiR4, chiudiGiroInterrottoR4, conRigaVivaAMano, creaConversazioneR4, leggiFlussoSse, senzaRigheInAttesaR4, type OpzioniEventiR4 } from '@/lib/harness/r4/eventiR4'
 import { testoDelServerR4 } from '@/lib/harness/r4/testiServerR4'
 import { applicaEventoPannelloR4, creaPannelloR4, senzaGiroInCorsoR4 } from '@/lib/harness/r4/pannelloR4'
 import { leggiConsumoR4, type StatoConsumoR4 } from '@/lib/harness/r4/consumoR4'
@@ -19,12 +19,13 @@ import { suUnaRigaR4 } from '@/lib/harness/r4/agentiR4'
 import { leggiEsitoCompattaOraR4, type EsitoCompattaOraR4 } from '@/lib/harness/r4/compattazioneR4'
 import { motivoErroreFileR4, riassuntoRicercaR4, vociAlberoR4, type AzioneFileR4, type RisultatoRicercaR4, type VoceAlberoR4 } from '@/lib/harness/r4/alberoR4'
 import { talosCurrentLocale, talosT } from '@/i18n'
-import { MOTIVO_SOLO_SUL_PC_R4, corpoApprovazioneR4, type PoliticaSessioneR4, type SceltaApprovazioneR4 } from '@/lib/harness/r4/approvazioniR4'
+import { RIFIUTI_DELLA_CARTA_R4, corpoApprovazioneR4, rifiutoDellaCartaR4, type PoliticaSessioneR4, type SceltaApprovazioneR4 } from '@/lib/harness/r4/approvazioniR4'
 import type { TalosR4ClientePonte } from '@/lib/harness/r4/clienteR4'
 import { TALOS_METADATA_DOMANDA, type EsitoDomandaR4 } from '@/lib/harness/r4/domandaChiave'
 import { TALOS_METADATA_APPROVAZIONE, type FigliaR4 } from '@/lib/harness/r4/approvazioneChiave'
 import { statoCodaR4, type StatoCodaR4 } from '@/lib/harness/r4/codaR4'
-import { messaggioErroreModelloR4, type RagionamentoR4 } from '@/lib/harness/r4/modelloR4'
+import type { RagionamentoR4 } from '@/lib/harness/r4/modelloR4'
+import { fraseDelGiroR4 } from '@/lib/harness/r4/fraseDelGiroR4'
 import type { BollaR4 } from '@/lib/harness/r4/allegatiR4'
 import { chiDellAgenteR4, conCarteDelleFiglieR4, discendentiInAttesaR4, messaggioDellaFigliaR4, richiestaDellaFigliaR4, voceDellaFigliaR4, type CartaDellaFigliaR4, type RichiestaDellaFigliaR4 } from '@/lib/harness/r4/figlieR4'
 import type { TalosAttesaDelGiro, TalosSorgenteStreaming } from '@/lib/chat/sorgenteStreaming'
@@ -64,7 +65,7 @@ export interface FiglioR4 {
 export interface HookR4 {
     id: string
     eventi: string[]
-    fidato: boolean
+    fidato: boolean; comando?: string; impronta?: string // what runs, and the fingerprint shown: the yes carries it back (22/12/2026)
 }
 
 export interface HookDelProgettoR4 {
@@ -194,11 +195,10 @@ function erroreDalGuasto(guasto: unknown): ErroreR4 {
 
 export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
     // K3-C3a2: i testi che r4 manda con la loro chiave (un RunError) detti nella lingua dell'app, letta a ogni evento
-    // K3 piano: la sessione di adesso (anche quella appena creata), per riconoscere i `talos.plan` suoi
     const opzioniEventi: OpzioniEventiR4 = {
         testoDelServer: (chiave, params, riserva) => testoDelServerR4(chiave, params, riserva, talosCurrentLocale()),
-        testoDelCodice: (codice, riserva) => messaggioErroreModelloR4({ code: codice, message: riserva }, talosCurrentLocale()),
-        get sessioneId() { return sessioneId.value },
+        testoDelCodice: (codice, riserva, classe) => fraseDelGiroR4({ codice, classe, testo: riserva }, talosCurrentLocale()),
+        get sessioneId() { return sessioneId.value }, // K3 piano: la sessione di adesso (anche quella appena creata), per riconoscere i `talos.plan` suoi
         // riga 19 (116 C): la riga quieta dell'accesso a ChatGPT con le parole del PC; una chiave che il dizionario non ha torna la riserva
         testoDaChiave: (chiave, riserva) => { const detto = talosT(chiave); return detto && detto !== chiave ? detto : riserva },
     }
@@ -344,7 +344,7 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         inPausa: computed(() => ricollegamento.value !== null),
         // R4 (bozzetto approvato il 28/10, scene 3a/6): «inviato» dal tocco al via, poi «giro» dall'ora del RunStarted
         attesa: computed<TalosAttesaDelGiro | null>(() => {
-            if (collegamentoPerso.value || sessioneSparita.value) return null
+            if (collegamentoPerso.value || sessioneSparita.value || attesaDelPianoQuiR4(stato.value.attesaDelPiano, opzioni.oraDelPc)) return null // il limite del piano ha la sua carta
             if (inCorso.value) {
                 const at = Date.parse(stato.value.giro?.at ?? '')
                 const dal = Number.isFinite(at) ? (opzioni.oraDelPc ?? ((ms: number) => ms))(at) : inviatoAlle.value
@@ -674,7 +674,7 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
     /* K3-AP3: con `figlia` la carta è di una sotto-sessione disegnata qui: la risposta va a LEI con `rispostoDa` (il registro la
        accetta solo dalla catena), e «Per questa sessione» scrive le SUE impostazioni, solo se la stessa richiesta aspetta ancora
        (`richiestaDellaFigliaAncoraInAttesa`): un «sempre» accompagna una risposta viva. La politica di questa sessione non cambia. */
-    async function rispondiApprovazione(requestId: string, scelta: SceltaApprovazioneR4, tipo: string | null, figlia?: { sessionId: string }): Promise<{ ok: boolean; sempreNonSalvato: boolean; soloSulPC?: true }> {
+    async function rispondiApprovazione(requestId: string, scelta: SceltaApprovazioneR4, tipo: string | null, figlia?: { sessionId: string }, altroLavoroVisto?: boolean): Promise<{ ok: boolean; sempreNonSalvato: boolean; soloSulPC?: true; mondoCambiato?: true }> {
         const id = sessioneId.value
         if (!id) return { ok: false, sempreNonSalvato: false }
         const base = `/api/v1/sessions/${encodeURIComponent(figlia?.sessionId ?? id)}`
@@ -701,9 +701,9 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
                 // il permesso resta «chiedi»: la risposta alla richiesta parte comunque
             }
         }
-        const esito = await posta(`${base}/approve`, { ...corpoApprovazioneR4(requestId, scelta), ...(figlia ? { rispostoDa: id } : {}) }, MOTIVO_SOLO_SUL_PC_R4)
-        // owner 20/12: il sì a questa richiesta si dà solo sul computer; lo dice la carta, non la riga d'errore
-        return { ok: esito.ok, sempreNonSalvato, ...(!esito.ok && esito.atteso ? { soloSulPC: true as const } : {}) }
+        const esito = await posta(`${base}/approve`, { ...corpoApprovazioneR4(requestId, scelta, altroLavoroVisto), ...(figlia ? { rispostoDa: id } : {}) }, RIFIUTI_DELLA_CARTA_R4)
+        // owner 20/12 (il sì solo sul computer) e riga 316 (i file possono essere cambiati): lo dice la carta, non la riga d'errore
+        return { ok: esito.ok, sempreNonSalvato, ...(esito.ok ? {} : rifiutoDellaCartaR4(esito.atteso)) }
     }
 
     /**
@@ -770,8 +770,8 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
     /** «Togli». */
     const togliDallaCoda = (id: string) => rottaDellaCoda('/annulla', { id })
     /**
-     * «Modifica» (owner 16/10: riporta nel compositore, come Hermes `beginQueuedEdit`): r4 non ha una rotta per modificare una
-     * voce, quindi esce dalla coda e torna il testo scritto dalla persona; `null` se non c'è o non si è potuta togliere.
+     * «Modifica» col PC di prima (owner 16/10: riporta nel compositore, come Hermes `beginQueuedEdit`): senza la rotta per modificarla
+     * (`modificaCodaR4.ts`) la voce esce dalla coda e torna il testo scritto dalla persona; `null` se non c'è o non si è potuta togliere.
      */
     async function riportaDallaCoda(id: string): Promise<string | null> {
         const voce = coda.value.voci.find((v) => v.id === id && !v.origine)
@@ -1239,8 +1239,8 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         ascolta()
         await Promise.all(maniglie)
         if (chiuso) return
-        contatore += 1
-        const id = `r4-${Date.now().toString(36)}-${contatore}`
+        const id = `r4-${Date.now().toString(36)}-${++contatore}`
+        stato.value = senzaRigheInAttesaR4(stato.value)
         const dopo = stato.value.ultimaSequenza
         const percorso = `/api/v1/sessions/${encodeURIComponent(sessioneId.value)}/events${dopo === null ? '' : `?after=${dopo}`}`
         flussoId = id
@@ -1255,17 +1255,17 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         }
     }
 
-    /** `motivoAtteso`: un rifiuto con quel motivo torna a chi chiama (`atteso`) e non diventa l'errore del Codice. */
-    async function posta(percorso: string, corpo: unknown, motivoAtteso?: string): Promise<{ ok: true; corpo: string } | { ok: false; atteso?: true }> {
+    /** `attesi`: un rifiuto con uno di quei motivi (o codici) torna a chi chiama (`atteso`) e non diventa l'errore del Codice. */
+    async function posta(percorso: string, corpo: unknown, attesi: readonly string[] = []): Promise<{ ok: true; corpo: string } | { ok: false; atteso?: string }> {
         try {
             const risposta = await cliente.richiesta({ metodo: 'POST', percorso, corpo: JSON.stringify(corpo) })
             if (risposta.stato >= 200 && risposta.stato < 300) return { ok: true, corpo: risposta.corpo }
             const rifiuto = erroreDalCorpo(risposta.stato, risposta.corpo)
-            if (motivoAtteso && rifiuto.reason === motivoAtteso) return { ok: false, atteso: true }
+            const atteso = attesi.find((m) => m === rifiuto.reason || m === rifiuto.code)
+            if (atteso) return { ok: false, atteso }
             errore.value = rifiuto
         } catch (guasto) {
-            const message = guasto instanceof Error ? guasto.message : String(guasto)
-            errore.value = { code: 'TALOS_R4_IRRAGGIUNGIBILE', message }
+            errore.value = { code: 'TALOS_R4_IRRAGGIUNGIBILE', message: guasto instanceof Error ? guasto.message : String(guasto) }
         }
         return { ok: false }
     }
@@ -1609,15 +1609,15 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         const dati = await leggi(`/api/v1/sessions/${encodeURIComponent(sessioneId.value)}/hooks`)
         if (!dati || !Array.isArray(dati.hooks)) return null
         const hooks = dati.hooks.filter((h): h is HookR4 => typeof h === 'object' && h !== null && typeof (h as HookR4).id === 'string')
-            .map((h) => ({ id: h.id, eventi: Array.isArray(h.eventi) ? h.eventi.filter((e): e is string => typeof e === 'string') : [], fidato: h.fidato === true }))
+            .map((h) => ({ id: h.id, eventi: Array.isArray(h.eventi) ? h.eventi.filter((e): e is string => typeof e === 'string') : [], fidato: h.fidato === true, ...(typeof h.comando === 'string' ? { comando: h.comando } : {}), ...(typeof h.impronta === 'string' ? { impronta: h.impronta } : {}) }))
         return { hooks, errore: typeof dati.errore === 'string' ? dati.errore : null }
     }
 
-    /** K3-C2, «Fida»: `POST /:id/hooks/:hookId/trust`. Vero se r4 l'ha fidato; un rifiuto va in `errore`. */
-    async function fidaHook(id: string): Promise<boolean> {
+    /** K3-C2, «Fida»: `POST /:id/hooks/:hookId/trust` con l'impronta MOSTRATA. Vero se r4 l'ha fidato; un rifiuto va in `errore`. */
+    async function fidaHook(id: string, impronta?: string): Promise<boolean> {
         if (!sessioneId.value) return false
         errore.value = null
-        const esito = await posta(`/api/v1/sessions/${encodeURIComponent(sessioneId.value)}/hooks/${encodeURIComponent(id)}/trust`, {})
+        const esito = await posta(`/api/v1/sessions/${encodeURIComponent(sessioneId.value)}/hooks/${encodeURIComponent(id)}/trust`, { impronta })
         return esito.ok
     }
 
@@ -1752,7 +1752,7 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         cartelle: computed(() => stato.value.cartelle ?? null),
         politicaCompattazione, cacheSessione, consumoSessione, azioneProcesso, risorseProcessi, sessioni,
         albero, cercaFile, apriFile, azioneFile, politica, leggiPolitica, rispondiApprovazione, rispondiDomanda,
-        coda, accoda, inviaDallaCoda, togliDallaCoda, riportaDallaCoda,
+        coda, accoda, inviaDallaCoda, togliDallaCoda, riportaDallaCoda, rottaFile,
         // GFR-12: il collegamento perso dopo il tetto del guardiano, e «Riconnetti» (non per una sessione interrotta sul PC, BST-03)
         collegamentoPerso, riconnetti,
         // R3: la linea caduta a giro vivo e il «Ricollegato» di 2 s
@@ -1773,8 +1773,8 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         revisioneDalVivo: computed(() => stato.value.revisioneDalVivo ?? null),
         // D-MO-12: la riga viva del riassunto che il giro aspetta (`null` quando non c'è)
         rigaViva: computed(() => stato.value.rigaViva ?? null),
-        /** Riga 19 (116 C): l'accesso a ChatGPT si sta rinnovando nel giro (dal vivo); `null` quando no. */
-        rinnovoAccesso: computed(() => stato.value.rinnovoAccesso ?? null),
+        rinnovoAccesso: computed(() => stato.value.rinnovoAccesso ?? null), // riga 19 (116 C): l'accesso a ChatGPT si rinnova nel giro
+        attesaDelPiano: computed(() => attesaDelPianoQuiR4(stato.value.attesaDelPiano, opzioni.oraDelPc)), // il limite del piano: il nucleo riprende da solo all'ora detta
         rigaVivaAMano: computed(() => aMano.value),
         // D-MOCK-11: il consenso del PC (solo sul PC)
         attesaConsenso, chiediConsenso, annullaConsenso,

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
  * right things in the wrong sequence, or skipping one silently.
  */
 const key = vi.hoisted(() => ({
-    mintTalosDatabaseKey: vi.fn(() => 'minted-key'),
+    mintTalosDatabaseKey: vi.fn(async () => 'minted-key'),
     commitTalosDatabaseKey: vi.fn(async () => {}),
     lockTalosDatabaseKey: vi.fn(),
     protectTalosDatabaseKey: vi.fn(async () => {}),

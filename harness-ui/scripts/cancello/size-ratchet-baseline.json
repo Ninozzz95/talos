@@ -426,8 +426,7 @@
       "lines": 1636
     },
     "mobile/src/App.vue": {
-      "lines": 1760,
-      "longestFunction": 202
+      "lines": 1760
     },
     "mobile/src/components/barra/TalosBarraRoot.vue": {
       "lines": 3324

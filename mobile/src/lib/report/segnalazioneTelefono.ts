@@ -93,6 +93,7 @@ export function talosPreparaSegnalazione(ingresso: {
         titolo: ingresso.titolo,
         descrizione: ingresso.descrizione,
         diagnostica: ingresso.diagnostica,
+        percorsi: true, // the core only says it (`avvisi`): the person's own text is never rewritten
         segretiNoti: [...ingresso.segretiNoti],
         tetto: TALOS_TETTO_INDIRIZZO_TELEFONO,
         adesso: ingresso.adesso,

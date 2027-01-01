@@ -28,15 +28,18 @@ import {
     PopoverTrigger,
 } from 'reka-ui'
 import { useTalosI18n } from '@/i18n'
+import { useTalosOverlayBack } from '@/composables/useTalosOverlayBack'
 import { talosNotifications, talosMarkNotificationsSeen } from '@/stores/notificationCentre'
 import { talosRelativeTime } from '@/lib/relativeTime'
 
 const { t } = useTalosI18n()
 const open = ref(false)
+const bell = ref<HTMLButtonElement | null>(null)
 
 const entries = computed(() => talosNotifications.entries)
 const unread = computed(() => talosNotifications.unread)
 const visible = computed(() => entries.value.length > 0)
+useTalosOverlayBack(() => { open.value = false }, () => visible.value && open.value)
 
 const labels = computed(() => ({
     justNow: t('chat.justNow'),
@@ -67,6 +70,7 @@ watch(open, (adesso, prima) => {
         <PopoverTrigger as-child>
             <button
                 type="button"
+                ref="bell"
                 data-testid="talos-notification-bell"
                 :aria-label="t('notifications.open', { count: unread })"
                 class="talos-pressable pointer-events-auto relative inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-[var(--talos-radius-control)] text-[var(--talos-muted)] hover:bg-[var(--talos-active)] hover:text-[var(--talos-text)]"
@@ -98,21 +102,23 @@ watch(open, (adesso, prima) => {
             </button>
         </PopoverTrigger>
 
-        <PopoverPortal>
+        <!-- The phone sidebar is a native modal dialog. A portal in body would be inert behind it. -->
+        <PopoverPortal :to="bell?.closest('dialog') ?? 'body'">
             <PopoverContent
                 data-testid="talos-notification-centre"
+                @escape-key-down.prevent="open = false"
                 align="end"
                 :side-offset="8"
                 :collision-padding="12"
                 data-talos-motion-intent="menu-open"
-                class="isolate z-[100] w-[min(24rem,calc(100vw-(var(--talos-space-page)*2)))] overflow-hidden rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-window-bg)] text-[var(--talos-text)] outline-none"
+                class="isolate z-[100] flex max-h-[var(--reka-popover-content-available-height)] w-[min(24rem,calc(100vw-(var(--talos-space-page)*2)))] flex-col overflow-y-auto rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-window-bg)] text-[var(--talos-text)] outline-none"
             >
-                <header class="flex min-w-0 items-center gap-[var(--talos-space-inline)] p-[var(--talos-space-card)]">
+                <header class="flex min-w-0 shrink-0 items-center gap-[var(--talos-space-inline)] p-[var(--talos-space-card)]">
                     <span class="grid size-[var(--talos-touch-target)] shrink-0 place-items-center rounded-[var(--talos-radius-control)] bg-[var(--talos-active)] text-[var(--talos-accent)]">
                         <Bell class="size-[var(--talos-icon-size)]" aria-hidden="true" />
                     </span>
                     <div class="min-w-0 flex-1">
-                        <h2 class="talos-title text-sm font-semibold">{{ t('notifications.title') }}</h2>
+                        <h2 class="talos-title wrap-anywhere text-sm font-semibold">{{ t('notifications.title') }}</h2>
                         <p class="text-2xs text-[var(--talos-muted)]">
                             {{ unread > 0 ? t('notifications.unread', { count: unread }) : t('notifications.allSeen') }}
                         </p>
@@ -139,7 +145,7 @@ watch(open, (adesso, prima) => {
 
                 <!-- Scorre invece di crescere: duecento voci non devono poter
                      spingere il pannello fuori dallo schermo. -->
-                <ul class="max-h-[min(24rem,60vh)] overflow-y-auto border-t border-[var(--talos-border)]">
+                <ul class="max-h-[min(24rem,60vh)] min-h-16 overflow-y-auto overscroll-contain border-t border-[var(--talos-border)]">
                     <li
                         v-for="voce in entries"
                         :key="voce.key"
@@ -148,10 +154,10 @@ watch(open, (adesso, prima) => {
                         :class="voce.read ? '' : 'bg-[var(--talos-active)]/40'"
                     >
                         <div class="flex min-w-0 items-baseline gap-[var(--talos-space-inline)]">
-                            <span class="min-w-0 flex-1 truncate text-sm font-semibold">{{ voce.title }}</span>
-                            <span class="shrink-0 text-3xs text-[var(--talos-muted)]">{{ quando(voce.at) }}</span>
+                            <span class="min-w-0 flex-1 wrap-anywhere text-sm font-semibold">{{ voce.title }}</span>
+                            <span class="max-w-[40%] shrink-0 wrap-anywhere text-3xs text-[var(--talos-muted)]">{{ quando(voce.at) }}</span>
                         </div>
-                        <p v-if="voce.body" class="line-clamp-2 text-xs leading-5 text-[var(--talos-muted)]">
+                        <p v-if="voce.body" class="wrap-anywhere text-xs leading-5 text-[var(--talos-muted)]">
                             {{ voce.body }}
                         </p>
                         <!-- Quante volte la stessa cosa si è ripetuta. Detto,

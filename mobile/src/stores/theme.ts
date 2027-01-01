@@ -98,12 +98,35 @@ export interface ThemeStore {
 let singleton: ThemeStore | null = null
 let togliBarra: (() => void) | null = null
 
+/** Il tema dell'ultima volta, letto subito: il primo fotogramma e l'intro (`src/avvio/intro.ts`) non aspettano il ponte. */
+export const TALOS_MOBILE_THEME_MIRROR_KEY = 'talos.mobile.theme.mirror'
+export function readRememberedTalosTheme(): TalosMobileThemeState {
+    try {
+        return parseTalosThemeState(globalThis.localStorage?.getItem(TALOS_MOBILE_THEME_MIRROR_KEY) ?? null)
+    } catch {
+        return { ...DEFAULT_THEME_STATE }
+    }
+}
+function rememberTalosTheme(state: TalosMobileThemeState, resolved: TalosResolvedThemeMode): void {
+    try {
+        const stile = document.documentElement.style
+        const di = (nome: string): string => stile.getPropertyValue(nome).trim()
+        globalThis.localStorage?.setItem(TALOS_MOBILE_THEME_MIRROR_KEY, JSON.stringify({
+            theme: state.theme, mode: state.mode, calm_migrated: true, scuro: resolved === 'dark',
+            fondo: di('--talos-background'), accento: di('--talos-accent'), testo: di('--talos-text'),
+        }))
+    } catch {
+        // senza archivio l'avvio usa i colori di serie, come prima
+    }
+}
+
 export function useThemeStore(): ThemeStore {
     if (singleton) return singleton
     const state = reactive<TalosMobileThemeState>({ ...DEFAULT_THEME_STATE })
 
     function applyCurrent(): void {
         const resolved = applyTalosTheme(state.theme, state.mode)
+        rememberTalosTheme(state, resolved)
         // F2-RED-19 — the WebView tokens and native status-bar foreground are
         // one visual transaction. Android 16 forces an edge-to-edge transparent
         // bar, so configuring only at boot leaves light system icons stranded

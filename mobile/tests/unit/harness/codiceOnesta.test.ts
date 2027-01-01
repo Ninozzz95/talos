@@ -2,6 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { pulisciTimerDelBundle } from './timerDelBundle'
+
+pulisciTimerDelBundle()
 
 /**
  * ⭐⭐⭐ B1 — ONESTÀ DEL CODICE (23/09/2026).

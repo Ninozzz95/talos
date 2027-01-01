@@ -41,14 +41,31 @@
  *   3. nomina la strada per tornare indietro **prima** di chiedere il sì. Dopo
  *      sarebbe una nota a piè di pagina.
  */
-import { computed } from 'vue'
+import { computed, ref, toRef, useId, watch } from 'vue'
+import { useTalosModalSurface } from '@/composables/useTalosModalSurface'
+import { useTalosOverlayBack } from '@/composables/useTalosOverlayBack'
 import { useTalosI18n } from '@/i18n'
-import { ShieldCheck, Undo2, Volume2 } from '@lucide/vue'
+import { Settings, SlidersHorizontal, Volume2 } from '@lucide/vue'
 
 const props = defineProps<{ aperta: boolean }>()
 const emit = defineEmits<{ (e: 'consenti'): void, (e: 'annulla'): void }>()
 
 const { t } = useTalosI18n()
+const titolo = useId()
+const dialogo = ref<HTMLElement | null>(null)
+const { trapTab } = useTalosModalSurface(dialogo, { active: toRef(props, 'aperta') })
+useTalosOverlayBack(() => emit('annulla'), () => props.aperta)
+
+/**
+ * ⛔ Il secondo tocco di un doppio tocco sul comando che apre la scheda può cadere su «Consenti», che sta in basso: appena
+ * aperta, un sì non vale. Il no vale subito.
+ */
+const SI_DOPO_MS = 400
+let apertaDa = 0
+watch(() => props.aperta, (aperta) => { if (aperta) apertaDa = performance.now() }, { immediate: true, flush: 'post' })
+function consenti(): void {
+    if (performance.now() - apertaDa >= SI_DOPO_MS) emit('consenti')
+}
 
 /**
  * ⛔ Le tre righe non sono decorazione: sono le tre promesse che il consenso
@@ -56,141 +73,155 @@ const { t } = useTalosI18n()
  * diventerebbe una bugia — ed è per questo che stanno qui e non in un'immagine.
  */
 const promesse = computed(() => [
-    { icona: ShieldCheck, testo: t('autonomia.promessaAgisce') },
-    { icona: Volume2, testo: t('autonomia.promessaVoce') },
-    { icona: Undo2, testo: t('autonomia.promessaRevoca') },
+    { icona: SlidersHorizontal, titolo: t('autonomia.consenso'), testo: t('autonomia.promessaAgisce') },
+    { icona: Volume2, titolo: t('autonomia.voce'), testo: t('autonomia.promessaVoce') },
+    { icona: Settings, titolo: t('autonomia.scelte'), testo: t('autonomia.promessaRevoca') },
 ])
 </script>
 
 <template>
-    <!-- ⛔ `role="dialog"` con `aria-modal`: chi naviga con lo screen reader deve
-         sapere che dietro non c'è niente da leggere finché non ha risposto. -->
-    <div
-        v-if="props.aperta"
-        class="fondale"
-        data-testid="talos-consenso-autonomia"
-        role="dialog"
-        aria-modal="true"
-        :aria-label="t('autonomia.titolo')"
-    >
-        <div class="scheda">
-            <h2 class="titolo">{{ t('autonomia.titolo') }}</h2>
-            <p class="corpo">{{ t('autonomia.corpo') }}</p>
-
-            <ul class="promesse">
-                <li v-for="(riga, indice) in promesse" :key="indice">
-                    <component :is="riga.icona" class="segno" aria-hidden="true" />
-                    <span>{{ riga.testo }}</span>
-                </li>
-            </ul>
-
-            <div class="comandi">
-                <!-- ⛔ «Non adesso» PRIMA, e non è cortesia: il pulsante che non
-                     cambia niente deve essere quello che si tocca per sbaglio. -->
-                <button
-                    type="button"
-                    class="tondo tondo--quieto"
-                    data-testid="talos-consenso-annulla"
-                    @click="emit('annulla')"
-                >
-                    {{ t('autonomia.rifiuta') }}
-                </button>
-                <button
-                    type="button"
-                    class="tondo tondo--forte"
-                    data-testid="talos-consenso-accetta"
-                    @click="emit('consenti')"
-                >
-                    {{ t('autonomia.accetta') }}
-                </button>
-            </div>
+    <Teleport to="body">
+        <div v-if="props.aperta" class="fondale">
+            <section
+                ref="dialogo"
+                class="scheda"
+                data-testid="talos-consenso-autonomia"
+                role="dialog"
+                aria-modal="true"
+                :aria-labelledby="titolo"
+                tabindex="-1"
+                @keydown="trapTab"
+                @keydown.esc.stop="emit('annulla')"
+            >
+                <div class="lettura" tabindex="0" role="region" :aria-label="t('autonomia.informativa')">
+                    <h2 :id="titolo">{{ t('autonomia.titolo') }}</h2>
+                    <p>{{ t('autonomia.corpo') }}</p>
+                    <ul>
+                        <li v-for="riga in promesse" :key="riga.titolo">
+                            <component :is="riga.icona" class="segno" aria-hidden="true" />
+                            <span><strong>{{ riga.titolo }}</strong>{{ riga.testo }}</span>
+                        </li>
+                    </ul>
+                </div>
+                <div class="comandi">
+                    <button
+                        type="button"
+                        class="talos-pressable"
+                        data-testid="talos-consenso-annulla"
+                        @click="emit('annulla')"
+                    >{{ t('autonomia.rifiuta') }}</button>
+                    <button
+                        type="button"
+                        class="talos-pressable consenti"
+                        data-testid="talos-consenso-accetta"
+                        @click="consenti"
+                    >{{ t('autonomia.accetta') }}</button>
+                </div>
+            </section>
         </div>
-    </div>
+    </Teleport>
 </template>
 
 <style scoped>
 .fondale {
     position: fixed;
     inset: 0;
-    z-index: 60;
-    display: grid;
-    place-items: center;
-    padding: 20px;
-    background: color-mix(in oklab, var(--background) 72%, transparent);
-    backdrop-filter: blur(6px);
+    z-index: 85;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    pointer-events: auto;
+    background: rgb(8 12 22 / 52%);
+    backdrop-filter: blur(4px);
 }
 .scheda {
-    width: 100%;
-    max-width: 420px;
+    --accento: color-mix(in srgb, var(--talos-accent) 46%, var(--talos-text));
+    --linea: color-mix(in srgb, var(--talos-text) 14%, transparent);
+    width: min(100%, 520px);
+    max-height: min(92dvh, 100% - env(safe-area-inset-top));
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    padding: 22px;
-    border-radius: 24px;
-    background: var(--card);
-    border: 1px solid color-mix(in oklab, var(--primary) 22%, var(--border));
-    box-shadow: 0 24px 60px color-mix(in oklab, var(--foreground) 22%, transparent);
+    padding: 8px 18px max(14px, env(safe-area-inset-bottom));
+    border-radius: 24px 24px 0 0;
+    background: color-mix(in srgb, var(--talos-background) 95%, var(--talos-text));
+    border: 1px solid var(--linea);
+    color: var(--talos-text);
+    font-size: var(--text-sm);
+    line-height: 1.48;
+    overflow-wrap: anywhere;
+    outline: none;
 }
-.titolo {
-    margin: 0;
+.lettura {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px 4px 0;
+}
+.lettura:focus-visible, button:focus-visible {
+    outline: 2px solid var(--talos-ring);
+    outline-offset: -2px;
+}
+h2 {
     font-size: var(--text-lg);
     font-weight: 650;
-    color: var(--foreground);
+    line-height: 1.22;
+    margin-bottom: 12px;
     text-wrap: balance;
 }
-.corpo {
-    margin: 0;
-    font-size: var(--text-sm);
-    line-height: 1.5;
-    color: var(--muted-foreground);
-}
-.promesse {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-}
-.promesse li {
+ul { margin-top: 12px; }
+li {
     display: flex;
     align-items: flex-start;
     gap: 10px;
-    font-size: var(--text-sm);
-    line-height: 1.45;
-    color: var(--foreground);
+    padding-block: 12px;
+    border-top: 1px solid var(--linea);
 }
 .segno {
-    width: 18px;
-    height: 18px;
+    width: 20px;
+    height: 20px;
     flex: none;
-    margin-top: 2px;
-    color: var(--primary);
+    color: var(--accento);
+}
+strong {
+    display: block;
+    margin-bottom: 3px;
+    font-weight: 600;
+    color: var(--accento);
 }
 .comandi {
     display: flex;
-    gap: 10px;
-    margin-top: 4px;
+    flex: none;
+    gap: 9px;
+    border-top: 1px solid var(--linea);
+    padding-top: 12px;
 }
-.tondo {
+button {
     flex: 1;
-    padding: 12px 14px;
-    border-radius: 999px;
-    font-size: var(--text-sm);
+    min-width: 0;
+    min-height: var(--talos-touch-target, 48px);
+    padding: 10px;
+    border-radius: 14px;
     font-weight: 600;
-    border: 1px solid transparent;
-    transition: background-color 160ms ease, border-color 160ms ease;
+    line-height: 1.25;
+    background: color-mix(in srgb, var(--talos-text) 6%, transparent);
+    border: 1px solid var(--linea);
 }
-.tondo--quieto {
-    background: transparent;
-    border-color: var(--border);
-    color: var(--muted-foreground);
+.consenti {
+    background: var(--talos-text);
+    color: var(--talos-background);
 }
-.tondo--forte {
-    background: var(--primary);
-    color: var(--primary-foreground);
+@media (min-width: 540px) {
+    .fondale { align-items: center; }
+    .scheda { border-radius: 22px; }
 }
-@media (prefers-reduced-motion: reduce) {
-    .tondo { transition: none; }
+@media (max-height: 430px) {
+    .scheda { max-height: 97dvh; }
+    .comandi { padding-top: 6px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .scheda { animation: ingresso var(--talos-motion-duration-control, 160ms) ease-out; }
+}
+@keyframes ingresso {
+    from { opacity: .3; transform: translateY(12px); }
 }
 </style>

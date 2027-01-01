@@ -85,25 +85,6 @@ test('tablet Settings hides the global chat rail and closes back to chat with th
 })
 
 test('tablet Settings category rail owns a real bounded vertical scrollport', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
     await page.goto('/')
     await page.locator(`${PANEL} [aria-label="Open Settings"]`).click()
     await expect(page.locator(SHEET)).toBeVisible()
@@ -113,7 +94,9 @@ test('tablet Settings category rail owns a real bounded vertical scrollport', as
     await page.setViewportSize({ width: 1024, height: 420 })
     const rail = page.locator('[data-testid="settings-category-pane"]')
     const scroller = page.getByTestId('settings-category-list')
-    const tablist = rail.getByRole('tablist')
+    const lastRow = scroller.locator('[data-settings-tab]').last()
+    await expect(lastRow).toHaveAttribute('data-settings-tab', 'legal')
+    await expect(lastRow).not.toBeInViewport()
     const before = await scroller.evaluate((element) => ({
         clientHeight: element.clientHeight,
         scrollHeight: element.scrollHeight,
@@ -129,8 +112,10 @@ test('tablet Settings category rail owns a real bounded vertical scrollport', as
     await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
     expect(await rail.evaluate((element) => element.scrollTop)).toBe(0)
 
-    await tablist.getByRole('tab', { name: 'System' }).click()
-    await expect(page.locator('[data-settings-panel="system"]')).toBeVisible()
+    // The wheel alone brings the row that closes the list into reach.
+    await expect(lastRow).toBeInViewport()
+    await lastRow.click()
+    await expect(page.locator('[data-settings-panel="legal"]')).toBeVisible()
 })
 
 test('U-5: no drawer on tablets; new chat from the fixed sidebar stays in place', async ({ page }) => {
@@ -151,25 +136,6 @@ test('U-5: no drawer on tablets; new chat from the fixed sidebar stays in place'
 })
 
 test('selecting a chat in the panel closes an open station sheet', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
     await page.goto('/')
     // A chat has to have something in it to be in the panel at all, so this
     // puts something in it rather than asserting on a list that is empty by

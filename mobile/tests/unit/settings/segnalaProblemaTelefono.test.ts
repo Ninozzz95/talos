@@ -256,14 +256,14 @@ describe('report a problem on the phone: Settings › Privacy', () => {
         await flushPromises()
     }
 
-    it('the row sits in the Privacy group right after the legal notices, and is not a settings tab', async () => {
+    it('the row closes the list, right after the Privacy group, and is not a settings tab', async () => {
         const wrapper = await montaImpostazioni()
         const gruppo = wrapper.findAll('section.settings-group').find((g) => g.find('[data-settings-tab="legal"]').exists())
-        const righe = gruppo!.findAll('.settings-row')
-        expect(righe.map((r) => r.attributes('data-settings-tab') ?? r.attributes('data-testid')))
-            .toEqual(['privacy', 'backup', 'updates', 'legal', 'settings-system-report'])
+        expect(gruppo!.findAll('.settings-row').map((r) => r.attributes('data-settings-tab')))
+            .toEqual(['privacy', 'backup', 'updates', 'legal'])
         expect(wrapper.findAll('[data-testid="settings-system-report"]')).toHaveLength(1)
-        const riga = righe.at(-1)!
+        const riga = wrapper.findAll('.settings-row').at(-1)!
+        expect(riga.attributes('data-testid')).toBe('settings-system-report')
         expect(riga.element.tagName).toBe('BUTTON')
         expect(riga.attributes('type')).toBe('button')
         expect(riga.classes()).toContain('talos-pressable')

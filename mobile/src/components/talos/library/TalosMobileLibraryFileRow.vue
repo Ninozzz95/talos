@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { computed, useId, useSlots } from 'vue'
 import { Check, FileWarning } from '@lucide/vue'
 import TalosMobileLibraryFileGlyph from '@/components/talos/library/TalosMobileLibraryFileGlyph.vue'
 import type { TalosLocalVaultFile } from '@/repositories/chatRepository'
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
     file: TalosLocalVaultFile
     thumbnailUrl?: string | null
     selectionMode?: boolean
@@ -19,6 +20,12 @@ withDefaults(defineProps<{
     testId: undefined,
 })
 
+const descriptionId = useId()
+const slots = useSlots()
+const describedBy = computed(() => [
+    slots.meta && descriptionId,
+    props.file.status === 'failed' && descriptionId + '-missing',
+].filter(Boolean).join(' ') || undefined)
 const emit = defineEmits<{ open: [] }>()
 </script>
 
@@ -27,14 +34,15 @@ const emit = defineEmits<{ open: [] }>()
         role="listitem"
         data-talos-library-row
         :data-testid="testId"
-        class="flex min-w-0 items-center gap-3 rounded-xl px-1 py-2"
+        class="flex min-w-0 items-center border-b border-[var(--talos-border)] py-[11px] min-[501px]:py-[13px] [&_button[aria-haspopup=menu]_svg]:rotate-90 gap-3 max-[370px]:gap-[9px] min-[850px]:gap-[17px]"
+        :class="{ 'bg-[var(--talos-accent-soft)]': selected }"
     >
         <span
             v-if="selectionMode"
-            class="flex size-6 shrink-0 items-center justify-center rounded-full border-2"
+            class="order-last mr-[11px] flex size-[25px] shrink-0 items-center justify-center rounded-full border-2"
             :class="selected
-                ? 'border-[var(--talos-accent)] bg-[var(--talos-accent)] text-[var(--talos-on-accent,#000)]'
-                : 'border-[var(--talos-border)]'"
+                ? 'border-[var(--talos-text)] bg-[var(--talos-text)] text-[var(--talos-background)]'
+                : 'border-[var(--talos-muted)] bg-[var(--talos-background)]'"
             aria-hidden="true"
         >
             <Check v-if="selected" class="size-4" />
@@ -44,8 +52,9 @@ const emit = defineEmits<{ open: [] }>()
             type="button"
             data-talos-library-thumbnail
             :data-testid="openTestId"
-            class="talos-pressable flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)]"
+            class="talos-pressable file-art flex size-[52px] shrink-0 items-center justify-center overflow-hidden rounded-[13px] max-[370px]:size-12 min-[850px]:h-[58px] min-[850px]:w-[62px] focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
             :aria-label="openLabel"
+            :aria-describedby="describedBy"
             :aria-pressed="selectionMode ? selected : undefined"
             @click="emit('open')"
         >
@@ -59,18 +68,20 @@ const emit = defineEmits<{ open: [] }>()
             <button
                 type="button"
                 data-talos-library-name-button
-                class="block min-h-12 w-full min-w-0 text-left"
+                class="grid min-h-12 w-full min-w-0 content-center gap-1 text-left [overflow-wrap:anywhere] min-[850px]:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] min-[850px]:items-center min-[850px]:gap-x-5 focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
                 :aria-label="openLabel"
+                :aria-describedby="describedBy"
                 :aria-pressed="selectionMode ? selected : undefined"
                 @click="emit('open')"
             >
                 <span
                     data-talos-library-name
-                    class="line-clamp-2 text-sm font-medium text-[var(--talos-text)]"
+                    class="line-clamp-2 text-sm font-semibold leading-[1.3] tracking-[-0.016em] text-[var(--talos-text)]"
                 >{{ file.display_name }}</span>
                 <span
                     v-if="$slots.meta"
-                    class="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-[var(--talos-muted)]"
+                    :id="descriptionId"
+                    class="flex min-w-0 flex-wrap items-center gap-1.5 text-xs leading-[1.35] text-[var(--talos-muted)]"
                 ><slot name="meta" /></span>
             </button>
             <!--
@@ -99,16 +110,33 @@ const emit = defineEmits<{ open: [] }>()
             <p
                 v-if="file.status === 'failed'"
                 data-testid="talos-library-file-missing"
+                :id="descriptionId + '-missing'"
                 class="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-[var(--talos-danger)]"
             >
                 <FileWarning class="size-3.5 shrink-0" aria-hidden="true" />
-                <span class="min-w-0 truncate">{{ $t('library.fileMissing') }}</span>
+                <span class="min-w-0 [overflow-wrap:anywhere]">{{ $t('library.fileMissing') }}</span>
             </p>
             <slot name="details" />
         </div>
 
-        <div v-if="$slots.actions" class="flex shrink-0 items-center">
+        <div v-if="$slots.actions" class="flex shrink-0 items-center empty:hidden">
             <slot name="actions" />
         </div>
     </div>
 </template>
+
+<style scoped>
+.file-art {
+    background-color: var(--art-tint, var(--talos-panel-soft));
+    background-image: linear-gradient(148deg, #fff3, transparent 58%, #24180611);
+}
+
+.file-art:has([data-talos-library-icon-kind="pdf"]) { --art-tint: #efd7c4; --art-ink: #9e3f26; }
+.file-art:has([data-talos-library-icon-kind="text"]) { --art-tint: #eae2ca; --art-ink: #7b511d; }
+.file-art:has([data-talos-library-icon-kind="code"]) { --art-tint: #c5dcd5; --art-ink: #145851; }
+
+.file-art :deep([data-talos-library-icon-kind]),
+.file-art :deep([data-talos-library-extension]:not(.absolute)) {
+    color: var(--art-ink, var(--talos-accent));
+}
+</style>

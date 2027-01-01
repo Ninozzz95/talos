@@ -4,6 +4,7 @@ import { ExternalLink, Loader2, MoreHorizontal } from '@lucide/vue'
 import TalosMobileComposerSheet from '@/components/chat/TalosMobileComposerSheet.vue'
 import { Button } from '@/components/ui/button'
 import { useTalosI18n } from '@/i18n'
+import { talosEsciDaChatgpt } from '@/services/accessoUscita'
 import { talosChatgpt } from '@/services/chatgptAccesso'
 import { talosConsumiChatgpt } from '@/services/chatgptConsumi'
 import { openTalosLinkOnce } from '@/services/inAppBrowserService'
@@ -22,16 +23,6 @@ type ServizioIntero = ReturnType<typeof talosChatgpt>
 type Servizio = Pick<ServizioIntero, 'stato' | 'accedi' | 'annulla' | 'esci'> & Partial<Pick<ServizioIntero, 'riprendi' | 'quandoCambia'>>
 type Esito = Awaited<ReturnType<ServizioIntero['accedi']>>
 type Conto = Pick<ReturnType<typeof talosConsumiChatgpt>, 'benvenutoDaMostrare' | 'segnaBenvenuto' | 'azzera'>
-/**
- * ⛔ CHATGPT NEL CODICE (ledger `LEDGER-CHATGPT-NEL-CODICE-2026-10-18.md`): l'accesso è uno, quello della chat; uscendo, anche il
- * Codice lo perde (r4, se è acceso, dimentica il token). Di serie a richiesta, come il resto del Codice; nelle prove, finto.
- */
-async function dimenticaNelCodiceDiSerie(): Promise<void> {
-    const [{ talosR4Acceso }, { talosClienteR4 }, { dimenticaAccessoChatgptR4 }] = await Promise.all([
-        import('@/lib/harness/terminalePonte'), import('@/lib/harness/r4/clienteR4'), import('@/lib/harness/r4/modelloR4'),
-    ])
-    await dimenticaAccessoChatgptR4(talosR4Acceso, talosClienteR4)
-}
 const props = withDefaults(defineProps<{
     servizio?: Servizio, apri?: (indirizzo: string) => Promise<unknown>, consumi?: Conto, dimenticaNelCodice?: () => Promise<void>,
 }>(), {
@@ -148,11 +139,7 @@ async function esci(): Promise<void> {
     if (inUscita.value) return
     inUscita.value = true
     try {
-        const { revocaConfermata } = await servizio().esci()
-        // il conto locale era di quell'account
-        conto().azzera()
-        // un r4 che non risponde non ferma l'uscita: il giro dopo chiede il token al custode, che dice «non collegato» e lo toglie
-        void (props.dimenticaNelCodice ?? dimenticaNelCodiceDiSerie)().catch(() => undefined)
+        const { revocaConfermata } = await talosEsciDaChatgpt(servizio(), conto(), props.dimenticaNelCodice)
         avviso.value = revocaConfermata ? null : t('chatgptPlan.disconnectedHere')
     } finally {
         inUscita.value = false
@@ -173,13 +160,13 @@ function gestisci(): void {
     <section
         data-testid="talos-chatgpt-plan"
         :aria-label="t('chatgptPlan.title')"
-        class="mb-[var(--talos-space-control)] flex flex-col gap-[var(--talos-space-control)] rounded-[var(--talos-radius-card)] border-2 border-[var(--talos-accent)] bg-[var(--talos-active)] p-[var(--talos-space-card)]"
+        class="provider-plan"
     >
         <div class="flex flex-col items-start gap-1.5">
             <span class="font-semibold text-[var(--talos-accent)]">{{ t('chatgptPlan.title') }}</span>
             <span class="text-sm text-[var(--talos-text)]">{{ t('chatgptPlan.subtitle') }}</span>
             <span data-testid="talos-chatgpt-status" class="mt-1 inline-flex items-center gap-1.5 rounded-md bg-[var(--talos-surface-2)] px-2 py-0.5 text-xs text-[var(--talos-text)]">
-                <span class="size-1.5 rounded-full" :class="stato?.collegato ? 'bg-[var(--talos-success)]' : 'bg-[var(--talos-muted)]'" aria-hidden="true" />
+                <span class="size-1.5 shrink-0 rounded-full" :class="stato?.collegato ? 'bg-[var(--talos-success)]' : 'bg-[var(--talos-muted)]'" aria-hidden="true" />
                 {{ stato?.collegato ? t('chatgptPlan.connected') : t('chatgptPlan.notConnected') }}
             </span>
         </div>
@@ -211,7 +198,7 @@ function gestisci(): void {
             </template>
             <template v-else>
                 <div>
-                    <p v-if="stato.email" data-testid="talos-chatgpt-email" class="break-all font-semibold text-[var(--talos-text)]">{{ stato.email }}</p>
+                    <p v-if="stato.email" data-testid="talos-chatgpt-email" class="wrap-anywhere font-semibold text-[var(--talos-text)]">{{ stato.email }}</p>
                     <p class="mt-1 text-sm text-[var(--talos-muted)]">{{ stato.pianoAbilitato ? t('chatgptPlan.using') : t('chatgptPlan.signedInNoPlan') }}</p>
                     <p v-if="stato.pianoAbilitato" data-testid="talos-chatgpt-in-chat" class="mt-1 text-xs text-[var(--talos-muted)]">{{ t('chatgptPlan.chatReady') }}</p>
                 </div>
@@ -235,10 +222,10 @@ function gestisci(): void {
         <div class="flex flex-col gap-[var(--talos-space-card)] px-4 pb-2">
             <p class="text-[var(--talos-text)]">{{ t('chatgptPlan.welcomeBody') }}</p>
             <p class="text-sm text-[var(--talos-muted)]">
-                <button type="button" data-testid="talos-chatgpt-welcome-manage" class="talos-pressable text-[var(--talos-accent)] underline underline-offset-2" @click="gestisci">{{ t('chatgptPlan.manageUsage') }}</button>
+                <button type="button" data-testid="talos-chatgpt-welcome-manage" class="talos-pressable provider-plan-action text-[var(--talos-accent)] underline underline-offset-2" @click="gestisci">{{ t('chatgptPlan.manageUsage') }}</button>
                 {{ t('chatgptPlan.welcomeTail') }}
             </p>
-            <Button data-testid="talos-chatgpt-welcome-ok" class="min-h-touch w-full" @click="capito">{{ t('chatgptPlan.gotIt') }}</Button>
+            <Button data-testid="talos-chatgpt-welcome-ok" class="provider-plan-action w-full" @click="capito">{{ t('chatgptPlan.gotIt') }}</Button>
         </div>
     </TalosMobileComposerSheet>
 </template>

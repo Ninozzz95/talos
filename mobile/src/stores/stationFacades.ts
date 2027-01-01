@@ -76,9 +76,11 @@ export function createStationFacades(deps: TalosStationFacadesDeps) {
 
     // F5 stations — run-linked local tasks and untrusted notes (airplane-mode
     // functional; the stations are the only writers).
+    // ⛔ Schermata e chat passano da qui: `taskSchedules` scrive la riga E arma, disdice o riarma il lavoro di Android.
+    const piani = () => import('@/services/taskSchedules')
     const tasks = {
-        list: () => deps.repository.listTasks(),
-        create: (input: {
+        list: async () => (await piani()).talosListTasks(deps.repository),
+        create: async (input: {
             title: string
             description: string | null
             run_id: string | null
@@ -88,7 +90,7 @@ export function createStationFacades(deps: TalosStationFacadesDeps) {
             /** A8 — vedi la memoria qui sopra. */
             content_origin?: TalosContentOrigin
         }) =>
-            deps.repository.createTask({
+            (await piani()).talosCreateTask(deps.repository, {
                 id: newTalosMobileId(),
                 content_origin: input.content_origin ?? 'user-direct',
                 title: input.title,
@@ -102,8 +104,8 @@ export function createStationFacades(deps: TalosStationFacadesDeps) {
                 instruction: input.instruction ?? null,
                 created_at: new Date().toISOString(),
             }),
-        setStatus: (taskId: string, status: 'todo' | 'doing' | 'done') =>
-            deps.repository.setTaskStatus(taskId, status),
+        setStatus: async (taskId: string, status: 'todo' | 'doing' | 'done') =>
+            (await piani()).talosSetTaskStatus(deps.repository, taskId, status),
         /**
          * Correggere un'attività, senza cancellarla e rifarla.
          *
@@ -112,9 +114,9 @@ export function createStationFacades(deps: TalosStationFacadesDeps) {
          * storico, la pianificazione e il legame con l'esecuzione che l'ha
          * generata. Un refuso nel titolo non deve costare tutto questo.
          */
-        update: (taskId: string, patch: UpdateTaskPatch) =>
-            deps.repository.updateTask(taskId, patch),
-        remove: (taskId: string) => deps.repository.deleteTask(taskId),
+        update: async (taskId: string, patch: UpdateTaskPatch) =>
+            (await piani()).talosUpdateTask(deps.repository, taskId, patch),
+        remove: async (taskId: string) => (await piani()).talosRemoveTask(deps.repository, taskId),
     }
 
     const notes = {

@@ -51,6 +51,19 @@ describe('OLLAMA-RETE la rete locale tolta, vista dalla chat', () => {
         expect(finto.chiamate).toBe(0)
     })
 
+    // Pad tour of 31/12: the model sheet showed «Failed to connect to /127.0.0.1:11434».
+    it('OLLAMA-SILENT-01 the list of models says in plain words that Ollama does not answer', async () => {
+        finto.bloccata = false
+        const errore = (endpoint: string) => ollamaAdapter.listModels({ endpoint }, reteGiu).catch((e: unknown) => e as Record<string, unknown>)
+        expect(await errore('http://127.0.0.1:11434')).toMatchObject({ provider: 'ollama', uiMessageKey: 'models.ollamaSilentHere' })
+        expect((await errore('http://localhost:11434'))).toMatchObject({ uiMessageKey: 'models.ollamaSilentHere' })
+        expect(await errore('http://192.168.1.10:11434')).toMatchObject({
+            uiMessageKey: 'models.ollamaSilentThere', uiMessageParameters: { endpoint: 'http://192.168.1.10:11434' },
+        })
+        expect(TALOS_EN_MESSAGES.models.ollamaSilentHere).toContain('Ollama on this device')
+        expect(TALOS_IT_MESSAGES.models.ollamaSilentHere).toContain('Ollama su questo dispositivo')
+    })
+
     it('OLLAMA-RETE-05 una risposta HTTP arrivata vuol dire che la rete funziona: niente conversione', async () => {
         await expect(ollamaAdapter.listModels({ endpoint: 'http://192.168.1.10:11434' }, risposta500)).rejects.not.toThrow('TALOS_PROVIDER_LOCAL_NETWORK_BLOCKED')
         expect(finto.chiamate).toBe(0)

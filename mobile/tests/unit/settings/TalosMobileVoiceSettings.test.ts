@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { TalosPersonalVoiceProfileSummary } from '@/lib/voice/personalVoiceContracts'
+
+const styles = readFileSync(resolve(__dirname, '../../../src/components/talos/settings/settingsVoice.css'), 'utf8')
 
 // Cleanup pass 2026-07-24: the voice picker was the only Settings dropdown on a
 // raw native <select>; it now uses the shared TalosThemedSelect for coherence.
@@ -87,6 +91,7 @@ vi.mock('@/services/voiceModelInstall', () => ({
 
 import TalosMobileVoiceSettings from '@/components/talos/settings/TalosMobileVoiceSettings.vue'
 import TalosThemedSelect from '@/components/talos/ui/TalosThemedSelect.vue'
+import { parseTalosDictationLanguageMode, resolveTalosDictationLanguageTag } from '@/lib/dictationPolicy'
 
 beforeEach(() => {
     /*
@@ -156,6 +161,23 @@ describe('TalosMobileVoiceSettings', () => {
         wrapper.unmount()
     })
 
+    // Recording must not hide a consent request (95), a dialog (85), a banner (94) or a toast (80).
+    it('keeps the recording page below the consent sheet, dialogs, banners and toasts', () => {
+        const layer = /\.voice-enrollment \{[^}]*z-index: (\d+);/u.exec(styles)
+        expect(Number(layer?.[1])).toBe(70)
+    })
+
+    it('0.2.11 every slider can be touched on 48 px', async () => {
+        const wrapper = mount(TalosMobileVoiceSettings)
+        await flushPromises()
+        const sliders = wrapper.findAll('input[type="range"]')
+        expect(sliders).toHaveLength(2)
+        // The height comes from the panel's stylesheet: every slider must sit where that rule reaches it.
+        for (const slider of sliders) expect(slider.element.matches('.voice-sliders input')).toBe(true)
+        expect(styles).toMatch(/\.voice-sliders input \{[^}]*height: 48px;/u)
+        wrapper.unmount()
+    })
+
     it('renders the voice section on a supported device with the shared themed select (no native <select>)', async () => {
         const wrapper = mount(TalosMobileVoiceSettings)
         await flushPromises()
@@ -195,6 +217,35 @@ describe('TalosMobileVoiceSettings', () => {
 
         wrapper.findAllComponents(TalosThemedSelect)[0]?.vm.$emit('update:modelValue', 'it-IT')
         expect(settings.setVoicePreferences).toHaveBeenCalledWith({ dictation_language: 'it-IT' })
+    })
+
+    it.each([
+        ['a device set to plain Italian', ['it'], ['it-IT']],
+        ['the list Chrome expands by itself', ['it-IT', 'it', 'en-US', 'en'], ['it-IT', 'en-US']],
+        ['another region of the same language stays', ['it-CH', 'it'], ['it-CH', 'it-IT']],
+        ['a language that is neither of the old two', ['pt', 'zh-Hant'], ['pt-BR', 'zh-Hant-TW']],
+        ['a tag the policy refuses is not offered', ['ca-ES-valencia', 'en'], ['en-US']],
+    ])('DICT-UI-02 every offered language is one that stays chosen: %s', async (_name, device, offered) => {
+        // What the store really holds after reading an old saved value: `system`, `it` and `en` become automatic.
+        settings.state.voice.dictation_language = parseTalosDictationLanguageMode('it')
+        const languages = vi.spyOn(navigator, 'languages', 'get').mockReturnValue(device)
+        try {
+            const wrapper = mount(TalosMobileVoiceSettings)
+            await flushPromises()
+            const select = wrapper.findAllComponents(TalosThemedSelect)[0]!
+            const values = (select.props('items') as { value: string }[]).map((item) => item.value)
+            expect(values).toEqual(['auto', ...offered])
+            for (const value of offered) {
+                settings.setVoicePreferences.mockClear()
+                select.vm.$emit('update:modelValue', value)
+                expect(settings.setVoicePreferences).toHaveBeenCalledWith({ dictation_language: value })
+                // What the recognizer is given is the very same tag.
+                expect(resolveTalosDictationLanguageTag(parseTalosDictationLanguageMode(value))).toBe(value)
+            }
+            wrapper.unmount()
+        } finally {
+            languages.mockRestore()
+        }
     })
 
     /**

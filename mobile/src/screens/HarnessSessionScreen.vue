@@ -65,6 +65,7 @@ import type { PluginListenerHandle } from '@capacitor/core'
 import { Keyboard } from '@capacitor/keyboard'
 import { CircleAlert, ShieldCheck } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
+import { applicaStileClassico, seguiLinguaClassico } from '@/components/codice/stileClassico'
 import TalosMobileScreen from '@/components/shell/TalosMobileScreen.vue'
 import TalosMobileComposer from '@/components/chat/TalosMobileComposer.vue'
 import type { TalosMobileModelProfileView } from '@/components/chat/mobileChatTypes'
@@ -1086,6 +1087,8 @@ async function mountMockup(): Promise<void> {
             shadowRoot.appendChild(node)
         }
 
+        applicaStileClassico(shadowRoot, t('models.deviceCapacityTitle'), t('harness.readOnlyPreview'))
+
         // Pianta i puntatori PRIMA di eseguire app.js: le sue $/$$/ROOT()/HOST()
         // di primo livello li leggono appena lo script parte.
         ;(window as unknown as { __talosHarnessRoot?: unknown }).__talosHarnessRoot = shadowRoot
@@ -1112,7 +1115,7 @@ async function mountMockup(): Promise<void> {
                 custodeGiriCodice.osserva(url, flusso, {
                     titolo: loadedSession.value?.title || t('navigation.harness'),
                     testo: t('harness.keeperWorking'),
-                    inCasa: () => serverInCasa,
+                    rotta: loadedSession.value ? `/harness/${encodeURIComponent(loadedSession.value.id)}` : '/harness', inCasa: () => serverInCasa,
                 })
                 return flusso
             }
@@ -1137,10 +1140,9 @@ async function mountMockup(): Promise<void> {
         ;(window as unknown as { __talosHarnessRichiediDato?: (tipo: string, args: unknown) => Promise<unknown> })
             .__talosHarnessRichiediDato = talosHarnessRichiediDato
         // ⭐ 4/9 — LEDGER §79, owner: la lingua di Codice deve seguire quella
-        // dell'app (oggi era fissa in inglese). Letta una sola volta qui,
-        // come gli altri ponti sopra: un cambio lingua a sessione già aperta
-        // vale dal prossimo ingresso in Codice, non a caldo — la stessa
-        // scelta "semplice" già presa per il resto di questo lavoro.
+        // dell'app (oggi era fissa in inglese). Letta una sola volta qui: a
+        // sessione aperta app.js cambia lingua dal prossimo ingresso in Codice;
+        // le etichette native la seguono subito (`seguiLinguaClassico`).
         ;(window as unknown as { __talosHarnessLocale?: string }).__talosHarnessLocale = locale.value
         ;(window as unknown as { __talosHarnessRiepilogoPassi?: typeof ponteRiepilogo }).__talosHarnessRiepilogoPassi = ponteRiepilogo
 
@@ -1227,6 +1229,7 @@ watch(sessionId, async () => {
     }
 }, { flush: 'post' })
 
+seguiLinguaClassico(hostEl, () => [t('models.deviceCapacityTitle'), t('harness.readOnlyPreview')])
 watch(composerDockEl, observeComposerLayout, { flush: 'post' })
 watch(codeView, () => { void nextTick(syncComposerLayout) })
 
@@ -1282,12 +1285,13 @@ onBeforeUnmount(() => {
             </div>
         </div>
         <template v-else>
-            <p v-if="!isDraft && (sessionResolving || loading)" data-testid="talos-harness-session-opening" class="text-sm text-[var(--talos-muted)]">
+            <p v-if="!isDraft && (sessionResolving || loading)" data-testid="talos-harness-session-opening" role="status" class="talos-code-opening">
                 {{ t('harness.openingMockup') }}
             </p>
-            <p v-else-if="!isDraft && loadError" data-testid="talos-harness-session-error" class="text-sm text-[var(--talos-muted)]">
-                {{ t('harness.loadFailed') }}
-            </p>
+            <div v-else-if="!isDraft && loadError" data-testid="talos-harness-session-error" class="talos-code-opening">
+                <p role="alert">{{ t('harness.loadFailed') }}</p>
+                <button type="button" class="talos-pressable min-h-touch rounded-xl border border-[var(--talos-border)] px-4 font-medium text-[var(--talos-text)]" @click="returnToHarnessList">{{ t('harness.unknownBack') }}</button>
+            </div>
             <div
                 v-else-if="isDraft"
                 data-testid="talos-harness-session-draft-hint"
@@ -1299,9 +1303,12 @@ onBeforeUnmount(() => {
                 >
                     <span class="talos-short-logo-mark"></span>
                 </span>
-                <span class="talos-orbitron-brand mt-2 text-4xl font-semibold text-[var(--talos-text)] sm:text-5xl">TALOS</span>
+                <span class="talos-orbitron-brand mt-2 text-2xl font-semibold text-[var(--talos-text)]">TALOS</span>
                 <div class="talos-code-draft-words"><TalosWelcomeTitle /></div>
-                <p class="talos-code-draft-words mt-1 max-w-[28rem] text-xs leading-5 text-[var(--talos-muted)]">
+                <p class="talos-code-draft-words mt-3 text-sm font-medium text-[var(--talos-text)]">
+                    {{ t('models.deviceCapacityTitle') }}
+                </p>
+                <p class="talos-code-draft-words mt-1 max-w-[34ch] text-sm leading-5 text-[var(--talos-muted)]">
                     {{ t('harness.draftHint') }}
                 </p>
             </div>
@@ -1414,6 +1421,20 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.talos-code-opening {
+    display: flex;
+    height: 100%;
+    flex-direction: column;
+    align-items: center;
+    justify-content: safe center;
+    gap: 1rem;
+    padding: 1.25rem;
+    text-align: center;
+    overflow: auto;
+    font-size: calc(.94rem * var(--talos-ui-scale, 1));
+    color: var(--talos-muted);
+}
+
 .talos-code-composer-dock {
     position: absolute;
     right: 0;
@@ -1463,8 +1484,9 @@ onBeforeUnmount(() => {
    compositore (la stessa misura che il compositore pubblica per gli avvisi) e, a tastiera aperta, restano logo e nome: le
    frasi tornano quando la tastiera si chiude. */
 .talos-code-draft-hero {
+    justify-content: safe center;
     padding-bottom: calc(var(--talos-code-composer-height, 0px) + 1.5rem);
-    overflow: hidden;
+    overflow-y: auto;
 }
 :global(body.keyboard-open .talos-code-draft-hero .talos-code-draft-words) {
     display: none;

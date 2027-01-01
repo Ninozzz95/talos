@@ -46,6 +46,7 @@ describe('C160 cure della revisione avversaria della riga 160 sul telefono', () 
             'talos.chatgpt.sessione': JSON.stringify({ clientId: 'app_x', accessToken: 'eyJ.FINTO.accesso0123456789', refreshToken: 'rt_FINTO_rinnovo_0123456789abcdef', idToken: null }),
             'talos.chatgpt.registrazione': JSON.stringify({ clientId: 'app_x' }),
             'talos.db.key.v1': 'FINTA-chiave-database-0123456789abcdef',
+            'talos.db.key.pending.v1': 'FINTA-chiave-in-attesa-0123456789abcdef',
             'talos.applock.v1': 'non-un-segreto-di-rete-0123456789',
         }
         const backend: SecureKeyBackend = {
@@ -58,6 +59,7 @@ describe('C160 cure della revisione avversaria della riga 160 sul telefono', () 
         expect(new Set(valori)).toEqual(new Set([
             deposito['talos.provider.key.openai'], K, deposito['talos.provider.key.search.brave'], deposito['talos.provider.key.huggingface'],
             'eyJ.FINTO.accesso0123456789', 'rt_FINTO_rinnovo_0123456789abcdef', deposito['talos.db.key.v1'],
+            deposito['talos.db.key.pending.v1'],
         ]))
         expect(backend.get).not.toHaveBeenCalledWith('talos.applock.v1')
         // una chiave di un altro fornitore incollata nella conversazione ora si ferma

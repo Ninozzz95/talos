@@ -1200,6 +1200,26 @@
             "licenses": [
                 "Apache-2.0"
             ]
+        },
+        {
+            "uniqueId": "org.unifiedpush.android:connector",
+            "artifactVersion": "3.3.5",
+            "description": "UnifiedPush connector library",
+            "name": "org.unifiedpush.android:connector",
+            "website": "https://unifiedpush.org/developers/android/",
+            "licenses": [
+                "Apache-2.0"
+            ]
+        },
+        {
+            "uniqueId": "org.unifiedpush.android:embedded-fcm-distributor",
+            "artifactVersion": "3.1.0",
+            "description": "Embedded FCM Distributor",
+            "name": "org.unifiedpush.android:embedded-fcm-distributor",
+            "website": "https://unifiedpush.org/developers/embedded_fcm/",
+            "licenses": [
+                "Apache-2.0"
+            ]
         }
     ],
     "licenses": {

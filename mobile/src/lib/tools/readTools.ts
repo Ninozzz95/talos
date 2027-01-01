@@ -101,6 +101,8 @@ export interface TalosToolSources {
     /** Testo di file di altre chat (scelti dalla persona) servito al modello: la risposta dirà «Ho cercato nella Library». */
     segnaLetti?(docs: readonly Pick<LibraryDoc, 'id' | 'originSessionId'>[]): void
     readLibraryDoc(id: string, opzioni?: { altraChatConsentita?: string }): Promise<{
+        /** È un'immagine e la persona non vuole che esca. */
+        fermata?: boolean
         name: string
         text: string
         /** Present for a file there is nothing to READ in, only to look at. */
@@ -424,11 +426,11 @@ export function createTalosReadTools(sources: TalosToolSources): TalosToolDefini
         async run(input, context) {
             const doc = await sources.readLibraryDoc(input.id, { altraChatConsentita: context?.altraChatConsentita })
             if (!doc) return { ok: false, content: `No Library document has the id "${input.id}", or the person has not agreed to use it here.` }
+            if (doc.fermata) return (await import('@/lib/chat/fotoFuori')).talosFotoFerma()
 
             if (doc.image) {
-                // Handed over as a part on the next user turn, which is the one
-                // shape every provider accepts — and it puts the picture in the
-                // conversation, so the user can see what the model was given.
+                // Handed over as a part on the next user turn, which is the one shape every provider accepts —
+                // and it puts the picture in the conversation, so the user can see what the model was given.
                 const mediaType = doc.image.mediaType === 'image/png'
                     || doc.image.mediaType === 'image/webp' ? doc.image.mediaType : 'image/jpeg'
                 return {

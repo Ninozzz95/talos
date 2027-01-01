@@ -73,6 +73,16 @@ describe('il piano al posto della scheda', () => {
         }, PULITA)).toBe(false)
     })
 
+    it('⛔ PAVIMENTO 1-ter — un passo che chiede ogni volta chiede COMUNQUE, con un piano di ogni durata', () => {
+        const delicato = { tool: 'web_search', digest: 'impronta-x', reason: 'passo_delicato' }
+        const perConversazione = { ...talosBuildPlan('x', [passo()], PULITA, 'conversation'), state: 'approved' as const }
+        const perIlTurno = { ...perConversazione, matchArguments: false }
+        for (const piano of [approvato(), perConversazione, perIlTurno]) {
+            expect(talosPlanReplacesConsent(piano, { ...delicato, reason: undefined }, PULITA)).toBe(true)
+            expect(talosPlanReplacesConsent(piano, delicato, PULITA)).toBe(false)
+        }
+    })
+
     it('⛔ PAVIMENTO 2 — R4 chiede COMUNQUE', () => {
         // Le azioni che non si ritirano non entrano nemmeno nel piano; questo e'
         // il secondo controllo, nel caso ci si arrivi per via della catena.

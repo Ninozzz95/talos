@@ -1,0 +1,35 @@
+{
+  "origine": {
+    "commit": "f4370c0e65d288ccb19b345f31b93d2608946c03",
+    "percorso": "harness-ui/frontend/src/i18n/testi/varie.js",
+    "sha256": "21fe280a654f0b37a4f04e25865a61bc52bfa6cbfa2a1f985cf49bcb5282ced5",
+    "prefisso": [
+      "compaction.card.sameAsConversation",
+      "compaction.card.noBackup",
+      "compaction.card.conversationModelOption",
+      "localWindow.choice."
+    ]
+  },
+  "it": {
+    "compaction.card.sameAsConversation": "Come la conversazione",
+    "compaction.card.noBackup": "Nessuno: compattazione rapida senza il modello",
+    "compaction.card.conversationModelOption": "Il modello della conversazione",
+    "localWindow.choice.enlarge.title": "Allarga la finestra",
+    "localWindow.choice.enlarge.help": "Tiene tutta la conversazione. Usa più memoria. Se non si può, compatta.",
+    "localWindow.choice.summarize.title": "Compatta",
+    "localWindow.choice.summarize.help": "Nessuna memoria in più. I dettagli più vecchi si condensano.",
+    "localWindow.choice.ask.title": "Chiedimi",
+    "localWindow.choice.ask.help": "Si ferma con una carta che offre le due strade."
+  },
+  "en": {
+    "compaction.card.sameAsConversation": "Same as the conversation",
+    "compaction.card.noBackup": "None: quick compaction without the model",
+    "compaction.card.conversationModelOption": "The conversation’s model",
+    "localWindow.choice.enlarge.title": "Enlarge the window",
+    "localWindow.choice.enlarge.help": "Keeps the whole conversation. Uses more memory. If it cannot, it compacts.",
+    "localWindow.choice.summarize.title": "Compact",
+    "localWindow.choice.summarize.help": "Uses no extra memory. Older details are condensed.",
+    "localWindow.choice.ask.title": "Ask me",
+    "localWindow.choice.ask.help": "Pauses with a card offering both."
+  }
+}

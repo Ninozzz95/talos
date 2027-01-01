@@ -1,0 +1,14 @@
+{
+  "origine": {
+    "commit": "97dc15dc207e749f538d9b7f6f1a5a26f3297682",
+    "percorso": "harness-ui/frontend/src/i18n/testi/chat.js",
+    "sha256": "c7115ed7ddd3e190ac985ded5159ab548627f7b1c0300e4f0d5516f4e32d8366",
+    "prefisso": "context.separator.details"
+  },
+  "it": {
+    "context.separator.details": "Dettagli"
+  },
+  "en": {
+    "context.separator.details": "Details"
+  }
+}
