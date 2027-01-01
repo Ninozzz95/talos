@@ -22,15 +22,16 @@ test('system locale, explicit override and dedicated setting share one persisten
     await expect(intro).toBeVisible({ timeout: 15_000 })
     await expect(intro.getByRole('heading', { name: 'Scegli la tua lingua' })).toBeVisible()
     await expect(intro.locator('[data-language-mode="system"]')).toHaveAttribute('aria-checked', 'true')
-    // While the chat loads, its progress row is a status too: pick the one with this sentence.
-    await expect(page.getByRole('status').filter({
-        hasText: 'Aggiungi un profilo o scegli un modello locale.',
-    })).toBeVisible()
 
     await intro.locator('[data-language-mode="en"]').click()
     await expect(intro.getByRole('heading', { name: 'Choose your language' })).toBeVisible()
     await expect(intro.locator('[data-language-mode="en"]')).toHaveAttribute('aria-checked', 'true')
     await intro.locator('[data-testid="talos-setup-skip"]').click()
+    // The chat is not drawn under the introduction (9a1e23870): it speaks the chosen language as soon as it is uncovered.
+    // While the chat loads, its progress row is a status too: pick the one with this sentence.
+    await expect(page.getByRole('status').filter({
+        hasText: 'Add a profile or choose a local model.',
+    })).toBeVisible()
 
     await page.getByRole('button', { name: 'Open menu' }).click()
     await page.locator('[data-testid="talos-mobile-sidebar"]')
@@ -60,4 +61,10 @@ test('system locale, explicit override and dedicated setting share one persisten
     await expect(languagePanel).toBeVisible()
     await expect(page.locator('[data-testid="talos-settings-language"] [data-language-mode="system"]'))
         .toHaveAttribute('aria-checked', 'true')
+
+    // And back in the chat, the language of the device again.
+    await page.goto('/')
+    await expect(page.getByRole('status').filter({
+        hasText: 'Aggiungi un profilo o scegli un modello locale.',
+    })).toBeVisible({ timeout: 15_000 })
 })

@@ -558,7 +558,7 @@ describe('Sesta revisione: policy, sì legato al file, schede, finestre di tempo
         expect(s.remove).not.toHaveBeenCalled()
     })
 
-    it('CANC-B4-03 un controllo che non risponde non tiene appesa la chiamata: la premessa resta ignota, l altra chat chiude', async () => {
+    it('CANC-B4-03 un controllo che non risponde non tiene appesa la chiamata: la premessa resta ignota, l altra chat chiude', async ({ signal }) => {
         const s = await scena()
         const maiPiu = () => new Promise<never>(() => {})
         const cancella = { ...s.attrezzo('library_delete'), altraChat: undefined, premesse: undefined }
@@ -566,7 +566,13 @@ describe('Sesta revisione: policy, sì legato al file, schede, finestre di tempo
         const entro = async (tool: object) => {
             let esito: unknown = 'appesa'
             void preflightTalosToolExecution(tool as never, { id: 'qui-doc' }, esecutore(chiede)).then((valore) => { esito = valore })
-            for (let giro = 0; giro < 60 && esito === 'appesa'; giro++) await vi.advanceTimersByTimeAsync(500)
+            // Il digest dell'input gira fuori dal filo di JavaScript: finché nessun tempo è armato si aspetta lui, e quell'attesa
+            // non conta fra i 30 secondi finti. Se nessuno arma niente, ferma tutto il limite della prova.
+            for (let giro = 0; giro < 60 && esito === 'appesa' && !signal.aborted;) {
+                if (vi.getTimerCount() === 0) { await new Promise<void>((avanti) => { setImmediate(avanti) }); continue }
+                await vi.advanceTimersByTimeAsync(500)
+                giro++
+            }
             return esito
         }
         try {

@@ -193,13 +193,21 @@ public class TalosBarraActivity extends MainActivity {
 
     /**
      * La barra apre la stessa pagina dell'app, che comincia col logo dell'intro: qui non ci va. La pagina lo sa PRIMA di caricarsi da
-     * questo nome (`src/avvio/intro.ts`); l'oggetto è vuoto e non offre niente.
+     * questo nome (`src/avvio/intro.ts`); l'oggetto dice solo «sono la barra» e non offre altro.
      */
     @Override
     protected void load() {
         final android.webkit.WebView vista = findViewById(com.getcapacitor.android.R.id.webview);
-        if (vista != null) vista.addJavascriptInterface(new Object(), "TalosSonoLaBarra");
+        if (vista != null) vista.addJavascriptInterface(new SegnaleBarra(), "TalosSonoLaBarra");
         super.load();
+    }
+
+    /** Il segnale per la pagina: conta il suo nome. Nessun dato e nessuna azione escono da qui. */
+    private static final class SegnaleBarra {
+        @android.webkit.JavascriptInterface
+        public boolean barra() {
+            return true;
+        }
     }
 
     @Override

@@ -211,8 +211,11 @@ test('a draft alone is protected from the sidebar’s New chat action', async ({
     const dialog = page.getByTestId('talos-temporary-exit')
     await expect(dialog).toContainText('You’ll lose your unsent draft.')
     await page.getByTestId('talos-temporary-stay').click()
-    await expect(create).toBeFocused()
+    // "Stay" closes the Create menu too (b6b332765): the focus goes to the button that opens it, never to nowhere.
+    await expect(create).toHaveCount(0)
+    await expect(page.getByTestId('talos-speed-dial-trigger')).toBeFocused()
     await expect(composer).toHaveValue(draft)
+    await page.keyboard.press('Enter')
     await create.click()
     await page.getByTestId('talos-leave-incognito-confirm').click()
     await expect(page.getByTestId('talos-make-temporary')).toBeVisible()

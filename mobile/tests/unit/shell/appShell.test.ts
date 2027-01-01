@@ -6,6 +6,8 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, createWebHistory, type Router } from 'vue-router'
 import { TALOS_MOBILE_ROUTES } from '@/lib/mobileRoutes'
 import { __resetSettingsStoreForTests, useSettingsStore } from '@/stores/settings'
+// An older version reopens the introduction over the app, and "back" then answers the introduction, not the page.
+import { TALOS_MOBILE_INTRO_VERSION } from '@/composables/useTalosMobileIntroState'
 
 // This test checks route containment; the phone-control screen's native calls
 // belong to its own tests and must not run during a shell navigation check.
@@ -301,7 +303,7 @@ describe('App shell (header/sidebar + chat base + station sheets)', () => {
             defaults_v3: true,
             presentation_v2: true,
             shell: { immersive_header: false, composer_shape: 'classic' },
-            onboarding: { intro_version: 2, intro_outcome: 'completed', setup_dismissed: true },
+            onboarding: { intro_version: TALOS_MOBILE_INTRO_VERSION, intro_outcome: 'completed', setup_dismissed: true },
         }))
     })
     afterEach(() => {
@@ -660,7 +662,7 @@ describe('App shell (header/sidebar + chat base + station sheets)', () => {
                     updated_at: '2026-07-29T11:00:00.000Z',
                 },
             },
-            onboarding: { intro_version: 2, intro_outcome: 'completed', setup_dismissed: true },
+            onboarding: { intro_version: TALOS_MOBILE_INTRO_VERSION, intro_outcome: 'completed', setup_dismissed: true },
         }))
         await import('@/components/shell/TalosMobileRiprendi.vue')
         const router = makeRouter()
@@ -826,7 +828,7 @@ describe('App shell (header/sidebar + chat base + station sheets)', () => {
             presentation_v2: true,
             shell: { immersive_header: false, composer_shape: 'compact' },
             motion_v6: motion,
-            onboarding: { intro_version: 2, intro_outcome: 'completed', setup_dismissed: true },
+            onboarding: { intro_version: TALOS_MOBILE_INTRO_VERSION, intro_outcome: 'completed', setup_dismissed: true },
         }))
 
         const router = makeRouter()

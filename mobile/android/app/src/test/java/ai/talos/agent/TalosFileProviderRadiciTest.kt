@@ -100,15 +100,23 @@ class TalosFileProviderRadiciTest {
         return setOf(chiave("cache-path", cartella!!), chiave("cache-path", apriCon!!))
     }
 
-    /** A Capacitor service stages in `Directory.Cache`: its roots are the leading folders of its template paths. */
+    /**
+     * A Capacitor service stages in `Directory.Cache`: its roots are the leading folders of its template paths.
+     * The source of a rename is not one: the file leaves that folder before anything is shared
+     * (see `un file del computer si condivide solo dopo lo spostamento`).
+     */
     private fun radiciTs(relativo: String): Set<String> =
-        Regex("""`([A-Za-z0-9._-]+)/""").findAll(codice(leggi(relativo))).map { chiave("cache-path", it.groupValues[1]) }.toSet()
+        Regex("""`([A-Za-z0-9._-]+)/""").findAll(codice(leggi(relativo)).replace(ORIGINE_RENAME, ""))
+            .map { chiave("cache-path", it.groupValues[1]) }.toSet()
 
     companion object {
         private const val PLUGIN = "android/app/src/main/java/ai/talos/agent/TalosDevicePlugin.kt"
         private const val REMOTO = "android/app/src/main/java/ai/talos/remoto/TalosRemotoFilePlugin.kt"
         private const val APRI = "src/services/openVaultFile.ts"
         private const val ESPORTA = "src/services/sessionExportDelivery.ts"
+
+        /** Only this exact line of openVaultFile.ts: any other use of `talos-export/` still counts as a root. */
+        private val ORIGINE_RENAME = Regex("""const from = `talos-export/\$\{percorso\.split\('/'\)\.pop\(\)\}`""")
 
         /** Text-only shares: they hand over a string, never a file. */
         private val SOLO_TESTO = setOf("src/components/talos/notes/noteExport.ts", "src/lib/chat/messageShare.ts")
@@ -245,12 +253,23 @@ class TalosFileProviderRadiciTest {
     fun `ogni copia condivisa ha la sua sottocartella e se ne va`() {
         val esporta = codice(leggi(ESPORTA))
         assertTrue(
-            "$ESPORTA: ogni esportazione nella sua sottocartella `talos-sessione/<id>/`",
-            Regex("""const folder = `talos-sessione/\$\{newTalosMobileId\(\)\}`""").containsMatchIn(esporta),
+            "$ESPORTA: ogni esportazione nella sua sottocartella `talos-sessione/<ora>-<id>/`",
+            Regex("""const folder = `talos-sessione/\$\{Date\.now\(\)\}-\$\{newTalosMobileId\(\)\}`""").containsMatchIn(esporta),
         )
         assertTrue(
-            "$ESPORTA: il finally toglie la SUA sottocartella (rmdir recursive)",
-            Regex("""Filesystem\.rmdir\(\{\s*path:\s*folder,[^}]*recursive:\s*true""").containsMatchIn(esporta),
+            "$ESPORTA: si toglie la SUA sottocartella (rmdir recursive)",
+            Regex("""const remove = \(\) => void Filesystem\.rmdir\(\{\s*path:\s*folder,[^}]*recursive:\s*true""").containsMatchIn(esporta),
+        )
+        // 31/12: the chosen app reads the file after the sheet has closed, so the copy goes after a limit, not at once.
+        assertTrue("$ESPORTA: il limite e' di dieci minuti", esporta.contains("const STAGED_EXPORT_TTL_MS = 10 * 60_000"))
+        assertTrue("$ESPORTA: la copia se ne va alla scadenza", esporta.contains("setTimeout(remove, STAGED_EXPORT_TTL_MS)"))
+        assertTrue(
+            "$ESPORTA: se la condivisione non parte la copia se ne va subito",
+            Regex("""catch \(error\) \{\s*remove\(\)\s*throw error""").containsMatchIn(esporta),
+        )
+        assertTrue(
+            "$ESPORTA: l'esportazione seguente toglie le copie scadute rimaste",
+            esporta.contains("void removeExpiredExports(filesystem)") && esporta.contains("age >= STAGED_EXPORT_TTL_MS"),
         )
         assertTrue("$ESPORTA: il nome passa da nomeSicuro", esporta.contains("nomeSicuro("))
         val apri = codice(leggi(APRI))
@@ -258,6 +277,23 @@ class TalosFileProviderRadiciTest {
             "$APRI: ogni apertura nella sua sottocartella `talos-open/<id>/`",
             Regex("""`talos-open/\$\{newTalosMobileId\(\)\}/""").containsMatchIn(apri),
         )
+    }
+
+    /** `talos-export/` stays private: its file is moved to `talos-open/<id>/`, and only that path gets an URI. */
+    @Test
+    fun `un file del computer si condivide solo dopo lo spostamento`() {
+        val apri = codice(leggi(APRI))
+        assertEquals("$APRI: `talos-export/` solo come origine dello spostamento", 1, Regex("talos-export").findAll(apri).count())
+        assertTrue("$APRI: origine dello spostamento cambiata", ORIGINE_RENAME.containsMatchIn(apri))
+        assertTrue(
+            "$APRI: il file va spostato in `path`",
+            apri.contains("Filesystem.rename({ from, to: path, directory: Directory.Cache, toDirectory: Directory.Cache })"),
+        )
+        val percorsi = Regex("""const path = (.*)""").findAll(apri).map { it.groupValues[1] }.toList()
+        assertTrue("$APRI: `path` fuori da talos-open: $percorsi", percorsi.isNotEmpty() && percorsi.all { it.startsWith("`talos-open/") })
+        val uri = Regex("""Filesystem\.getUri\((.*)\)""").findAll(apri).map { it.groupValues[1] }.toList()
+        assertTrue("$APRI: getUri di un percorso diverso da `path`: $uri", uri.isNotEmpty() && uri.all { it == "{ path, directory: Directory.Cache }" })
+        assertTrue("talos-export non si dichiara mai", voci().none { it.path.trim().startsWith("talos-export") })
     }
 
     @Test

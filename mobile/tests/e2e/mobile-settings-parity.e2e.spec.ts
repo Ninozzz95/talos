@@ -1,5 +1,13 @@
 import { expect, test } from '@playwright/test'
 
+// The app reads what the bar may have written before it writes (ce31bf7fe): wait for the write itself, then reload.
+async function settingSaved(page: import('@playwright/test').Page, fragment: string): Promise<void> {
+    await page.waitForFunction(
+        (saved) => (localStorage.getItem('CapacitorStorage.talos.mobile.settings') ?? '').includes(saved),
+        fragment,
+    )
+}
+
 async function openSettings(page: import('@playwright/test').Page): Promise<void> {
     await page.goto('/')
     await expect(page.locator('[data-testid="talos-mobile-header"]')).toBeVisible()
@@ -51,6 +59,7 @@ test('Settings puts Account first and routed Model Lab first inside Intelligence
     // Owner 2026-09-12: the link pill left the composer, so its «Suggest Browse for links» switch decides nothing and is gone.
     await expect(page.getByText('Suggest Browse for links')).toHaveCount(0)
     await expect(page.getByText('Trusted node not paired', { exact: true })).toBeVisible()
+    await settingSaved(page, '"presentation":"system_browser"')
 
     await page.reload()
     await expect(page.locator('[data-testid="talos-mobile-tool-sheet"]')).toBeVisible()
@@ -155,6 +164,7 @@ test('Appearance changes theme and Motion V6 preferences without reload and pers
     await page.getByLabel('Background animation').click()
     await page.getByRole('option', { name: 'Complex' }).click()
     await page.getByRole('slider', { name: 'Background speed' }).fill('150')
+    await settingSaved(page, '"speed":150')
 
     await page.reload()
     await expect(page.locator('html')).toHaveAttribute('data-theme-preset', 'aurora')
@@ -178,6 +188,7 @@ test('dictation language persists independently from the interface locale', asyn
     await page.getByRole('option', { name: 'Italiano' }).click()
     await expect(page.getByLabel('Dictation language')).toContainText('Italiano')
     await expect(page.getByText('Lingua di dettatura', { exact: true })).toHaveCount(0)
+    await settingSaved(page, '"dictation_language":"it')
 
     await page.reload()
     await expect(page.locator('[data-testid="talos-mobile-tool-sheet"]')).toBeVisible()

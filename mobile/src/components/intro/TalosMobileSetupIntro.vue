@@ -682,6 +682,9 @@ function onKeydown(event: KeyboardEvent): void {
                     <p class="mt-3 text-md leading-7 text-[var(--talos-muted)]">
                         {{ t('b20Intro.model') }}
                     </p>
+                    <p class="mt-3 text-md leading-7 text-[var(--talos-muted)]">
+                        {{ t('onboarding.modelBody') }}
+                    </p>
                     <div class="mt-5" data-testid="talos-setup-model">
                         <TalosMobileProviderRuntimePanel />
                     </div>
