@@ -1,6 +1,7 @@
 import { readonly, ref, watch } from 'vue'
 import { talosDettaturaAnnota } from '@/services/dictation'
 import { talosSegnaVoce } from '@/lib/voce/voceInCorso'
+import { TALOS_VOCE_UN_PEZZO } from '@/lib/voice/unPezzo'
 import { useSettingsStore } from '@/stores/settings'
 import { useTalosMobileToasts } from '@/stores/toasts'
 import { useTalosI18n } from '@/i18n'
@@ -314,12 +315,14 @@ export function useTalosSpeech() {
             reading.fallbackToSystem = true
         }
 
-        const voce = await voceFissa(reading)
         const { useTalosSpeechService } = await import('@/services/speech')
+        if (daDire.length > TALOS_VOCE_UN_PEZZO) {
+            useTalosSpeechService().stop() // le frasi si accodano: prima si svuota la coda di chi leggeva
+            return seguiIlTesto(id, daDire, true)
+        }
         await useTalosSpeechService().speak(daDire, {
-            voiceURI: voce,
-            rate: reading.route.systemRate,
-            pitch: reading.route.systemPitch,
+            voiceURI: await voceFissa(reading),
+            rate: reading.route.systemRate, pitch: reading.route.systemPitch,
             onend,
             onerror,
         })
@@ -347,6 +350,7 @@ export function useTalosSpeech() {
         if (speakingId.value !== id) return
         const reading = lettureInCorso.get(id)
         if (!reading) return
+        const viva = () => lettureInCorso.get(reading.id) === reading // fermata fra due frasi: le altre non si dicono
         const [{ talosTestoPerVoce }, { talosFrasiDaLeggere }] = await Promise.all([
             import('@/lib/voice/testoPerVoce'),
             import('@/lib/voice/frasiDaLeggere'),
@@ -359,13 +363,11 @@ export function useTalosSpeech() {
             return
         }
         reading.spokenCharacters = testo.length - resto.length
-        talosDettaturaAnnota(
-            `voce: ${pronte.length} frasi da dire, finito=${finito}, testo=${testo.length} car, detto=${detto}, resto=${resto.length}`,
-        )
+        talosDettaturaAnnota(`voce: ${pronte.length} frasi da dire, finito=${finito}, testo=${testo.length} car, detto=${detto}, resto=${resto.length}`)
 
         if (reading.route.engine === 'personal' && !reading.fallbackToSystem) {
             const { talosSpeakForReading, talosStopPersonalVoice } = await import('@/services/personalVoice')
-            for (let index = 0; index < pronte.length; index += 1) {
+            for (let index = 0; index < pronte.length && viva(); index += 1) {
                 const frase = pronte[index]!
                 const numero = index + 1
                 reading.pendingJobs += 1
@@ -419,10 +421,9 @@ export function useTalosSpeech() {
         }
 
         const voce = await voceFissa(reading)
-        if (lettureInCorso.get(reading.id) !== reading) return
         const { useTalosSpeechService } = await import('@/services/speech')
         const servizio = useTalosSpeechService()
-        for (let index = 0; index < pronte.length; index += 1) {
+        for (let index = 0; index < pronte.length && viva(); index += 1) {
             const frase = pronte[index]!
             const numero = index + 1
             talosDettaturaAnnota(`voce: accodo ${numero}/${pronte.length} «${frase.slice(0, 28)}»`)

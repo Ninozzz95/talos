@@ -1,0 +1,10 @@
+/* In orizzontale il menu può superare lo spazio sopra la pillola. La colonna
+   gli lascia lo spazio disponibile. Scorrono le voci senza ridurre i tasti. */
+.menu--allegati {
+    min-height: 0;
+    margin-top: max(8px, env(safe-area-inset-top, 0px));
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+}
+
+.menu--allegati > * { flex-shrink: 0; }

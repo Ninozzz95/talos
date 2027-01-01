@@ -54,6 +54,41 @@ describe('FOGLIO il foglio «Modello e ragionamento»', () => {
     }
     const conModello = (extra: Record<string, unknown> = {}) => monta({ modelProfiles: [luna], selectedModelProfileId: luna.id, selectedEffort: 'high', ...extra })
 
+    it('B5 conserva Aggiorna e Laboratorio nella testata, una sola volta e con gli stessi eventi', async () => {
+        const w = conModello({ refreshingModels: false, showModelLab: true, showExecutorModel: true, executorModelProfiles: [luna] })
+        const refresh = '[aria-label="Refresh model catalog"]'
+        const lab = '[aria-label="Open Model Lab"]'
+        const header = w.get('[data-testid="talos-sheet-grab"]')
+        expect(header.find(refresh).exists()).toBe(true)
+        expect(header.find(lab).exists()).toBe(true)
+        expect(w.findAll(refresh)).toHaveLength(1)
+        expect(w.findAll(lab)).toHaveLength(1)
+        await header.get(refresh).trigger('click')
+        await header.get(lab).trigger('click')
+        expect(w.emitted('refreshModels')).toHaveLength(1)
+        expect(w.emitted('openModelLab')).toHaveLength(1)
+        await w.setProps({ refreshingModels: true, showModelLab: false })
+        expect((w.get(refresh).element as HTMLButtonElement).disabled).toBe(true)
+        expect(w.find(lab).exists()).toBe(false)
+        w.unmount()
+    })
+
+    it('B5 lascia ricerca e fornitori fissi anche con esecutore e tiene il piede separato', async () => {
+        const w = conModello({ showExecutorModel: true, executorModelProfiles: [luna] })
+        const area = w.get('[data-talos-model-results]')
+        expect(area.find('[role="tablist"]').exists()).toBe(false)
+        expect(area.find('[data-talos-model-find]').exists()).toBe(false)
+        expect(area.find('[data-talos-sheet-foot]').exists()).toBe(false)
+        expect(area.findAll('[role="listbox"]')).toHaveLength(2)
+        expect(w.findAll('[data-talos-model-results]')).toHaveLength(1)
+        await area.get('[data-testid="talos-executor-model-automatic"]').trigger('click')
+        expect(w.emitted('selectExecutorModelProfile')).toEqual([[null]])
+        await w.get('[data-talos-model-find] input').setValue('luna')
+        expect(w.find('[role="tablist"]').exists()).toBe(true)
+        expect(area.find('[data-testid="talos-executor-model-section"]').exists()).toBe(true)
+        w.unmount()
+    })
+
     it('FOGLIO-01 il titolo è «Modello e ragionamento»', () => {
         const w = conModello()
         expect(w.get('[data-testid="talos-model-drawer"]').text()).toContain('Model & reasoning')
@@ -91,7 +126,7 @@ describe('FOGLIO il foglio «Modello e ragionamento»', () => {
     it('FOGLIO-07 il passaggio del mouse evidenzia una riga solo dove c\'è un puntatore vero, mai dopo un tocco', () => {
         const sorgente = readFileSync(resolve(__dirname, '../../../src/components/chat/TalosMobileComposerModelPicker.vue'), 'utf8')
         const stile = sorgente.slice(sorgente.indexOf('<style'))
-        const i = stile.indexOf('.talos-mobile-model-option:not(:disabled):hover')
+        const i = stile.indexOf('.talos-mobile-model-option:not(:disabled, [data-selected="true"]):hover')
         expect(i).toBeGreaterThan(-1)
         expect(stile.lastIndexOf('@media (hover: hover) and (pointer: fine)', i)).toBeGreaterThan(-1)
         // la riga scelta resta evidenziata sempre, ma in una regola sua

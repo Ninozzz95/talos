@@ -3,6 +3,7 @@ import { inject, onBeforeUnmount, ref, watch } from 'vue'
 import { Image as ImageIcon, Sparkles, X } from '@lucide/vue'
 import { useChatController } from '@/stores/chatController'
 import { TALOS_BYTE_IMMAGINE } from '@/lib/chat/byteImmagine'
+import { useTalosI18n } from '@/i18n'
 
 /**
  * An image in a message bubble, shown as an image.
@@ -23,6 +24,7 @@ const props = defineProps<{
     name: string
 }>()
 
+const { tTesto } = useTalosI18n()
 const controller = useChatController()
 // K3-C Allegati A2: nel Codice su r4 i byte li legge la schermata da r4; altrove la Libreria, come sempre
 const daAltrove = inject(TALOS_BYTE_IMMAGINE, null)
@@ -104,7 +106,7 @@ onBeforeUnmount(release)
     <button
         v-if="source"
         type="button"
-        :aria-label="$t('library.openNamed', { name })"
+        :aria-label="tTesto('library.openNamed', { name })"
         class="talos-pressable max-w-full"
         @click="open"
     >

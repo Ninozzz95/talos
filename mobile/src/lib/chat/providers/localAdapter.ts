@@ -48,7 +48,7 @@ import {
     type TalosPrefixOutcome,
 } from '@/lib/models/prefixCache'
 import { talosMeasureDevice } from '@/services/deviceCapacity'
-import { type TalosModelShape, talosKvCacheBytes, talosMaxContextFor } from '@/lib/models/fit'
+import { type TalosModelShape, talosDeviceWithModelClosed, talosMaxContextFor } from '@/lib/models/fit'
 import { talosKvBytesPerTokenOf } from '@/lib/models/engineDiagnostics'
 import { talosEngineTuning } from '@/lib/models/engineTuning'
 import type { TalosTuningKey } from '@/lib/models/tuningProfile'
@@ -82,7 +82,8 @@ import {
     talosRecuperaChiamateNude,
     talosSenzaProtocolloDeiTool,
 } from '@/lib/chat/localToolCalls'
-import { talosCreateThinkSplitter, talosSplitFinalThink } from '@/lib/chat/thinkStream'
+import { talosRispostaSenzaChiamataScritta } from '@/lib/chat/chiamataScritta'
+import { talosCreateThinkSplitter, talosEraSoloUnaChiamata, talosFuoriDalRecinto, talosSplitFinalThink } from '@/lib/chat/thinkStream'
 import { talosTrattieniLeChiamate } from '@/lib/chat/trattieniLeChiamate'
 import { talosModelSupportsToolCalling } from '@/lib/chat/modelToolCapabilities'
 import {
@@ -1400,15 +1401,9 @@ async function localContextCeiling(
      * rifiuto «chiedono 6312, può darne 3584». I margini fissi del motore restano sottratti: i buffer veri (~0,15 GB
      * misurati) sono già fuori, quindi si resta dalla parte prudente.
      */
-    const cacheAperta = opzioni.inMemoria && opzioni.contestoAperto && opzioni.contestoAperto > 0
-        ? talosKvCacheBytes(shape, opzioni.contestoAperto)
-        : 0
-    return talosMaxContextFor(shape, {
-        ...device,
-        availableRamBytes: opzioni.inMemoria
-            ? device.availableRamBytes + shape.weightBytes + cacheAperta
-            : device.availableRamBytes,
-    })
+    return talosMaxContextFor(shape, opzioni.inMemoria
+        ? talosDeviceWithModelClosed(device, shape, opzioni.contestoAperto)
+        : device)
 }
 
 /**
@@ -2213,23 +2208,14 @@ async function runBody(
     if (congelato) void scriviPrefisso(congelato, esitoPrefisso)
 
     /*
-     * ⭐ La seconda lettura: la chiamata che il modello ha scritto a parole.
+     * ⛔⛔ PAR-087 (owner, 29/12/2026): IL CONFINE. Col template nativo una chiamata la legge il MOTORE, e il testo che le somiglia
+     * non diventa mai un'azione: più sotto si toglie e si segnala, e il ciclo chiede una volta sola di rifarla. Solo
+     * `prompt-json-v1`, che non ha un altro modo di chiamare, la legge ancora dal testo (qui sotto).
      *
-     * MISURATO tre volte sul Pad il 2026-08-09 con Qwen3-1.7B: a «accendi la
-     * torcia» la risposta in chat era esattamente
-     * `{"name": "device_torch", "arguments": {"on": true}}` — l'oggetto nudo,
-     * senza il tag `<tool_call>` che il template dichiara. Il recupero nativo
-     * cerca quel tag, quindi non partiva, e la chiamata moriva come prosa.
-     *
-     * Qui e non nel motore nativo per una ragione pratica: i nomi degli
-     * strumenti offerti in questo giro li ha questo file, ed è quel confronto —
-     * non la forma del JSON — a rendere la promozione sicura. In più si prova
-     * senza dispositivo, e un difetto che è costato una serata di misure merita
-     * un test che lo tenga fermo.
-     *
-     * ⛔ Solo se il parser non ha trovato NIENTE: quando il formato è stato
-     * letto bene, un oggetto JSON nella prosa è prosa.
+     * Il caso vero: Pad, 2026-08-09, Qwen3-1.7B, «accendi la torcia» → `{"name": "device_torch", "arguments": {"on": true}}`
+     * nudo, senza il tag del suo template. Fino ad oggi si promuoveva, e col permesso «consenti» partiva senza chiedere.
      */
+    const nativo = template.transport === 'native-template'
     /*
      * ⛔ SALTO-DIRETTO-PUNITO-01 — gli ESPOSTI più gli ESEGUIBILI.
      *
@@ -2244,7 +2230,7 @@ async function runBody(
         ...(input.executableToolNames ?? []),
     ])
     let chiamateGrezze = generation.toolCalls
-    let testoGrezzo = generation.text
+    let testoGrezzo = talosFuoriDalRecinto(generation.text, nomiOfferti)
     /**
      * ⭐⭐⭐ IL RECUPERO SCATTA SEMPRE - e prima no.
      *
@@ -2269,8 +2255,8 @@ async function runBody(
      * quel JSON. Un esempio dentro un discorso lascia discorso intorno; una
      * chiamata scritta a mano no.
      */
-    if (nomiOfferti.size > 0) {
-        const recuperate = talosRecuperaChiamateNude(generation.text, nomiOfferti)
+    if (!nativo && nomiOfferti.size > 0) {
+        const recuperate = talosRecuperaChiamateNude(testoGrezzo, nomiOfferti)
         const gia = chiamateGrezze?.length ?? 0
         const restaProsa = recuperate.text.trim().length
         /*
@@ -2336,6 +2322,12 @@ async function runBody(
      * finisce nel database — cioè quello che si rilegge riaprendo la chat.
      */
     const finale = talosSplitFinalThink(testoGrezzo, generation.reasoning)
+    // Senza strumenti sul tavolo non c'è niente da rifare: lì resta la frase di `toolCallMissed`.
+    const risposta = nativo && offered?.length
+        ? talosRispostaSenzaChiamataScritta(finale, nomiOfferti)
+        : { text: finale.text, scritta: false }
+    // Accanto a una chiamata vera è solo un doppione: si toglie e basta.
+    const scritta = risposta.scritta && !normalised.length
     /*
      * ⛔⛔ IL PROTOCOLLO NON ARRIVA MAI ALLO SCHERMO — e passa da qui perché
      * questo è l'ultimo punto prima del DATABASE: quello che si salva è quello
@@ -2347,7 +2339,7 @@ async function runBody(
      * risposta sia nel ragionamento.
      */
     return {
-        text: talosSenzaProtocolloDeiTool(finale.text),
+        text: talosSenzaProtocolloDeiTool(risposta.text),
         model: input.model.id,
         /*
          * ⛔⛔ D-LOC-1 (owner 2026-10-23, Spark-X2.5-4B): PERCHÉ si è fermato, non un `'stop'` scritto a mano. Al tetto
@@ -2364,12 +2356,13 @@ async function runBody(
         // Normalizzate una volta sola: il formato Hermes che Qwen usa non
         // prevede un identificativo, e senza quello due chiamate nello stesso
         // turno non si sanno riappaiare ai loro risultati.
-        toolCalls: normalised.length ? [...normalised] : undefined,
+        toolCalls: normalised.length ? normalised.map((call) => ({ ...call, provenienza: nativo ? 'motore' : 'testo' })) : undefined,
         /*
          * ⛔ Il segnale sale con l'esito, non travestito da testo: chi mostra
          * ha le traduzioni, questo adattatore no.
          */
-        ...(chiamataMancata ? { toolCallMissed: true } : {}),
+        ...(scritta ? { chiamataNelTesto: true }
+            : chiamataMancata || (!normalised.length && generation.tokens < MAX_TOKENS && input.turns.at(-1)?.role !== 'tool' && talosEraSoloUnaChiamata(testoGrezzo)) ? { toolCallMissed: true } : {}),
         // Only what was actually counted. A local run has no billing and no
         // prompt-token figure to report, and inventing one would put a number
         // in the receipt that means nothing.

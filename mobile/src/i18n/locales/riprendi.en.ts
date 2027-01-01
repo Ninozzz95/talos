@@ -1,0 +1,32 @@
+/** Words of the «Riprendi» home and of the button that starts something new, whose names its rows also use. Italian: `riprendi.it.ts`. */
+export const TALOS_EN_RIPRENDI = {
+    resumeHome: {
+        title: 'Resume',
+        home: 'Home',
+        recent: 'Recent',
+        all: 'See all',
+        todo: 'To do',
+        search: 'Search recent items',
+        empty: 'No results',
+        waiting: 'Permission requested',
+        partial: 'Unable to load {sources}.',
+        hide: 'Hide from recent items',
+        hidden: 'Hidden from recent items',
+        restore: 'Show hidden items',
+        done: 'Task completed',
+        phone: 'Phone',
+        options: 'Actions for {title}',
+        checkCode: 'Check Code sessions',
+        checkPC: 'Open Computers',
+    },
+    speedDial: {
+        new: 'New',
+        open: 'Start something new',
+        close: 'Close the list',
+        chat: 'Chat',
+        research: 'Research',
+        note: 'Note',
+        memory: 'Memory',
+        task: 'Task',
+    },
+} as const

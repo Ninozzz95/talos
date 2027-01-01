@@ -82,7 +82,7 @@ vi.mock('vue-router', () => ({
 }))
 
 vi.mock('@/i18n', () => ({
-    useTalosI18n: () => ({ t: (key: string) => key, locale: { value: 'it' } }),
+    useTalosI18n: () => ({ t: (key: string) => key, tTesto: (key: string) => key, locale: { value: 'it' } }),
 }))
 
 vi.mock('@/stores/notificationCentre', () => ({ talosNotify: vi.fn() }))

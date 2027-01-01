@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, useId } from 'vue'
+import { Library, MessagesSquare, ScanEye } from '@lucide/vue'
+import './settingsIntelligence.css'
 import { useTalosI18n } from '@/i18n'
 import TalosThemedSelect, { type TalosThemedSelectItem } from '@/components/talos/ui/TalosThemedSelect.vue'
 import TalosThemedSwitch from '@/components/talos/ui/TalosThemedSwitch.vue'
@@ -9,11 +11,16 @@ import { useSettingsStore } from '@/stores/settings'
 import { TALOS_TONE_PRESETS, isTalosToneId } from '@/lib/tone'
 import {
     TALOS_LIBRARY_CONTEXT_MODES,
+    TalosLibraryPolicyConflictError,
     type TalosLibraryContextMode,
 } from '@/lib/chat/libraryPolicy'
 
 const settings = useSettingsStore()
 const { t } = useTalosI18n()
+const visionHintId = useId()
+const contextHintId = useId()
+const autosaveHintId = useId()
+
 // F3-T4 (owner #11): selectable assistant tone; the model may suggest a
 // better fit via toast, but only the user switches it (here or from the toast).
 const toneItems = computed(() => TALOS_TONE_PRESETS.map((preset) => ({
@@ -38,7 +45,14 @@ function setVision(enabled: boolean): void {
 // Library behaviour lives in the shell prefs but belongs on this panel.
 const pendingLibraryEnable = ref(false)
 const libraryPolicySaving = ref(false)
-const libraryPolicyError = ref(false)
+const libraryPolicyError = ref<'libraryPolicyConflict' | 'libraryPolicySaveError' | null>(null)
+
+function showLibraryError(error: unknown): void {
+    libraryPolicyError.value = error instanceof TalosLibraryPolicyConflictError
+        ? 'libraryPolicyConflict'
+        : 'libraryPolicySaveError'
+}
+
 const libraryPolicy = computed(() => settings.state.shell.library_context_policy)
 const libraryPolicyRevision = computed(() => libraryPolicy.value?.revision ?? 0)
 const libraryEnabled = computed(
@@ -78,7 +92,7 @@ function isLibraryMode(value: string): value is TalosLibraryContextMode {
 }
 
 async function setLibraryEnabled(enabled: boolean): Promise<void> {
-    libraryPolicyError.value = false
+    libraryPolicyError.value = null
     if (enabled) {
         if (!libraryEnabled.value) pendingLibraryEnable.value = true
         return
@@ -91,8 +105,8 @@ async function setLibraryEnabled(enabled: boolean): Promise<void> {
             { enabled: false },
             libraryPolicyRevision.value,
         )
-    } catch {
-        libraryPolicyError.value = true
+    } catch (error) {
+        showLibraryError(error)
     } finally {
         libraryPolicySaving.value = false
     }
@@ -100,7 +114,7 @@ async function setLibraryEnabled(enabled: boolean): Promise<void> {
 
 async function setLibraryMode(value: string): Promise<void> {
     if (!isLibraryMode(value) || libraryPolicySaving.value) return
-    libraryPolicyError.value = false
+    libraryPolicyError.value = null
     libraryPolicySaving.value = true
     try {
         await settings.setLibraryContextPolicy({
@@ -108,149 +122,117 @@ async function setLibraryMode(value: string): Promise<void> {
             mode: value,
         }, libraryPolicyRevision.value)
         pendingLibraryEnable.value = false
-    } catch {
-        libraryPolicyError.value = true
+    } catch (error) {
+        showLibraryError(error)
     } finally {
         libraryPolicySaving.value = false
     }
 }
 
-/**
- * Owner 2026-07-25: the model's tools are governed per ACTION TYPE, and the
- * user owns that setting. The wording avoids the word "tool" where it can:
- * what matters to a person is whether TALOS may READ their things, CHANGE
- * them, or SEND them anywhere.
- */
-function setShellFlag(key: 'library_context_enabled' | 'library_autosave_generated', enabled: boolean): void {
-    void settings.setShell({ [key]: enabled })
+function setAutosave(enabled: boolean): void {
+    void settings.setShell({ library_autosave_generated: enabled })
 }
 </script>
 
 <template>
-    <div class="space-y-4">
-        <label class="block">
-            <span class="text-xs font-semibold uppercase text-[var(--talos-muted)]">{{ t('aiDefaults.assistantTone') }}</span>
-            <TalosThemedSelect
-                class="mt-2"
-                :model-value="settings.state.tone.preset"
-                :items="toneItems"
-                :aria-label="t('aiDefaults.assistantTone')"
-                @update:model-value="setTone"
-            />
-            <span class="mt-1 block text-xs leading-5 text-[var(--talos-muted)]">
-                {{ t('aiDefaults.toneSuggestionBody') }}
-            </span>
-        </label>
-
-        <TalosMobileSettingsStopAgenti
-            :model-value="settings.state.shell.stop_con_sotto_agenti"
-            @update:model-value="setStopConSottoAgenti"
-        />
-
-        <!--
-            Qui c'erano due tendine, «Modalita' modello di utilita'» e «Modalita'
-            modello di ricerca». Non erano nel posto sbagliato: **non erano
-            lette da nessuno**. Nessuna riga del codice consultava
-            `utility_model_mode` o `research_model_mode` — sembravano governare
-            quale modello facesse cosa, e non governavano niente.
-
-            Un comando inerte e' peggio di un comando assente: chi lo trova
-            crede di aver deciso, e quando il risultato non cambia cerca la
-            causa da un'altra parte.
-
-            Le scelte VERE esistono e sono migliori di queste: il modello della
-            conversazione sta nel compositore, dove si sceglie mentre si scrive;
-            i due modelli della ricerca stanno nella stazione, accanto al piano
-            che governano. Una casa sola piu' un rimando, non due copie.
-        -->
-        <p class="rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-3 text-xs leading-5 text-[var(--talos-muted)]">
-            {{ t('aiDefaults.modelChoicesElsewhere') }}
-        </p>
-
-        <div class="flex min-h-14 items-start justify-between gap-3 border-y border-[var(--talos-border)] py-3">
-            <span>
-                <span class="block text-sm font-semibold text-[var(--talos-text)]">{{ t('aiDefaults.visionRouting') }}</span>
-                <span class="mt-1 block text-xs leading-5 text-[var(--talos-muted)]">{{ t('aiDefaults.visionRoutingBody') }}</span>
-            </span>
-            <TalosThemedSwitch
-                class="mt-1"
-                :aria-label="t('aiDefaults.visionRouting')"
-                :model-value="settings.state.ai_defaults.vision_enabled"
-                @update:model-value="setVision($event)"
-                @click.stop
-            />
-        </div>
-
-        <!-- Owner 2026-07-25: Library behaviour belongs to AI defaults (what the
-             model may read / write), not to Appearance. -->
-        <div class="flex min-h-14 items-start justify-between gap-3 border-b border-[var(--talos-border)] py-3">
-            <span>
-                <span class="block text-sm font-semibold text-[var(--talos-text)]">{{ t('aiDefaults.libraryContext') }}</span>
-                <span class="mt-1 block text-xs leading-5 text-[var(--talos-muted)]">{{ t('aiDefaults.libraryContextBody') }}</span>
-            </span>
-            <TalosThemedSwitch
-                class="mt-1"
-                :aria-label="t('aiDefaults.libraryContext')"
-                :model-value="libraryEnabled || pendingLibraryEnable"
-                :disabled="libraryPolicySaving"
-                @update:model-value="setLibraryEnabled"
-                @click.stop
-            />
-        </div>
-
-        <section
-            v-if="libraryEnabled || pendingLibraryEnable"
-            data-testid="talos-library-mode-chooser"
-            :data-policy-source="libraryPolicySource"
-            class="rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-3"
-        >
-            <label class="block">
-                <span class="block text-xs font-semibold uppercase text-[var(--talos-muted)]">
-                    {{ t('aiDefaults.libraryMode') }}
-                </span>
+    <div class="settings-intelligence" data-testid="talos-settings-ai-defaults">
+        <div class="intel-grid">
+            <section class="intel-card" data-testid="talos-ai-tone">
+                <h3 class="intel-title">
+                    <MessagesSquare aria-hidden="true" />
+                    <span>{{ t('aiDefaults.assistantTone') }}</span>
+                </h3>
                 <TalosThemedSelect
-                    class="mt-2"
-                    :model-value="libraryModeValue"
-                    :items="libraryModeItems"
-                    :disabled="libraryPolicySaving"
-                    :aria-label="t('aiDefaults.libraryMode')"
-                    :placeholder="t('aiDefaults.libraryModes.choose')"
-                    @update:model-value="setLibraryMode"
+                    :model-value="settings.state.tone.preset"
+                    :items="toneItems"
+                    :aria-label="t('aiDefaults.assistantTone')"
+                    @update:model-value="setTone"
                 />
-            </label>
-            <p class="mt-2 text-xs leading-5 text-[var(--talos-muted)]">
-                {{ libraryModeBody }}
-            </p>
-            <p
-                v-if="libraryPolicyError"
-                role="alert"
-                class="mt-2 text-xs leading-5 text-[var(--talos-danger)]"
-            >
-                {{ t('aiDefaults.libraryPolicySaveError') }}
-            </p>
-        </section>
+                <p class="intel-hint">
+                    {{ t(`aiDefaults.toneHints.${settings.state.tone.preset}`) }}
+                    {{ t('aiDefaults.toneSuggestionBody') }}
+                </p>
+            </section>
 
-        <div class="flex min-h-14 items-start justify-between gap-3 border-b border-[var(--talos-border)] py-3">
-            <span>
-                <span class="block text-sm font-semibold text-[var(--talos-text)]">{{ t('aiDefaults.autosaveGenerated') }}</span>
-                <span class="mt-1 block text-xs leading-5 text-[var(--talos-muted)]">{{ t('aiDefaults.autosaveGeneratedBody') }}</span>
-            </span>
-            <TalosThemedSwitch
-                class="mt-1"
-                :aria-label="t('aiDefaults.autosaveGeneratedAria')"
-                :model-value="settings.state.shell.library_autosave_generated"
-                @update:model-value="setShellFlag('library_autosave_generated', $event)"
-                @click.stop
+            <TalosMobileSettingsStopAgenti
+                :model-value="settings.state.shell.stop_con_sotto_agenti"
+                @update:model-value="setStopConSottoAgenti"
             />
+
+            <section class="intel-card">
+                <h3 class="intel-title">
+                    <ScanEye aria-hidden="true" />
+                    <span>{{ t('settingsCenter.tabs.models.label') }}</span>
+                </h3>
+                <div data-testid="talos-ai-vision">
+                    <label class="intel-toggle">
+                        <span>{{ t('aiDefaults.visionRouting') }}</span>
+                        <TalosThemedSwitch
+                            :aria-label="t('aiDefaults.visionRouting')"
+                            :aria-describedby="visionHintId"
+                            :model-value="settings.state.ai_defaults.vision_enabled"
+                            @update:model-value="setVision"
+                            @click.stop
+                        />
+                    </label>
+                    <p :id="visionHintId" class="intel-hint">{{ t('aiDefaults.visionRoutingBody') }}</p>
+                </div>
+                <p class="intel-hint intel-divider">{{ t('aiDefaults.modelChoicesElsewhere') }}</p>
+            </section>
+
+            <section class="intel-card intel-library" data-testid="talos-ai-library">
+                <h3 class="intel-title">
+                    <Library aria-hidden="true" />
+                    <span>{{ t('aiDefaults.libraryTitle') }}</span>
+                </h3>
+                <div>
+                    <label class="intel-toggle">
+                        <span>{{ t('aiDefaults.libraryContext') }}</span>
+                        <TalosThemedSwitch
+                            :aria-label="t('aiDefaults.libraryContext')"
+                            :aria-describedby="contextHintId"
+                            :model-value="libraryEnabled || pendingLibraryEnable"
+                            :disabled="libraryPolicySaving"
+                            @update:model-value="setLibraryEnabled"
+                            @click.stop
+                        />
+                    </label>
+                    <p :id="contextHintId" class="intel-hint">{{ t('aiDefaults.libraryContextBody') }}</p>
+                </div>
+                <section
+                    v-if="libraryEnabled || pendingLibraryEnable"
+                    data-testid="talos-library-mode-chooser"
+                    :data-policy-source="libraryPolicySource"
+                    class="intel-policy"
+                >
+                    <strong>{{ t(`aiDefaults.policyOrigin.${libraryPolicySource}`) }}</strong>
+                    <TalosThemedSelect
+                        data-testid="talos-library-mode"
+                        :model-value="libraryModeValue"
+                        :items="libraryModeItems"
+                        :disabled="libraryPolicySaving"
+                        :aria-label="t('aiDefaults.libraryMode')"
+                        :placeholder="t('aiDefaults.libraryModes.choose')"
+                        @update:model-value="setLibraryMode"
+                    />
+                    <p class="intel-hint">{{ libraryModeBody }}</p>
+                    <p v-if="libraryPolicySaving" role="status">{{ t('aiDefaults.saving') }}</p>
+                    <p v-if="libraryPolicyError" role="alert">{{ t(`aiDefaults.${libraryPolicyError}`) }}</p>
+                </section>
+                <div class="intel-divider" data-testid="talos-ai-autosave">
+                    <label class="intel-toggle">
+                        <span>{{ t('aiDefaults.autosaveGenerated') }}</span>
+                        <TalosThemedSwitch
+                            :aria-label="t('aiDefaults.autosaveGeneratedAria')"
+                            :aria-describedby="autosaveHintId"
+                            :model-value="settings.state.shell.library_autosave_generated"
+                            @update:model-value="setAutosave"
+                            @click.stop
+                        />
+                    </label>
+                    <p :id="autosaveHintId" class="intel-hint">{{ t('aiDefaults.autosaveGeneratedBody') }}</p>
+                </div>
+            </section>
         </div>
-
-        <!-- The search source used to sit here. It moved to Settings → Search,
-             which is where the settings hub already had an entry for it and
-             where its neighbours (Browser, Integrations) live: a service with
-             an address and a key is a connection, not a default. What stays in
-             this screen is the SEARCH MODEL MODE above — which model answers a
-             search-shaped question — because that is a default and not a
-             connection. Owner, 2026-08-01. -->
-
     </div>
 </template>

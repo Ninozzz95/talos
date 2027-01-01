@@ -111,6 +111,57 @@ describe('B3 — la coda nello store', () => {
         expect(store.state.turnOutcomes[sessione]).toBe('fermato')
     })
 
+    it('STORE-CODA-15 lo Stop vale anche quando il motore CONSEGNA il pezzo scritto invece di annullare (modello sul dispositivo)', async () => {
+        // Seen on the Pad on 27/12: the on-device engine resolves with the partial text, and the queue left by itself.
+        let avvia: () => void = () => undefined
+        const avviato = new Promise<void>((r) => { avvia = r })
+        const complete: ChatCompletion = vi.fn((_turns, stream) => new Promise((resolve) => {
+            stream?.onChunk('Sto ')
+            avvia()
+            stream?.signal?.addEventListener('abort', () => resolve({ text: 'Sto ', finishReason: 'stop' }))
+        }))
+        const deliver = vi.fn<Deliver>(async () => true)
+        const { store } = await pronto(complete, deliver)
+        const invio = store.send('primo')
+        await avviato
+        const sessione = store.activeSession.value!.id
+        await store.enqueue('secondo')
+        store.stopStreaming()
+        await invio
+        await tick()
+        expect(deliver).not.toHaveBeenCalled()
+        expect(store.queueOf(sessione).inPausa).toBe(true)
+        expect(store.queueOf(sessione).voci.map((v) => v.testo)).toEqual(['secondo'])
+        const risposte = store.messages.filter((m) => m.role === 'assistant')
+        expect(risposte.map((m) => [m.content, m.metadata.interrupted])).toEqual([['Sto ', true]])
+    })
+
+    it('STORE-CODA-17 fermato prima di una parola, il motore del dispositivo non lascia una risposta vuota', async () => {
+        let avvia: () => void = () => undefined
+        const avviato = new Promise<void>((r) => { avvia = r })
+        const complete: ChatCompletion = vi.fn((_turns, stream) => new Promise((resolve) => {
+            avvia()
+            stream?.signal?.addEventListener('abort', () => resolve({ text: '', finishReason: 'stop' }))
+        }))
+        const { store } = await pronto(complete, vi.fn<Deliver>(async () => true))
+        const invio = store.send('primo')
+        await avviato
+        store.stopStreaming()
+        await invio
+        expect(store.messages.map((m) => m.role)).toEqual(['user'])
+    })
+
+    it('STORE-CODA-16 al contrario: una risposta finita da sola non porta il segno di interrotta', async () => {
+        const giro = giroApribile()
+        const { store } = await pronto(giro.complete, vi.fn<Deliver>(async () => true))
+        const invio = store.send('primo')
+        await giro.avviato
+        giro.chiudi()
+        await invio
+        const risposte = store.messages.filter((m) => m.role === 'assistant')
+        expect(risposte.map((m) => 'interrupted' in m.metadata)).toEqual([false])
+    })
+
     it('STORE-CODA-04 un errore del fornitore mette in pausa: non si insiste su un giro che fallisce', async () => {
         const giro = giroApribile()
         const deliver = vi.fn<Deliver>(async () => true)

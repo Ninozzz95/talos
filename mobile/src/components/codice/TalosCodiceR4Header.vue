@@ -7,13 +7,13 @@
  * A fette, senza comandi finti: K3-C1 ←, il titolo e «•••» con Riprendi e Compatta; K3-C2 il ⌄ sul titolo (dettagli e albero)
  * e gli hook del progetto. ⌘ (comandi), ▤ (pannello) e Doctor arrivano con il loro comportamento.
  *
- * Owner 15/10 sera: compatto SOLO sul telefono verticale (sotto 640 px); dal tablet in su come il Codice di oggi, tutto in vista.
+ * B12: la testata segue lo spazio effettivo del Codice. Sotto i 640 px Comandi è nel foglio, sopra anche in vista.
  *
  * Il foglio delle azioni è lo stesso di «Azioni messaggio» (`TalosMobileComposerSheet`): dialogo modale, fuoco intrappolato,
  * chiusura col gesto e col pulsante.
  */
 import { defineAsyncComponent, ref } from 'vue'
-import { ArrowLeft, ChevronDown, Download, EllipsisVertical, FoldVertical, PanelRight, Play, Share2, SquareSlash, Stethoscope, Webhook } from '@lucide/vue'
+import { ArrowLeft, ChevronDown, Download, EllipsisVertical, FoldVertical, Laptop, PanelRight, Play, Share2, Smartphone, SquareSlash, Stethoscope, Webhook } from '@lucide/vue'
 import TalosMobileComposerSheet from '@/components/chat/TalosMobileComposerSheet.vue'
 import { talosSegnaleAggiornamento } from '@/lib/updates/segnaleAggiornamento'
 import './codiceR4.css'
@@ -23,6 +23,8 @@ const TalosMobileUpdateSignal = defineAsyncComponent(() => import('@/components/
 
 defineProps<{
     titolo: string
+    /** B12: dispositivo e, quando disponibile, nome breve della cartella. */
+    destinazione?: string
     /** Vero mentre un giro lavora: riprendere o compattare adesso non ha senso. */
     occupato: boolean
     /** Vero mentre una compattazione chiesta a mano lavora: Compatta non riparte (revisione avversaria 0.1.53). */
@@ -39,9 +41,16 @@ defineProps<{
 const emit = defineEmits<{ indietro: [], riprendi: [], compatta: [], dettagli: [], hook: [], comandi: [], doctor: [], pannello: [], esporta: [], condividi: [] }>()
 
 const azioniAperte = ref(false)
-function scegli(azione: 'riprendi' | 'compatta' | 'hook' | 'doctor' | 'esporta' | 'condividi'): void {
+// K3-C2b: aperto dalla testata larga, il menu non ripete Comandi, Riprendi e Compatta, che lì sono già in vista
+const menuIntero = ref(true)
+function apriAzioni(intero: boolean): void {
+    menuIntero.value = intero
+    azioniAperte.value = true
+}
+function scegli(azione: 'comandi' | 'riprendi' | 'compatta' | 'hook' | 'doctor' | 'esporta' | 'condividi'): void {
     azioniAperte.value = false
-    if (azione === 'riprendi') emit('riprendi')
+    if (azione === 'comandi') emit('comandi')
+    else if (azione === 'riprendi') emit('riprendi')
     else if (azione === 'compatta') emit('compatta')
     else if (azione === 'doctor') emit('doctor')
     else if (azione === 'esporta') emit('esporta')
@@ -53,11 +62,12 @@ function scegli(azione: 'riprendi' | 'compatta' | 'hook' | 'doctor' | 'esporta' 
 <template>
     <header
         data-testid="talos-codice-r4-header"
-        class="flex items-center gap-1 px-2 pt-[env(safe-area-inset-top)]"
+        class="r4-testata flex shrink-0 items-center gap-1 px-2 pt-[env(safe-area-inset-top)]"
     >
         <button
             type="button"
             data-testid="talos-codice-r4-indietro"
+            data-talos-segue-la-barra
             class="talos-pressable inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-full text-[var(--talos-text)]"
             :aria-label="$t('harness.r4Back')"
             @click="emit('indietro')"
@@ -65,40 +75,33 @@ function scegli(azione: 'riprendi' | 'compatta' | 'hook' | 'doctor' | 'esporta' 
             <ArrowLeft class="size-5" aria-hidden="true" />
         </button>
         <!-- K3-C2: il titolo apre «Albero della sessione» (⌄), come `sessionTitleButton` del Codice di oggi. -->
-        <button
-            type="button"
-            data-testid="talos-codice-r4-dettagli"
-            class="talos-pressable flex min-h-touch min-w-0 flex-1 items-center gap-1 rounded-lg px-1 text-left text-[var(--talos-text)]"
-            aria-haspopup="dialog"
-            :aria-label="`${$t('harness.r4Details')}: ${titolo}`"
-            @click="emit('dettagli')"
-        >
-            <h1 data-testid="talos-codice-r4-titolo" class="talos-title min-w-0 truncate text-sm font-semibold">{{ titolo }}</h1>
-            <ChevronDown class="size-4 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" />
-        </button>
+        <h1 class="min-w-0 flex-1">
+            <button
+                type="button"
+                data-testid="talos-codice-r4-dettagli"
+                class="talos-pressable flex min-h-touch w-full items-center gap-1 rounded-lg px-1 text-left text-[var(--talos-text)]"
+                aria-haspopup="dialog"
+                :aria-label="[`${$t('harness.r4Details')}: ${titolo}`, destinazione].filter(Boolean).join(' · ')"
+                :title="[titolo, destinazione].filter(Boolean).join(' · ')"
+                @click="emit('dettagli')"
+            >
+                <span data-talos-segue-la-barra class="flex min-w-0 flex-col">
+                    <span data-testid="talos-codice-r4-titolo" class="talos-title truncate text-sm font-semibold">{{ titolo }}</span>
+                    <span v-if="destinazione" class="r4-destinazione">
+                        <component :is="soloDalPc ? Laptop : Smartphone" class="size-3.5 shrink-0" aria-hidden="true" />
+                        <bdi class="truncate">{{ destinazione }}</bdi>
+                    </span>
+                </span>
+                <ChevronDown data-talos-segue-la-barra class="size-4 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" />
+            </button>
+        </h1>
         <!-- K3-TERM T4 (owner 16/10): col Codice largo «Chat · Terminale» stanno qui, come nel Codice vecchio. -->
         <slot name="viste" />
-        <!-- Da 640 px: «•••» in vista apre lo stesso foglio «Altro» (K3-C2b: Doctor e hook; K3-C Esporta e Condividi, 17/10), prima di ▷ e ⊞. -->
-        <button
-            type="button"
-            data-testid="talos-codice-r4-altro-in-vista"
-            class="talos-pressable hidden min-h-touch min-w-touch shrink-0 items-center justify-center rounded-full text-[var(--talos-text)] sm:inline-flex"
-            aria-haspopup="dialog"
-            :aria-expanded="azioniAperte"
-            :aria-label="$t('harness.r4More')"
-            :title="$t('harness.r4More')"
-            @click="azioniAperte = true"
-        >
-            <EllipsisVertical class="size-5" aria-hidden="true" />
-        </button>
-        <!--
-            ⛔ Owner 15/10 sera: «compatto solo nella versione telefonino portrait; nel tablet … rimane com'è». Da 640 px in su
-            (tablet, telefono orizzontale) le azioni stanno in vista come nel Codice di oggi; sotto, nel menu «•••».
-        -->
+        <!-- Nella versione ampia Riprendi e Compatta sono anche nella testata. -->
         <button
             type="button"
             data-testid="talos-codice-r4-riprendi-in-vista"
-            class="talos-pressable hidden min-h-touch min-w-touch shrink-0 items-center justify-center rounded-full text-[var(--talos-text)] disabled:opacity-50 sm:inline-flex"
+            class="talos-pressable r4-ampia min-h-touch min-w-touch shrink-0 items-center justify-center rounded-full text-[var(--talos-text)] disabled:opacity-50"
             :aria-label="$t('harness.r4Resume')"
             :title="nienteDaRiprendere ? $t('harness.r4ResumeNothing') : $t('harness.r4Resume')"
             :disabled="occupato || nienteDaRiprendere"
@@ -109,7 +112,7 @@ function scegli(azione: 'riprendi' | 'compatta' | 'hook' | 'doctor' | 'esporta' 
         <button
             type="button"
             data-testid="talos-codice-r4-compatta-in-vista"
-            class="talos-pressable hidden min-h-touch min-w-touch shrink-0 items-center justify-center rounded-full text-[var(--talos-text)] disabled:opacity-50 sm:inline-flex"
+            class="talos-pressable r4-ampia min-h-touch min-w-touch shrink-0 items-center justify-center rounded-full text-[var(--talos-text)] disabled:opacity-50"
             :aria-label="$t('harness.r4Compact')"
             :title="$t('harness.r4Compact')"
             :disabled="occupato || compattando"
@@ -118,11 +121,11 @@ function scegli(azione: 'riprendi' | 'compatta' | 'hook' | 'doctor' | 'esporta' 
             <FoldVertical class="size-5" aria-hidden="true" />
         </button>
         <TalosMobileUpdateSignal v-if="talosSegnaleAggiornamento.visibile" />
-        <!-- K3-C3a: ⌘ in vista su tutte le larghezze (owner 15/10: «Tre in vista + Altro» sul telefono), dopo ▷ e ⊞ come oggi. -->
+        <!-- B12: con poco spazio i comandi restano nel foglio, lasciando leggibile la destinazione. -->
         <button
             type="button"
             data-testid="talos-codice-r4-comandi"
-            class="talos-pressable inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-full text-[var(--talos-text)]"
+            class="talos-pressable r4-ampia min-h-touch min-w-touch shrink-0 items-center justify-center rounded-full text-[var(--talos-text)]"
             aria-haspopup="dialog"
             :aria-label="$t('harness.r4Commands')"
             :title="$t('harness.r4Commands')"
@@ -130,7 +133,6 @@ function scegli(azione: 'riprendi' | 'compatta' | 'hook' | 'doctor' | 'esporta' 
         >
             <SquareSlash class="size-5" aria-hidden="true" />
         </button>
-        <!-- K3-C3b-1 (owner 15/10): ▤ in vista su tutte le larghezze, dopo ⌘ (telefono «← · titolo ⌄ · ⌘ · ▤ · •••»). -->
         <button
             type="button"
             data-testid="talos-codice-r4-pannello"
@@ -144,13 +146,25 @@ function scegli(azione: 'riprendi' | 'compatta' | 'hook' | 'doctor' | 'esporta' 
         </button>
         <button
             type="button"
-            data-testid="talos-codice-r4-altro"
-            class="talos-pressable inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-full text-[var(--talos-text)] sm:hidden"
+            data-testid="talos-codice-r4-altro-in-vista"
+            class="talos-pressable r4-ampia min-h-touch min-w-touch shrink-0 items-center justify-center rounded-full text-[var(--talos-text)]"
             aria-haspopup="dialog"
             :aria-expanded="azioniAperte"
             :aria-label="$t('harness.r4More')"
             :title="$t('harness.r4More')"
-            @click="azioniAperte = true"
+            @click="apriAzioni(false)"
+        >
+            <EllipsisVertical class="size-5" aria-hidden="true" />
+        </button>
+        <button
+            type="button"
+            data-testid="talos-codice-r4-altro"
+            class="talos-pressable r4-stretta inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-full text-[var(--talos-text)]"
+            aria-haspopup="dialog"
+            :aria-expanded="azioniAperte"
+            :aria-label="$t('harness.r4More')"
+            :title="$t('harness.r4More')"
+            @click="apriAzioni(true)"
         >
             <EllipsisVertical class="size-5" aria-hidden="true" />
         </button>
@@ -161,8 +175,19 @@ function scegli(azione: 'riprendi' | 'compatta' | 'hook' | 'doctor' | 'esporta' 
             @close="azioniAperte = false"
         >
             <ul class="talos-codice-r4-elenco" role="list">
-                <!-- Riprendi e Compatta solo sul telefono: da 640 px sono in vista (▷ ⊞) -->
-                <li class="sm:hidden">
+                <li v-if="menuIntero">
+                    <button
+                        type="button"
+                        data-testid="talos-codice-r4-comandi-menu"
+                        class="talos-codice-r4-azione"
+                        aria-haspopup="dialog"
+                        @click="scegli('comandi')"
+                    >
+                        <SquareSlash class="talos-codice-r4-azione-icona" aria-hidden="true" />
+                        <span>{{ $t('harness.r4Commands') }}</span>
+                    </button>
+                </li>
+                <li v-if="menuIntero">
                     <button
                         type="button"
                         data-testid="talos-codice-r4-riprendi"
@@ -175,7 +200,7 @@ function scegli(azione: 'riprendi' | 'compatta' | 'hook' | 'doctor' | 'esporta' 
                         <span>{{ $t('harness.r4Resume') }}</span>
                     </button>
                 </li>
-                <li class="sm:hidden">
+                <li v-if="menuIntero">
                     <button
                         type="button"
                         data-testid="talos-codice-r4-compatta"
@@ -245,3 +270,27 @@ function scegli(azione: 'riprendi' | 'compatta' | 'hook' | 'doctor' | 'esporta' 
         </TalosMobileComposerSheet>
     </header>
 </template>
+
+<style scoped>
+.r4-testata {
+    container: r4-testata / inline-size;
+    border-bottom: 1px solid var(--talos-border);
+    padding-bottom: 0.25rem;
+}
+.r4-testata button:focus-visible { outline: 2px solid var(--talos-ring); outline-offset: -2px; }
+.r4-destinazione {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-weight: 400;
+    font-size: var(--text-xs);
+    line-height: 1.4;
+    color: var(--talos-muted);
+}
+.r4-ampia { display: none; }
+/* La colonna del tablet restringe la testata anche con una finestra larga. 640 px meno i due margini interni. */
+@container r4-testata (min-width: 624px) {
+    .r4-ampia { display: inline-flex; }
+    .r4-stretta { display: none; }
+}
+</style>

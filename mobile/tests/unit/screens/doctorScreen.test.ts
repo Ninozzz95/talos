@@ -10,6 +10,7 @@
  * touched: the strip comes from the register, and the section you left is where
  * the screen opens next time.
  */
+import type { TalosSendTrace } from '@/lib/diagnostics/sendTrace'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -34,7 +35,7 @@ const harness = vi.hoisted(() => ({
             chatCompatibility: 'unknown', supportedParameters: string[],
             inputModalities: string[], outputModalities: string[],
         } },
-        traces: () => [],
+        traces: (): TalosSendTrace[] => [],
         clearTraces: vi.fn(),
     },
 }))
@@ -80,6 +81,7 @@ vi.mock('@/lib/talosDeviceLog', () => ({
 }))
 
 import DoctorScreen from '@/screens/DoctorScreen.vue'
+import { writeTalosClipboardText } from '@/services/clipboard'
 
 async function openDoctor() {
     const wrapper = mount(DoctorScreen, { attachTo: document.body })
@@ -346,5 +348,139 @@ describe('⛔ la Diagnostica non resta MUTA quando la scansione cade', () => {
         const riga = sorgente.slice(sorgente.indexOf('talos-doctor-local-parity-thinking'))
         expect(riga.indexOf('localParityThinkingOptional'))
             .toBeLessThan(riga.indexOf('localParityThinkingAlways'))
+    })
+})
+
+describe('B19-DOCTOR · verifiche e misure', () => {
+    it('identifies the verdict and ties the expanded list to the toggle', async () => {
+        const wrapper = await openDoctor()
+        try {
+            const verdict = wrapper.get('[data-testid="talos-doctor-verdict"]')
+            expect(verdict.get('h2').text()).toMatch(/checks? passed|problems? found/)
+            expect(verdict.text()).toContain('Device check')
+            const toggle = wrapper.get('[data-testid="talos-doctor-passing-toggle"]')
+            const list = wrapper.get('#' + toggle.attributes('aria-controls'))
+            expect(list.isVisible()).toBe(false)
+            await toggle.trigger('click')
+            expect(list.isVisible()).toBe(true)
+            expect(toggle.attributes('aria-expanded')).toBe('true')
+            expect(list.findAll('li').length).toBeGreaterThan(0)
+        } finally { wrapper.unmount() }
+    })
+
+    it('distinguishes no recorded sends from collection turned off', async () => {
+        for (const enabled of [false, true]) {
+            harness.settings.state.shell.debug_diagnostics = enabled
+            const wrapper = await openDoctor()
+            try {
+                await chooseSection(wrapper, 'data')
+                expect(wrapper.get('[role="tabpanel"] h3').text()).toBe(enabled ? 'No sends recorded' : 'Recording off')
+                expect(wrapper.find('[data-testid="talos-doctor-trace"]').exists()).toBe(false)
+            } finally {
+                wrapper.unmount()
+                harness.settings.state.shell.debug_diagnostics = false
+            }
+        }
+    })
+
+    it('separates permission waits from tool time, keeping long model names and the wall duration', async () => {
+        const trace = {
+            model: 'model-with-a-long-name'.repeat(5), provider: 'local', outcome: 'ok' as const,
+            durationMs: 3500, wallDurationMs: 9700, clockSuspect: true,
+            rounds: [{
+                startedAtMs: 0, durationMs: 3500, timeToFirstChunkMs: 410, cache: null, parallel: true,
+                tools: [2300, 0].map((waitedForConsentMs, index) => ({
+                    name: 'test-' + index, startedAtMs: 10, durationMs: 320, ok: true, errorCode: null, waitedForConsentMs,
+                })),
+            }],
+        }
+        harness.settings.state.shell.debug_diagnostics = true
+        const spy = vi.spyOn(harness.controller, 'traces').mockReturnValue([trace])
+        const wrapper = await openDoctor()
+        try {
+            await chooseSection(wrapper, 'data')
+            const row = wrapper.get('[data-testid="talos-doctor-trace"]')
+            expect(row.text()).toContain('9.7s')
+            expect(row.text()).toContain(trace.model)
+            expect(row.text()).toContain('320ms')
+            expect(row.findAll('[data-testid="talos-doctor-wait"]').map(w => w.text())).toEqual(['Consent wait · 2.3s'])
+        } finally {
+            wrapper.unmount()
+            spy.mockRestore()
+            harness.settings.state.shell.debug_diagnostics = false
+        }
+    })
+
+    it('warns about timing loss on the switch and separates copying from thread measurement', async () => {
+        const wrapper = await openDoctor()
+        try {
+            await chooseSection(wrapper, 'advanced')
+            const control = wrapper.get('[data-testid="talos-debug-diagnostics"]')
+            expect(wrapper.get('#' + control.attributes('aria-describedby')).text()).toContain('clears recorded timings')
+            const copy = wrapper.get('[data-testid="talos-doctor-copy"]')
+            const tune = wrapper.get('[data-testid="talos-doctor-tune-threads"]')
+            expect(copy.element.closest('section')?.textContent).toContain('Full report')
+            expect(tune.element.closest('section')?.textContent).toContain('Performance')
+            expect(tune.element.closest('section')?.textContent).not.toContain('Copy diagnostics')
+        } finally { wrapper.unmount() }
+    })
+
+    it('clears the success indication if a second clipboard request fails immediately', async () => {
+        const wrapper = await openDoctor()
+        try {
+            const button = wrapper.get('[data-testid="talos-doctor-copy"]')
+            await button.trigger('click')
+            await flushPromises()
+            expect(button.text()).toContain('Copied')
+            vi.mocked(writeTalosClipboardText).mockRejectedValueOnce(new Error('unavailable'))
+            await button.trigger('click')
+            await flushPromises()
+            expect(button.text()).not.toContain('Copied')
+            expect(wrapper.get('[role="alert"]').text()).toContain('clipboard')
+            expect(wrapper.text()).not.toContain('Diagnostics copied')
+        } finally { wrapper.unmount() }
+    })
+
+    it('does not send an oversized report to the clipboard', async () => {
+        const spy = vi.spyOn(harness.controller, 'traces').mockReturnValue([{
+            model: 'm'.repeat(64000), provider: 'local', outcome: 'ok', rounds: [],
+            durationMs: 100, wallDurationMs: null, clockSuspect: false,
+        }])
+        const wrapper = await openDoctor()
+        try {
+            await wrapper.get('[data-testid="talos-doctor-copy"]').trigger('click')
+            expect(writeTalosClipboardText).not.toHaveBeenCalled()
+            expect(wrapper.get('[role="alert"]').text()).toContain('too large')
+        } finally {
+            spy.mockRestore()
+            wrapper.unmount()
+        }
+    })
+
+    it('labels skipped local checks separately from failed and passed checks', async () => {
+        harness.controller.selectedProviderModel.value = {
+            id: 'm', provider: 'local', displayName: 'Local',
+            chatCompatibility: 'unknown', supportedParameters: [], inputModalities: [], outputModalities: [],
+        }
+        parityRunner.run.mockResolvedValue({
+            verdict: 'incomplete', summary: { passed: 1, failed: 1, skipped: 1 },
+            toolTransport: 'prompt-json-v1',
+            checks: [
+                { id: 'plain_text', status: 'pass', durationMs: 100 },
+                { id: 'tool_call', status: 'fail', durationMs: 300 },
+                { id: 'cancel', status: 'skipped', durationMs: 0 },
+            ],
+        })
+        const wrapper = await openDoctor()
+        try {
+            await chooseSection(wrapper, 'advanced')
+            await wrapper.get('[data-testid="talos-doctor-local-parity-run"]').trigger('click')
+            await flushPromises()
+            const rows = wrapper.findAll('[data-testid="talos-doctor-local-parity-result"] li')
+            expect(rows[0].text()).toContain('Passed')
+            expect(rows[1].text()).toContain('Failed')
+            expect(rows[2].text()).toContain('Skipped')
+            expect(rows[2].text()).not.toContain('0ms')
+        } finally { wrapper.unmount() }
     })
 })

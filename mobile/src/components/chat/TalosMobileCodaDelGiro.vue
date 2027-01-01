@@ -27,7 +27,7 @@
  * è andata (il rifiuto si dice qui, sul campo), quindi arriva come funzione che restituisce l'esito dello store.
  */
 import { computed, nextTick, ref, watch } from 'vue'
-import { ChevronDown, CornerDownLeft, Pencil, Play, SkipForward, CornerDownRight, Trash2 } from '@lucide/vue'
+import { ChevronDown, ChevronUp, CornerDownLeft, Pencil, Play, SkipForward, CornerDownRight, Trash2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { useTalosTabletLayout } from '@/composables/useTalosTabletLayout'
 import { useTalosI18n } from '@/i18n'
@@ -40,7 +40,9 @@ import {
     type TalosCodaVoce,
 } from '@/lib/chat/codaDelGiro'
 
-type TalosEsitoModifica = { ok: true } | { ok: false; rifiuto: TalosCodaRifiuto | string }
+/** `frase`: il perché già scritto da chi conosce il rifiuto (la coda di r4). */
+type TalosEsitoModifica = { ok: true } | { ok: false; rifiuto: TalosCodaRifiuto | string; frase?: string }
+type Verso = 'su' | 'giu'
 
 const props = defineProps<{
     voci: readonly TalosCodaVoce[]
@@ -53,12 +55,21 @@ const props = defineProps<{
     altraChatInCorso: boolean
     salvaModifica: (id: string, testo: string) => Promise<TalosEsitoModifica>
     /**
-     * K3-C Accoda (owner 16/10): nel Codice su r4 «Modifica» RIPORTA la voce nel compositore (r4 non ha una rotta per modificarla;
-     * Hermes `beginQueuedEdit`). Di serie la modifica in linea della chat.
+     * K3-C Accoda (owner 16/10): nel Codice, col PC che non sa modificare una voce, «Modifica» la RIPORTA nel compositore (Hermes
+     * `beginQueuedEdit`). Di serie la modifica in linea della chat.
      */
     modifica?: 'in-linea' | 'riporta'
+    /** Riga 316, Codice: prima dell'editor si prende la voce; torna il testo da modificare, `null` se l'editor non si apre. */
+    primaDiModificare?: (voce: TalosCodaVoce) => Promise<string | null>
+    /** Riga 316, Codice: le parole del PC, quando la voce entra nel giro vivo e nell'editor. */
+    parole?: { invia: string; attesa: string; campo: string; tiene: string }
     /** UI-113 (owner 29/10): nel Codice su r4, a chat ferma i risultati degli agenti fermati partono col prossimo messaggio. */
     partonoColProssimo?: boolean
+    /**
+     * Riga 316, Codice: «Sposta su» e «Sposta giù» sulle voci di `ids`, che sono nell'ordine della coda; la chat non li ha. `esegui` finisce
+     * quando si può spostare di nuovo e torna l'annuncio per il lettore di schermo.
+     */
+    sposta?: { su: string; giu: string; ids: readonly string[]; fermi: boolean; esegui: (id: string, verso: Verso) => Promise<string> }
 }>()
 
 const emit = defineEmits<{
@@ -67,6 +78,10 @@ const emit = defineEmits<{
     riprendi: []
     /** Solo con `modifica: 'riporta'`: la voce da togliere dalla coda e rimettere nel campo. */
     riporta: [voce: TalosCodaVoce]
+    /** Il testo dell'editor, a ogni cambio: chi lo tiene non lo perde se la voce sparisce. */
+    scrive: [id: string, testo: string]
+    /** La persona ha chiuso l'editor senza salvare. */
+    annulla: [id: string]
 }>()
 
 defineOptions({ name: 'TalosMobileCodaDelGiro' })
@@ -92,7 +107,7 @@ const spiegazioni = computed(() => {
     const righe: string[] = []
     if (props.inPausa) righe.push(t(props.pausaPerChiusura ? 'chat.queueHintPausedClosed' : 'chat.queueHintPaused'))
     if (props.altraChatInCorso) righe.push(t('chat.queueHintOtherChat'))
-    else if (props.azione === 'indirizza') righe.push(t('chat.queueHintSteer'))
+    else if (props.azione === 'indirizza') righe.push(props.parole?.attesa ?? t('chat.queueHintSteer'))
     else if (props.azione === 'ferma-e-riparti') righe.push(t('chat.queueHintStopRestart'))
     else if (!props.inPausa) righe.push(t(props.partonoColProssimo ? 'chat.queueHintNextMessage' : 'chat.queueHintIdle'))
     return righe
@@ -110,7 +125,7 @@ const iconaPrincipale = computed(() => {
     return CornerDownLeft
 })
 const etichettaPrincipale = computed(() => {
-    if (props.azione === 'indirizza') return t('chat.queueSteerNow')
+    if (props.azione === 'indirizza') return props.parole?.invia ?? t('chat.queueSteerNow')
     if (props.azione === 'ferma-e-riparti') return t('chat.queueStopAndRestart')
     return t('chat.queueSendNow')
 })
@@ -124,7 +139,7 @@ function azioniDellaVoce(voce: TalosCodaVoce): TalosRowAction[] {
     // K3-C Accoda: una voce che la persona non ha scritto (un risultato di un agente, nel Codice) non si riscrive
     return [
         ...(voce.modificabile === false ? [] : [{ id: 'edit', label: t('chat.queueEdit'), icon: Pencil, testId: `talos-queue-edit-${voce.id}` }]),
-        { id: 'remove', label: t('chat.queueRemove'), icon: Trash2, danger: true, testId: `talos-queue-remove-${voce.id}` },
+        ...(voce.toglibile === false ? [] : [{ id: 'remove', label: t('chat.queueRemove'), icon: Trash2, danger: true, testId: `talos-queue-remove-${voce.id}` }]),
     ]
 }
 
@@ -139,6 +154,8 @@ const inModifica = ref<string | null>(null)
 const bozza = ref('')
 const erroreModifica = ref('')
 const salvando = ref(false)
+/** Gli editor che si stanno aprendo: la voce si sta prendendo. */
+const aperture = ref(0)
 const campoModifica = ref<HTMLTextAreaElement[] | HTMLTextAreaElement | null>(null)
 
 function messaggioRifiuto(rifiuto: string): string {
@@ -150,8 +167,15 @@ function messaggioRifiuto(rifiuto: string): string {
 }
 
 async function apriModifica(voce: TalosCodaVoce): Promise<void> {
+    let testo: string | null = voce.testo
+    if (props.primaDiModificare) {
+        chiudiModifica() // si modifica una voce alla volta: quella di prima si lascia
+        aperture.value += 1
+        testo = await props.primaDiModificare(voce).finally(() => { aperture.value -= 1 })
+    }
+    if (testo === null) return
     inModifica.value = voce.id
-    bozza.value = voce.testo
+    bozza.value = testo
     erroreModifica.value = ''
     // Una voce oltre la prima si modifica dove si vede: la striscia si apre.
     espansa.value = true
@@ -165,6 +189,12 @@ function chiudiModifica(): void {
     bozza.value = ''
     erroreModifica.value = ''
 }
+function annullaModifica(): void {
+    const id = inModifica.value
+    chiudiModifica()
+    if (id) emit('annulla', id)
+}
+watch(bozza, (testo) => { if (inModifica.value) emit('scrive', inModifica.value, testo) }, { flush: 'sync' })
 
 async function salva(): Promise<void> {
     const id = inModifica.value
@@ -173,8 +203,9 @@ async function salva(): Promise<void> {
     erroreModifica.value = ''
     try {
         const esito = await props.salvaModifica(id, bozza.value)
+        if (inModifica.value !== id) return // chiusa intanto: un altro editor, se c'è, non è questo
         if (esito.ok) chiudiModifica()
-        else erroreModifica.value = messaggioRifiuto(esito.rifiuto)
+        else erroreModifica.value = esito.frase ?? messaggioRifiuto(esito.rifiuto)
     } catch {
         erroreModifica.value = t('chat.queueRefusedUnavailable')
     } finally {
@@ -184,11 +215,34 @@ async function salva(): Promise<void> {
 
 /*
  * Una voce che parte mentre la si modifica (il giro è finito) non c'è più da modificare: il campo si chiude. È partito
- * il testo di prima — l'unico che la persona aveva confermato.
+ * il testo di prima — l'unico che la persona aveva confermato. Nel Codice quello nuovo l'ha già chi ascolta `scrive`.
  */
 watch(() => props.voci.map((v) => v.id), (ids) => {
     if (inModifica.value && !ids.includes(inModifica.value)) chiudiModifica()
 })
+
+// ─── «Sposta su» e «Sposta giù» (Codice) ────────────────────────────────────────
+const VERSI = [{ verso: 'su', testId: 'talos-queue-up', icona: ChevronUp }, { verso: 'giu', testId: 'talos-queue-down', icona: ChevronDown }] as const
+const striscia = ref<HTMLElement | null>(null)
+const annuncio = ref('')
+const modificando = computed(() => inModifica.value !== null || aperture.value > 0)
+/** Agli estremi, durante una modifica e finché lo spostamento di prima non è finito. */
+function spostaSpento(id: string, verso: Verso): boolean {
+    const s = props.sposta
+    return !s || s.fermi || modificando.value || s.ids.at(verso === 'su' ? 0 : -1) === id
+}
+async function spostaVoce(id: string, verso: Verso): Promise<void> {
+    if (!props.sposta || spostaSpento(id, verso)) return
+    annuncio.value = '' // la stessa frase, detta due volte di fila, si sente due volte
+    espansa.value = true // l'ordine si vede solo a striscia aperta
+    annuncio.value = await props.sposta.esegui(id, verso)
+    await nextTick()
+    // il fuoco torna sul bottone del messaggio, o sull'altro se quello si è spento: mai a chi intanto è andato altrove
+    const tasti = [...(striscia.value?.querySelectorAll<HTMLButtonElement>('button[data-sposta]') ?? [])].filter((b) => b.dataset.voce === id)
+    const attivo = document.activeElement
+    const libero = !attivo || attivo === document.body || Boolean(tasti[0]?.closest('li')?.contains(attivo))
+    if (libero && !modificando.value) (tasti.find((b) => b.dataset.sposta === verso && !b.disabled) ?? tasti.find((b) => !b.disabled))?.focus()
+}
 
 // ─── Pressione lunga e tasto destro: LO STESSO menu del «⋯» ─────────────────────
 /*
@@ -208,9 +262,11 @@ function registraMenu(id: string, istanza: unknown): void {
 let pressione: { id: string, x: number, y: number, timer: ReturnType<typeof setTimeout> } | null = null
 let clickInghiottitoFinoA = 0
 function apriMenu(id: string): void {
+    const diRiga = menu.get(id)
+    if (!diRiga) return // una voce senza azioni non ha menu: nessun impulso a vuoto
     clickInghiottitoFinoA = performance.now() + CLICK_INGHIOTTITO_MS
     void talosLightImpact()
-    void menu.get(id)?.show()
+    void diRiga.show()
 }
 function onPressioneInizio(id: string, event: PointerEvent): void {
     if (event.isPrimary === false || event.button !== 0) return
@@ -239,6 +295,18 @@ function onTestoToccato(): void {
     if (performance.now() < clickInghiottitoFinoA) return
     espansa.value = !espansa.value
 }
+
+// La freccia cambia riga e il vecchio pulsante viene smontato. Su un tocco
+// il focus può essere ancora nel compositore, con la tastiera aperta.
+async function cambiaEspansione(event: MouseEvent): Promise<void> {
+    const pulsante = event.currentTarget
+    const sezione = pulsante instanceof HTMLButtonElement && pulsante === document.activeElement
+        ? pulsante.closest('section') : null
+    espansa.value = !espansa.value
+    if (!sezione) return
+    await nextTick()
+    sezione.querySelector<HTMLButtonElement>('.talos-queue-icon-btn')?.focus({ preventScroll: true })
+}
 </script>
 
 <template>
@@ -251,12 +319,14 @@ function onTestoToccato(): void {
     -->
     <section
         v-if="voci.length > 0"
+        ref="striscia"
         data-testid="talos-queue-strip"
         :data-paused="inPausa ? 'true' : 'false'"
         :aria-label="t('chat.queueRegion')"
         class="talos-queue-strip"
         :class="{ 'is-paused': inPausa, 'is-tablet': isTablet }"
     >
+        <p v-if="sposta" data-testid="talos-queue-announce" class="sr-only" role="status" aria-live="polite">{{ annuncio }}</p>
         <div v-if="espansa" class="talos-queue-head">
             <!-- Il numero sta nel badge, che non si accorcia (desktop 14/09). -->
             <span data-testid="talos-queue-count" class="talos-queue-count">{{ conteggio }}</span>
@@ -271,7 +341,7 @@ function onTestoToccato(): void {
                 :aria-label="t('chat.queueShowLess')"
                 :title="t('chat.queueShowLess')"
                 @pointerdown.prevent
-                @click="espansa = false"
+                @click="cambiaEspansione"
             >
                 <ChevronDown class="size-4 rotate-180" aria-hidden="true" />
             </button>
@@ -283,7 +353,7 @@ function onTestoToccato(): void {
                 :key="voce.id"
                 :data-testid="`talos-queue-item-${voce.id}`"
                 class="talos-queue-item"
-                :class="{ 'is-riga-unica': !espansa }"
+                :class="{ 'is-riga-unica': !espansa, 'si-sposta': sposta?.ids.includes(voce.id) }"
                 @contextmenu.prevent="onTastoDestro(voce.id)"
             >
                 <template v-if="inModifica === voce.id">
@@ -293,12 +363,13 @@ function onTestoToccato(): void {
                             v-model="bozza"
                             rows="3"
                             :data-testid="`talos-queue-edit-field-${voce.id}`"
-                            :aria-label="t('chat.queueEditLabel')"
+                            :aria-label="parole?.campo ?? t('chat.queueEditLabel')"
                             :aria-invalid="erroreModifica ? 'true' : undefined"
                             :aria-describedby="erroreModifica ? `talos-queue-edit-error-${voce.id}` : undefined"
                             class="talos-queue-edit-field"
-                            @keydown.escape.prevent="chiudiModifica"
+                            @keydown.escape.prevent="annullaModifica"
                         />
+                        <p v-if="parole" :data-testid="`talos-queue-edit-holds-${voce.id}`" class="mt-1 text-xs text-muted-foreground">{{ parole.tiene }}</p>
                         <p
                             v-if="erroreModifica"
                             :id="`talos-queue-edit-error-${voce.id}`"
@@ -315,7 +386,7 @@ function onTestoToccato(): void {
                                 class="talos-pressable"
                                 :disabled="salvando"
                                 @pointerdown.prevent
-                                @click="chiudiModifica"
+                                @click="annullaModifica"
                             >{{ t('common.cancel') }}</Button>
                             <Button
                                 type="button"
@@ -366,6 +437,23 @@ function onTestoToccato(): void {
                             <template v-if="isTablet">{{ t('chat.queueResume') }}</template>
                             <Play v-else class="size-4" aria-hidden="true" />
                         </Button>
+                        <span v-if="sposta?.ids.includes(voce.id)" class="talos-queue-sposta">
+                            <button
+                                v-for="b in VERSI"
+                                :key="b.verso"
+                                type="button"
+                                :data-testid="`${b.testId}-${voce.id}`"
+                                :data-sposta="b.verso"
+                                :data-voce="voce.id"
+                                class="talos-pressable talos-queue-icon-btn"
+                                :aria-label="sposta[b.verso]"
+                                :title="sposta[b.verso]"
+                                :disabled="spostaSpento(voce.id, b.verso)"
+                                @click="spostaVoce(voce.id, b.verso)"
+                            >
+                                <component :is="b.icona" class="size-4" aria-hidden="true" />
+                            </button>
+                        </span>
                         <Button
                             v-if="mostraPrincipale"
                             type="button"
@@ -381,6 +469,7 @@ function onTestoToccato(): void {
                             <component :is="iconaPrincipale" v-else class="size-4" aria-hidden="true" />
                         </Button>
                         <TalosRowActions
+                            v-if="azioniDellaVoce(voce).length > 0"
                             :ref="(istanza) => registraMenu(voce.id, istanza)"
                             :test-id="`talos-queue-menu-${voce.id}`"
                             :label="t('chat.queueActionsFor', { text: anteprima(voce.testo) })"
@@ -397,7 +486,7 @@ function onTestoToccato(): void {
                         :aria-label="t('chat.queueShowAll')"
                         :title="t('chat.queueShowAll')"
                         @pointerdown.prevent
-                        @click="espansa = true"
+                        @click="cambiaEspansione"
                     >
                         <ChevronDown class="size-4" aria-hidden="true" />
                     </button>
@@ -438,10 +527,12 @@ function onTestoToccato(): void {
  * coda non parte da sola e la persona deve accorgersene. Il colore non è mai il solo segnale: la parola «in pausa» c'è.
  */
 .talos-queue-strip {
+    max-width: var(--talos-composer-max-width, none);
+    margin-inline: auto;
     margin-bottom: var(--talos-space-inline);
-    padding: var(--talos-space-inline) var(--talos-space-card, 0.75rem);
+    padding: .25rem var(--talos-space-card, 0.75rem);
     border: 1px solid var(--talos-border);
-    border-radius: var(--talos-radius-card);
+    border-radius: calc(var(--talos-radius-card) + .25rem);
     background: var(--talos-composer-surface, var(--talos-card));
     color: var(--talos-text);
 }
@@ -455,7 +546,7 @@ function onTestoToccato(): void {
 .talos-queue-count {
     flex: none;
     padding: 0.125rem 0.5rem;
-    border-radius: 999px;
+    border-radius: var(--talos-radius-control);
     background: var(--talos-active);
     color: var(--talos-text);
     font-size: var(--text-xs);
@@ -470,8 +561,9 @@ function onTestoToccato(): void {
 .talos-queue-hint {
     flex: 1 1 auto;
     min-width: 0;
-    font-size: var(--text-2xs);
-    line-height: 1.35;
+    font-size: var(--text-xs);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
     color: var(--talos-muted);
 }
 
@@ -481,6 +573,7 @@ function onTestoToccato(): void {
 .talos-queue-item {
     display: flex;
     flex-wrap: wrap;
+    min-width: 0;
     align-items: center;
     gap: 0 var(--talos-space-inline);
 }
@@ -490,7 +583,8 @@ function onTestoToccato(): void {
     min-width: 0;
     padding-block: 0.25rem;
     font-size: var(--text-sm);
-    line-height: 1.4;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
     color: var(--talos-text);
     cursor: default;
     -webkit-user-select: none;
@@ -516,12 +610,18 @@ function onTestoToccato(): void {
         "spiegazione spiegazione spiegazione spiegazione";
     align-items: center;
     column-gap: var(--talos-space-inline);
-    row-gap: 0.125rem;
 }
 .talos-queue-strip:not(.is-tablet) .talos-queue-item.is-riga-unica {
     grid-template-areas:
         "conteggio testo testo freccia"
         "spiegazione spiegazione azioni azioni";
+}
+/* In pausa e con «Sposta su» e «Sposta giù» le icone sono cinque: la spiegazione ha la sua riga. */
+.talos-queue-strip.is-paused:not(.is-tablet) .talos-queue-item.is-riga-unica.si-sposta {
+    grid-template-areas:
+        "conteggio testo testo freccia"
+        "spiegazione spiegazione spiegazione spiegazione"
+        "azioni azioni azioni azioni";
 }
 .is-riga-unica > .talos-queue-count { grid-area: conteggio; }
 .is-riga-unica > .talos-queue-text { grid-area: testo; }
@@ -530,12 +630,16 @@ function onTestoToccato(): void {
 .is-riga-unica > .talos-queue-hint { grid-area: spiegazione; }
 .talos-queue-list:not(.is-open) { margin-top: 0; }
 /* Chiusa, la spiegazione sta sotto la riga, per intero, senza farsi schiacciare dai pulsanti. */
-.talos-queue-hint.is-below { margin-top: 0.125rem; }
+.talos-queue-hint.is-below { margin-bottom: .25rem; }
 /* Aperta e in pausa: «Riprendi la coda» chiude l'elenco. */
 .talos-queue-foot {
     display: flex;
-    margin-block: var(--talos-space-inline) 0.25rem;
+    justify-content: flex-end;
+    border-top: 1px solid var(--talos-border);
+    padding-block: .5rem;
 }
+.talos-queue-foot .talos-queue-azione { background: var(--talos-accent); color: var(--talos-accent-text); }
+.talos-queue-strip:not(.is-tablet) .talos-queue-foot .talos-queue-azione { border-radius: 50%; margin-inline: .5rem; }
 
 /*
  * ⭐ 24/09/2026 sera (B3-STILE, owner): via la capsula trasparente alta 48px. I pulsanti sono il Button dell'app (32px:
@@ -562,6 +666,8 @@ function onTestoToccato(): void {
     border-radius: var(--talos-radius-control);
     color: var(--talos-muted);
 }
+.talos-queue-icon-btn:disabled { opacity: 0.4; }
+.talos-queue-sposta { display: inline-flex; flex: none; }
 .talos-queue-icon-btn:focus-visible,
 .talos-queue-edit-field:focus-visible { outline: 2px solid var(--talos-ring); outline-offset: 2px; }
 
@@ -575,7 +681,7 @@ function onTestoToccato(): void {
     background: transparent;
     color: var(--talos-text);
     font: inherit;
-    font-size: var(--text-sm);
+    font-size: var(--text-base);
     line-height: 1.5;
     resize: vertical;
 }
@@ -590,8 +696,10 @@ function onTestoToccato(): void {
 }
 .talos-queue-edit-actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--talos-space-inline);
     margin-block: var(--talos-space-inline) 0.25rem;
 }
+.talos-queue-edit-actions button { min-height: var(--talos-touch-target); }
 </style>

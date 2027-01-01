@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, shallowRef, useId } from 'vue'
 import { useTalosI18n } from '@/i18n'
-import { Check, ExternalLink, Loader2 } from '@lucide/vue'
-import { Button } from '@/components/ui/button'
+import { Check, ExternalLink, Globe, ListFilter, Loader2, Search, Server, ShieldAlert, Trash2 } from '@lucide/vue'
+import './settingsIntelligence.css'
 import { useSettingsStore } from '@/stores/settings'
 import { TALOS_SEARCH_SOURCES, type TalosSearchSourceId } from '@/lib/search/searchSources'
 import { talosClassifyProviderEndpoint } from '@/lib/network/localEndpointPolicy'
@@ -34,10 +34,25 @@ const endpointDraft = ref('')
 const hasKey = ref(false)
 const busy = ref(false)
 const tavilyOpening = ref(false)
+// Feedback stores a message id, never a secret or a native error.
 const feedback = ref<string | null>(null)
+const feedbackNode = shallowRef<HTMLElement | null>(null)
+const feedbackId = useId()
+const forgetHintId = useId()
+const invalidAddress = computed(() => feedback.value?.startsWith('models.endpointRefused.') ?? false)
+const ALERTS = ['search.keySaveFailed', 'search.keyStillSaved', 'search.removalUnverified', 'search.tavilyOpenFailed']
+const warning = computed(() => invalidAddress.value || ALERTS.includes(feedback.value ?? ''))
+
+function announceSourceOff(message: string): void {
+    feedback.value = message
+    // Turning off a source removes the focused action and its configuration.
+    void nextTick(() => feedbackNode.value?.focus())
+}
+
 const TAVILY_PLATFORM_URL = 'https://app.tavily.com/'
 
 const NOTE_KEYS: Record<TalosSearchSourceId, string> = {
+    provider: 'search.providerNote',
     tavily: 'search.tavilyNote',
     brave: 'search.braveNote',
     searxng: 'search.searxngNote',
@@ -56,18 +71,22 @@ onMounted(() => {
     void refreshKeyState()
 })
 
+function sourceLabel(entry: (typeof TALOS_SEARCH_SOURCES)[number]): string {
+    if (entry.id === 'provider') return t('search.providerSource')
+    if (entry.id === 'custom') return t('search.customSource')
+    if (entry.id === 'searxng') return 'SearXNG'
+    if (entry.id === 'duckduckgo') return 'DuckDuckGo'
+    return entry.label
+}
+
 const sourceOptions = computed(() => TALOS_SEARCH_SOURCES.map((entry) => ({
     value: entry.id,
-    label: entry.label,
+    label: sourceLabel(entry),
     testId: `talos-search-source-${entry.id}`,
 })))
 
-/** Appearance stays here; the radiogroup grammar belongs to the primitive. */
-function sourceOptionClass(isChosen: boolean): string {
-    const base = 'talos-pressable flex w-full items-start gap-2 rounded-xl border px-3 py-2.5 text-left'
-    return isChosen
-        ? `${base} border-[var(--talos-accent-border)] bg-[var(--talos-panel)]`
-        : `${base} border-[var(--talos-border)]`
+function sourceOptionClass(): string {
+    return 'talos-pressable intel-choice'
 }
 
 /**
@@ -96,9 +115,9 @@ async function saveKey(): Promise<void> {
         await setProviderKey(`search.${selected.value}`, keyDraft.value)
         keyDraft.value = ''
         await refreshKeyState()
-        feedback.value = t('search.keySaved')
+        feedback.value = 'search.keySaved'
     } catch {
-        feedback.value = t('search.keySaveFailed')
+        feedback.value = 'search.keySaveFailed'
     } finally {
         busy.value = false
     }
@@ -111,9 +130,9 @@ async function openTavilyPlatform(): Promise<void> {
     try {
         const { openTalosLinkOnce } = await import('@/services/inAppBrowserService')
         const opened = await openTalosLinkOnce(TAVILY_PLATFORM_URL, 'system_browser')
-        if (!opened) feedback.value = t('search.tavilyOpenFailed')
+        if (!opened) feedback.value = 'search.tavilyOpenFailed'
     } catch {
-        feedback.value = t('search.tavilyOpenFailed')
+        feedback.value = 'search.tavilyOpenFailed'
     } finally {
         tavilyOpening.value = false
     }
@@ -130,12 +149,12 @@ async function saveEndpoint(): Promise<void> {
         const verdict = talosClassifyProviderEndpoint(typed)
         if (!verdict.allowed) {
             const key = verdict.reason.replace(/_(.)/g, (_, letter: string) => letter.toUpperCase())
-            feedback.value = t(`models.endpointRefused.${key}`)
+            feedback.value = `models.endpointRefused.${key}`
             return
         }
     }
     await settings.setSearchPreferences({ endpoint: typed || null })
-    feedback.value = t('search.addressSaved')
+    feedback.value = typed ? 'search.addressSaved' : 'search.addressCleared'
 }
 
 /**
@@ -171,7 +190,7 @@ async function clearSource(): Promise<void> {
     // ⛔ La chiave RESTA, e anche l'indirizzo dell'istanza: sono configurazione,
     // non lo stato acceso/spento. Riscegliendo la fonte si riparte com'era.
     await settings.setSearchPreferences({ source: null })
-    feedback.value = null
+    announceSourceOff('search.sourceOff')
 }
 
 /**
@@ -194,12 +213,17 @@ async function clearSource(): Promise<void> {
 async function forgetKey(): Promise<void> {
     if (!selected.value || busy.value) return
     busy.value = true
+    // Taken before the source goes: with no source, refreshKeyState() has no key to read again.
+    const id = `search.${selected.value}`
     try {
-        const { clearProviderKey } = await import('@/services/secureKeyStore')
-        await clearProviderKey(`search.${selected.value}`).catch(() => {})
+        const { clearProviderKey, hasProviderKey } = await import('@/services/secureKeyStore')
+        await clearProviderKey(id).catch(() => {})
         await settings.setSearchPreferences({ source: null })
         await refreshKeyState()
-        feedback.value = t('search.keyForgotten')
+        // Clearing can fail silently, so only the store says how it ended: gone, still there, or not readable.
+        const stillSaved = await hasProviderKey(id).catch(() => null)
+        announceSourceOff(stillSaved === null ? 'search.removalUnverified'
+            : stillSaved ? 'search.keyStillSaved' : 'search.keyForgotten')
     } finally {
         busy.value = false
     }
@@ -217,123 +241,175 @@ async function forgetKey(): Promise<void> {
  * status: it is a guess printed in the same font as a fact.
  */
 const readiness = computed(() => {
-    if (!source.value) return t('search.noSource')
-    if (source.value.needsKey && !hasKey.value) return t('search.keyNeeded')
-    if (source.value.needsEndpoint && !settings.state.search.endpoint) {
-        return t('search.addressNeeded')
-    }
-    const outbound = settings.effectiveToolPermissions().outbound
-    if (outbound === 'deny') return t('search.blockedByPermission')
-    if (outbound === 'ask') return t('search.readyWillAsk')
-    return t('search.ready')
+    if (!source.value) return 'none'
+    if (source.value.needsKey && !hasKey.value) return 'key'
+    if (source.value.needsEndpoint && !settings.state.search.endpoint) return 'url'
+    return settings.effectiveToolPermissions().outbound
 })
+
+const readinessKeys = {
+    none: 'search.noSource',
+    key: 'search.keyNeeded',
+    url: 'search.addressNeeded',
+    deny: 'search.blockedByPermission',
+    ask: 'search.readyWillAsk',
+    allow: 'search.ready',
+} as const
 </script>
 
 <template>
-    <section class="pt-4" data-testid="talos-search-source">
-        <h3 class="text-sm font-semibold text-[var(--talos-text)]">{{ t('search.title') }}</h3>
-        <p class="mt-1 text-xs leading-5 text-[var(--talos-muted)]">
-            {{ t('search.description') }}
-        </p>
-
-        <!-- One source among several: a radiogroup. It was a list of buttons
-             each carrying `aria-pressed`, which announces four independent
-             toggles rather than one choice — and gave no hint that picking one
-             puts the others down. The cards keep their check and their note
-             through the slot; only the grammar moved. -->
-        <TalosThemedFilter
-            group-class="mt-3 flex flex-col gap-2"
-            :model-value="selected ?? ''"
-            :options="sourceOptions"
-            :group-label="t('search.title')"
-            :option-class="sourceOptionClass"
-            @update:model-value="chooseSource"
-        >
-            <template #option="{ option, selected: isChosen }">
-                <Check
-                    class="mt-0.5 size-3.5 shrink-0"
-                    :class="isChosen ? 'text-[var(--talos-accent)]' : 'opacity-0'"
-                    aria-hidden="true"
-                />
-                <span class="min-w-0">
-                    <span class="block text-sm text-[var(--talos-text)]">{{ option.label }}</span>
-                    <span class="mt-0.5 block text-2xs leading-4 text-[var(--talos-muted)]">{{ t(NOTE_KEYS[option.value as TalosSearchSourceId]) }}</span>
-                </span>
-            </template>
-        </TalosThemedFilter>
-
-        <template v-if="source">
-            <Button
-                v-if="selected === 'tavily'"
-                type="button"
-                variant="outline"
-                data-testid="talos-tavily-api-key-link"
-                class="mt-3 min-h-touch w-full justify-start"
-                :disabled="tavilyOpening"
-                @click="openTavilyPlatform"
+    <section class="settings-intelligence" data-testid="talos-search-source">
+        <div class="intel-grid">
+            <div
+                class="intel-readiness"
+                data-testid="talos-search-readiness"
+                :data-ready="readiness"
+                :role="feedback ? undefined : 'status'"
             >
-                <Loader2 v-if="tavilyOpening" class="size-3.5 animate-spin text-[var(--talos-accent)]" aria-hidden="true" />
-                <ExternalLink v-else class="size-3.5" aria-hidden="true" />
-                {{ t('search.tavilyKeyLink') }}
-            </Button>
-
-            <label v-if="source.needsKey" class="mt-3 block">
-                <span class="block text-xs font-medium text-[var(--talos-muted)]">
-                    {{ t('search.apiKey') }}
-                    <span v-if="hasKey" data-testid="talos-search-key-set">{{ t('search.keyAlreadySaved') }}</span>
+                <component :is="readiness === 'deny' ? ShieldAlert : source ? Search : Globe" aria-hidden="true" />
+                <span>
+                    <small>{{ source ? sourceLabel(source) : t('search.webSearch') }}</small>
+                    <strong>{{ t(readinessKeys[readiness]) }}</strong>
                 </span>
-                <input
-                    v-model="keyDraft"
-                    type="password"
-                    inputmode="text"
-                    autocomplete="off"
-                    data-testid="talos-search-key"
-                    :placeholder="hasKey ? t('search.replaceKey') : t('search.pasteKey')"
-                    class="mt-1 min-h-touch w-full rounded-lg border border-[var(--talos-border)] bg-transparent px-3 text-sm text-[var(--talos-text)]"
-                >
-                <Button class="mt-2" :disabled="busy || !keyDraft.trim()" @click="saveKey">
-                    <Loader2 v-if="busy" class="mr-1 size-3.5 animate-spin" aria-hidden="true" />
-                    {{ t('search.saveKey') }}
-                </Button>
-            </label>
-
-            <label v-if="source.needsEndpoint" class="mt-3 block">
-                <span class="block text-xs font-medium text-[var(--talos-muted)]">{{ t('search.instanceAddress') }}</span>
-                <input
-                    v-model="endpointDraft"
-                    type="url"
-                    inputmode="url"
-                    autocomplete="off"
-                    data-testid="talos-search-endpoint"
-                    :placeholder="t('search.endpointPlaceholder')"
-                    class="mt-1 min-h-touch w-full rounded-lg border border-[var(--talos-border)] bg-transparent px-3 text-sm text-[var(--talos-text)]"
-                    @blur="saveEndpoint"
-                >
-            </label>
-
-            <div class="mt-2 flex flex-wrap items-center gap-2">
-                <Button variant="ghost" data-testid="talos-search-clear" @click="clearSource">
-                    {{ t('search.turnOff') }}
-                </Button>
-                <!-- ⛔ Compare solo se c'è davvero qualcosa da dimenticare, e
-                     dice cosa costa: la chiave non torna, si rigenera. -->
-                <Button
-                    v-if="hasKey"
-                    variant="ghost"
-                    data-testid="talos-search-forget-key"
-                    class="text-[var(--talos-danger)]"
-                    :disabled="busy"
-                    @click="forgetKey"
-                >
-                    {{ t('search.forgetKey') }}
-                </Button>
             </div>
-        </template>
 
-        <p
-            data-testid="talos-search-readiness"
-            class="mt-3 text-2xs leading-4 text-[var(--talos-muted)]"
-        >{{ readiness }}</p>
-        <p v-if="feedback" role="status" class="mt-1 text-2xs text-[var(--talos-text)]">{{ feedback }}</p>
+            <div
+                v-if="!source && feedback"
+                ref="feedbackNode"
+                data-testid="talos-search-feedback"
+                class="intel-feedback"
+                :role="warning ? 'alert' : 'status'"
+                tabindex="-1"
+            >
+                <strong v-if="feedback !== 'search.sourceOff'">{{ t('search.sourceOffTitle') }}</strong>
+                <span>{{ t(feedback) }}</span>
+            </div>
+
+            <section class="intel-card">
+                <h3 class="intel-title">
+                    <ListFilter aria-hidden="true" />
+                    <span>{{ t('search.source') }}</span>
+                </h3>
+                <p class="intel-hint">{{ t('search.description') }}</p>
+                <TalosThemedFilter
+                    group-class="intel-sources"
+                    :model-value="selected ?? ''"
+                    :options="sourceOptions"
+                    :group-label="t('search.title')"
+                    :option-class="sourceOptionClass"
+                    @update:model-value="chooseSource"
+                >
+                    <template #option="{ option, selected: isChosen }">
+                        <span>
+                            <strong>{{ option.label }}</strong>
+                            <small>{{ t(NOTE_KEYS[option.value as TalosSearchSourceId]) }}</small>
+                        </span>
+                        <span class="intel-mark" aria-hidden="true"><Check v-if="isChosen" /></span>
+                    </template>
+                </TalosThemedFilter>
+            </section>
+
+            <div class="intel-details">
+                <section v-if="source" class="intel-card" data-testid="talos-search-config">
+                    <h3 class="intel-title">
+                        <component :is="source.needsEndpoint ? Server : Globe" aria-hidden="true" />
+                        <span>{{ sourceLabel(source) }}</span>
+                    </h3>
+                    <template v-if="source.needsKey">
+                        <label class="intel-field">
+                            <span class="intel-key">
+                                <strong>{{ t('search.apiKey') }}</strong>
+                                <span v-if="hasKey" data-testid="talos-search-key-set">{{ t('search.keyAlreadySaved') }}</span>
+                                <span v-else>{{ t('search.keyMissing') }}</span>
+                            </span>
+                            <input
+                                v-model="keyDraft"
+                                type="password"
+                                inputmode="text"
+                                autocomplete="off"
+                                spellcheck="false"
+                                data-testid="talos-search-key"
+                                :placeholder="hasKey ? t('search.replaceKey') : t('search.pasteKey')"
+                                :aria-describedby="feedback === 'search.keySaveFailed' ? feedbackId : undefined"
+                            >
+                        </label>
+                        <button
+                            v-if="selected === 'tavily'"
+                            type="button"
+                            data-testid="talos-tavily-api-key-link"
+                            class="talos-pressable intel-action intel-link"
+                            :disabled="tavilyOpening"
+                            @click="openTavilyPlatform"
+                        >
+                            <Loader2 v-if="tavilyOpening" class="animate-spin text-[var(--talos-accent)]" aria-hidden="true" />
+                            <ExternalLink v-else aria-hidden="true" />
+                            <span>{{ t('search.tavilyKeyLink') }}</span>
+                        </button>
+                        <p v-if="hasKey && keyDraft.trim()" class="intel-hint">{{ t('search.replaceHint') }}</p>
+                        <button
+                            type="button"
+                            class="talos-pressable intel-action intel-primary"
+                            data-testid="talos-search-save-key"
+                            :disabled="busy || !keyDraft.trim()"
+                            @click="saveKey"
+                        >
+                            <Loader2 v-if="busy" class="animate-spin" aria-hidden="true" />
+                            {{ t('search.saveKey') }}
+                        </button>
+                    </template>
+
+                    <label v-if="source.needsEndpoint" class="intel-field">
+                        <strong>{{ t('search.instanceAddress') }}</strong>
+                        <input
+                            v-model="endpointDraft"
+                            type="url"
+                            inputmode="url"
+                            autocomplete="off"
+                            spellcheck="false"
+                            data-testid="talos-search-endpoint"
+                            :placeholder="t('search.endpointPlaceholder')"
+                            :aria-invalid="invalidAddress"
+                            :aria-describedby="invalidAddress ? feedbackId : undefined"
+                            @blur="saveEndpoint"
+                            @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
+                        >
+                        <span class="intel-hint">{{ t('search.addressHint') }}</span>
+                    </label>
+
+                    <p
+                        v-if="feedback"
+                        :id="feedbackId"
+                        class="intel-feedback"
+                        data-testid="talos-search-feedback"
+                        :role="warning && feedback !== 'search.tavilyOpenFailed' ? 'alert' : 'status'"
+                        :aria-live="warning ? 'assertive' : 'polite'"
+                    >{{ t(feedback) }}</p>
+
+                    <div class="intel-divider intel-remove">
+                        <button type="button" class="talos-pressable intel-action" data-testid="talos-search-clear" @click="clearSource">
+                            {{ t('search.turnOff') }}
+                        </button>
+                        <p v-if="hasKey" class="intel-hint">{{ t('search.keepKey') }}</p>
+                        <p v-else-if="source.needsEndpoint" class="intel-hint">{{ t('search.keepAddress') }}</p>
+                        <p v-else-if="source.needsKey" class="intel-hint">{{ t('search.canReselect') }}</p>
+                        <template v-if="hasKey">
+                            <button
+                                type="button"
+                                class="talos-pressable intel-action intel-forget"
+                                data-testid="talos-search-forget-key"
+                                :aria-describedby="forgetHintId"
+                                :disabled="busy"
+                                @click="forgetKey"
+                            >
+                                <Trash2 aria-hidden="true" />
+                                <span>{{ t('search.forgetKey') }}</span>
+                            </button>
+                            <p :id="forgetHintId" class="intel-hint">{{ t('search.forgetHint') }}</p>
+                        </template>
+                    </div>
+                </section>
+                <slot />
+            </div>
+        </div>
     </section>
 </template>

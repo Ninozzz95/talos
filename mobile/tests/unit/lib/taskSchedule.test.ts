@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
     TALOS_TASK_MIN_INTERVAL_MINUTES,
     talosIsValidSchedule,
@@ -135,6 +135,30 @@ describe('quando riparte', () => {
     })
 })
 
+describe('quando cambia l’ora legale', () => {
+    const prima = process.env.TZ
+    beforeAll(() => { process.env.TZ = 'Europe/Rome' })
+    afterAll(() => { if (prima === undefined) delete process.env.TZ; else process.env.TZ = prima })
+    const roma = (mese: number, giorno: number, ora: number, minuti = 0) => new Date(2026, mese - 1, giorno, ora, minuti).getTime()
+
+    it('il fuso della prova è davvero quello di Roma', () => {
+        expect(new Date(2026, 9, 24).getTimezoneOffset()).toBe(-120)
+        expect(new Date(2026, 9, 26).getTimezoneOffset()).toBe(-60)
+    })
+
+    it('⛔ ottobre: solo il lunedì, chiesto il lunedì prima dopo l’ora', () => {
+        expect(leggibile(talosNextRunAt({ kind: 'weekly', at: '08:00', days: [1] }, roma(10, 19, 15)))).toBe(leggibile(roma(10, 26, 8)))
+        expect(leggibile(talosNextRunAt({ kind: 'weekly', at: '08:00', days: [0] }, roma(10, 25, 9)))).toBe(leggibile(roma(11, 1, 8)))
+        expect(leggibile(talosNextRunAt({ kind: 'daily', at: '08:00' }, roma(10, 25, 9)))).toBe(leggibile(roma(10, 26, 8)))
+    })
+
+    it('marzo: nessun giorno saltato e nessuno due volte', () => {
+        expect(leggibile(talosNextRunAt({ kind: 'weekly', at: '08:00', days: [1] }, roma(3, 23, 15)))).toBe(leggibile(roma(3, 30, 8)))
+        expect(leggibile(talosNextRunAt({ kind: 'weekly', at: '00:30', days: [1] }, roma(3, 28, 12)))).toBe(leggibile(roma(3, 30, 0, 30)))
+        expect(leggibile(talosNextRunAt({ kind: 'daily', at: '08:00' }, roma(3, 28, 9)))).toBe(leggibile(roma(3, 29, 8)))
+    })
+})
+
 describe('leggere e scrivere quello che sta in colonna', () => {
     it('fa il giro completo senza perdere niente', () => {
         const schedule = { kind: 'weekly', at: '08:30', days: [1, 5], onlyIfChanged: true } as const
@@ -188,3 +212,30 @@ describe("la data non passa dall'escape delle traduzioni", () => {
     })
 })
 
+
+describe('date del calendario locale', () => {
+    it.each(['2026-02-31', '2026-02-29', '2100-02-29', '2026-04-31', '2026-00-15', '2026-13-01', '2026-01-00', '0000-01-01'])(
+        'rifiuta %s anche in lettura e scrittura', (date) => {
+            const s = { kind: 'once', date, at: '09:00' } as const
+            expect(talosIsValidSchedule(s)).toBe(false)
+            expect(talosNextRunAt(s, MARTEDI_0930)).toBeNull()
+            expect(talosParseSchedule(JSON.stringify(s))).toBeNull()
+            expect(talosSerializeSchedule(s)).toBeNull()
+        })
+    it.each(['2026-02-28', '2028-02-29', '2000-02-29', '2026-04-30'])('conserva %s', (date) => {
+        const s = { kind: 'once', date, at: '09:00' } as const
+        expect(leggibile(talosNextRunAt(s, 0))).toBe(date + ' 09:00')
+    })
+    it.each([
+        ['2026-10-19', '2026-10-26'],
+        ['2026-03-23', '2026-03-30'],
+    ])('ritrova il lunedì dopo il cambio di ora a partire dal %s', (partenza, arrivo) => {
+        const s = { kind: 'weekly', days: [1], at: '09:00' } as const
+        const da = new Date(partenza + 'T10:00:00').getTime()
+        expect(leggibile(talosNextRunAt(s, da))).toBe(arrivo + ' 09:00')
+    })
+    it('mantiene la ricorrenza quotidiana dopo la domenica di 25 ore', () => {
+        const da = new Date(2026, 9, 25, 12).getTime()
+        expect(leggibile(talosNextRunAt({ kind: 'daily', at: '09:00' }, da))).toBe('2026-10-26 09:00')
+    })
+})

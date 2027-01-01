@@ -1,0 +1,19 @@
+{
+  "origine": {
+    "commit": "f4370c0e65d288ccb19b345f31b93d2608946c03",
+    "percorso": "harness-ui/frontend/src/i18n/testi/modello.js",
+    "sha256": "50307496a68455d4b708a8c9476f6ba9af459408fbb8dacc0b8b320f2a88801c",
+    "prefisso": [
+      "permissions.automatic",
+      "settings.customEndpoint"
+    ]
+  },
+  "it": {
+    "settings.customEndpoint": "Endpoint personalizzato",
+    "permissions.automatic": "Automatico"
+  },
+  "en": {
+    "settings.customEndpoint": "Custom endpoint",
+    "permissions.automatic": "Automatic"
+  }
+}

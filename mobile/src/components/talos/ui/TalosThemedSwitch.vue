@@ -24,10 +24,8 @@
  *    change — persistence can fail — so this component never flips itself and
  *    only reports the intent.
  *
- * The visual is lifted from the best of the three old implementations, the one
- * in the agent tools panel, with the single defect that review found closed:
- * under forced-colors the coloured track disappeared and the control became
- * invisible, so the thumb now carries a border that survives colour removal.
+ * A solid, larger thumb marks the on state even without colour. Its own
+ * border keeps it legible when forced colours suppress the track fill.
  */
 import { SwitchRoot, SwitchThumb } from 'reka-ui'
 import { TALOS_SWITCH_THUMB_CLASS, TALOS_SWITCH_TRACK_CLASS } from '@/lib/switchStyles'
@@ -67,8 +65,6 @@ defineEmits<{ 'update:modelValue': [value: boolean] }>()
     >
         <!-- The thumb keeps a border of its own so the control still reads as
              on or off when forced-colors strips the track's fill. -->
-        <SwitchThumb
-            :class="TALOS_SWITCH_THUMB_CLASS"
-        />
+        <SwitchThumb aria-hidden="true" :class="TALOS_SWITCH_THUMB_CLASS" />
     </SwitchRoot>
 </template>

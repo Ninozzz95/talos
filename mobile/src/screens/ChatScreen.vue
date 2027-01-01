@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTalosTemporaryDraft, useTalosTemporaryExit } from '@/composables/useTalosTemporaryExit'
 import { useTalosTabletLayout } from '@/composables/useTalosTabletLayout'
 import type { TalosRunCost } from '@/lib/chat/runCost'
 import type { TalosRunRecord } from '@/lib/chat/runDetails'
@@ -6,18 +7,17 @@ import { ChevronRight, FileSearch, Ghost, MessageSquareText, MoreHorizontal, Pre
 import { talosRelativeTime } from '@/lib/relativeTime'
 import { talosDaIntitolare } from '@/stores/chat'
 import { talosIsEphemeralSessionId } from '@/lib/chat/ephemeralSession'
+import { composerAsideScope } from '@/repositories/chatRepository'
 import { recentChatSessions } from '@/lib/chatListGestures'
-import { talosChatDiscardedByModeSwitch } from '@/lib/chat/modeSwitch'
 import { talosTemporaryWelcome } from '@/lib/chat/temporaryWelcome'
 import { computed, defineAsyncComponent, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowDown, AlertTriangle, CheckCircle2, Circle, X } from '@lucide/vue'
+import { ArrowDown, AlertTriangle, CheckCircle2, Circle, CircleDot, ChevronDown, LoaderCircle, X } from '@lucide/vue'
 import { useRouter } from 'vue-router'
 import { useTalosI18n } from '@/i18n'
 import { talosTranslatableErrorMessage } from '@/i18n/uiErrors'
 import { Button } from '@/components/ui/button'
 import TalosAttesaCarta from '@/components/chat/TalosAttesaCarta.vue'
 import TalosMobileComposer from '@/components/chat/TalosMobileComposer.vue'
-import TalosMobileMessageList from '@/components/chat/TalosMobileMessageList.vue'
 import { createTalosMobileComposerDraftController } from '@/composables/useTalosMobileComposerDraft'
 import { talosDictationFallbackKey, useTalosMobileDictation } from '@/composables/useTalosMobileDictation'
 import {
@@ -26,6 +26,7 @@ import {
 } from '@/lib/dictationPolicy'
 import { TALOS_PROMPT_ENHANCER_DEFAULT_DEPTH } from '@/lib/chat/promptEnhancerDepth'
 import type { TalosMobileEffortLevel } from '@/lib/mobileEffort'
+import { talosMobileModelProfileIsCallable } from '@/lib/mobileProviders'
 import { talosLightImpact } from '@/services/haptics'
 import { talosHarnessUiAvailable } from '@/services/harnessUi'
 import type { TalosMobileCommandId } from '@/lib/mobileCommandRegistry'
@@ -33,12 +34,14 @@ import { createSessionActionRunner } from '@/lib/sessionActionRunner'
 import { createTalosChatLiveEdge } from '@/composables/useTalosChatLiveEdge'
 import { useChatController } from '@/stores/chatController'
 import { useTalosGuardaChat } from '@/composables/useTalosGuardaChat'
-import { TALOS_MOBILE_ROUTES } from '@/lib/mobileRoutes'
+import { useRipresaDellaChat } from '@/composables/useIngressoRiprendi'
 import { useSettingsStore } from '@/stores/settings'
 import { useTalosMobileToasts } from '@/stores/toasts'
 import { defineAsyncComponent as talosAsyncSheet } from 'vue'
+import { talosChatsClosedText } from '@/lib/chat/chatChiuse'
 import { TALOS_CLASSE_COLONNA_CHAT } from '@/lib/chat/colonnaChat'
-import { TALOS_TURN_UNDO_MS } from '@/stores/chat'
+import { talosTogliTurnoConAnnulla } from '@/lib/chat/togliTurno'
+const TemporaryChatInfo = talosAsyncSheet(() => import('@/components/chat/TalosMobileComposerSheet.vue'))
 const TalosMobileRunDetailsSheet = talosAsyncSheet(() => import('@/components/chat/TalosMobileRunDetailsSheet.vue'))
 import {
     parseTalosSessionLibraryContextPolicy,
@@ -70,6 +73,8 @@ const TalosMobileChatgptLimite = defineAsyncComponent(
 const TalosMobileLocalOpenCard = defineAsyncComponent(
     () => import('@/components/chat/TalosMobileLocalOpenCard.vue'),
 )
+/** Only after typing before the saved draft was read: the saved one waits here. */
+const TalosMobileSavedDraft = defineAsyncComponent(() => import('@/components/chat/TalosMobileSavedDraft.vue'))
 /** ⭐ B3 «Riprendi»: compare solo su una chat interrotta, quindi si carica a richiesta anche lui. */
 const TalosMobileRiprendiGiro = defineAsyncComponent(
     () => import('@/components/chat/TalosMobileRiprendiGiro.vue'),
@@ -84,17 +89,11 @@ const TalosMobileRiprendiGiro = defineAsyncComponent(
 const emit = defineEmits<{ export: [] }>()
 
 const router = useRouter()
-const { t, locale } = useTalosI18n()
+const { t, tTesto, locale } = useTalosI18n()
 const controller = useChatController()
 // A3-84 seconda parte (owner 25/09/2026): questa schermata dice quale chat stai guardando — «nuova risposta» vale
 // solo per ciò che arriva mentre sei altrove (`composables/useTalosGuardaChat.ts`).
-// ⛔ GUARDA-REG-01: questa schermata resta montata sotto le altre pagine; la chat si «guarda» solo quando è la pagina
-// aperta — la stessa regola di `activeRoute` in `App.vue` (un nome che non è una pagina conosciuta è la chat).
-// Dal router che la schermata usa già; senza una rotta nota (prove, avvio) la chat è la pagina.
-const chatVisibile = computed(() => {
-    const nome = router.currentRoute?.value?.name
-    return !TALOS_MOBILE_ROUTES.some((voce) => voce.name === nome && voce.name !== 'chat')
-})
+const { ripresa, chatVisibile } = useRipresaDellaChat(router)
 useTalosGuardaChat(controller, chatVisibile)
 
 /**
@@ -135,8 +134,15 @@ const archivioInCaricamento = computed(() =>
  * l'archivio si apre. ⇒ La riga è un doppione in entrambi i casi, e la
  * condizione che distingueva i due casi non ha più niente da distinguere.
  */
-const motivoInvioSpento = computed(() =>
-    archivioInCaricamento.value ? '' : sendDisabledReason.value)
+const motivoInvioSpento = computed(() => {
+    // L'errore dell'archivio ha già una sola riga con il pulsante Riprova.
+    if (archivioInCaricamento.value || chat.state.persistenceStatus === 'error') return ''
+    if (composerBusy.value !== 'idle' || selectedModelId.value !== null) return sendDisabledReason.value
+    if (checkingProfiles.value || profileCheckFailed.value) return ''
+    if (nienteConfigurato.value) return t('chat.chooseProfileToSend')
+    if (cataloguesUnavailable.value) return t('chat.refreshProviderCatalog')
+    return setupHasKey.value ? t('chat.chooseModelToSend') : t('chat.chooseProfileToSend')
+})
 
 const attesePendenti = computed<readonly string[]>(() => [
     ...controller.pendingToolAuthorizations.value.map((pending) => pending.checkpoint_id),
@@ -174,9 +180,14 @@ const {
 const draft = createTalosMobileComposerDraftController({
     load: (scopeId) => chat.loadComposerDraft(scopeId),
     save: (scopeId, value) => chat.saveComposerDraft(value, scopeId),
+    aside: {
+        load: (scopeId) => chat.loadComposerDraft(composerAsideScope(scopeId)),
+        save: (scopeId, value) => chat.saveComposerDraft(value, composerAsideScope(scopeId)),
+    },
     translate: t,
 })
 const prompt = draft.prompt
+const savedDraft = draft.aside
 /**
  * Cosa c'era nel campo PRIMA di parlare.
  *
@@ -350,6 +361,9 @@ const sessionActions = createSessionActionRunner(toasts, t)
 const sessionActionBusy = sessionActions.busy
 const messageActionError = ref<string | null>(null)
 const activeSessionId = computed(() => chat.activeSession.value?.id ?? null)
+const requestExit = useTalosTemporaryExit()
+useTalosTemporaryDraft(() => draft.scope.value === activeSessionId.value
+    && (!!prompt.value.trim() || attachments.items.length > 0))
 /**
  * L'AMBITO della bozza: la sua chat, sempre — owner 2026-09-13, «una bozza per ogni
  * chat». «new» resta solo dove una chat non esiste ancora (la home, prima del primo
@@ -435,6 +449,8 @@ watch(activeSessionId, dichiaraSuperficie, { immediate: true })
 onBeforeUnmount(() => dichiaraSuperficie(null))
 /** F-14: this chat is not being written down, and says so. */
 const isTemporaryChat = computed(() => talosIsEphemeralSessionId(activeSessionId.value ?? ''))
+const temporaryInfoOpen = ref(false)
+watch(activeSessionId, () => { temporaryInfoOpen.value = false })
 
 /**
  * Turn this empty chat into a temporary one.
@@ -452,29 +468,14 @@ const isTemporaryChat = computed(() => talosIsEphemeralSessionId(activeSessionId
  */
 async function switchMode(ephemeral: boolean): Promise<void> {
     try {
-        await switchModeOrThrow(ephemeral)
+        // One rule, shared with the chat menu (see modeSwitch.ts).
+        const { talosSwitchChatMode } = await import('@/lib/chat/modeSwitch')
+        await talosSwitchChatMode(controller, ephemeral)
     } catch (cause) {
         // The same surface every other failed session action already uses.
         toasts.push({ message: cause instanceof Error ? cause.message : String(cause) })
     }
 }
-
-async function switchModeOrThrow(ephemeral: boolean): Promise<void> {
-    const leaving = activeSessionId.value
-    // Read BEFORE the switch: afterwards this array belongs to the new chat.
-    const leavingWasEmpty = chat.messages.length === 0
-    await controller.sessionLifecycle.newSession(ephemeral ? { ephemeral: true } : undefined)
-    // One rule, shared with the chat menu (see modeSwitch.ts). This copy used
-    // to assert in a comment that the chat being left was always empty and
-    // delete it unconditionally — true of where the button sits, not of the
-    // code, and the menu offers the same act from a chat full of work.
-    const discarded = talosChatDiscardedByModeSwitch({
-        leaving, arrived: activeSessionId.value, leavingWasEmpty,
-    })
-    // Deleted AFTER the new chat exists, so there is never a moment with none.
-    if (discarded) await controller.deleteSession(discarded).catch(() => undefined)
-}
-
 
 
 /**
@@ -488,8 +489,8 @@ const temporaryWelcome = computed(
 )
 
 /** The way back. Same shape, same replacement, same reason it is only offered while empty. */
-async function makePermanent(): Promise<void> {
-    await switchMode(false)
+function makePermanent(): void {
+    requestExit({ kind: 'normal' }, () => { void switchMode(false) })
 }
 
 /**
@@ -558,6 +559,17 @@ const composerExpanded = computed(() => (
     || attachmentBusy.value
     || Boolean(attachmentError.value)
 ))
+// The empty chat needs the composer immediately. The thread and its styles
+// are only needed once there is a message, including on a restored session.
+const TalosMobileMessageList = defineAsyncComponent({
+    loader: () => import('@/components/chat/TalosMobileMessageList.vue'),
+    loadingComponent: () => h('p', { role: 'status' }, t('common.loading')),
+    errorComponent: () => h('p', { role: 'alert' }, t('chat.threadLoadFailed')),
+    onError(_error, retry, fail, attempts) {
+        if (attempts === 1) retry()
+        else fail()
+    },
+})
 const TalosWelcomeTitleFallback = () => h(
     'h1',
     { class: 'talos-welcome-title' },
@@ -649,60 +661,43 @@ let heightObserver: ResizeObserver | null = null
  * `openTalosLinkOnce` where they are tapped; this screen no longer pulls the browser service into the first chunk.
  */
 
-// F2-T6 first-run setup checklist — REAL state only (no fake progress):
-// a key exists when any profile carries a stored secret; the model step is
-// done when a composer model is actually selected.
-/*
- * ⛔⛔ «NON HO POTUTO GUARDARE» NON È «NON CE L'HAI» — 2026-08-13.
- *
- * MISURATO sul Pad: Wi-Fi spento, i tre elenchi modelli falliti con
- * `Unable to resolve host`, e la lista concludeva «nessuna chiave» perché
- * senza elenchi non esistono profili. Intanto sul disco c'erano QUATTRO
- * chiavi e il modello era scelto (`offerti=61`).
- *
- * ⇒ Se nessun elenco è stato letto, la domanda non ha risposta — e la
- * risposta che non c'è non deve diventare un'accusa alla persona.
- */
-const setupHasKey = computed(() => profiles.value.some((profile) => profile.has_secret))
+// Il deposito sicuro può essere pronto quando i cataloghi sono ancora in lettura.
+// Anche Ollama tramite endpoint e i modelli sul dispositivo funzionano senza chiavi.
+const profileCheck = ref<'checking' | 'ready' | 'failed'>('checking')
+const profileCheckFailed = computed(() => chat.state.persistenceStatus === 'ready' && profileCheck.value === 'failed')
+const setupHasKey = computed(() => profiles.value.some(p => p.has_secret || talosMobileModelProfileIsCallable(p)))
 const setupHasModel = computed(() => selectedModelId.value !== null)
+const setupComplete = computed(() => setupHasKey.value && setupHasModel.value)
+const checkingProfiles = computed(() =>
+    chat.state.persistenceStatus === 'ready' && !setupComplete.value && !profileCheckFailed.value
+    && (profileCheck.value === 'checking' || !segretiLetti.value || (refreshingModels.value && !profiles.value.length)))
+const cataloguesUnavailable = computed(() => !profiles.value.length && cataloghiNonLetti.size > 0)
 /**
- * ⛔⛔ NON SI DICE «TI MANCA» FINCHE' NON SI SA.
- *
- * Owner, 2026-08-09, con la fotografia: chiudendo del tutto l'app e
- * riaprendola compariva «Completa la configurazione — Aggiungi una chiave
- * provider · Scegli il modello» su un'app configurata da settimane. Due
- * centimetri piu' sotto, nella stessa schermata, c'era gia' scritto
- * «Preparazione dell'archivio locale delle chat».
- *
- * RIPRODOTTO: compare a **t+4s** dall'avvio a freddo e sparisce da sola subito
- * dopo. Non e' un dato sbagliato: e' un dato che non c'e' ANCORA — `profiles`
- * e' vuoto e `selectedModelId` e' null perche' il deposito non ha finito di
- * aprirsi, non perche' manchi qualcosa.
- *
- * ⇒ Il difetto e' che «non lo so» veniva trattato come «non ce l'hai». E' la
- * stessa forma delle bugie che stiamo togliendo dalla chat, spostata
- * sull'accoglienza: la prima cosa che TALOS dice a chi lo riapre e' una cosa
- * falsa sul suo stesso telefono.
- *
- * La cura e' la terza risposta: finche' il deposito non e' `ready`, la lista
- * non parla. Il segnale esiste gia' e questa schermata lo usa gia' poco piu'
- * sotto per l'errore — mancava solo qui.
+ * Nessuna chiave salvata e nessun provider scelto: «aggiorna il catalogo» non porterebbe a niente. Lo dice il deposito sicuro, letto
+ * (`segretiLetti`), mai l'elenco dei profili, che è vuoto anche per chi ha le chiavi ma non la rete. Un dato che manca non vale «no»,
+ * e un provider remoto non letto nemmeno: può essere fallita proprio la lettura del suo indirizzo. Resta solo la cartella dei modelli.
  */
+const nienteConfigurato = computed(() => cataloguesUnavailable.value && segretiLetti.value
+    && [...cataloghiNonLetti].every(provider => provider === 'local')
+    && !!controller.secrets && !Object.values(controller.secrets).includes(true)
+    && !!controller.endpoints && !Object.values(controller.endpoints).some(Boolean)
+    && !settings.state.shell?.composer_model && !settings.state.composer_defaults?.model_profile_id
+    && !chat.activeSession.value?.active_model_profile_id)
 const setupChecklistVisible = computed(() =>
-    /*
-     * ⛔ Si aspetta il deposito SICURO, non solo il database delle chat.
-     *
-     * MISURATO il 2026-08-13: con quattro chiavi sul dispositivo la lista
-     * diceva «Aggiungi una chiave provider», perche' `persistenceStatus` era
-     * gia' `ready` mentre i segreti non erano ancora stati letti. Sono due
-     * depositi con due tempi diversi, e questa riga ne guardava uno solo.
-     */
-    segretiLetti.value
-    && !(cataloghiNonLetti.size > 0 && profiles.value.length === 0)
-    && chat.state.persistenceStatus === 'ready'
-    && !settings.state.onboarding.setup_dismissed
-    && !(setupHasKey.value && setupHasModel.value),
-)
+    chat.state.persistenceStatus === 'ready' && !checkingProfiles.value && !profileCheckFailed.value
+    && !cataloguesUnavailable.value && !settings.state.onboarding.setup_dismissed && !setupComplete.value)
+const showShortcuts = computed(() =>
+    !composerExpanded.value && setupComplete.value && chat.state.persistenceStatus === 'ready' && !profileCheckFailed.value)
+
+async function checkProfiles(): Promise<void> {
+    profileCheck.value = 'checking'
+    try {
+        await init()
+        profileCheck.value = 'ready'
+    } catch {
+        profileCheck.value = 'failed'
+    }
+}
 
 function dismissSetupChecklist(): void {
     void settings.setOnboarding({ setup_dismissed: true })
@@ -1000,15 +995,18 @@ const orchestrator = {
         controller.clearPromptEnhancement()
         await draft.flush()
         await cambiaAmbito(() => controller.newSession(options))
+        ripresa?.mostraChat()
     },
     async selectSession(sessionId: string): Promise<void> {
         controller.clearPromptEnhancement()
         await draft.flush()
         if (sessionId === activeSessionId.value) {
             await controller.selectSession(sessionId)
-            return
+        } else {
+            await cambiaAmbito(() => controller.selectSession(sessionId))
         }
-        await cambiaAmbito(() => controller.selectSession(sessionId))
+        // Anche la scelta esplicita della chat già attiva esce da Riprendi.
+        ripresa?.mostraChat()
     },
     async renameSession(sessionId: string, title: string): Promise<void> {
         await controller.renameSession(sessionId, title)
@@ -1041,7 +1039,11 @@ function newSession(): void {
 }
 
 function selectSession(sessionId: string): void {
-    void sessionActions.run(t('chat.actionOpenChat'), () => orchestrator.selectSession(sessionId))
+    const session = chat.history.find(s => s.id === sessionId) ?? chat.sessions.find(s => s.id === sessionId)
+    const title = session ? titoloRipresa(session) : t('chat.newChat')
+    requestExit({ kind: 'open', id: sessionId, title }, () => {
+        void sessionActions.run(t('chat.actionOpenChat'), () => orchestrator.selectSession(sessionId))
+    })
 }
 
 function renameSession(sessionId: string, title: string): void {
@@ -1142,16 +1144,17 @@ function saveMessageToLibrary(messageId: string): void {
             .find((candidate) => candidate.role === 'user') ?? null
         const profile = controller.profiles.value
             .find((candidate) => candidate.id === message.model_profile_id) ?? null
+        const testo = (await import('@/lib/chat/testoMostrato')).talosMessaggioMostrato(message)
         const file = await attachments.saveGenerated({
-            name: deriveLibraryFilename(message.content),
+            name: deriveLibraryFilename(testo),
             mediaType: 'text/markdown',
-            text: message.content,
+            text: testo,
         }, {
             model: profile?.model ?? null,
             provider: profile?.provider ?? null,
             promptMessageId: prompt?.id ?? null,
         })
-        toasts.push({ message: t('chat.savedNamedLibrary', { name: file.display_name }), durationMs: 6000 })
+        toasts.push({ message: tTesto('chat.savedNamedLibrary', { name: file.display_name }), durationMs: 6000 })
     })
 }
 
@@ -1168,8 +1171,8 @@ function shareMessage(messageId: string): void {
     if (!message || message.content.trim() === '') return
     void runMessageAction(async () => {
         // Pigro: il foglio di condivisione serve al tocco, non alla prima schermata (pezzo d'avvio, 0.1.54).
-        const { shareTalosMessageMarkdown } = await import('@/lib/chat/messageShare')
-        const outcome = await shareTalosMessageMarkdown(message.content, t('chat.shareMessageTitle'))
+        const [{ shareTalosMessageMarkdown }, { talosMessaggioMostrato }] = await Promise.all([import('@/lib/chat/messageShare'), import('@/lib/chat/testoMostrato')])
+        const outcome = await shareTalosMessageMarkdown(talosMessaggioMostrato(message), t('chat.shareMessageTitle'))
         if (outcome === 'copied') toasts.push({ message: t('chat.shareCopied'), durationMs: 4000 })
     })
 }
@@ -1214,13 +1217,7 @@ function showRunDetails(messageId: string): void {
  * «Annulla» per 5 secondi. La stessa costante regge l'avviso e la cancellazione.
  */
 function deleteMessageTurn(messageId: string): void {
-    const token = chat.hideMessageTurn(messageId)
-    if (!token) return
-    toasts.push({
-        message: t('chat.turnDeleted'),
-        durationMs: TALOS_TURN_UNDO_MS,
-        action: { label: t('common.undo'), run: () => { chat.undoMessageTurn(token) } },
-    })
+    talosTogliTurnoConAnnulla(chat, messageId)
 }
 
 function focusComposer(): void {
@@ -1272,7 +1269,7 @@ function selectSlashCommand(commandId: TalosMobileCommandId): void {
     // Owner 2026-07-25 (defect #6): four commands claimed "not installed" while
     // the feature shipped and worked. The registry no longer lies, so the
     // handler has to actually run them.
-    void sessionActions.run(t('chat.actionRunCommand'), async () => {
+    const run = () => void sessionActions.run(t('chat.actionRunCommand'), async () => {
         draft.updatePrompt('')
         await draft.flush()
         controller.clearPromptEnhancement()
@@ -1313,6 +1310,9 @@ function selectSlashCommand(commandId: TalosMobileCommandId): void {
             await router.push({ name: 'settings-models' })
         }
     })
+    // Il comando può essere esso stesso una bozza. Si decide prima di svuotarla.
+    if (commandId === 'new_session') requestExit({ kind: 'new' }, run)
+    else run()
 }
 
 // Owner 12/09 20:10: la navigazione MANUALE (interruttore, /browse, pillola del link) non ha
@@ -1322,8 +1322,10 @@ onMounted(async () => {
     // Prima di ogni `await`: se la schermata si smonta mentre carica, `onBeforeUnmount` li ha già da togliere.
     document.addEventListener('touchend', fineDelTocco, { capture: true, passive: true })
     document.addEventListener('touchcancel', fineDelTocco, { capture: true, passive: true })
-    await init()
+    // La bozza e Riprendi aspettano l'archivio, mai gli elenchi dei modelli dalla rete: erano 3 secondi di chat vuota.
+    await Promise.race([checkProfiles(), controller.archivio])
     await entraNellAmbito()
+    if (ripresa) ripresa.pronta.value = true
     publishComposerHeight()
     if (typeof ResizeObserver !== 'undefined' && composerWrap.value) {
         /*
@@ -1369,25 +1371,6 @@ onBeforeUnmount(() => {
         :aria-label="t('navigation.chat')"
         class="relative flex h-full min-h-0 flex-1 flex-col bg-transparent"
     >
-        <div
-            v-if="chat.state.persistenceStatus === 'error'"
-            role="alert"
-            class="mx-3 mt-3 flex items-start gap-3 rounded-md border border-[var(--talos-danger-border,var(--destructive))] bg-[var(--talos-danger-soft,transparent)] p-3 text-sm text-[var(--talos-danger,var(--destructive))]"
-        >
-            <AlertTriangle class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <p class="min-w-0 flex-1 leading-5">{{ chat.state.persistenceError }}</p>
-            <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                data-testid="talos-chat-storage-retry"
-                :disabled="sessionActionBusy"
-                @click="retryPersistence"
-            >
-                {{ t('common.retry') }}
-            </Button>
-        </div>
-
         <div v-if="messageActionError" role="alert" class="mx-3 mt-3 rounded-md border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] p-3 text-sm text-[var(--talos-danger)]">
             {{ messageActionError }}
         </div>
@@ -1423,146 +1406,112 @@ onBeforeUnmount(() => {
                 <div
 
                     :class="chat.messages.length ? [] : [
-                        'flex flex-1 flex-col items-center px-4 text-center',
-                        composerExpanded ? 'justify-start py-3' : 'justify-center py-10',
-                        motionSceneActive && !isTemporaryChat ? 'bg-[radial-gradient(ellipse_at_center,var(--talos-background)_35%,transparent_78%)]' : '',
-                        isTemporaryChat ? 'bg-[radial-gradient(ellipse_at_center,color-mix(in_oklab,var(--talos-accent)_10%,transparent)_0%,transparent_70%)]' : '',
+                        ripresa?.coperta.value ? 'invisible' : '', // non ancora deciso fra chat e Riprendi: il posto resta, vuoto
+                        'chat-home flex flex-1 flex-col items-center text-center',
+                        composerExpanded ? 'justify-start' : 'justify-center',
+                        motionSceneActive ? 'bg-[radial-gradient(ellipse_at_center,var(--talos-background)_35%,transparent_78%)]' : '',
+                        isTemporaryChat && !motionSceneActive ? 'bg-[radial-gradient(ellipse_at_center,color-mix(in_oklab,var(--talos-accent)_10%,transparent)_0%,transparent_70%)]' : '',
                     ]"
                     :data-composer-expanded="String(composerExpanded)"
                     :data-testid="chat.messages.length ? undefined : 'talos-empty-brand'"
                     :data-temporary="String(isTemporaryChat)"
                 >
-                    <template v-if="chat.messages.length === 0">
-                    <!--
-                        Owner 2026-07-30: the temporary chat gave no sign of
-                        itself. A mode you cannot see is a mode you forget you
-                        are in — and forgetting THIS one means typing something
-                        into a chat you believe is being kept, or believing a
-                        kept chat will vanish. The eye and the tinted field are
-                        that sign, before the first word is typed.
-                    -->
-                    <span
-                        v-if="isTemporaryChat"
-                        data-testid="talos-temporary-chat-badge"
-                        class="mb-4 inline-flex items-center gap-2 rounded-full border border-dashed border-[var(--talos-accent)]/60 bg-[var(--talos-accent)]/10 px-3 py-1.5 text-2xs font-medium text-[var(--talos-accent)]"
-                    >
-                        <Ghost class="size-3.5" aria-hidden="true" />
-                        {{ t('chat.temporaryChat') }}
-                    </span>
-                    <span
-                        class="talos-short-logo talos-chat-brand-logo"
-                        :class="{ 'talos-short-logo-hero': !composerExpanded }"
-                        aria-hidden="true"
-                    >
-                        <span class="talos-short-logo-mark"></span>
-                    </span>
-                    <!-- Fase 2 Calm (12/09): il hero del mockup — il marchio VERO, poi
-                         «Cosa facciamo oggi?» e il sottotitolo. La parola «TALOS» grande e
-                         la frase a orario escono per scelta dell'owner (piano C1); l'uovo
-                         di Pasqua dei giorni speciali resta dentro il titolo. -->
-                    <TalosWelcomeTitle v-if="!isTemporaryChat" :headline="t('chat.homeTitle')" />
-                    <template v-else>
-                        <p
-                            data-testid="talos-temporary-welcome"
-                            class="talos-welcome-title mt-2"
-                        >{{ temporaryWelcome }}</p>
-                    </template>
-                    <p
-                        v-if="!composerExpanded"
-                        data-testid="talos-home-subtitle"
-                        class="talos-home-subtitle"
-                    >{{ isTemporaryChat ? t('chat.temporaryWelcomeSub') : t('chat.homeSubtitle') }}</p>
+                    <template v-if="chat.messages.length === 0 && chat.state.persistenceStatus !== 'error'">
+                        <button
+                            v-if="isTemporaryChat"
+                            type="button"
+                            data-testid="talos-temporary-chat-badge"
+                            class="temporary-badge talos-pressable"
+                            aria-haspopup="dialog"
+                            :aria-label="t('chat.temporaryInfo')"
+                            @click="temporaryInfoOpen = true"
+                        >
+                            <Ghost class="size-4" aria-hidden="true" />
+                            {{ t('chat.temporaryBadge') }}
+                            <ChevronDown class="size-4" aria-hidden="true" />
+                        </button>
+                        <span
+                            class="talos-short-logo talos-chat-brand-logo"
+                            :class="{ 'talos-short-logo-hero': !composerExpanded }"
+                            aria-hidden="true"
+                        >
+                            <span class="talos-short-logo-mark"></span>
+                        </span>
+                        <TalosWelcomeTitle v-if="!isTemporaryChat" :headline="t('chat.homeTitle')" />
+                        <template v-else>
+                            <h1 data-testid="talos-temporary-welcome" class="talos-welcome-title">{{ t('chat.temporaryWelcome') }}</h1>
+                            <template v-if="!composerExpanded">
+                                <p class="temporary-summary" data-testid="talos-home-subtitle">{{ temporaryWelcome }}</p>
+                                <p class="temporary-summary" data-testid="talos-temporary-provider">
+                                    {{ t(fileLocaleScelto ? 'chat.temporaryLocal' : 'chat.temporaryWelcomeSub') }}
+                                </p>
+                            </template>
+                        </template>
 
-                    <!--
-                        ⛔ L'archivio che si apre e' un'ATTESA, non un motivo per
-                        cui non puoi scrivere.
+                        <!-- La pillola apre una nuova chat solo dall'ingresso vuoto. -->
+                        <button
+                            v-if="!composerExpanded"
+                            type="button"
+                            :data-testid="isTemporaryChat ? 'talos-make-permanent' : 'talos-make-temporary'"
+                            class="mode-switch talos-pressable"
+                            @click="isTemporaryChat ? makePermanent() : makeAnonymous()"
+                        >
+                            <MessageSquareText v-if="isTemporaryChat" class="size-4" aria-hidden="true" />
+                            <Ghost v-else class="size-4" aria-hidden="true" />
+                            {{ isTemporaryChat ? t('chat.makePermanent') : t('chat.temporaryChat') }}
+                        </button>
 
-                        Stava sotto il compositore, nella riga che spiega perche'
-                        il tasto invia e' spento — insieme a «aggiungi una chiave»
-                        e «scegli un modello», che sono cose DA FARE. Questa non
-                        lo e': non c'e' niente da fare, si aspetta e passa da
-                        sola. Owner 2026-08-09: «non mi piace la scritta
-                        preparazione etc, metti uno spinner al centro».
-
-                        Il girello dice «sta succedendo»; una frase ferma sembra
-                        un guasto. E sta al centro, dove l'occhio e' gia'.
-                    -->
-
-                    <!--
-                        The switch, on the welcome itself, in both directions —
-                        the same control the chat menu carries, where the eye
-                        already is.
-
-                        Owner 2026-07-31, twice on this pill. First: «una chat
-                        avviata già in modo non temporaneo NON PUÒ essere
-                        modificata in chat temporanea… fai sparire anche i
-                        relativi tasti», so I removed it. Then, seeing it gone:
-                        «la pill modalità incognito sotto la scritta welcome è
-                        sparita e non doveva sparire».
-
-                        Both hold, because they are about different acts. His
-                        rule is about CONVERTING a conversation, and nothing
-                        converts any more — this OPENS a new chat, exactly like
-                        the menu. And it sits inside the empty state, so the chat
-                        it leaves has nothing in it: there is no conversation to
-                        convert even in principle, which is also why it never
-                        appears once you have started writing.
-
-                        Owner 2026-07-30, on the way back: a switch you can only
-                        flip one way is a trap — you try the mode to see what it
-                        is and cannot undo it.
-                    -->
-                    <button
-                        v-if="!composerExpanded"
-                        type="button"
-                        :data-testid="isTemporaryChat ? 'talos-make-permanent' : 'talos-make-temporary'"
-                        class="talos-pressable mt-5 inline-flex min-h-touch items-center gap-2 rounded-full border border-[var(--talos-border)] bg-[var(--talos-panel)]/80 px-4 text-xs text-[var(--talos-muted)] backdrop-blur transition-colors duration-150 hover:text-[var(--talos-text)]"
-                        @click="isTemporaryChat ? makePermanent() : makeAnonymous()"
-                    >
-                        <Ghost class="size-4 text-[var(--talos-accent)]" aria-hidden="true" />
-                        {{ isTemporaryChat ? t('chat.makePermanent') : t('chat.temporaryChat') }}
-                    </button>
-
-                    <!-- F2-T6 first-run setup: REAL progress only, dismissible. -->
-                    <section
-                        v-if="setupChecklistVisible && !composerExpanded"
-                        data-testid="talos-setup-checklist"
-                        :aria-label="t('chat.gettingStarted')"
-                        class="mt-6 w-full max-w-[420px] rounded-2xl border border-[var(--talos-border)] bg-[var(--talos-card,var(--card))]/80 p-3 text-left backdrop-blur"
-                    >
-                        <div class="flex items-center justify-between">
-                            <h2 class="text-sm font-semibold text-[var(--talos-text)]">{{ t('chat.getSetUp') }}</h2>
+                        <div
+                            v-if="checkingProfiles && !composerExpanded"
+                            data-testid="talos-setup-loading"
+                            class="checking-profiles"
+                            role="status"
+                        >
+                            <LoaderCircle class="size-5 text-[var(--talos-accent)] animate-spin" aria-hidden="true" />
+                            {{ t('chat.checkingProfiles') }}
+                        </div>
+                        <section
+                            v-else-if="setupChecklistVisible && !composerExpanded"
+                            data-testid="talos-setup-checklist"
+                            :aria-label="t('chat.gettingStarted')"
+                            class="setup-card"
+                        >
+                            <header>
+                                <h2>{{ t('chat.getSetUp') }}</h2>
+                                <button
+                                    type="button"
+                                    data-testid="talos-setup-dismiss"
+                                    :aria-label="t('chat.dismissSetup')"
+                                    class="talos-pressable"
+                                    @click="dismissSetupChecklist"
+                                ><X class="size-4" aria-hidden="true" /></button>
+                            </header>
                             <button
                                 type="button"
-                                data-testid="talos-setup-dismiss"
-                                :aria-label="t('chat.dismissSetup')"
-                                class="talos-pressable -mr-1.5 flex min-h-touch min-w-touch items-center justify-center rounded-full text-[var(--talos-muted)]"
-                                @click="dismissSetupChecklist"
+                                data-testid="talos-setup-step-key"
+                                class="setup-step talos-pressable"
+                                :aria-current="setupHasKey ? undefined : 'step'"
+                                @click="router.push({ name: 'settings-models-providers' })"
                             >
-                                <X class="size-4" aria-hidden="true" />
+                                <CheckCircle2 v-if="setupHasKey" aria-hidden="true" />
+                                <CircleDot v-else aria-hidden="true" />
+                                <span>{{ t(setupHasKey ? 'chat.profileAvailable' : 'chat.addProfile') }}</span>
+                                <ChevronRight aria-hidden="true" />
                             </button>
-                        </div>
-                        <button
-                            type="button"
-                            data-testid="talos-setup-step-key"
-                            class="talos-pressable mt-2 flex min-h-touch w-full items-center gap-3 rounded-xl px-2 text-left"
-                            @click="router.push({ name: 'settings-models-providers' })"
-                        >
-                            <CheckCircle2 v-if="setupHasKey" class="size-5 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
-                            <Circle v-else class="size-5 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" />
-                            <span class="text-sm" :class="setupHasKey ? 'text-[var(--talos-muted)] line-through' : 'text-[var(--talos-text)]'">{{ t('chat.addProviderKey') }}</span>
-                        </button>
-                        <button
-                            type="button"
-                            data-testid="talos-setup-step-model"
-                            class="talos-pressable flex min-h-touch w-full items-center gap-3 rounded-xl px-2 text-left"
-                            @click="router.push({ name: 'settings-models-catalog' })"
-                        >
-                            <CheckCircle2 v-if="setupHasModel" class="size-5 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
-                            <Circle v-else class="size-5 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" />
-                            <span class="text-sm" :class="setupHasModel ? 'text-[var(--talos-muted)] line-through' : 'text-[var(--talos-text)]'">{{ t('chat.chooseYourModel') }}</span>
-                        </button>
-                    </section>
+                            <button
+                                type="button"
+                                data-testid="talos-setup-step-model"
+                                class="setup-step talos-pressable"
+                                :aria-current="setupHasKey && !setupHasModel ? 'step' : undefined"
+                                @click="router.push({ name: 'settings-models-catalog' })"
+                            >
+                                <CheckCircle2 v-if="setupHasModel" aria-hidden="true" />
+                                <CircleDot v-else-if="setupHasKey" aria-hidden="true" />
+                                <Circle v-else aria-hidden="true" />
+                                <span>{{ t(setupHasModel ? 'chat.modelAvailable' : 'chat.chooseYourModel') }}</span>
+                                <ChevronRight aria-hidden="true" />
+                            </button>
+                        </section>
                     </template>
                     <!-- Una sola istanza: nella home fra hero e chip; durante la chat agganciata al fondo. -->
                     <div
@@ -1625,7 +1574,46 @@ onBeforeUnmount(() => {
                             @rejoin="rejoinLiveEdge"
                         />
                         <TalosMobileChatgptLimite v-if="attesaDelPianoQui" :attesa="attesaDelPianoQui" @ferma="chat.stopStreaming()" />
+                        <!-- Keep focus through mousedown. Collapsing the composer before
+                             mouseup moves the dock controls away from the first tap. -->
+                        <button
+                            v-if="isTemporaryChat && chat.messages.length > 0"
+                            type="button"
+                            data-testid="talos-temporary-chat-notice"
+                            class="temporary-note talos-pressable"
+                            aria-haspopup="dialog"
+                            @mousedown.prevent
+                            @click="temporaryInfoOpen = true"
+                        >
+                            <Ghost class="size-4 shrink-0" aria-hidden="true" />
+                            <span>
+                                {{ t('chat.temporaryChatNotice') }}
+                                {{ t(fileLocaleScelto ? 'chat.temporaryLocal' : 'chat.temporaryChatProviderNotice') }}
+                            </span>
+                            <ChevronDown class="size-4 shrink-0" aria-hidden="true" />
+                        </button>
                         <TalosMobileLocalOpenCard v-if="fileLocaleScelto" :model-path="fileLocaleScelto" />
+                        <TalosMobileSavedDraft v-if="savedDraft.length" :text="savedDraft[savedDraft.length - 1]!" @use="draft.takeBack()" @drop="draft.dropAside()" />
+                        <!-- Dentro il riquadro misurato: Riprova resta visibile anche in fondo a una chat lunga. -->
+                        <section
+                            v-if="chat.state.persistenceStatus === 'error' || profileCheckFailed"
+                            role="alert"
+                            class="setup-card storage-failure"
+                        >
+                            <AlertTriangle class="size-5 shrink-0" aria-hidden="true" />
+                            <div class="min-w-0 overflow-y-auto overscroll-contain">
+                                <h2>{{ t(profileCheckFailed ? 'chat.profileCheckFailed' : 'chat.chatStorageError') }}</h2>
+                                <p v-if="!profileCheckFailed">{{ talosChatsClosedText(chat.state.persistenceError, t) ?? t('chat.localStorageUnavailable') }}</p>
+                            </div>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                :data-testid="profileCheckFailed ? 'talos-profiles-retry' : 'talos-chat-storage-retry'"
+                                :disabled="sessionActionBusy"
+                                @mousedown.prevent
+                                @click="profileCheckFailed ? checkProfiles() : retryPersistence()"
+                            >{{ t('common.retry') }}</Button>
+                        </section>
                         <TalosMobileComposer
                             ref="composer"
                             :prompt="prompt"
@@ -1704,11 +1692,43 @@ onBeforeUnmount(() => {
                         </div>
                     </div>
 
-                    <template v-if="chat.messages.length === 0">
+                    <template v-if="chat.messages.length === 0 && showShortcuts">
+                    <!-- «Riprendi da qui» (`.resume-section`): le ultime due chat (una sul telefono), e la via
+                         a tutte. Solo quando c'e' qualcosa da riprendere. -->
+                    <section
+                        v-if="!isTemporaryChat && chatDaRiprendere.length"
+                        data-testid="talos-resume-section"
+                        class="talos-resume-section"
+                        :aria-label="t('chat.resumeTitle')"
+                    >
+                        <div class="talos-resume-head">
+                            <h2>{{ t('chat.resumeTitle') }}</h2>
+                            <button type="button" data-testid="talos-resume-all" class="talos-resume-all talos-pressable" @click="tutteLeChat">
+                                {{ t('chat.allChats') }}<ChevronRight class="size-4" aria-hidden="true" />
+                            </button>
+                        </div>
+                        <div class="talos-resume-grid">
+                            <button
+                                v-for="session in chatDaRiprendere"
+                                :key="session.id"
+                                type="button"
+                                class="talos-resume-card talos-pressable"
+                                :data-testid="`talos-resume-${session.id}`"
+                                :aria-label="tTesto('chat.openNamed', { title: titoloRipresa(session) })"
+                                @click="selectSession(session.id)"
+                            >
+                                <span class="talos-resume-icon" aria-hidden="true"><MessageSquareText class="size-5" /></span>
+                                <span class="min-w-0">
+                                    <strong>{{ titoloRipresa(session) }}</strong>
+                                    <small v-if="session.has_draft && session.has_messages === false" class="talos-draft-chip" data-testid="talos-chat-draft-marker">{{ t('chat.draftMarker') }}</small>
+                                    <small v-else>{{ quandoRipresa(session) || t('chat.resumeConversation') }}</small>
+                                </span>
+                            </button>
+                        </div>
+                    </section>
                     <!-- Le chip di prompt del mockup (`.prompt-chips`): precompilano, non
                          inviano. Spariscono quando il compositore e' espanso, come la pillola. -->
                     <div
-                        v-if="!composerExpanded"
                         data-testid="talos-prompt-chips"
                         class="talos-prompt-chips"
                         role="group"
@@ -1730,63 +1750,10 @@ onBeforeUnmount(() => {
                             <MoreHorizontal class="size-4" aria-hidden="true" />{{ t('chat.promptMore') }}
                         </button>
                     </div>
-                    <!-- «Riprendi da qui» (`.resume-section`): le ultime due chat (una sul telefono), e la via
-                         a tutte. Solo quando c'e' qualcosa da riprendere. -->
-                    <section
-                        v-if="!composerExpanded && chatDaRiprendere.length"
-                        data-testid="talos-resume-section"
-                        class="talos-resume-section"
-                        :aria-label="t('chat.resumeTitle')"
-                    >
-                        <div class="talos-resume-head">
-                            <h2>{{ t('chat.resumeTitle') }}</h2>
-                            <button type="button" data-testid="talos-resume-all" class="talos-resume-all talos-pressable" @click="tutteLeChat">
-                                {{ t('chat.allChats') }}<ChevronRight class="size-4" aria-hidden="true" />
-                            </button>
-                        </div>
-                        <div class="talos-resume-grid">
-                            <button
-                                v-for="session in chatDaRiprendere"
-                                :key="session.id"
-                                type="button"
-                                class="talos-resume-card talos-pressable"
-                                :data-testid="`talos-resume-${session.id}`"
-                                :aria-label="t('chat.openNamed', { title: titoloRipresa(session) })"
-                                @click="selectSession(session.id)"
-                            >
-                                <span class="talos-resume-icon" aria-hidden="true"><MessageSquareText class="size-5" /></span>
-                                <span class="min-w-0">
-                                    <strong>{{ titoloRipresa(session) }}</strong>
-                                    <small v-if="session.has_draft && session.has_messages === false" class="talos-draft-chip" data-testid="talos-chat-draft-marker">{{ t('chat.draftMarker') }}</small>
-                                    <small v-else>{{ quandoRipresa(session) || t('chat.resumeConversation') }}</small>
-                                </span>
-                            </button>
-                        </div>
-                    </section>
                     </template>
                 </div>
 
-                <!--
-                    F-14, and the line nobody else writes.
-                    The research is blunt: "incognito" in 2026 mostly means "we
-                    still have it, we just do not show it to you" — ChatGPT and
-                    Claude retain temporary chats for a stated window, and a
-                    court ordered OpenAI to preserve all of them. TALOS is
-                    local-first, so the FIRST line here is literally true. The
-                    second is the honest half everyone else omits, because for
-                    them admitting it would admit the first line is false.
-                -->
                 <template v-if="chat.messages.length > 0">
-                <p
-                    v-if="isTemporaryChat"
-                    data-testid="talos-temporary-chat-notice"
-                    role="note"
-                    class="mx-3 mb-2 rounded-xl border border-dashed border-[var(--talos-border)] px-3 py-2 text-2xs leading-4 text-[var(--talos-muted)]"
-                >
-                    <span class="font-medium text-[var(--talos-text)]">{{ t('chat.temporaryChatNotice') }}</span>
-                    {{ t('chat.temporaryChatProviderNotice') }}
-                </p>
-
                 <!-- Conversation -->
                 <TalosMobileMessageList
                     :messages="chat.messages"
@@ -1859,6 +1826,19 @@ onBeforeUnmount(() => {
             classi di qui, per tutte le pagine che aspettano vuote; dopo 2 s
             accanto al testo compaiono i secondi.
         -->
+        <TemporaryChatInfo
+            v-if="temporaryInfoOpen && isTemporaryChat"
+            :title="t('chat.temporaryInfo')"
+            testid="talos-temporary-info"
+            @close="temporaryInfoOpen = false"
+        >
+            <div class="temporary-details">
+                <p>{{ temporaryWelcome }}</p>
+                <p>{{ t(fileLocaleScelto ? 'chat.temporaryLocal' : 'chat.temporaryWelcomeSub') }}</p>
+                <p>{{ t('chat.temporaryDetails') }}</p>
+                <Button type="button" class="min-h-touch w-full" @click="temporaryInfoOpen = false">{{ t('chat.temporaryDone') }}</Button>
+            </div>
+        </TemporaryChatInfo>
         <TalosAttesaCarta
             v-if="archivioInCaricamento"
             testid="talos-chat-loading"
@@ -1867,3 +1847,5 @@ onBeforeUnmount(() => {
 
     </section>
 </template>
+
+<style scoped src="./chatScreen.css"></style>

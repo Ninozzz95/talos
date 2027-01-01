@@ -12,7 +12,6 @@ import type {
     TalosMobileModelProfileView,
     TalosMobileProviderId,
 } from '@/components/chat/mobileChatTypes'
-import { buildChatCompletion } from '@/lib/chat/chatCompletion'
 import { talosModelSupportsToolCalling } from '@/lib/chat/modelToolCapabilities'
 import {
     TALOS_METADATA_AZIONI,
@@ -69,14 +68,15 @@ import { loadOpenAiCompatible, providerAdapterFor } from '@/lib/chat/providerReg
 import { manualModelToProviderModel, talosMobileModelProfiles } from '@/lib/mobileModelCatalog'
 import {
     TALOS_DEFAULT_MODEL_LAB_PREFERENCES,
-    parseTalosMobileModelLabPreferences,
+    parseTalosMobileModelLabEdit,
     type TalosMobileManualModel,
     type TalosMobileModelLabPreferences,
     type TalosMobileModelProbeRecord,
 } from '@/lib/modelLabContracts'
 import { clampMobileEffortFor, mobileEffortLadderFor, type TalosMobileEffortLevel } from '@/lib/mobileEffort'
-import { talosMobileModelProfileIsCallable, talosMobileProviderLabel, TALOS_MOBILE_PROVIDERS } from '@/lib/mobileProviders'
+import { talosMobileModelProfileIsCallable, talosMobileModelRefusal, talosMobileProviderLabel, TALOS_MOBILE_PROVIDERS } from '@/lib/mobileProviders'
 import { cloneJsonObject, type TalosChatRepository } from '@/repositories/chatRepository'
+import { creaCancelloInvio } from '@/lib/chat/cancelloInvio'
 import { talosIsEphemeralSessionId } from '@/lib/chat/ephemeralSession'
 import { productionChatRepository } from '@/repositories/productionChatRepositorySingleton'
 import { talosAnonymousAgentTools } from '@/lib/chat/anonymousTools'
@@ -313,36 +313,41 @@ const productionFilePicker: TalosNativeFilePicker = {
     },
 }
 
+/** Un codice, una volta sola: questo file sta nel peso d'avvio dell'app (tetto 671.000 byte). */
+const senzaAllegati = async (): Promise<never> => { throw new Error('TALOS_ATTACHMENT_RUNTIME_UNAVAILABLE') }
+const permessoRotto = () => new Error('TALOS_TOOL_AUTHORIZATION_CHECKPOINT_INVALID')
+
 const unavailableVaultService: TalosVaultService = {
-    ingest: async (_file, _originSessionId) => { throw new Error('TALOS_ATTACHMENT_RUNTIME_UNAVAILABLE') },
-    createGenerated: async (_input, _originSessionId) => { throw new Error('TALOS_ATTACHMENT_RUNTIME_UNAVAILABLE') },
-    createGeneratedBinary: async (_input, _originSessionId) => { throw new Error('TALOS_ATTACHMENT_RUNTIME_UNAVAILABLE') },
-    createGrant: async () => { throw new Error('TALOS_ATTACHMENT_RUNTIME_UNAVAILABLE') },
+    ingest: senzaAllegati,
+    createGenerated: senzaAllegati,
+    createGeneratedBinary: senzaAllegati,
+    createGrant: senzaAllegati,
     // cancello-libreria: fuori (servizio vuoto, nessuna lettura)
     readFilePreview: async () => null,
-    setFileShared: async () => { throw new Error('TALOS_ATTACHMENT_RUNTIME_UNAVAILABLE') },
-    revokeGrant: async () => { throw new Error('TALOS_ATTACHMENT_RUNTIME_UNAVAILABLE') },
-    resolveMessageParts: async () => { throw new Error('TALOS_ATTACHMENT_RUNTIME_UNAVAILABLE') },
+    setFileShared: senzaAllegati,
+    revokeGrant: senzaAllegati,
+    resolveMessageParts: senzaAllegati,
     listFiles: async () => [],
     // cancello-libreria: fuori (servizio vuoto, nessuna lettura)
     listSummaries: async () => [],
     // cancello-libreria: fuori (servizio vuoto, nessuna lettura)
     readFileText: async () => null,
-    deleteFile: async () => { throw new Error('TALOS_ATTACHMENT_RUNTIME_UNAVAILABLE') },
+    deleteFile: senzaAllegati,
     reconcilePending: async () => undefined,
 }
 
 const unavailableFilePicker: TalosNativeFilePicker = {
-    pickFiles: async () => { throw new Error('TALOS_ATTACHMENT_RUNTIME_UNAVAILABLE') },
+    pickFiles: senzaAllegati,
 }
 
-import { talosChainFor } from '@/lib/tools/chainStore'
+import { talosChainFor, talosWriteOriginFor } from '@/lib/tools/chainStore'
 import { talosChiudiSuStop } from '@/lib/chat/stopSuAttesa'
 import { dynamicToolIdFromName } from '@/lib/tools/dynamic/ids'
 import type { TalosPlan } from '@/lib/tools/plan'
+import { segniPrimaDellaDomanda } from '@/lib/tools/planRevocations'
 import { talosEndTurnPlan, talosPlanForTurn } from '@/lib/tools/planStore'
+import { talosConcessioniDopoUnNo, talosNegatiNellaRisposta } from '@/lib/tools/negatiNellaRisposta'
 import { TALOS_TOOL_SECURITY_FALLBACK as PIANO_SICUREZZA_PRUDENTE } from '@/lib/tools/security'
-import { talosOriginForWrite } from '@/lib/tools/security'
 import { talosOnLocalCatalogueChange } from '@/lib/models/localCatalogueSignal'
 import { chooseTalosImageProvider } from '@/lib/images/imageProviderSelection'
 import { talosSegnaToccoLocale } from '@/lib/chat/providers/localTrace'
@@ -368,6 +373,8 @@ export interface ProviderCatalogState {
     errorDetail: string | null
     updatedAt: string | null
     configured: boolean
+    /** The name on screen of a provider that `nucleoNellaChat.ts` added; the others have theirs in `mobileProviders.ts`. */
+    nome?: string
 }
 
 interface TalosChatControllerSendRuntime {
@@ -398,7 +405,7 @@ interface TalosChatControllerSendRuntime {
     readonly toolPermissions: Readonly<TalosToolPermissions>
     readonly agentTools: Readonly<TalosAgentToolEnabled>
     readonly search: Readonly<{
-        source: 'tavily' | 'brave' | 'searxng' | 'custom' | 'duckduckgo' | null
+        source: 'provider' | 'tavily' | 'brave' | 'searxng' | 'custom' | 'duckduckgo' | null
         endpoint: string | null
     }>
     readonly imageProvider: TalosImageProvider | null
@@ -731,8 +738,9 @@ export interface ChatControllerDeps {
             readonly tool_authorizations: TalosToolAuthorizationGrantsV1
             /** F1: which web-search source is configured, if any (D3). */
             readonly search?: {
-                readonly source?: 'tavily' | 'brave' | 'searxng' | 'custom' | 'duckduckgo' | null
+                readonly source?: 'provider' | 'tavily' | 'brave' | 'searxng' | 'custom' | 'duckduckgo' | null
                 readonly endpoint?: string | null
+                readonly provider_notices?: readonly string[]
             }
             /**
              * R7: the two models of a research run, as `provider:modelId`.
@@ -752,6 +760,7 @@ export interface ChatControllerDeps {
         setComposerDefaults(patch: Partial<TalosComposerDefaults>): Promise<void>
         setModelLabPreferences(value: TalosMobileModelLabPreferences): Promise<void>
         setTone(preset: TalosToneId): Promise<void>
+        setSearchPreferences?(patch: { provider_notices: readonly string[] }): Promise<void>
         /** Scrive una preferenza della shell — usata dal consenso sulle immagini. */
         setShell?(patch: Record<string, unknown>): Promise<void>
         setLocalEngineProbeConsent(patch: { consent: 'unset' | 'granted' | 'declined' }): Promise<void>
@@ -784,6 +793,8 @@ export interface ChatControllerDeps {
          * rule.
          */
         effectiveToolPermissions(): TalosToolPermissions
+        /** Rilegge le scelte dal disco: la barra e l'app hanno ognuna la sua copia. Rifiuta se il disco non si legge. */
+        rileggi?(): Promise<void>
     }
 }
 
@@ -864,6 +875,8 @@ export interface ChatController {
     readonly cataloghiNonLetti: ReadonlySet<TalosMobileProviderId>
     /** La domanda in attesa sull'immagine che sta per uscire, o null. */
     readonly imageConsentRequest: Readonly<Ref<{ count: number, provider: string } | null>>
+    /** Perché le foto dell'ultimo invio non sono partite; la barra, che non ha avvisi, lo scrive sopra il campo. */
+    readonly imageRefusal: Readonly<Ref<string | null>>
     answerImageConsent(answer: 'allow' | 'once' | 'deny'): Promise<void>
     /** Il piano in attesa, o `null`. La schermata lo disegna e basta. */
     readonly planRequest: Readonly<Ref<TalosPlan | null>>
@@ -939,6 +952,13 @@ export interface ChatController {
     readonly chat: ChatStore<unknown>
     readonly secrets: Readonly<Record<string, boolean>>
     init(): Promise<void>
+    /**
+     * Chat, bozze e allegati letti (o l'archivio in errore): arriva molto prima di `init`, che aspetta gli elenchi dei modelli
+     * dalla rete. Chi mostra la chat o la bozza aspetta questo. Non si chiude mai se `init` fallisce prima.
+     */
+    readonly archivio: Promise<void>
+    /** Gli elenchi dei modelli sono stati letti tutti: prima, il numero dei profili è parziale e non si mostra. */
+    readonly profiliCaricati: Readonly<Ref<boolean>>
     refreshSecrets(): Promise<void>
     refreshProvider(provider: TalosMobileProviderId): Promise<TalosMobileProviderCatalog | null>
     /**
@@ -969,7 +989,8 @@ export interface ChatController {
     setThinking(enabled: boolean): Promise<void>
     setAgentToolsEnabled(enabled: boolean): void
     setBrowseMode(enabled: boolean): Promise<void>
-    saveKey(provider: TalosMobileProviderId, key: string): Promise<void>
+    /** `stored` runs once the key is safe, before the model list is read: from there the caller can drop its copy. */
+    saveKey(provider: TalosMobileProviderId, key: string, stored?: () => void): Promise<void>
     removeKey(provider: TalosMobileProviderId): Promise<void>
     saveEndpoint(provider: TalosMobileProviderId, endpoint: string): Promise<void>
     removeEndpoint(provider: TalosMobileProviderId): Promise<void>
@@ -1342,6 +1363,8 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
     const toolAuthorizationRecoveries = ref<TalosToolAuthorizationRecoveryView[]>([])
     const toolAuthorizationPromptVisible = ref(false)
     const recoveringToolAuthorizations = new Set<string>()
+    /** Le domande toccate da questa schermata, finché la risposta non è scritta: così si riconosce un doppio tocco. */
+    const rispostePartite = new Set<string>()
     const libraryPolicyTurnStates = new Map<string, TalosLibraryContextPolicySnapshot>()
     /** Q7 (quarta revisione privacy 0.1.54): i messaggi in cui un attrezzo ha consegnato testo di un'altra chat. */
     const libreriaDiAltreChatLetta = new Set<string>()
@@ -1355,12 +1378,12 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
             // quinta, il titolo dice l'AZIONE («Rinominare «x» dall'altra chat?»), non sempre «Usare».
             const azione = pending.altra_chat ? ({
                 library_rename: 'Rename', library_delete: 'Delete', library_export: 'Export',
-                invia_file: 'Send', generate_image: 'Image', device_wallpaper: 'Wallpaper',
+                invia_file: 'Send', generate_image: 'Image', device_wallpaper: 'Wallpaper', talos_action: 'Chat',
             } as Record<string, string>)[pending.tool] : undefined
             const copy = pending.altra_chat
                 ? {
                     title: deps.translate(`chat.altraChatTitle${azione ?? ''}`, { name: pending.altra_chat.file_name }),
-                    description: deps.translate(azione ? 'chat.altraChatDescriptionAction' : 'chat.altraChatDescription'),
+                    description: deps.translate(`chat.altraChatDescription${azione === 'Chat' ? azione : azione ? 'Action' : ''}`),
                 }
                 : talosToolConsentCopy({
                     name: pending.tool,
@@ -1370,6 +1393,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
             // ⛔ Sesta revisione (P1, B4): la scheda nomina i file, il nome nuovo e il fornitore che riceve il file
             const dettaglio = pending.card_detail
             const righe = dettaglio ? [
+                dettaglio.azione ?? '',
                 dettaglio.file_names?.length ? deps.translate('chat.schedaFile', { names: dettaglio.file_names.join(', ') }) : '',
                 dettaglio.new_name ? deps.translate('chat.schedaNomeNuovo', { name: dettaglio.new_name }) : '',
                 dettaglio.provider ? deps.translate('chat.schedaFornitore', { provider: dettaglio.provider }) : '',
@@ -1414,7 +1438,9 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
          */
         toolAuthorizationPromptVisible.value = false
         // ⛔ Quarta revisione privacy 0.1.54: un file di un'altra chat si consente solo per QUESTA richiesta, senza piano
-        if (decision !== 'deny' && pendingToolAuthorizations.value.some((riga) => riga.request_id === requestId && riga.altra_chat)) {
+        // ⛔ Owner 29/12 17:46: idem un'azione letta dal testo, ognuna si controlla da sola
+        // ⛔ e un passo che chiede ogni volta: il sì a un'eliminazione non apre un piano sul resto
+        if (decision !== 'deny' && pendingToolAuthorizations.value.some((riga) => riga.request_id === requestId && (riga.altra_chat || riga.dal_testo || riga.passo_delicato))) {
             decision = 'allow_once'
         }
         /*
@@ -1463,7 +1489,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                     }],
                     // La catena si legge dal suo deposito: qui il toolset non
                     // e' in scope, e passare da lui non aggiungerebbe niente.
-                    talosChainFor(sessione),
+                    await talosChainFor(sessione, deps.chatRepository),
                     // ⛔ `turn` e' la DURATA: muore col messaggio, ed e' cio'
                     // che la scheda promette. Il confronto degli argomenti si
                     // allenta a parte, perche' i passi successivi dello stesso
@@ -1477,10 +1503,29 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                     matchArguments: false,
                     // ⛔ A2: vale per il messaggio della richiesta e le sue continuazioni, mai per un altro messaggio
                     turnSendId: inAttesa.send_id,
-                })
+                }, authorizationCoordinator.segniDellaDomanda(requestId))
             }
         }
-        const decided = await authorizationCoordinator.decide(requestId, decision)
+        const chatDellaDomanda = pendingToolAuthorizations.value.find((riga) => riga.request_id === requestId)?.session_id
+        const primoTocco = !rispostePartite.has(requestId)
+        rispostePartite.add(requestId)
+        let decided: boolean
+        try {
+            decided = await authorizationCoordinator.decide(requestId, decision)
+        } catch {
+            // La risposta non è arrivata sul disco: niente è partito. La domanda torna, il «per questa risposta» preparato sopra si chiude,
+            // e la persona lo sa; prima la scheda spariva e basta.
+            if (primoTocco && decision === 'allow_turn' && chatDellaDomanda) talosEndTurnPlan(chatDellaDomanda)
+            syncToolAuthorizations()
+            showToolAuthorization()
+            toasts.push({ message: deps.translate('chat.toolAuthorizationNotSaved'), durationMs: 8000 })
+            return false
+        } finally {
+            rispostePartite.delete(requestId)
+        }
+        // Aveva già risposto l'altra schermata: il «per questa risposta» preparato qui sopra non deve restare aperto. Il secondo
+        // tocco sulla stessa scheda invece trova la risposta di QUESTA schermata, e il suo piano vale.
+        if (!decided && primoTocco && decision === 'allow_turn' && chatDellaDomanda) talosEndTurnPlan(chatDellaDomanda)
         syncToolAuthorizations()
         // GESTITA-01 (25/09/2026): la risposta sospesa dice subito com'è andata («Permesso concesso: …»), senza riaprire la chat.
         void chat.refreshAuthorizationOutcomes?.().catch(() => undefined)
@@ -1566,6 +1611,8 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
     let initialized = false
     /** Riga 285 p1: vero solo a avvio finito (chiavi E cataloghi letti); prima, «manca la chiave» sarebbe una bugia. */
     const profiliCaricati = ref(false)
+    let aperto!: () => void
+    const archivio = new Promise<void>((fatto) => { aperto = fatto })
     let initialization: Promise<void> | null = null
     let modelLabWrite: Promise<void> = Promise.resolve()
     let promptEnhancementRevision = 0
@@ -1578,6 +1625,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
      * solo. `null` quando non c'e' niente da chiedere.
      */
     const imageConsentRequest = ref<{ count: number, provider: string } | null>(null)
+    const imageRefusal = ref<string | null>(null)
     let imageConsentResolve: ((answer: 'allow' | 'once' | 'deny') => void) | null = null
     /**
      * ⛔ Il «sì» già dato per QUESTA bozza, e per nessun'altra.
@@ -1599,6 +1647,12 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
      * come `consensoDellaBozza` del Codice, che `svuota` azzera al cambio.
      */
     let imageConsentGivenForDraft: { chat: string | null } | null = null
+    /** Le foto uscite col sì, coi loro destinatari, finché la pagina vive: vale subito, prima che il segno arrivi sul disco. */
+    const fotoConsentite = new Map<string, Set<string>>()
+    const consentita = (foto: string, destinatario: string): boolean => fotoConsentite.get(foto)?.has(destinatario) ?? false
+    const ricordaIlSi = (foto: string, destinatario: string): void => {
+        fotoConsentite.set(foto, new Set([...fotoConsentite.get(foto) ?? [], destinatario]))
+    }
     const chatDellaBozza = () => chat.activeSession.value?.id ?? null
 
     /** ⛔ Revisione 0.1.54 F3: la chat in cui la domanda è stata fatta. La risposta vale per lei, mai per quella aperta dopo. */
@@ -1636,7 +1690,9 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
      * cosa con le stesse parole. Due formulazioni della stessa domanda sono due
      * domande diverse per chi le legge.
      */
-    function askImageConsent(count: number): Promise<'allow' | 'once' | 'deny'> {
+    function askImageConsent(
+        count: number, provider: string | null | undefined = selectedProfile.value?.provider,
+    ): Promise<'allow' | 'once' | 'deny'> {
         return new Promise((resolve) => {
             // Se qualcuno sta gia' rispondendo, la seconda domanda non si
             // accoda in silenzio: si nega, che e' l'esito prudente.
@@ -1648,9 +1704,9 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                 // Il NOME del provider, non il suo identificativo: «anthropic»
                 // in minuscolo e' una chiave interna, e in una frase rivolta
                 // a una persona si legge come un refuso.
-                provider: TALOS_MOBILE_PROVIDERS.some((entry) => entry.id === selectedProfile.value?.provider)
-                    ? talosMobileProviderLabel(selectedProfile.value?.provider, deps.translate)
-                    : deps.translate('chat.imageConsentProviderUnknown'),
+                provider: TALOS_MOBILE_PROVIDERS.some((entry) => entry.id === provider)
+                    ? talosMobileProviderLabel(provider, deps.translate)
+                    : catalogs[provider as TalosMobileProviderId]?.nome ?? deps.translate('chat.imageConsentProviderUnknown'),
             }
         })
     }
@@ -1691,7 +1747,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         vault: vaultService,
         translate: deps.translate,
         currentSessionId: () => chat.activeSession.value?.id ?? null,
-        imageConsent: () => deps.settings.state.shell?.image_attachment_consent ?? 'ask',
+        imageConsent: async () => await permessiFreschi() ? deps.settings.state.shell?.image_attachment_consent ?? 'ask' : 'unreadable',
         askImageConsent,
     })
     /*
@@ -1699,7 +1755,11 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
      * immagine della stessa bozza chiede, come il Codice (`useAllegatiR4.ts`). Solo le strade della persona: il cambio di chat mette
      * il vassoio da parte e lo rimette (R224-CH-03), l'invio azzera in `clearSent` (R224-CH-09).
      */
-    const { remove: togliAllegato, discardAll: buttaAllegati, deleteVaultFile: cancellaFile, deleteVaultFiles: cancellaFiles } = attachments
+    const {
+        remove: togliAllegato, discardAll: buttaAllegati, deleteVaultFile: cancellaFile, deleteVaultFiles: cancellaFiles, clearSent: svuotaInviati,
+    } = attachments
+    // La bozza è partita, dall'app o dalla barra: il «sì» valeva per quelle immagini, non per le prossime.
+    attachments.clearSent = () => { svuotaInviati(); imageConsentGivenForDraft = null }
     const senzaImmaginiSenzaSi = () => {
         if (!attachments.items.some((item) => item.mediaType.startsWith('image/'))) imageConsentGivenForDraft = null
     }
@@ -1712,7 +1772,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
     const modelLabPreferences = computed(() =>
         deps.settings.state.model_lab ?? TALOS_DEFAULT_MODEL_LAB_PREFERENCES,
     )
-    const discoveredModels = computed(() => PROVIDER_IDS.flatMap((provider) => catalogs[provider].models))
+    const discoveredModels = computed(() => Object.values(catalogs).flatMap((catalog) => catalog.models))
     const availableProviderModels = computed(() => {
         const result = [...discoveredModels.value]
         const identities = new Set(result.map((model) => `${model.provider}:${model.id}`))
@@ -1777,8 +1837,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
     const caricaRitiri = async (fonte?: string) => {
         if (FONTI_DEI_RITIRI.includes(fonte as string)) ritiri ??= await loadOpenAiCompatible().catch((e) => (talosTracciaFuori('ritiri: ' + e), null))
     }
-    const usabile = (cercato: string) => profiles.value.find((candidate) => candidate.id === cercato
-        && candidate.show_in_composer && talosMobileModelProfileIsCallable(candidate)) ?? null
+    const usabile = (cercato: string) => profiles.value.find((candidate) => candidate.id === cercato && talosMobileModelRefusal(candidate) === null) ?? null
     /* Telefono 0.1.52 (giudice v3222, R-1 e R-2): il modo pro appartiene alla CHAT, non al controller. Chi invia passa il ritirato
      *   scelto in pro (`sceltaSalvata`), la chat salva quello, e profilo e modo si decidono dall'id della chat a ogni invio. */
     const sceltaSalvata = () => modoDelSostituto.value?.per === selectedModelId.value ? modoDelSostituto.value.da : selectedModelId.value
@@ -2331,6 +2390,24 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         return !!grant && grant.actions.includes('read')
     }
 
+    /**
+     * Prima di usare un permesso: vale quello sul disco, non quello che questa pagina ricorda, perché l'altra (app o barra) può
+     * averlo appena tolto. `false` = il disco non si legge, e allora il permesso non si usa. Mai chiamata mentre si scrive.
+     */
+    async function permessiFreschi(): Promise<boolean> {
+        try {
+            await deps.settings.rileggi?.()
+            return true
+        } catch {
+            return false
+        }
+    }
+    const permessiIllegibili = (nome: string) => ({
+        ok: false,
+        senzaEffetto: true,
+        content: `The tool "${nome}" was not run because the saved permissions could not be read. Nothing was done.`,
+    })
+
     async function revalidateLibraryForEgress(
         runtime: TalosChatControllerSendRuntime,
         signal?: AbortSignal,
@@ -2342,6 +2419,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         const decision = runtime.libraryDecision
         if (!decision) return { documents: [], receipt: null }
         let documents: LibraryDoc[] = []
+        const permessiLetti = await permessiFreschi()
         // I-04: the consent was resolved near the start of the send and the
         // bodies leave here, several encrypted reads later. Revoking the saved
         // permission in Settings during that window used to change nothing —
@@ -2361,6 +2439,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
             && deps.settings.state.shell?.library_context_enabled === true
             && !standingConsentRevoked()
             && !signal?.aborted
+            && permessiLetti
         ) {
             const checked = await Promise.all(decision.transmitted.map(async (document) => {
                 try {
@@ -2473,6 +2552,8 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                 ...(request.reason === 'altra_chat' && request.altraChat
                     ? { altra_chat: { file_id: request.altraChat.fileId, file_name: request.altraChat.fileName } }
                     : {}),
+                ...(request.dalTesto ? { dal_testo: true as const } : {}),
+                ...(request.passoDelicato ? { passo_delicato: true as const } : {}),
                 ...(request.cardDetail ? { card_detail: request.cardDetail } : {}),
             } satisfies TalosToolAuthorizationRequestV1)),
             created_at: createdAt,
@@ -2590,7 +2671,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
             updated_at: createdAt,
         })
         if (!checkpoint || !parseLibraryContextConsentLoop(checkpoint.loop)) {
-            throw new Error('TALOS_TOOL_AUTHORIZATION_CHECKPOINT_INVALID')
+            throw permessoRotto()
         }
         return checkpoint
     }
@@ -2618,7 +2699,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
             || !expectedInput
             || JSON.stringify(consentInput) !== JSON.stringify(expectedInput)
         ) {
-            throw new Error('TALOS_TOOL_AUTHORIZATION_CHECKPOINT_INVALID')
+            throw permessoRotto()
         }
         return { request, input: consentInput }
     }
@@ -2690,7 +2771,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
             updated_at: createdAt,
         })
         if (!checkpoint) {
-            throw new Error('TALOS_TOOL_AUTHORIZATION_CHECKPOINT_INVALID')
+            throw permessoRotto()
         }
         return checkpoint
     }
@@ -2703,7 +2784,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         if (!loop) return null
         if (checkpoint.phase === 'before_model') {
             if (loop.stage !== 'before_model' || loop.result_text === null) {
-                throw new Error('TALOS_TOOL_AUTHORIZATION_CHECKPOINT_INVALID')
+                throw permessoRotto()
             }
             return {
                 text: loop.result_text,
@@ -2715,7 +2796,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
             loop.stage !== 'before_tools'
             || (checkpoint.phase !== 'before_tools' && checkpoint.phase !== 'running_tools')
         ) {
-            throw new Error('TALOS_TOOL_AUTHORIZATION_CHECKPOINT_INVALID')
+            throw permessoRotto()
         }
 
         // Parse every job before moving to the uncertain side-effect phase.
@@ -2724,23 +2805,26 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                 entry.call_id === callId && entry.tool === 'document_create')
             const block = parseGeneratedSaveInput(request?.input)
             if (!request || !block || request.actions.length !== 1 || request.actions[0] !== 'write') {
-                throw new Error('TALOS_TOOL_AUTHORIZATION_CHECKPOINT_INVALID')
+                throw permessoRotto()
             }
             return { request, block }
         })
-        if (checkpoint.phase === 'before_tools') {
-            await authorizationCoordinator.markRunningTools(checkpoint.id)
-        }
+        // Valgono le decisioni scritte alla partenza: nel frattempo l'altra schermata può aver detto «No».
+        const { requests } = checkpoint.phase === 'before_tools'
+            ? await authorizationCoordinator.markRunningTools(checkpoint.id)
+            : checkpoint
 
+        const permessiLetti = await permessiFreschi()
         const permissions = restrictiveToolPermissions(
             runtime.toolPermissions,
             deps.settings.state.tools,
         )
-        const toolEnabled = runtime.agentTools.document_create === true
+        const toolEnabled = permessiLetti && runtime.agentTools.document_create === true
             && deps.settings.state.agent_tools.document_create === true
         const saved: string[] = []
         const skipped: string[] = []
-        for (const { request, block } of jobs) {
+        for (const { request: chiesta, block } of jobs) {
+            const request = requests.find(({ id }) => id === chiesta.id)!
             const resolution = resolveTalosToolAuthorization({
                 tool: 'document_create',
                 requiredActions: ['write'],
@@ -2815,6 +2899,8 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         if (!invocation) throw new Error('TALOS_SEND_SNAPSHOT_REQUIRED')
         const sendIdentity = invocation.identity
         const sendRuntime = invocation.runtime
+        // Un disco muto qui non ferma la risposta: chi userà un permesso lo richiede da capo, e lì si ferma.
+        await permessiFreschi()
         let authorizationCheckpoint = invocation.continuation
             ? parseTalosToolAuthorizationCheckpoint(invocation.continuation.checkpoint)
             : null
@@ -2829,7 +2915,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                     !== sendIdentity.modelProfileId
             )
         ) {
-            throw new Error('TALOS_TOOL_AUTHORIZATION_CHECKPOINT_INVALID')
+            throw permessoRotto()
         }
         // ⛔ Seconda revisione 0.1.54 (R1): il piano «per questa richiesta» nasce da un messaggio. Un giro NUOVO non lo eredita,
         // nemmeno quando una richiesta sorella è rimasta in attesa e nessuna continuazione l'ha chiuso; le continuazioni sì.
@@ -2847,7 +2933,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                     && libraryConsentLoop.stage !== 'before_model')
             )
         ) {
-            throw new Error('TALOS_TOOL_AUTHORIZATION_CHECKPOINT_INVALID')
+            throw permessoRotto()
         }
         if (authorizationCheckpoint) {
             const generatedSave = await resumeGeneratedSaveCheckpoint(
@@ -2893,6 +2979,40 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         }
         const profile = sendRuntime.profile
         const providerModel = sendRuntime.providerModel
+        /** Le foto che uno strumento manderebbe fuori: il modello locale può guardare, chi disegna sta sempre fuori. */
+        const riceve = (chi: 'modello' | 'disegno') => chi === 'disegno' ? sendRuntime.imageProvider : profile?.provider ?? null
+        let cancelloDelleFoto: ReturnType<typeof import('@/lib/chat/fotoFuori')['creaCancelloDegliStrumenti']> | null = null
+        let fotoRipresa: ReturnType<typeof import('@/lib/chat/fotoFuori')['creaFotoRipresa']> | null = null
+        const immaginiFerme = async (chi: 'modello' | 'disegno', file?: readonly string[]): Promise<boolean> => {
+            const { creaCancelloDegliStrumenti, destinatarioDi, segnoDelFile } = await import('@/lib/chat/fotoFuori')
+            cancelloDelleFoto ??= creaCancelloDegliStrumenti({
+                vietate: immaginiVietate,
+                sempre: () => deps.settings.state.shell?.image_attachment_consent === 'allow',
+                destinatario: (a) => {
+                    const provider = riceve(a)
+                    return destinatarioDi(provider, provider && sendRuntime.providerEndpoints[provider])
+                },
+                giaAvuta: (id, destinatario) => fotoGiaAvuta(sendIdentity.sessionId, id, destinatario),
+                chiedi: async (quante, a) => {
+                    // La scheda è della chat aperta: se questa non lo è, o una domanda c'è già, qui non si apre.
+                    if (stream?.signal?.aborted || imageConsentResolve || sendIdentity.sessionId !== chatDellaBozza()) return null
+                    const siDellaCasella = imageConsentGivenForDraft
+                    stream?.signal?.addEventListener('abort', chiudiDomandaImmagine, { once: true })
+                    try {
+                        return await askImageConsent(quante, riceve(a)) !== 'deny'
+                    } finally {
+                        stream?.signal?.removeEventListener('abort', chiudiDomandaImmagine)
+                        // Il sì è di queste foto, non di quelle nella casella; una casella svuotata intanto resta senza sì.
+                        imageConsentGivenForDraft = attachments.items.some((item) => item.mediaType.startsWith('image/')) ? siDellaCasella : null
+                    }
+                },
+                segna: (id, destinatario) => {
+                    ricordaIlSi(segnoDelFile(id), destinatario)
+                    void chat.segnaFotoSi(sendIdentity.sessionId, segnoDelFile(id), destinatario).catch(() => undefined)
+                },
+            })
+            return cancelloDelleFoto(chi, file)
+        }
         /**
          * ⛔ Il modello che risponde può guardare un'immagine? UNA risposta sola, dalle modalità dichiarate dal modello: la usano
          * il giro (`modelSeesImages`) e `naviga` con le foto (riga 160). Due risposte diverse alla stessa domanda sono il modo in
@@ -2901,7 +3021,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         const modelloVedeImmagini = () => (providerModel?.inputModalities ?? []).some(
             (modalita) => ['image', 'images'].includes(modalita.toLowerCase()),
         )
-        const apiKey = profile ? await deps.getKey(profile.provider) : null
+        let apiKey: string | null = null // l'ultima letta dal giro (`rileggiChiave`): serve a coprirla negli errori e alle fonti
         const endpoint = sendRuntime.endpoint
         const timeoutMs = sendRuntime.timeoutMs
         /**
@@ -2916,8 +3036,8 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
          * once, plain streaming after a few seconds. A short reply never starts
          * anything, so no notification appears for a two-second answer.
         */
-        const { createTalosRunKeeper } = await import('@/services/longRunKeeper')
-        const keeper = createTalosRunKeeper(sendIdentity.sessionTitle || 'TALOS')
+        const { talosCustodeDellaChat } = await import('@/services/custodeDellaChat')
+        const keeper = talosCustodeDellaChat({ id: sendIdentity.sessionId, titolo: sendIdentity.sessionTitle, daIntitolare: talosDaIntitolare(sendIdentity.sessionTitle ?? '') }, deps.translate)
         try {
             trace = traceRecorder.begin({
                 provider: profile?.provider ?? 'unknown',
@@ -2970,6 +3090,14 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
              */
             let libraryConsentSource: 'allow_once' | 'standing' | null = null
             if (libraryConsentLoop && authorizationCheckpoint) {
+                if (authorizationCheckpoint.phase === 'before_tools') {
+                    // Prima di guardare la decisione: da qui un «No» dell'altra schermata è tardi, fino a qui vale il disco.
+                    libraryConsentLoop = { ...libraryConsentLoop, stage: 'before_model' }
+                    authorizationCheckpoint = await authorizationCoordinator.saveBeforeModel(
+                        authorizationCheckpoint.id,
+                        libraryConsentLoop as unknown as Readonly<Record<string, unknown>>,
+                    )
+                }
                 const { request, input } = requestForLibraryContextConsent(
                     authorizationCheckpoint,
                     sendRuntime,
@@ -2977,7 +3105,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                 )
                 const inputDigest = await digestTalosToolAuthorizationInput(input)
                 if (inputDigest !== request.input_digest) {
-                    throw new Error('TALOS_TOOL_AUTHORIZATION_CHECKPOINT_INVALID')
+                    throw permessoRotto()
                 }
                 const resolution = resolveLibraryContextConsent({
                     runtime: sendRuntime,
@@ -3233,6 +3361,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                     // look at it. The bytes path already existed for message
                     // attachments; it just was not wired to the tool.
                     readVaultFileBytes: (fileId) => vaultService.readFilePreview(fileId), // cancello-libreria: fonte
+                    immaginiFerme,
                     // One operation for both manual UI and natural language.
                     // The service owns Android Save-As, byte verification,
                     // cancellation, cache cleanup and the development-web
@@ -3368,9 +3497,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                                  * diventa permanente, quindi è il posto in cui
                                  * l'etichetta conta di più.
                                  */
-                                content_origin: talosOriginForWrite(
-                                    talosChainFor(sendIdentity.sessionId),
-                                ),
+                                content_origin: await talosWriteOriginFor(sendIdentity.sessionId, deps.chatRepository),
                             })
                             return { title: saved.title }
                         },
@@ -3449,9 +3576,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                             const saved = await notes.create({
                                 ...input,
                                 // A8 — eredita: una nota riassunta dal web viene dal web.
-                                content_origin: talosOriginForWrite(
-                                    talosChainFor(sendIdentity.sessionId),
-                                ),
+                                content_origin: await talosWriteOriginFor(sendIdentity.sessionId, deps.chatRepository),
                             })
                             return { id: saved.id, title: saved.title }
                         },
@@ -3487,9 +3612,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                                 run_id: null,
                                 // A8 — eredita: un'attività creata da una pagina
                                 // web viene da quella pagina.
-                                content_origin: talosOriginForWrite(
-                                    talosChainFor(sendIdentity.sessionId),
-                                ),
+                                content_origin: await talosWriteOriginFor(sendIdentity.sessionId, deps.chatRepository),
                             })
                             return { id: saved.id, title: saved.title }
                         },
@@ -3617,6 +3740,15 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                             })),
                         }
                     },
+                    // Le azioni dell'app stessa: gli stessi bottoni di questa chat, letti solo se il modello li chiede.
+                    azioniTalos: () => ({
+                        sessione: sendIdentity.sessionId,
+                        controllore: controller,
+                        deposito: deps.chatRepository,
+                        modelloLocaleInUso: () => profile?.provider === 'local' ? profile.model : null,
+                        // `open` non è reattivo: l'elenco a schermo si rifà a ogni suo cambio, e leggerlo qui risveglia chi aspetta.
+                        sospesa: () => { void pendingToolAuthorizations.value; return authorizationCoordinator.aperta(sendIdentity.sendId) },
+                    }),
                     device: () => {
                         const fonti = createTalosDeviceSources()
                         if (!fonti) return null
@@ -3899,6 +4031,11 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                         webSourceArchive.current = archive
                         return {
                             async search(query: string, maxResults: number) {
+                                if (source === 'provider') {
+                                    const { searchWithTalosModelProvider } = await import('@/services/providerSearchRuntime')
+                                    return searchWithTalosModelProvider(deps, toasts.push, { provider: profile?.provider, id: providerModel?.id },
+                                        { signal: stream?.signal, onUsage: runMeter.add }, query, maxResults)
+                                }
                                 const [{ runTalosSearch }, { getProviderKey }] = await Promise.all([
                                     import('@/services/webSearchRuntime'),
                                     import('@/services/secureKeyStore'),
@@ -4307,11 +4444,21 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
             const sistemaDelGiro = (sendIdentity.surface === 'browse'
                 ? tonePrompt + TALOS_BROWSE_APPENDIX
                 : tonePrompt) + indiceNelPrompt + senzaMotoreDiRicerca
-            const completeOnce = buildChatCompletion(
+            // A richiesta: serve al primo invio, non all'avvio dell'app (il peso d'avvio ha un tetto).
+            let completa: ChatCompletion | null = null
+            // La chiave si rilegge a OGNI giro: la persona può toglierla o cambiarla mentre gli attrezzi lavorano.
+            const rileggiChiave = async () => {
+                const letta = profile ? await deps.getKey(profile.provider) : null
+                apiKey = letta ?? apiKey
+                return letta
+            }
+            const completeOnce: ChatCompletion = async (...giro) => {
+                return (completa ??= (await import('@/lib/chat/chatCompletion')).buildChatCompletion(
                 () => ({
                     profile,
                     providerModel,
                     apiKey,
+                    rileggiChiave,
                     endpoint,
                     timeoutMs,
                     effort: sendRuntime.effort,
@@ -4343,7 +4490,8 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                     executableToolNames: [...nomiDelCatalogo],
                 }),
                 deps.transport,
-            )
+                ))(...giro)
+            }
             // Last authority check before the first provider byte leaves the
             // device. Policy/source choice stays immutable; master/file
             // revocation stays live and fail-closed.
@@ -4498,6 +4646,9 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
             )
             const authorizationFor = (callId: string): TalosToolAuthorizationRequestV1 | undefined =>
                 authorizationCheckpoint?.requests.find((request) => request.call_id === callId)
+            let negatiQui: ReadonlySet<string> | null = new Set()
+            const concessioniPer = (callId: string) => talosConcessioniDopoUnNo(
+                deps.settings.state.tool_authorizations ?? TALOS_EMPTY_TOOL_AUTHORIZATIONS, negatiQui, authorizationFor(callId))
             const answerGuardDecision = effectiveLibraryRuntime.libraryDecision
             const positiveAnswerGuardIds = new Set(
                 answerGuardDecision?.document_relevance
@@ -4588,10 +4739,19 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                     locale: localization.state.locale,
                 })
                 const { stimaRichiesta, tokenDellaRichiesta, tokenDellaRisposta } = await import('@/lib/chat/compattazioneChat')
-                const invia = (attrezzi: typeof attrezziDelGiro) => completeOnce(roundTurns, timed ?? handlers, attrezzi)
+                /*
+                 * ⛔ Ogni richiesta passa di qui, anche quella che riparte dopo un permesso dato a uno strumento, dopo un riavvio o
+                 * dopo un'attesa: un «mai» arrivato nel frattempo vale per le foto che i turni hanno già dentro.
+                 */
+                const { turniCheEscono } = await import('@/lib/chat/fotoFuori')
+                const invia = async (attrezzi: typeof attrezziDelGiro) => completeOnce(
+                    profile?.provider === 'local' ? roundTurns : await turniCheEscono(roundTurns, immaginiVietate),
+                    timed ?? handlers, attrezzi,
+                )
                 const unaRichiesta = () => ollama
                     ? ollama.talosRichiestaAOllama(providerModel!.id, endpoint, deps.transport, attrezziDelGiro, invia, (tools) => stimaRichiesta({ turni: roundTurns, system: sistemaDelGiro, tools }))
                     : invia(attrezziDelGiro)
+                keeper.risponde() // Riga 343: dopo uno strumento la notifica torna a dire che scrive, non resta sul passo finito.
                 /*
                  * N15 — il limite d'uso del piano ChatGPT è una PAUSA: il giro resta vivo, aspetta e rifà la STESSA richiesta
                  * (owner 13/10/2026: «come il desktop, con notifica»). La carta la mostra la schermata da `attesaDelPiano`;
@@ -4603,7 +4763,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                         onAttesa: (attesa) => {
                             attesaDelPiano.value = attesa ? { ...attesa, sessionId: sendIdentity.sessionId } : null
                             // Android non deve chiudere l'app mentre aspetta: il servizio in primo piano resta acceso, e dice perché.
-                            if (attesa) keeper.engage(deps.translate('chatgptPlan.limitNotification'))
+                            if (attesa) keeper.engage(deps.translate('chatgptPlan.limitNotification')); else keeper.risponde()
                         },
                     })
                     : await unaRichiesta()
@@ -4795,12 +4955,15 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                         (entry: { name: string }) => entry.name === call.name,
                     )
                     if (!tool) return { status: 'ready' as const }
+                    if (!await permessiFreschi()) return { status: 'terminal' as const, outcome: permessiIllegibili(call.name) }
                     const result = await preflightTalosToolExecution(tool, call.arguments, {
                         permissions: effectivePermissions(),
                         isToolEnabled: isEffectivelyEnabled,
                         // ⛔ ART-L-09 (Pad, 23/10): senza, il controllo preliminare validava `artifact_create` del motore
                         // locale con lo schema delle API e lo rifiutava («html» obbligatorio).
                         motoreLocale: profiloLocale,
+                        // ⛔ Owner 29/12 17:46: su un modello locale, ciò che il motore non ha riconosciuto è testo.
+                        dalTesto: profiloLocale && call.provenienza !== 'motore',
                         requestConsent: async () => 'unanswered' as const,
                         audit: registraAzione,
                         /*
@@ -4809,11 +4972,10 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                          * l'esecutore la calcolerebbe sempre su un discorso
                          * vuoto, e non scatterebbe mai in produzione.
                          */
-                        chain: toolset.chainFor(sendIdentity.sessionId),
+                        chain: await toolset.chainFor(sendIdentity.sessionId),
                         onChain: (next) => toolset.setChain(sendIdentity.sessionId, next),
                         context: { sessionId: sendIdentity.sessionId, signal: stream?.signal },
-                        authorizations: deps.settings.state.tool_authorizations
-                            ?? TALOS_EMPTY_TOOL_AUTHORIZATIONS,
+                        authorizations: concessioniPer(call.id),
                         authorizationRequest: authorizationFor(call.id),
                         callId: call.id,
                     })
@@ -4875,14 +5037,14 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                     // Pigro come in `plan:` qui sotto: la regola si carica al primo consenso, non all'avvio (pezzo d'avvio, 0.1.54).
                     const { talosPlanReplacesConsent } = await import('@/lib/tools/plan')
                     if (talosPlanReplacesConsent(
-                        talosPlanForTurn(sendIdentity.sessionId, sendIdentity.sendId),
+                        await talosPlanForTurn(sendIdentity.sessionId, sendIdentity.sendId),
                         {
                             tool: call.name,
                             digest: richiesta.inputDigest ?? '',
                             reason: richiesta.reason,
                             risk: richiesta.risk,
                         },
-                        toolset.chainFor(sendIdentity.sessionId),
+                        await toolset.chainFor(sendIdentity.sessionId),
                     )) {
                         return { status: 'ready' as const }
                     }
@@ -4931,12 +5093,17 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                         }
                         return { ok: false, content: `There is no tool called "${call.name}".` }
                     }
+                    if (!await permessiFreschi()) {
+                        timing?.finish(false, 0, 'TALOS_SETTINGS_UNREADABLE')
+                        return permessiIllegibili(call.name)
+                    }
                     const result = await executeTalosTool(tool, call.arguments, {
                         permissions: effectivePermissions(),
                         isToolEnabled: isEffectivelyEnabled,
                         // ⛔ Owner 2026-10-23: il motore locale ha ricevuto il SUO contratto (`perIlMotoreLocale`), e con
                         // quello si leggono gli argomenti. Oggi conta solo per `artifact_create`.
                         motoreLocale: profiloLocale,
+                        dalTesto: profiloLocale && chiamataDelModello.provenienza !== 'motore',
                         /*
                          * ⛔⛔ IL PIANO VALE ANCHE QUI, non solo alla barriera.
                          *
@@ -4982,14 +5149,14 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                                 risk?: string
                             }
                             return talosPlanReplacesConsent(
-                                talosPlanForTurn(sendIdentity.sessionId, sendIdentity.sendId),
+                                await talosPlanForTurn(sendIdentity.sessionId, sendIdentity.sendId),
                                 {
                                     tool: call.name,
                                     digest: dati.inputDigest ?? '',
                                     reason: dati.reason,
                                     risk: dati.risk,
                                 },
-                                toolset.chainFor(sendIdentity.sessionId),
+                                await toolset.chainFor(sendIdentity.sessionId),
                             )
                                 ? true
                                 : 'unanswered' as const
@@ -5001,11 +5168,10 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                          * l'esecutore la calcolerebbe sempre su un discorso
                          * vuoto, e non scatterebbe mai in produzione.
                          */
-                        chain: toolset.chainFor(sendIdentity.sessionId),
+                        chain: await toolset.chainFor(sendIdentity.sessionId),
                         onChain: (next) => toolset.setChain(sendIdentity.sessionId, next),
                         context: { sessionId: sendIdentity.sessionId, signal: stream?.signal },
-                        authorizations: deps.settings.state.tool_authorizations
-                            ?? TALOS_EMPTY_TOOL_AUTHORIZATIONS,
+                        authorizations: concessioniPer(call.id),
                         authorizationRequest: authorizationFor(call.id),
                         callId: call.id,
                     })
@@ -5046,9 +5212,9 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                 plan: async (calls) => {
                     const tutti = calls.map((call) => call.id)
                     const { talosBuildPlan, talosPlanNeedsApproval } = await import('@/lib/tools/plan')
-                    const { talosSetPlan } = await import('@/lib/tools/planStore')
+                    const { talosApprovaPiano } = await import('@/lib/tools/planStore')
                     const { digestTalosToolAuthorizationInput } = await import('@/lib/tools/toolAuthorizations')
-                    const catena = talosChainFor(sendIdentity.sessionId)
+                    const catena = await talosChainFor(sendIdentity.sessionId, deps.chatRepository)
                     const portata = deps.settings.state.shell?.plan_scope ?? 'turn'
 
                     const candidati = await Promise.all(calls.map(async (call) => {
@@ -5079,7 +5245,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                      * richiede: e' esattamente la porta «per conversazione», e
                      * decade da sola se la catena si e' contaminata.
                      */
-                    const gia = talosPlanForTurn(sendIdentity.sessionId, sendIdentity.sendId)
+                    const gia = await talosPlanForTurn(sendIdentity.sessionId, sendIdentity.sendId)
                     if (gia && gia.state === 'approved') {
                         const { talosPlanAdmits } = await import('@/lib/tools/plan')
                         const ammesse = candidati
@@ -5120,6 +5286,8 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                         import('@/stores/notificationCentre'),
                         import('@/lib/chat/avvisoDelPiano'),
                     ])
+                    // Prima del foglio: una revoca fra la domanda e il sì deve chiudere il piano.
+                    const segni = await segniPrimaDellaDomanda(candidati.map((c) => c.tool))
                     const decisione = await talosAttendiPianoConAvviso({
                         piano,
                         sessionId: sendIdentity.sessionId,
@@ -5144,7 +5312,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                     })
                     staccaStop()
                     if (!decisione.cancelled) {
-                        talosSetPlan(sendIdentity.sessionId, { ...piano, state: 'approved', turnSendId: sendIdentity.sendId })
+                        talosApprovaPiano(sendIdentity.sessionId, piano, decisione.admitted, sendIdentity.sendId, segni)
                     }
                     return decisione
                 },
@@ -5170,14 +5338,22 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                 rehydrateImage: async (attachmentId) => {
                     // cancello-libreria: fuori (le immagini già allegate ai messaggi di questa chat)
                     const file = await vaultService.readFilePreview(attachmentId).catch(() => null)
-                    if (!file) return null
+                    if (!file) {
+                        const { creaFotoRipresa } = await import('@/lib/chat/fotoFuori')
+                        // La ripresa parla con l'indirizzo di quando il messaggio è partito, non con quello di adesso.
+                        fotoRipresa ??= creaFotoRipresa(deps.chatRepository, sendIdentity.sessionId,
+                            (messaggio, righe) => pezziCheEscono(messaggio, profile?.id, righe, sendRuntime.endpoint))
+                        return fotoRipresa(attachmentId)
+                    }
+                    // Dopo un riavvio l'indirizzo può essere un altro: il sì di prima non vale per lui. Col «mai» decide l'uscita del giro.
+                    if (!await immaginiVietate() && await immaginiFerme('modello', [attachmentId])) return { fermata: true }
                     const { talosBytesToBase64 } = await import('@/lib/bytesToBase64')
                     return { base64: talosBytesToBase64(file.bytes), mediaType: file.mediaType }
                 },
                 onToolRound: (calls) => {
                     // A tool round means pages, documents or searches: long by
                     // definition, so the keeper starts now rather than waiting.
-                    keeper.engage(calls.map((call) => call.name).join(', '))
+                    keeper.strumenti(calls)
                     /*
                      * ⛔⛔ QUELLO CHE TALOS FA FRA UN TOOL E L'ALTRO — 2026-08-13.
                      *
@@ -5218,6 +5394,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                     // ⭐ B3 — da qui gli attrezzi sono IN USO: esiste un passo fra attrezzi dove un indirizzo può entrare.
                     giroConAttrezzi.value = sendIdentity.sessionId
                 },
+                fermato: () => stream?.signal?.aborted === true,
                 // Riga 300 (D1, D3): com'è andato ogni attrezzo del giro e con quali argomenti (la «Richiesta» del riepilogo).
                 onToolResults: stream?.onToolEsiti,
                 ...(authorizationCheckpoint
@@ -5234,17 +5411,8 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
             }
             let loop
             if (libraryConsentLoop && authorizationCheckpoint) {
-                if (authorizationCheckpoint.phase === 'before_tools') {
-                    libraryConsentLoop = {
-                        ...libraryConsentLoop,
-                        stage: 'before_model',
-                    }
-                    authorizationCheckpoint = await authorizationCoordinator.saveBeforeModel(
-                        authorizationCheckpoint.id,
-                        libraryConsentLoop as unknown as Readonly<Record<string, unknown>>,
-                    )
-                } else if (authorizationCheckpoint.phase !== 'before_model') {
-                    throw new Error('TALOS_TOOL_AUTHORIZATION_CHECKPOINT_INVALID')
+                if (authorizationCheckpoint.phase !== 'before_model') {
+                    throw permessoRotto()
                 }
                 // The private checkpoint retains base accepted turns. Context
                 // is rebuilt and live-revalidated on every continuation, then
@@ -5255,12 +5423,15 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                     authorizationCheckpoint = await authorizationCoordinator.markRunningTools(
                         authorizationCheckpoint.id,
                     )
+                    // Il «No» arrivato dall'altra schermata chiude anche il «per questa risposta» dato qui.
+                    if (authorizationCheckpoint.requests.some(({ decision }) => decision === 'deny')) talosEndTurnPlan(sendIdentity.sessionId)
                 } else if (
                     authorizationCheckpoint.phase !== 'before_model'
                     && authorizationCheckpoint.phase !== 'running_tools'
                 ) {
-                    throw new Error('TALOS_TOOL_AUTHORIZATION_CHECKPOINT_INVALID')
+                    throw permessoRotto()
                 }
+                negatiQui = await talosNegatiNellaRisposta(deps.chatRepository, authorizationCheckpoint)
                 loop = await resumeTalosAgentLoop(
                     authorizationCheckpoint.loop as unknown as TalosAgentLoopCheckpointV1,
                     agentDeps,
@@ -5639,75 +5810,15 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                     ? { [TALOS_METADATA_CHIAMATA_TRONCATA]: true }
                     : {}),
             }
-            /**
-             * La risposta e' arrivata: se non stai guardando, te lo diciamo.
-             *
-             * Owner 2026-08-06: «se chiudo la chat e finisce in bg deve spuntare
-             * una notifica con il messaggio, o un riassunto in poche parole».
-             *
-             * Il difetto che l'ha motivata l'ho misurato sul suo tablet lo
-             * stesso giorno: una generazione lunga era rimasta **senza risposta
-             * da nove ore**, senza errore e senza traccia. La conversazione
-             * finiva su un turno dell'utente e nessuno poteva sapere se fosse
-             * finita, fallita o persa.
-             *
-             * Peso `away`: MAI un toast. Se sei davanti la risposta ti sta
-             * scorrendo sotto gli occhi, e annunciartela sarebbe rumore. Se hai
-             * chiuso l'app, e' l'unica cosa che te lo fa sapere.
-             *
-             * La chiave e' la CHAT e non il messaggio: due risposte nella stessa
-             * conversazione sostituiscono la stessa notifica invece di
-             * impilarsi.
-             *
-             * Import dinamico e `void`: notificare non deve poter ritardare ne'
-             * far fallire la consegna della risposta, che e' la cosa vera.
+            /*
+             * La risposta è arrivata: se non stai guardando, te lo diciamo (dopo uno Stop no: il testo è a metà). A parte e senza attendere: l'avviso non ritarda e
+             * non fa fallire la consegna, che è la cosa vera. Se la riga l'ha scritta TALOS (`raw`), si avvisa con quella.
              */
-            void (async () => {
-                try {
-                    const testo = stripLibrarySaveMarkers(finalText).trim()
-                    if (testo.length === 0) return
-                    const { talosNotify } = await import('@/stores/notificationCentre')
-                    const titoloSessione = chat.sessions.find(
-                        (session) => session.id === sendIdentity.sessionId,
-                    )?.title ?? ''
-                    talosNotify({
-                        key: `chat:${sendIdentity.sessionId}`,
-                        channel: 'chat',
-                        weight: 'away',
-                        /*
-                         * A quale conversazione appartiene questa notizia.
-                         *
-                         * Owner 2026-08-06: «mentre faccio una chat non può
-                         * comparirmi una notifica di una risposta in quella
-                         * chat». Con questo la regola può confrontare la
-                         * conversazione dell'evento con quella che si sta
-                         * guardando, invece di sapere soltanto se l'app è
-                         * davanti — e due chat diverse restano due cose diverse.
-                         */
-                        surface: `chat:${sendIdentity.sessionId}`,
-                        // Difensivo di proposito: il titolo e' una gentilezza, la
-                        // notifica e' la cosa. Una conversazione senza titolo non
-                        // deve costare la notifica — e' esattamente il genere di
-                        // dettaglio che fa perdere la notizia importante.
-                        // ⛔ Il gettone si traduce QUI: nel database sta fermo.
-                        title: talosDaIntitolare(titoloSessione)
-                            ? deps.translate('chat.newChat')
-                            : titoloSessione,
-                    // Poche parole, come chiesto: la notifica ANTICIPA, la chat
-                    // contiene. Un muro di testo nella tenda non si legge e
-                    // toglie spazio alle altre.
-                        body: testo.length > 180 ? `${testo.slice(0, 177)}…` : testo,
-                        at: Date.now(),
-                    })
-                } catch {
-                    /*
-                     * Notificare non deve MAI poter rompere una risposta gia'
-                     * consegnata. La risposta e' la cosa vera; l'avviso e' un
-                     * servizio attorno, e un servizio che fa cadere cio' che
-                     * serve e' peggio di un servizio assente.
-                     */
-                }
-            })()
+            if (!stream?.signal?.aborted) void import('@/services/avvisiDellaChat').then((avvisi) => avvisi.talosAvvisaRispostaPronta({
+                id: sendIdentity.sessionId, sessioni: chat.sessions, testo: finalText,
+                finale: raw === completion.text ? completion.testoFinale : undefined,
+                strumenti: completion.executed.map(({ call }) => call.name),
+            }, deps.translate)).catch(() => {})
 
             // Debt A1: the controller's completion returns the RESULT, carrying
             // finishReason (and any tool calls) through to the store's loop.
@@ -5782,6 +5893,14 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
             }
             syncToolAuthorizations()
         },
+        onElsewhere: () => {
+            syncToolAuthorizations()
+            void chat.refreshAuthorizationOutcomes?.().catch(() => undefined)
+        },
+        onAnsweredElsewhere: (come) => toasts.push({
+            message: deps.translate(come === 'denied' ? 'chat.toolAuthorizationAlreadyDenied' : 'chat.toolAuthorizationTooLate'),
+            durationMs: 6000,
+        }),
         // A3-OSS-1 — la continuazione non ha più un chiamante che aspetta: il suo errore si traccia qui, col solo codice.
         onReadyFailed: (checkpoint, error) => {
             const codice = error instanceof Error && /^[A-Z0-9_]{4,64}$/.test(error.message)
@@ -5813,12 +5932,16 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
     const chat = createChatStore<TalosChatControllerSendRuntime>(completeEProva, {
         repository: deps.chatRepository,
         translate: deps.translate,
-        resolveMessageParts: vaultService.resolveMessageParts,
+        resolveMessageParts: pezziCheEscono,
+        puoPartire: fotoPossonoPartire,
         captureSendRuntime: captureControllerSendRuntime,
         prepareSend: prepareControllerSend,
+        barra: typeof document !== 'undefined' && document.documentElement?.dataset?.talosBarra === '1',
         // ⭐ B3 — la coda consegna dalla stessa strada di un invio; mai con un permesso d'attrezzo ancora aperto.
         deliverQueued: (sessionId, voce) => inviaVoceDellaCoda(sessionId, voce),
         permissionPendingFor: (sessionId) => pendingToolAuthorizations.value.some((p) => p.session_id === sessionId),
+        rispostaFallita: (fallita) => void import('@/services/avvisiDellaChat')
+            .then((avvisi) => avvisi.talosAvvisaRispostaFallita({ ...fallita, sessioni: chat.sessions }, deps.translate)).catch(() => {}),
         // ⭐⭐ P4-ter passo 2 — la compattazione della chat: lo store decide e salva, qui solo modello e finestra.
         riassumiConversazione,
         misuraRichiesta,
@@ -6032,15 +6155,22 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         return 'ripiego'
     }
 
+    /** The providers with a key that the chat reaches through the engine of the app; without them the chat goes on as before. */
+    const agganciaIlNucleo = () => import('@/lib/chat/nucleoNellaChat')
+        .then(({ aggancia }) => aggancia({ secrets, catalogs, endpoints }, deps.hasKey)).catch(() => {})
+
     async function refreshSecrets(): Promise<void> {
         await Promise.all(PROVIDER_IDS.map(async (provider) => {
             secrets[provider] = await deps.hasKey(provider)
         }))
+        const prima = sceltaSalvata() ?? deps.settings.state.shell?.composer_model ?? null
         // ⛔ DOPO la lettura, mai prima: è il momento esatto in cui i `false`
         // qui sopra smettono di voler dire «non lo so» e cominciano a voler
         // dire «non c'è». Vedi `segretiLetti`.
         segretiLetti.value = true
-        ensureSelection()
+        // Gli otto di sempre non aspettano il motore: il modello scelto fra i suoi torna quando il suo gruppo arriva.
+        if (ensureSelection() === 'ripiego' && prima && !modelloInAttesa && !profiloPer(prima)) modelloInAttesa = prima
+        void agganciaIlNucleo().then(() => ensureSelection())
     }
 
     async function refreshProvider(provider: TalosMobileProviderId): Promise<TalosMobileProviderCatalog | null> {
@@ -6074,7 +6204,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         state.error = null
         state.errorDetail = null
         try {
-            const catalog = await adapter.listModels({ apiKey, endpoint, timeoutMs }, deps.transport)
+            const catalog = await adapter.listModels({ apiKey, rileggiChiave: () => deps.getKey(provider), endpoint, timeoutMs }, deps.transport)
             // Telefono 0.1.52: la tabella PRIMA dei modelli, o un altro catalogo che finisce intanto sceglierebbe un ritirato com'è.
             await caricaRitiri(provider)
             state.models = [...catalog.models]
@@ -6197,6 +6327,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         }
         await chat.initialize()
         if (chat.state.persistenceStatus === 'ready') await attachments.initialize()
+        aperto()
         impostazioniVere = impostazioniLette
         if (chat.state.persistenceStatus === 'ready' && impostazioniLette) await togliLeInclusioniGlobaliDelModello()
         if (chat.state.persistenceStatus === 'ready') {
@@ -6330,8 +6461,8 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         const operation = modelLabWrite.then(async () => {
             const candidate = cloneModelLabPreferences(modelLabPreferences.value)
             mutation(candidate)
-            const parsed = parseTalosMobileModelLabPreferences(candidate)
-            if (parsed === TALOS_DEFAULT_MODEL_LAB_PREFERENCES) {
+            const parsed = parseTalosMobileModelLabEdit(candidate)
+            if (!parsed) {
                 throw new Error(deps.translate('models.invalidPreferences'))
             }
             await deps.settings.setModelLabPreferences(parsed)
@@ -6533,16 +6664,27 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         await chat.setSurface(enabled ? 'browse' : 'chat')
     }
 
-    async function saveKey(provider: TalosMobileProviderId, key: string): Promise<void> {
+    async function saveKey(provider: TalosMobileProviderId, key: string, stored?: () => void): Promise<void> {
         await deps.setKey(provider, key)
-        secrets[provider] = true
+        secrets[provider] = true; stored?.() // la chiave è al sicuro: la casella si svuota adesso, senza aspettare altro
+        // solo una chiave NUOVA annulla una rimozione ancora da portare nel motore; se «Togli» era in corso si aspetta la sua fine
+        await import('@/lib/harness/r4/chiaviTolteR4').then((m) => m.chiaveSalvataR4(provider)).catch(() => {})
+        secrets[provider] = true // la fine di «Togli» l'aveva spenta
+        if (!catalogs[provider]) {
+            await agganciaIlNucleo()
+            if (!catalogs[provider]) return
+        }
         await refreshProvider(provider)
         ensureSelection(provider)
     }
 
     async function removeKey(provider: TalosMobileProviderId): Promise<void> {
-        await deps.clearKey(provider)
+        // il motore tiene una sua copia cifrata: la rimozione si segna PRIMA del portachiavi (l'app può morire in mezzo) e va
+        // nel motore subito, o alla sua prossima accensione, prima di ogni altro uso
+        const { togliChiaveR4 } = await import('@/lib/harness/r4/chiaviTolteR4')
+        await togliChiaveR4(provider, () => deps.clearKey(provider))
         secrets[provider] = false
+        if (catalogs[provider]?.nome) delete (catalogs as Partial<typeof catalogs>)[provider]
         ensureSelection()
     }
 
@@ -6650,7 +6792,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                 system: `Return only ${TALOS_MODEL_PROBE_SENTINEL}.`,
                 effort: 'off',
                 thinking: false,
-            }, { apiKey, endpoint, timeoutMs }, deps.transport)
+            }, { apiKey, rileggiChiave: () => deps.getKey(profile.provider), endpoint, timeoutMs }, deps.transport)
             ok = completion.text.trim() === TALOS_MODEL_PROBE_SENTINEL
             message = ok
                 ? deps.translate('models.completionProbePassed')
@@ -6680,7 +6822,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
     }
 
     async function refreshConfiguredProviders(): Promise<void> {
-        await Promise.all(PROVIDER_IDS.map(async (provider) => {
+        await Promise.all((Object.keys(catalogs) as TalosMobileProviderId[]).map(async (provider) => {
             // No exception for the on-device engine any more. It is "configured"
             // in the only sense that means anything — it has everything it needs
             // — now that needing nothing is something an adapter can say. The
@@ -6783,20 +6925,6 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
     })
 
     /**
-     * Who could judge the citations, best first.
-     *
-     * On-device models lead because they cost nothing, need no network, and
-     * belong to nobody's family of cloud models — which matters, since
-     * self-preference is measured to extend to a model's own relatives, not just
-     * to itself. Then a DIFFERENT provider, for the same reason. The author's own
-     * provider comes last and only with a different model: a weaker guarantee,
-     * which is why the judge's name is written into the report where the reader
-     * can see whose house it came from.
-     *
-     * If this returns nothing but the author, the claims go out marked "not
-     * verified", with the reason. That is the intended ending, not a failure.
-     */
-    /**
      * Turns a stored `provider:modelId` into something callable, or null.
      *
      * Null means "the model that was chosen is not here any more" — uninstalled,
@@ -6816,71 +6944,13 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         if (cut < 0) return null
         const provider = stored.slice(0, cut) as TalosMobileProviderId
         const modelId = stored.slice(cut + 1)
-        if (!PROVIDER_IDS.includes(provider)) return null
+        if (!catalogs[provider]) return null
 
         if (catalogs[provider].models.length === 0) await refreshProvider(provider).catch(() => null)
         const providerModel = catalogs[provider].models.find((model) => model.id === modelId)
         return providerModel ? { provider, providerModel } : null
     }
 
-    async function researchJudgeCandidates(authorProvider: TalosMobileProviderId): Promise<readonly {
-        id: string
-        provider: TalosMobileProviderId
-        model: string
-        providerModel: TalosMobileProviderModel
-    }[]> {
-        // Reading the disk costs nothing, and a model downloaded ten minutes ago
-        // is exactly the one a user would expect to be usable.
-        if (catalogs.local.models.length === 0) await refreshProvider('local').catch(() => null)
-
-        const [{ talosResearchJudgeOrder }, { talosLocalInstalledModels }] = await Promise.all([
-            import('@/lib/research/researchVerification'),
-            import('@/services/localEngine'),
-        ])
-
-        // Among the models on this device, the largest is the most capable
-        // judge, and what it costs is time rather than money — the run is
-        // already inside a foreground service built for long work. Without this
-        // the judge would be whatever the filesystem happened to list first,
-        // which on a phone holding a 360M model and a 3B one is a coin toss
-        // over whether the verdicts mean anything.
-        const bytes = new Map(
-            (await talosLocalInstalledModels().catch(() => ({ models: [] as { path: string, bytes: number }[] })))
-                .models.map((file) => [file.path, file.bytes] as const),
-        )
-
-        return talosResearchJudgeOrder(authorProvider, PROVIDER_IDS, 'local').flatMap((provider) => {
-            const state = catalogs[provider]
-            if (provider !== 'local' && !state.configured) return []
-            const models = provider === 'local'
-                ? [...state.models].sort((left, right) => (bytes.get(right.id) ?? 0) - (bytes.get(left.id) ?? 0))
-                : state.models
-            return models.map((providerModel) => ({
-                // The NAME, not the identity. A local model's id is its absolute
-                // path, and the report says who verified it to a person — for
-                // whom "qwen2.5-3b-instruct" is the answer and forty characters
-                // of /storage/emulated/0/… is noise.
-                id: `${provider}:${providerModel.displayName || providerModel.id}`,
-                provider,
-                model: providerModel.id,
-                providerModel: providerModel as TalosMobileProviderModel,
-            }))
-        })
-    }
-
-    /**
-     * Writes a report from sources already gathered, and checks every citation.
-     *
-     * One function for two jobs, because they are the same job. The synthesis at
-     * the end of a run and a follow-up question asked a week later differ only
-     * in the prompt: both read passages that are already on disk, both must come
-     * back as claims tied to those passages, and both must be checked by a model
-     * that did not write them. Written twice they would drift, and the half that
-     * drifted would be the one nobody looked at.
-     *
-     * Touches the network only to reach the models. No search, no page fetch:
-     * everything it reasons over was paid for once already.
-     */
     /**
      * Riga 160: le chiavi della persona per la ricerca approfondita, come quelle della Chat (`chiaviDellaChat`): la chiave del fornitore
      * che scrive il rapporto (la scelta della ricerca, se no il modello della Chat) e tutti i segreti del portachiavi (revisione F2,
@@ -6896,213 +6966,21 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         return chiaviDellaChat(fornitore ? await deps.getKey(fornitore) : null, () => everyStoredSecretValue())
     }
 
-    async function researchCheckedReport(input: {
-        question: string
-        prompt: { prompt: string, sources: readonly import('@/lib/research/researchCollector').TalosResearchSource[] }
-        fileName: string
-    }): Promise<{ fileId: string | null, tokens: number, judge: string | null, claims: number }> {
-        const [
-            { providerAdapterFor },
-            { talosResearchParseSynthesis },
-            { talosResearchJudgePrompt, talosResearchPickJudge, talosResearchVerify },
-            { talosResearchReportDocument },
-            { talosResearchOpposingPrompt },
-        ] = await Promise.all([
-            import('@/lib/chat/providerRegistry'),
-            import('@/lib/research/researchSynthesis'),
-            import('@/lib/research/researchVerification'),
-            import('@/lib/research/researchReport'),
-            import('@/lib/research/researchOpposing'),
-        ])
+    /** Writing, judging and re-checking a report live in `ricercaRapporto.ts`, outside the start chunk; here only what it borrows. */
+    const porteDelRapporto: import('@/stores/ricercaRapporto').PorteDelRapporto = {
+        deps,
+        catalogs,
+        vaultService,
+        refreshProvider,
+        modelChoice: researchModelChoice,
+        keys: chiaviDellaRicerca,
+        sessionId: () => chat.activeSession.value?.id ?? null,
+        composerProvider: () => selectedProfile.value?.provider ?? null,
+        composerModel: () => selectedProviderModel.value,
+    }
 
-        /*
-         * R7 — the two models, and who picked them.
-         *
-         * The writer is whatever the user chose for the job; with no choice made
-         * it follows the composer, because that is what a person means by "the
-         * model I am using". A choice that has since disappeared STOPS the work
-         * rather than sliding onto something else: a report filed under a model
-         * nobody picked is a provenance lie, and provenance is the whole product
-         * here.
-         */
-        const chosenAuthor = await researchModelChoice(deps.settings.state.research_models.author)
-        if (deps.settings.state.research_models.author && !chosenAuthor) {
-            throw new Error('TALOS_RESEARCH_AUTHOR_UNAVAILABLE')
-        }
-        const authorProvider = chosenAuthor?.provider ?? selectedProfile.value?.provider ?? null
-        const model = chosenAuthor?.providerModel ?? selectedProviderModel.value
-        if (!authorProvider || !model) throw new Error('TALOS_RESEARCH_NO_MODEL')
-
-        const [apiKey, endpoint] = await Promise.all([
-            deps.getKey(authorProvider),
-            deps.getEndpoint(authorProvider),
-        ])
-        const completion = await providerAdapterFor(authorProvider).complete({
-            model,
-            turns: [{ role: 'user', content: input.prompt.prompt }],
-            system: 'Rispondi solo nel formato richiesto.',
-            effort: 'off',
-            thinking: false,
-        }, { apiKey, endpoint }, deps.transport)
-
-        const report = talosResearchParseSynthesis(completion.text, input.prompt.sources)
-
-        /*
-         * Refused rather than written empty.
-         *
-         * A model that answers outside the required format yields no claims, and
-         * a report with no claims is the thing this phase exists to make
-         * impossible: it would file "0 of 0 supported" in the Library and read
-         * like a verified answer with nothing in it. Caught on a real device
-         * with a 360M model chosen in the composer, which cannot hold a format
-         * across a forty-thousand-character prompt.
-         */
-        if (report.claims.length === 0) {
-            /*
-             * Il rifiuto porta con se' COSA e' arrivato invece.
-             *
-             * `TALOS_RESEARCH_NO_CLAIMS` da solo non e' diagnosticabile: dice
-             * che non c'erano affermazioni, non se il modello ha scritto prosa,
-             * ha ripetuto il template, si e' fermato a meta' o non ha detto
-             * niente. Misurato il 2026-08-04 con `qwen2.5-3b` come autore — il
-             * passo e' fallito e non c'era modo di sapere perche' senza
-             * rieseguire l'intera ricerca.
-             *
-             * L'estratto e' corto e finisce nel registro, che e' locale: non
-             * esce dal telefono, e non trascina 40.000 caratteri di rapporto
-             * dentro una riga di errore.
-             */
-            const detto = completion.text.trim().replace(/\s+/g, ' ').slice(0, 220)
-            throw new Error(
-                `TALOS_RESEARCH_NO_CLAIMS: ${detto.length > 0 ? detto : '(risposta vuota)'}`,
-            )
-        }
-
-        /*
-         * R-4 — the report does not get to mark its own homework.
-         *
-         * The judge the user picked comes first in the queue, but goes through
-         * the same refusal as everyone else, so choosing the writer as its own
-         * checker cannot happen by picking it here either. A choice that no
-         * longer exists falls to the automatic order, and the report names
-         * whoever actually ruled — so the substitution is visible, not silent.
-         */
-        const author = { id: `${authorProvider}:${model.id}`, provider: authorProvider, model: model.id }
-        const preferred = await researchModelChoice(deps.settings.state.research_models.judge)
-        const chosen = talosResearchPickJudge(author, [
-            ...(preferred
-                ? [{
-                    id: `${preferred.provider}:${preferred.providerModel.displayName || preferred.providerModel.id}`,
-                    provider: preferred.provider,
-                    model: preferred.providerModel.id,
-                    providerModel: preferred.providerModel,
-                }]
-                : []),
-            ...await researchJudgeCandidates(authorProvider),
-        ])
-        let judgeTokens = 0
-        let judgeCredentials: { apiKey: string | null, endpoint: string | null } | null = null
-
-        const verified = await talosResearchVerify({
-            judge: chosen,
-            at: () => new Date().toISOString(),
-            ask: async (claimText, passage) => {
-                if (!chosen) throw new Error('TALOS_RESEARCH_NO_JUDGE')
-                judgeCredentials ??= {
-                    apiKey: await deps.getKey(chosen.provider),
-                    endpoint: await deps.getEndpoint(chosen.provider),
-                }
-                const verdict = await providerAdapterFor(chosen.provider).complete({
-                    model: chosen.providerModel,
-                    turns: [{ role: 'user', content: talosResearchJudgePrompt(claimText, passage) }],
-                    system: 'Rispondi con una riga sola, nel formato richiesto.',
-                    effort: 'off',
-                    thinking: false,
-                }, judgeCredentials, deps.transport)
-                judgeTokens += Number(verdict.usage?.completion_tokens ?? 0)
-                return verdict.text
-            },
-
-            /**
-             * ⛔ CONTESA-02 — la seconda domanda: qualcun altro dice il contrario?
-             *
-             * MISURATO sul Pad il 2026-08-20: il rapporto su GGUF scriveva in
-             * chiaro «le fonti… non specificano però formalmente un maintainer
-             * unico», e la barra sopra diceva 7 su 7 sostenute, 0 contese. La
-             * regola della contesa esisteva coi suoi test e non la chiamava
-             * nessuno: il disaccordo poteva stare nella prosa, mai nei dati.
-             *
-             * ⛔ Lo STESSO giudice, non un terzo: chi ha detto che il passaggio
-             * sostiene l’affermazione è la persona giusta a cui mostrare quello
-             * che la nega. Un giudice diverso porterebbe un secondo metro, e il
-             * disaccordo fra i due si leggerebbe come disaccordo fra le fonti.
-             */
-            askOpposing: async (claimText, passage) => {
-                if (!chosen) throw new Error('TALOS_RESEARCH_NO_JUDGE')
-                judgeCredentials ??= {
-                    apiKey: await deps.getKey(chosen.provider),
-                    endpoint: await deps.getEndpoint(chosen.provider),
-                }
-                const verdict = await providerAdapterFor(chosen.provider).complete({
-                    model: chosen.providerModel,
-                    turns: [{ role: 'user', content: talosResearchOpposingPrompt(claimText, passage) }],
-                    system: 'Rispondi con una riga sola, nel formato richiesto.',
-                    effort: 'off',
-                    thinking: false,
-                }, judgeCredentials, deps.transport)
-                judgeTokens += Number(verdict.usage?.completion_tokens ?? 0)
-                return verdict.text
-            },
-        }, report.claims, input.prompt.sources)
-
-        const saved = await vaultService.createGenerated({
-            name: input.fileName,
-            mediaType: 'text/markdown',
-            text: talosResearchReportDocument({
-                question: input.question,
-                summary: report.summary,
-                // The judge that was AVAILABLE, which is not the same as the one
-                // that ruled on any given claim: work whose citations all failed
-                // the mechanical check has no per-claim judge and still had one
-                // ready.
-                judge: chosen?.id ?? null,
-                claims: verified,
-                sources: input.prompt.sources,
-            }),
-            kind: 'document',
-        }, {
-            sessionId: chat.activeSession.value?.id ?? null,
-            // The model that ACTUALLY wrote it, which is the chosen one when
-            // there is a choice — not the composer's, which may be different.
-            model: model.id,
-            provider: authorProvider,
-            toolName: 'deep_research',
-        }).catch((failure: unknown) => {
-            /**
-             * Loud, because this is the most expensive failure in the run.
-             *
-             * It used to be `.catch(() => null)`. The report was then recorded
-             * as a step that FINISHED with no file behind it, `run_finished`
-             * was appended, and the research announced itself complete — with
-             * nothing to read. Owner 2026-08-03 saw exactly that: «conclusa
-             * senza scrivere il rapporto». Every source had been fetched and
-             * every model call paid for; the one artefact that justified the
-             * spending was dropped without a word.
-             *
-             * Failing here costs nothing that was not already lost, and buys
-             * the two things silence took away: the person is told, and the
-             * step is resumable — the gathering stays on disk, so a retry
-             * starts from the writing, not from the searching.
-             */
-            throw new Error(`TALOS_RESEARCH_REPORT_NOT_SAVED: ${failure instanceof Error ? failure.message : String(failure)}`)
-        })
-
-        return {
-            fileId: saved.file.id,
-            tokens: Number(completion.usage?.completion_tokens ?? 0) + judgeTokens,
-            judge: chosen?.id ?? null,
-            claims: verified.length,
-        }
+    async function researchCheckedReport(input: import('@/stores/ricercaRapporto').RapportoDaScrivere) {
+        return (await import('@/stores/ricercaRapporto')).scriviRapportoControllato(porteDelRapporto, input)
     }
 
     /**
@@ -7122,129 +7000,11 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
             ])
             return createTalosResearchRuntime({
                 repository: deps.chatRepository,
-                keeper: (title) => createTalosRunKeeper(title),
+                keeper: createTalosRunKeeper,
                 now: () => new Date().toISOString(),
-                /**
-                 * R-3 — the step stopped being a rehearsal.
-                 *
-                 * It searches, reads what it finds, and files the result in the
-                 * Library as a dossier with the passages KEPT. The keeping is
-                 * the point: a dossier made of links rots as its pages do, and
-                 * cannot be re-checked once they are gone.
-                 *
-                 * The refusal at the top is deliberate. Research without a
-                 * search source is not degraded research, it is nothing at all,
-                 * and a run that quietly produced empty branches would spend
-                 * the user's time to teach them nothing.
-                 */
-                /**
-                 * The last step: read every dossier back and write the report.
-                 *
-                 * The sources are RELOADED from the Library rather than kept in
-                 * memory, because a resumed run is a new process that collected
-                 * nothing — and because the passages the citations are checked
-                 * against must be the ones that were actually stored, not a
-                 * copy that drifted.
-                 */
-                synthesise: async (run) => {
-                    const [
-                        { talosResearchParseDossier },
-                        { talosResearchSynthesisPrompt },
-                    ] = await Promise.all([
-                        import('@/lib/research/researchDossier'),
-                        import('@/lib/research/researchSynthesis'),
-                    ])
-
-                    const collections = []
-                    for (const step of run.steps) {
-                        if (step.state !== 'done' || !step.resultRef) continue
-                        // cancello-libreria: fuori (dossier di una ricerca per run, non una voce scelta della Library)
-                        const file = await deps.chatRepository.getVaultFile(step.resultRef).catch(() => null)
-                        const parsed = file?.extracted_text
-                            ? talosResearchParseDossier(file.extracted_text)
-                            : null
-                        if (parsed) collections.push(parsed)
-                    }
-                    // Refused, not written from nothing: a report with no
-                    // sources behind it is the one output this whole phase
-                    // exists to make impossible.
-                    if (collections.length === 0) throw new Error('TALOS_RESEARCH_NO_DOSSIERS')
-
-                    const written = await researchCheckedReport({
-                        question: run.question,
-                        prompt: talosResearchSynthesisPrompt(run.question, collections),
-                        fileName: `${run.question} — rapporto.md`,
-                    })
-
-                    return {
-                        spend: {
-                            searches: 0,
-                            pages: 0,
-                            // The verification is counted with the writing. It is
-                            // work the user paid for, and a cost that does not
-                            // appear is a cost nobody can decide about.
-                            tokens: written.tokens,
-                        },
-                        resultRef: written.fileId,
-                    }
-                },
-                perform: async (branch) => {
-                    const source = deps.settings.state.search?.source ?? null
-                    if (!source) throw new Error('TALOS_RESEARCH_NO_SEARCH_SOURCE')
-
-                    const [
-                        { runTalosSearch, readTalosPage },
-                        { getProviderKey },
-                        { talosResearchCollect },
-                    ] = await Promise.all([
-                        import('@/services/webSearchRuntime'),
-                        import('@/services/secureKeyStore'),
-                        import('@/lib/research/researchCollector'),
-                    ])
-                    const apiKey = await getProviderKey(`search.${source}`).catch(() => null)
-                    const endpoint = deps.settings.state.search?.endpoint ?? null
-
-                    // Riga 160: domande e letture della ricerca le guida il modello; con una chiave della persona non partono.
-                    const { portiDellaRicercaConLeChiavi } = await import('@/lib/search/chiaviNegliIndirizzi')
-                    const collection = await talosResearchCollect(portiDellaRicercaConLeChiavi({
-                        search: (query: string, maxResults: number) => runTalosSearch(
-                            source,
-                            { apiKey: apiKey ?? undefined, endpoint: endpoint ?? undefined },
-                            query,
-                            maxResults,
-                        ),
-                        read: (url: string) => readTalosPage(url),
-                    }, () => chiaviDellaRicerca()), branch)
-
-                    // The dossier goes to the Library, where everything else the
-                    // app keeps already lives — one home, not a private store
-                    // only this feature knows how to read. One document serves
-                    // both readers: prose for a person, the record fenced at
-                    // the end for the process that resumes later with no memory
-                    // of what it collected.
-                    const { talosResearchDossierDocument } = await import('@/lib/research/researchDossier')
-                    const stored = await vaultService.createGenerated({
-                        name: `${collection.query}.md`,
-                        mediaType: 'text/markdown',
-                        text: talosResearchDossierDocument(collection),
-                        kind: 'web_source',
-                        sourceLinks: collection.sources.map((entry) => ({
-                            url: entry.url,
-                            title: entry.title,
-                        })),
-                    }, {
-                        sessionId: chat.activeSession.value?.id ?? null,
-                        // Required and nullable on purpose: a caller that does
-                        // not know has to say so in writing. The gathering uses
-                        // no model — the reading is mechanical — so the honest
-                        // answer is null rather than a borrowed name.
-                        model: null,
-                        provider: null,
-                        toolName: 'deep_research',
-                    }).catch(() => null)
-
-                    return { spend: collection.spend, resultRef: stored?.file.id ?? null }
-                },
+                // I due passi vivono in `ricercaPassi.ts`, fuori dal pezzo d'avvio: qui solo ciò che prendono in prestito.
+                synthesise: async (run) => (await import('@/stores/ricercaPassi')).scriviIlRapporto(porteDelRapporto, run),
+                perform: async (branch) => (await import('@/stores/ricercaPassi')).raccogliUnRamo(porteDelRapporto, toasts.push, branch),
                 /**
                  * MB-1 · C20 — il cancello della consegna guarda il FILE.
                  *
@@ -7290,7 +7050,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                 if (!notice) return
                 const testo = deps.translate(notice.text.key, notice.text.params)
                 await notifier.talosNotifyDone({
-                    id: notifier.TALOS_DONE_RESEARCH_ID,
+                    key: `research:${id}`,
                     title: notice.title,
                     text: testo,
                     route: notice.route,
@@ -7500,76 +7260,9 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
              * somebody wonders.
              */
             async recheck(runId: string) {
-                const [
-                    { talosResearchParseDossier },
-                    { talosResearchParseReport },
-                    { talosResearchRecheckReport },
-                    { readTalosPage },
-                ] = await Promise.all([
-                    import('@/lib/research/researchDossier'),
-                    import('@/lib/research/researchReport'),
-                    import('@/lib/research/researchRecheck'),
-                    import('@/services/webSearchRuntime'),
-                ])
-
+                const { ricontrollaRapporto } = await import('@/stores/ricercaRapporto')
                 const run = (await (await ready()).all()).find((entry) => entry.id === runId)
-                if (!run) throw new Error('TALOS_RESEARCH_RUN_UNKNOWN')
-
-                const reportRef = run.steps.find((step) => step.kind === 'synthesise' && step.state === 'done')?.resultRef
-                // cancello-libreria: fuori (rapporto di una ricerca per run)
-                const reportFile = reportRef ? await deps.chatRepository.getVaultFile(reportRef).catch(() => null) : null
-                const report = reportFile?.extracted_text ? talosResearchParseReport(reportFile.extracted_text) : null
-                if (!report) throw new Error('TALOS_RESEARCH_NO_REPORT')
-
-                // The kept text lives in the dossiers, not in the report: the
-                // report carries the passages it cited, the dossiers carry
-                // everything that was read.
-                const kept = new Map<string, string>()
-                for (const step of run.steps) {
-                    if (step.kind !== 'search' || step.state !== 'done' || !step.resultRef) continue
-                    // cancello-libreria: fuori (dossier di una ricerca per run)
-                    const file = await deps.chatRepository.getVaultFile(step.resultRef).catch(() => null)
-                    const parsed = file?.extracted_text ? talosResearchParseDossier(file.extracted_text) : null
-                    for (const source of parsed?.sources ?? []) kept.set(source.url, source.text)
-                }
-
-                // Held like any other long job: this is N network requests on a
-                // phone, and a screen that goes off mid-way must not take the
-                // work with it.
-                const { createTalosRunKeeper } = await import('@/services/longRunKeeper')
-                const keeper = createTalosRunKeeper(run.question)
-                try {
-                    keeper.engage(`ricontrollo · ${run.question}`)
-                    // Riga 160: gli indirizzi del rapporto li ha scritti il modello; uno con una chiave resta irraggiungibile, come il PC.
-                    const { portiDellaRicercaConLeChiavi } = await import('@/lib/search/chiaviNegliIndirizzi')
-                    const conLeChiavi = portiDellaRicercaConLeChiavi({
-                        search: async () => [],
-                        read: (url: string) => readTalosPage(url),
-                    }, () => chiaviDellaRicerca())
-                    const recheck = await talosResearchRecheckReport({
-                        read: (url) => conLeChiavi.read(url),
-                        at: () => new Date().toISOString(),
-                    }, report, kept)
-
-                    const { talosResearchRecheckDocument } = await import('@/lib/research/researchRecheckDocument')
-                    await vaultService.createGenerated({
-                        name: `${run.question} — ricontrollo.md`,
-                        mediaType: 'text/markdown',
-                        text: talosResearchRecheckDocument(run.question, recheck, run.id),
-                        kind: 'document',
-                    }, {
-                        sessionId: chat.activeSession.value?.id ?? null,
-                        // Nothing here is a model's opinion: the pages were read
-                        // and compared. Saying null is the honest answer.
-                        model: null,
-                        provider: null,
-                        toolName: 'deep_research',
-                    }).catch(() => null)
-
-                    return recheck
-                } finally {
-                    keeper.release()
-                }
+                return ricontrollaRapporto(porteDelRapporto, run)
             },
 
             /**
@@ -7827,29 +7520,126 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
      *   manda senza immagini: manderebbe una domanda priva della cosa di cui
      *   parla, che è il modo peggiore di obbedire.
      */
-    async function immaginiAutorizzateAUscire(): Promise<boolean> {
-        const immagini = attachments.items.filter((item) =>
-            item.status === 'authorized' && item.mediaType.startsWith('image/'))
+    async function fotoPossonoPartire(
+        { attachments: legami, modelProfileId, ripresa, illeggibili }: import('@/lib/chat/cancelloInvio').TalosInvioInPartenza,
+    ): Promise<boolean> {
+        imageRefusal.value = null
+        const provider = fornitoreDi(modelProfileId)
+        // Col modello locale non esce niente.
+        if (provider === 'local') return true
+        const indirizzo = indirizzoDi(provider)
+        const rifiuta = (chiave: string): false => {
+            imageRefusal.value = deps.translate(chiave)
+            toasts.push({ message: imageRefusal.value, durationMs: 6000 })
+            return false
+        }
+        const partenza = chatDellaBozza()
+        const inCasella = () => legami.every(({ id }) => attachments.items.some((item) => item.bindingId === id))
+        // «Rinvia», «Riprova» e «Riprendi» rimandano foto di un messaggio vecchio: il sì della casella non vale per loro, né il loro per lei.
+        const dallaCasella = !ripresa && !illeggibili && inCasella()
+        const ultima = ripresa ? [...chat.messages].reverse().find((messaggio) => messaggio.role === 'user') : null
+        const chatRipresa = chat.activeSession.value?.id
+        const daGuardare = illeggibili ? null : ultima ? await bindingsOf(ultima.id) : legami
+        // Un elenco che non si legge conta come una foto.
+        let foto = daGuardare ? 0 : 1
+        const mie: { id: string, file: string }[] = []
+        for (const { id, vault_file_id: file } of daGuardare ?? []) {
+            const tipo = attachments.items.find((item) => item.bindingId === id)?.mediaType
+                // Un file che non si legge conta come una foto. cancello-libreria: fuori (solo il tipo di un file già allegato a questa chat)
+                ?? await deps.chatRepository.getVaultFile(file).then((trovato) => trovato?.media_type ?? '', () => 'image/')
+            if (tipo.startsWith('image/')) { foto += 1; mie.push({ id, file }) }
+        }
+        if (foto === 0) return true
+        const { destinatarioDi, segnoDelFile, siDellaFoto } = await import('@/lib/chat/fotoFuori')
+        const destinatario = destinatarioDi(provider, indirizzo)
+        // Un sì detto a uno strumento per la stessa foto e lo stesso destinatario: non si richiede.
+        const segni = destinatario ? await segniDellaChat(partenza) : undefined
+        const giaDette = destinatario !== null && mie.length > 0 && mie.every(({ file }) => consentita(segnoDelFile(file), destinatario)
+            || siDellaFoto(segnoDelFile(file), destinatario, [], segni))
+        // ⛔ Prima di far uscire una foto vale il «mai» sul disco, non ciò che la pagina ricorda.
+        if (!await permessiFreschi()) return rifiuta('chat.imageConsentUnreadable')
+        // La chat o la casella cambiate mentre si leggeva: testo e foto non sono più questi.
+        if (partenza !== chatDellaBozza() || (dallaCasella && !inCasella())) return false
+        const stance = deps.settings.state.shell?.image_attachment_consent ?? 'ask'
         const decisione = talosImageSendDecision({
-            imageCount: immagini.length,
-            // ⛔ Il provider DOPO l'eventuale passaggio a un modello che vede le
-            // immagini: è quello a cui la foto andrà davvero.
-            provider: selectedProfile.value?.provider ?? null,
-            alreadyAnsweredForDraft: imageConsentGivenForDraft?.chat === chatDellaBozza(),
-            stance: deps.settings.state.shell?.image_attachment_consent ?? 'ask',
+            imageCount: foto,
+            provider,
+            // Un «mai» arrivato dopo il «solo questa volta» lo supera.
+            alreadyAnsweredForDraft: stance !== 'deny' && (giaDette || (dallaCasella && imageConsentGivenForDraft?.chat === partenza)),
+            stance,
         })
-        if (decisione === 'send') return true
-        if (decisione === 'refuse') {
-            toasts.push({ message: deps.translate('chat.imageConsentDenied'), durationMs: 6000 })
-            return false
+        // Il sì di «Riprendi» si scrive prima di partire: se poi la risposta non arriva, nessuna riga lo direbbe.
+        const parte = async (): Promise<true> => {
+            if (destinatario) for (const { id } of mie) ricordaIlSi(id, destinatario)
+            if (ultima && chatRipresa) await chat.segnaFotoSi(chatRipresa, ultima.id, destinatario)
+            return true
         }
+        if (decisione === 'send') return parte()
+        if (decisione === 'refuse') return rifiuta('chat.imageConsentDenied')
+        const siDellaCasella = imageConsentGivenForDraft
+        const answer = await askImageConsent(foto, provider)
+        if (!dallaCasella) imageConsentGivenForDraft = siDellaCasella
+        return answer === 'deny' ? rifiuta('chat.imageConsentDenied') : parte()
+    }
 
-        const answer = await askImageConsent(immagini.length)
-        if (answer === 'deny') {
-            toasts.push({ message: deps.translate('chat.imageConsentDenied'), durationMs: 6000 })
-            return false
+    /** «Mai» sulle foto, o una scelta che non si legge: verso un fornitore esterno non ne parte nessuna. */
+    const immaginiVietate = async (): Promise<boolean> =>
+        !await permessiFreschi() || deps.settings.state.shell?.image_attachment_consent === 'deny'
+
+    /** L'indirizzo scritto dalla persona per questo fornitore; `null` = quello del fornitore. */
+    const indirizzoDi = (provider: string | null): string | null =>
+        provider ? endpoints[provider as TalosMobileProviderId] ?? null : null
+
+    /** I sì scritti nella chat, dal disco; una chat temporanea nell'elenco non c'è, e vale quella aperta. */
+    async function segniDellaChat(sessionId: string | null | undefined): Promise<Readonly<Record<string, unknown>> | undefined> {
+        const salvate = sessionId ? await deps.chatRepository.listSessions().catch(() => []) : []
+        const aperta = chat.activeSession.value
+        return (salvate.find((sessione) => sessione.id === sessionId) ?? (aperta?.id === sessionId ? aperta : null))?.metadata
+    }
+
+    /** Questa foto della Libreria è già andata a questo destinatario col sì: con uno strumento, o allegata a un messaggio della chat. */
+    async function fotoGiaAvuta(sessionId: string, file: string, destinatario: string): Promise<boolean> {
+        const { segnoDelFile, siDellaFoto } = await import('@/lib/chat/fotoFuori')
+        const segni = await segniDellaChat(sessionId)
+        if (consentita(segnoDelFile(file), destinatario) || siDellaFoto(segnoDelFile(file), destinatario, [], segni)) return true
+        const righe = await deps.chatRepository.listMessages(sessionId)
+        for (const messaggio of await deps.chatRepository.listSessionAttachmentMessageIds(sessionId)) {
+            const legame = (await deps.chatRepository.listMessageAttachments(messaggio)).find((uno) => uno.vault_file_id === file)
+            if (legame && (consentita(legame.id, destinatario) || siDellaFoto(messaggio, destinatario, righe, segni))) return true
         }
-        return true
+        return false
+    }
+
+    /**
+     * Ogni messaggio rimanda anche le foto di quelli prima. Con «mai», o senza poterlo leggere, al loro posto va una riga di testo;
+     * con «chiedi» restano solo quelle che questo fornitore ha già avuto col sì. Nessuna domanda nuova.
+     */
+    async function pezziCheEscono(
+        messageId: string, modelProfileId?: string | null,
+        righe: readonly import('@/repositories/chatRepository').TalosLocalChatMessage[] = [],
+        indirizzo = indirizzoDi(fornitoreDi(modelProfileId)),
+    ): Promise<import('@/lib/chat/attachmentContracts').TalosMobileInputPart[]> {
+        const pezzi = await vaultService.resolveMessageParts(messageId)
+        if (!pezzi.some((pezzo) => pezzo.type === 'image') || fornitoreDi(modelProfileId) === 'local') return pezzi
+        const provider = fornitoreDi(modelProfileId)
+        const { destinatarioDi, mascheraFoto, siDellaFoto } = await import('@/lib/chat/fotoFuori')
+        if (await immaginiVietate()) return mascheraFoto(pezzi)
+        const destinatario = destinatarioDi(provider, indirizzo)
+        const sempre = deps.settings.state.shell?.image_attachment_consent === 'allow'
+        if (sempre && !destinatario?.includes('@')) return pezzi
+        const chatDellaFoto = righe.find((riga) => riga.id === messageId)?.session_id
+        if (siDellaFoto(messageId, destinatario, righe, await segniDellaChat(chatDellaFoto))) return pezzi
+        const appenaDette = destinatario !== null
+            && pezzi.every((pezzo) => pezzo.type !== 'image' || consentita(pezzo.attachmentId, destinatario))
+        if (!sempre && !appenaDette) return mascheraFoto(pezzi)
+        // Le righe non sanno l'indirizzo: il sì si scrive. Senza aspettare, perché l'invio può avere in mano la fila di questa chat.
+        if (chatDellaFoto && destinatario?.includes('@')) void chat.segnaFotoSi(chatDellaFoto, messageId, destinatario).catch(() => undefined)
+        return pezzi
+    }
+
+    /** Il fornitore a cui va l'invio; `null` = non si sa, e vale come uno esterno. */
+    function fornitoreDi(modelProfileId: string | null | undefined): string | null {
+        return (profiloPer(modelProfileId) ?? (modelProfileId === sceltaSalvata() ? selectedProfile.value : null))?.provider ?? null
     }
 
     /** ⭐ B3 — «Riprendi»: rifà la risposta al tuo ultimo messaggio, col modello scelto adesso nel compositore. */
@@ -7897,11 +7687,8 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         linguaDelMessaggio: string | null = null,
     ): Promise<boolean> {
         clearPromptEnhancement()
+        // ⛔ Prima di `chat.send`: può cambiare provider, e il cartellino delle foto (`fotoPossonoPartire`) deve nominare quello vero.
         preferVisionProfileForAttachments()
-        // ⛔ DOPO la scelta del modello per le immagini, mai prima: quella riga
-        // può cambiare provider, e il cartellino deve nominare il provider a cui
-        // la foto andrà DAVVERO.
-        if (!await immaginiAutorizzateAUscire()) return false
         const accepted = await chat.send(
             text,
             sceltaSalvata(),
@@ -7921,14 +7708,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
             // Owner 2026-07-24: clear the composer's attachments the instant the
             // user turn is COMMITTED — not after the whole generation, which left
             // the sent file lingering in the composer for the entire response.
-            () => {
-                attachments.clearSent()
-                // La bozza è partita: il «sì» valeva per quelle immagini, non
-                // per le prossime. Un consenso che sopravvive al suo oggetto
-                // non è più un consenso, è un interruttore che nessuno ha
-                // acceso di proposito.
-                imageConsentGivenForDraft = null
-            },
+            () => { attachments.clearSent() },
             turnPolicy,
         )
         return accepted
@@ -7950,7 +7730,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
      */
     async function bindingsOf(
         messageId: string,
-    ): Promise<import('@/repositories/chatRepository').AppendChatAttachmentInput[]> {
+    ): Promise<import('@/repositories/chatRepository').AppendChatAttachmentInput[] | null> {
         try {
             const bound = await deps.chatRepository.listMessageAttachments(messageId)
             return bound.map((entry) => ({
@@ -7959,11 +7739,21 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                 grant_id: entry.grant_id,
             }))
         } catch {
-            // Un allegato che non si rilegge non deve impedire il rinvio del
-            // testo: meglio una riprova incompleta che nessuna riprova. Il
-            // messaggio dell'utente resta visibile e confrontabile.
-            return []
+            // `null`: non si sa se c'era una foto, e lo decide chi chiama.
+            return null
         }
+    }
+
+    /**
+     * Gli allegati per «Rinvia» e «Riprova»; `null` = non si parte. Se non si rileggono, prima decide il cancello delle foto; col
+     * suo sì il testo parte da solo: meglio una riprova incompleta che nessuna, e il messaggio resta visibile e confrontabile.
+     */
+    const cancelloDeiRinvii = creaCancelloInvio(fotoPossonoPartire, { lastError: null })
+    async function allegatiDaRimandare(messageId: string) {
+        const letti = await bindingsOf(messageId)
+        if (letti) return letti
+        const invio = { attachments: [], modelProfileId: sceltaSalvata(), ripresa: false, illeggibili: true }
+        return await cancelloDeiRinvii(invio) ? [] : null
     }
 
     async function editUserMessage(sessionId: string, messageId: string, expectedLastMessageId: string): Promise<void> {
@@ -7980,10 +7770,12 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         if (!message || message.role !== 'user') {
             throw new Error(deps.translate('chat.resendMessageMissing'))
         }
+        const allegati = await allegatiDaRimandare(message.id)
+        if (!allegati) return
         await chat.send(message.content, sceltaSalvata(), {
             command_id: 'resend_message',
             resend_of_message_id: message.id,
-        }, await bindingsOf(message.id))
+        }, allegati)
     }
 
     async function retryAssistantMessage(messageId: string): Promise<void> {
@@ -7997,11 +7789,13 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         if (!previousUser) {
             throw new Error(deps.translate('chat.retryPromptMissing'))
         }
+        const allegati = await allegatiDaRimandare(previousUser.id)
+        if (!allegati) return
         await chat.send(previousUser.content, sceltaSalvata(), {
             command_id: 'retry_assistant_response',
             retry_of_message_id: message.id,
             resend_of_message_id: previousUser.id,
-        }, await bindingsOf(previousUser.id))
+        }, allegati)
     }
 
     /**
@@ -8121,7 +7915,8 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
             : deleteSession(sessionId),
     }
 
-    return {
+    // Ha un nome perché `azioniTalos` presta al modello questo stesso oggetto: le funzioni dei bottoni, non copie.
+    const controller: ChatController = {
         sessionLifecycle,
         searchMessages: (term: string, options?: { limit?: number }) => deps.chatRepository.searchMessages(term, options),
         listSessionIdsWithAttachments: () => deps.chatRepository.listSessionIdsWithAttachments(),
@@ -8134,8 +7929,11 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         refreshingModels,
         discoveryProblems,
         segretiLetti,
+        archivio,
+        profiliCaricati,
         cataloghiNonLetti,
         imageConsentRequest,
+        imageRefusal,
         answerImageConsent,
         planRequest,
         answerPlan,
@@ -8229,6 +8027,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         enhancePrompt,
         clearPromptEnhancement,
     }
+    return controller
 }
 
 let singleton: ChatController | null = null

@@ -34,9 +34,13 @@ public class TalosDonePlugin extends Plugin {
             call.reject("title and text are required");
             return;
         }
+        // Riga 343: con una chiave ogni lavoro ha la sua notifica; con l'id fisso la seconda ricerca finita cancellava la prima.
+        String key = call.getString("key");
         TalosDoneNotification.post(
                 getContext(),
-                call.getInt("id", TalosDoneNotification.RESEARCH_ID),
+                key == null || key.isEmpty()
+                        ? call.getInt("id", TalosDoneNotification.RESEARCH_ID)
+                        : TalosNotificationIds.centre(key),
                 title,
                 text,
                 call.getString("route"));
@@ -55,10 +59,13 @@ public class TalosDonePlugin extends Plugin {
     public void takeRoute(PluginCall call) {
         JSObject result = new JSObject();
         Intent intent = getActivity() == null ? null : getActivity().getIntent();
-        String route = intent == null ? null : intent.getStringExtra(TalosDoneNotification.EXTRA_ROUTE);
-        // revisione R-M5a bis (11): un'attività ricreata col suo intent ORIGINALE non riapre una notifica già aperta
-        if (route != null && TalosDoneNotification.giaConsumata(getContext(), intent)) route = null;
-        if (intent != null && intent.hasExtra(TalosDoneNotification.EXTRA_ROUTE)) intent.removeExtra(TalosDoneNotification.EXTRA_ROUTE);
+        // Riga 343 (revisione E): solo le rotte scritte da TALOS. Un'altra app può aprire MainActivity, non scegliere la pagina.
+        String route = TalosNotificaAspetto.rottaDi(getContext(), intent);
+        if (route != null) {
+            intent.removeExtra(TalosDoneNotification.EXTRA_ROUTE);
+            // revisione R-M5a bis (11): un'attività ricreata col suo intent ORIGINALE non riapre una notifica già aperta
+            if (TalosDoneNotification.giaConsumata(getContext(), intent)) route = null;
+        }
         result.put("route", route);
         call.resolve(result);
     }
@@ -67,8 +74,8 @@ public class TalosDonePlugin extends Plugin {
     @Override
     protected void handleOnNewIntent(Intent intent) {
         super.handleOnNewIntent(intent);
-        String route = intent == null ? null : intent.getStringExtra(TalosDoneNotification.EXTRA_ROUTE);
-        if (route == null || route.isEmpty()) return;
+        String route = TalosNotificaAspetto.rottaDi(getContext(), intent);
+        if (route == null) return;
         intent.removeExtra(TalosDoneNotification.EXTRA_ROUTE);
         if (TalosDoneNotification.giaConsumata(getContext(), intent)) return;
         JSObject payload = new JSObject();

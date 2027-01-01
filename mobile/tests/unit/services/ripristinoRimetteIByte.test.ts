@@ -32,10 +32,10 @@ function impianto(comportamento: { scritturaFallisce?: boolean } = {}) {
 
     const deps = {
         repository: {
-            createVaultFile: vi.fn(async (riga: unknown) => {
+            listVaultFileSummaries: async () => [],
+            restoreBackupRow: vi.fn(async (voce: { row: unknown }) => {
                 ordine.push('riga')
-                righe.push(riga)
-                return riga
+                righe.push(voce.row)
             }),
         },
         readVaultBytes: vi.fn(async () => null),

@@ -7,7 +7,8 @@
  * «Apri su GitHub» porta la persona nel suo browser, «Salva come file» passa il .md al foglio di condivisione di Android.
  * Pezzi già esistenti: il foglio `TalosMobileComposerSheet`, `TalosThemedSelect`, `TalosThemedCheckbox`, `Button`.
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { ExternalLink, FileDown, FileText, Globe } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
 import TalosMobileComposerSheet from '@/components/chat/TalosMobileComposerSheet.vue'
 import TalosThemedSelect from '@/components/talos/ui/TalosThemedSelect.vue'
@@ -96,67 +97,184 @@ async function apri(): Promise<void> {
     try { nonAperta.value = !(await talosApriSegnalazioneSuGitHub(indirizzo)) } finally { lavorando.value = false }
 }
 
-const campo = 'mt-1 w-full rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-3 text-sm leading-5 text-[var(--talos-text)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]'
-const etichetta = 'text-xs font-semibold uppercase tracking-wide text-[var(--talos-muted)]'
+/** Chromium perde il focus quando il pulsante diventa disabilitato durante la consegna. */
+async function mantieniFocus(event: Event, azione: () => Promise<void>): Promise<void> {
+    const pulsante = event.currentTarget
+    try {
+        await azione()
+    } finally {
+        await nextTick()
+        if (pulsante instanceof HTMLButtonElement && pulsante.isConnected && document.activeElement === document.body) {
+            pulsante.focus({ preventScroll: true })
+        }
+    }
+}
 </script>
 
 <template>
     <TalosMobileComposerSheet :title="t('settingsCenter.report.sheetTitle')" testid="talos-report-sheet" alto @close="emit('close')">
-        <div class="flex flex-col gap-3">
-            <div>
-                <p :class="etichetta">{{ t('settingsCenter.report.kind') }}</p>
-                <TalosThemedSelect v-model="tipo" :items="voci" :aria-label="t('settingsCenter.report.kind')" data-testid="talos-report-kind" class="mt-1" />
+        <div class="report-form">
+            <div class="report-field">
+                <p>{{ t('settingsCenter.report.kind') }}</p>
+                <TalosThemedSelect v-model="tipo" :items="voci" :aria-label="t('settingsCenter.report.kind')" data-testid="talos-report-kind" />
             </div>
-            <div>
-                <label :class="etichetta" for="talos-report-title">{{ t('settingsCenter.report.title') }}</label>
-                <input id="talos-report-title" v-model="titolo" data-testid="talos-report-title" type="text" maxlength="120" :class="campo" />
+            <div class="report-field">
+                <div class="flex flex-wrap items-baseline justify-between gap-2">
+                    <label for="talos-report-title">{{ t('settingsCenter.report.title') }}</label>
+                    <span id="talos-report-counter" class="report-note tabular-nums">{{ titolo.length }} / 120</span>
+                </div>
+                <input
+                    id="talos-report-title" v-model="titolo" data-testid="talos-report-title"
+                    type="text" maxlength="120" autocomplete="off" spellcheck="false"
+                    aria-describedby="talos-report-counter"
+                />
             </div>
-            <p data-testid="talos-report-public-warning" class="rounded-md border border-[var(--talos-warning-border)] bg-[var(--talos-warning-soft)] p-3 text-xs leading-5 text-[var(--talos-text)]">
-                {{ t('settingsCenter.report.publicWarning') }}
+            <p id="talos-report-public" data-testid="talos-report-public-warning" class="report-notice flex items-start gap-3">
+                <Globe class="mt-0.5 size-5 shrink-0 text-[var(--talos-link)]" aria-hidden="true" />
+                <span>{{ t('settingsCenter.report.publicWarning') }}</span>
             </p>
-            <div>
-                <label :class="etichetta" for="talos-report-description">{{ t('settingsCenter.report.description') }}</label>
-                <textarea id="talos-report-description" v-model="descrizione" data-testid="talos-report-description" rows="5" :class="campo" />
+            <div class="report-field">
+                <label for="talos-report-description">{{ t('settingsCenter.report.description') }}</label>
+                <textarea
+                    id="talos-report-description" v-model="descrizione" data-testid="talos-report-description"
+                    rows="3" autocomplete="off" spellcheck="false" aria-describedby="talos-report-public"
+                />
             </div>
-            <label class="flex items-start gap-3">
+            <label class="flex min-h-touch cursor-pointer items-start gap-3">
                 <TalosThemedCheckbox v-model="conDiagnostica" data-testid="talos-report-diagnostics" class="mt-0.5" />
-                <span class="flex min-w-0 flex-col">
-                    <span class="text-sm text-[var(--talos-text)]">{{ t('settingsCenter.report.diagnostics') }}</span>
-                    <span class="text-2xs leading-4 text-[var(--talos-muted)]">{{ t('settingsCenter.report.diagnosticsHint') }}</span>
+                <span class="flex min-w-0 flex-col gap-1">
+                    <span class="font-semibold">{{ t('settingsCenter.report.diagnostics') }}</span>
+                    <span class="report-note">{{ t('settingsCenter.report.diagnosticsHint') }}</span>
                 </span>
             </label>
 
-            <div role="alert" aria-atomic="true">
-                <p v-if="bloccata" data-testid="talos-report-blocked" class="text-xs leading-5 text-[var(--talos-danger,#dc5b5b)]">
+            <div role="alert" aria-atomic="true" class="report-alert">
+                <p v-if="bloccata" data-testid="talos-report-blocked">
                     {{ t('settingsCenter.report.blocked', { field: campoBloccato }) }}
                 </p>
-                <p v-else-if="esito.stato === 'troppo-lunga'" data-testid="talos-report-too-long" class="text-xs leading-5 text-[var(--talos-muted)]">
-                    {{ t('settingsCenter.report.tooLong') }}
-                </p>
-                <p v-if="controlloSegreti === 'fallito'" data-testid="talos-report-check-failed" class="text-xs leading-5 text-[var(--talos-danger,#dc5b5b)]">
+                <p v-if="controlloSegreti === 'fallito'" data-testid="talos-report-check-failed">
                     {{ t('settingsCenter.report.checkFailed') }}
                 </p>
-                <p v-if="nonAperta" data-testid="talos-report-open-failed" class="text-xs leading-5 text-[var(--talos-danger,#dc5b5b)]">
+                <p v-if="nonAperta" data-testid="talos-report-open-failed">
                     {{ t('settingsCenter.report.openFailed') }}
                 </p>
             </div>
+            <div role="status" aria-atomic="true" class="report-status">
+                <p v-if="esito.avvisi.includes('percorso')" data-testid="talos-report-path-warning" class="report-notice">
+                    {{ t('settingsCenter.report.pathWarning') }}
+                </p>
+                <p v-if="controlloSegreti === 'in-lettura'" class="report-note">{{ t('settingsCenter.report.checking') }}</p>
+                <div v-if="esito.stato === 'troppo-lunga'" id="talos-report-fallback" data-testid="talos-report-too-long" class="report-notice">
+                    <h3 class="mb-2 flex items-center gap-2 font-semibold">
+                        <FileText class="size-5 shrink-0 text-[var(--talos-link)]" aria-hidden="true" />
+                        {{ t('settingsCenter.report.tooLongTitle') }}
+                    </h3>
+                    <p>{{ t('settingsCenter.report.tooLong') }}</p>
+                </div>
+                <template v-else-if="esito.stato === 'pronta'">
+                    <p v-if="esito.avvisi.includes('tagliata')" data-testid="talos-report-shortened" class="report-notice">
+                        {{ t('settingsCenter.report.shortened') }}
+                    </p>
+                    <p v-if="esito.avvisi.includes('diagnostica-fuori')" class="report-notice">
+                        {{ t('settingsCenter.report.withoutDiagnostics') }}
+                    </p>
+                </template>
+            </div>
 
-            <div v-if="!bloccata && esito.anteprima !== null">
-                <p :class="etichetta">{{ t('settingsCenter.report.preview') }}</p>
-                <pre data-testid="talos-report-preview" class="mt-1 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-3 font-mono text-xs leading-5 text-[var(--talos-text)]">{{ esito.anteprima }}</pre>
+            <!-- Do not duplicate unverified draft content before the key check has completed. -->
+            <div v-if="!fermaPerSegreti && esito.anteprima !== null" class="report-field">
+                <h3 id="talos-report-preview-label" class="text-base">
+                    {{ t(esito.stato === 'troppo-lunga' ? 'settingsCenter.report.filePreview' : 'settingsCenter.report.preview') }}
+                </h3>
+                <pre data-testid="talos-report-preview" tabindex="0" role="region" aria-labelledby="talos-report-preview-label">{{ esito.anteprima }}</pre>
             </div>
-            <p class="text-2xs leading-4 text-[var(--talos-muted)]">{{ t('settingsCenter.report.nothingSent') }}</p>
+            <p class="report-note">{{ t('settingsCenter.report.nothingSent') }}</p>
         </div>
-        <template #piede><div class="border-t border-[var(--talos-border)] px-4 pb-3 pt-2">
-            <p v-if="senzaTitolo" class="mb-2 text-2xs text-[var(--talos-muted)]">{{ t('settingsCenter.report.needTitle') }}</p>
-            <div class="flex justify-end gap-2">
-                <Button type="button" variant="outline" size="sm" data-testid="talos-report-save" :disabled="fermaPerSegreti || lavorando || !esito.file" @click="salva">
-                    {{ t('settingsCenter.report.saveAsFile') }}
-                </Button>
-                <Button type="button" size="sm" data-testid="talos-report-open" :disabled="!puoAprire" @click="apri">
-                    {{ t('settingsCenter.report.openOnGitHub') }}
-                </Button>
+        <template #piede>
+            <div class="report-foot">
+                <p v-if="senzaTitolo" class="report-note mb-2">{{ t('settingsCenter.report.needTitle') }}</p>
+                <div class="flex flex-wrap gap-2">
+                    <Button type="button" variant="outline" data-testid="talos-report-save" :disabled="fermaPerSegreti || lavorando || !esito.file" @click="mantieniFocus($event, salva)">
+                        <FileDown aria-hidden="true" />
+                        {{ t('settingsCenter.report.saveAsFile') }}
+                    </Button>
+                    <Button
+                        type="button" data-testid="talos-report-open" :disabled="!puoAprire"
+                        :aria-describedby="esito.stato === 'troppo-lunga' ? 'talos-report-fallback' : undefined"
+                        @click="mantieniFocus($event, apri)"
+                    >
+                        <ExternalLink aria-hidden="true" />
+                        {{ t('settingsCenter.report.openOnGitHub') }}
+                    </Button>
+                </div>
             </div>
-        </div></template>
+        </template>
     </TalosMobileComposerSheet>
 </template>
+
+<style scoped>
+.report-form, .report-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 15px;
+    flex: none;
+    overflow-wrap: anywhere;
+    font-size: var(--text-sm);
+    line-height: 1.45;
+}
+.report-form { padding-top: 6px; }
+.report-field { gap: 8px; font-weight: 600; }
+.report-note, .report-alert {
+    font-size: var(--text-xsm);
+    font-weight: 400;
+    line-height: 1.47;
+    color: var(--talos-muted);
+}
+.report-alert { color: var(--talos-danger); }
+.report-alert:empty, .report-status:empty { display: none; }
+.report-alert p + p, .report-status > * + * { margin-top: 8px; }
+.report-notice { padding: 12px; border-radius: 13px; background: var(--talos-accent-soft); }
+.report-field :is(input, textarea, pre) {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 48px;
+    margin: 0;
+    border-radius: 13px;
+    border: 1px solid var(--talos-border);
+    background: var(--talos-panel);
+    padding: 11px 12px;
+    font-size: var(--text-md);
+    line-height: 1.4;
+    font-weight: 400;
+}
+.report-field :is(input, textarea, pre):focus-visible {
+    outline: 2px solid var(--talos-ring);
+    outline-offset: 1px;
+}
+.report-field :deep([role="combobox"] > .line-clamp-2) { display: block; overflow: visible; }
+.report-field textarea { resize: vertical; max-height: 230px; }
+.report-field pre {
+    max-height: min(200px, 28dvh);
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: var(--text-xsm);
+    line-height: 1.46;
+}
+.report-foot {
+    border-top: 1px solid var(--talos-border);
+    padding: 10px 16px 0;
+    overflow-wrap: anywhere;
+}
+.report-foot button {
+    flex: 1 1 152px;
+    min-width: 0;
+    min-height: 48px;
+    height: auto;
+    white-space: normal;
+    border-radius: 13px;
+    padding-block: 8px;
+    line-height: 1.3;
+}
+</style>

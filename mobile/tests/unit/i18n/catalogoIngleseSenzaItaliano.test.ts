@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { talosSorgenteDellaLingua } from '../../helpers/talosSorgentiLocali'
 
 /*
  * Visto sul Pad il 21/10/2026 con TALOS in inglese (riprese del video): «Where the model runs» proponeva «Automatico». Il catalogo
@@ -11,7 +10,9 @@ const PAROLE_ITALIANE = /\b(automatico|impostazioni|chiudi|annulla|salva|modello
 
 describe('catalogo inglese', () => {
     it('I18N-EN-01 nessuna stringa del catalogo inglese contiene parole italiane', () => {
-        const sorgente = readFileSync(resolve(__dirname, '../../../src/i18n/locales/en.ts'), 'utf8')
+        const sorgente = talosSorgenteDellaLingua('en')
+        // anche i pezzi in un file loro (26/12/2026: i testi di «Riprendi» stanno in riprendi.en.ts)
+        expect(sorgente).toMatch(/^\s*resumeHome: \{/m)
         // apici E virgolette doppie (22/10/2026: il cancello dei dispositivi ha scoperto che le voci fra virgolette doppie sfuggivano)
         const voce = /^\s*([A-Za-z0-9_]+):\s*(['"])((?:(?!\2)[^\\]|\\.)*)\2/gm
         const italiane: string[] = []

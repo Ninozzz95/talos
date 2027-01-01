@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { talosIsEphemeralSessionId } from '@/lib/chat/ephemeralSession'
 import { recentChatSessions } from '@/lib/chatListGestures'
-import { talosChatDiscardedByModeSwitch } from '@/lib/chat/modeSwitch'
+import { useUscitaDellaShell } from '@/composables/useUscitaDellaShell'
+import { useAzioniChatDelMenu } from '@/composables/useAzioniChatDelMenu'
+import { useIngressoRiprendi } from '@/composables/useIngressoRiprendi'
 // ⛔ D-RM4-7 (Pad, 20/10/2026): il Codice del telefono e quello di un PC non sono la stessa istanza
 import { chiaveDellaVista } from '@/lib/chiaveDellaVista'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch, type Component } from 'vue'
@@ -46,14 +48,14 @@ import {
     type TalosStationEntry,
 } from '@/lib/backNavigation'
 import { talosOnNotificationRoute, talosTakeLaunchRoute } from '@/services/doneNotification'
+import type { TalosToccoNotifica } from '@/lib/notifications/toccoNotifica'
 import { talosOverlayBackActive, handleTalosOverlayBack } from '@/composables/useTalosOverlayBack'
-import { talosLightImpact } from '@/services/haptics'
-import { Capacitor } from '@capacitor/core'
 import { setTalosScreenSecure } from '@/services/privacyScreen'
 import { talosHarnessUiAvailable } from '@/services/harnessUi'
 import { applyTalosFontScale } from '@/lib/talosFontScale'
 import { useTalosMobileToasts } from '@/stores/toasts'
 import { talosAnswerNpuTerms, talosNpuTermsPromptOpen } from '@/stores/npuTermsPrompt'
+import { useTalosPinGate } from '@/composables/useTalosPinGate'
 import { useTalosTabletLayout } from '@/composables/useTalosTabletLayout'
 import { useTalosSheetNav } from '@/composables/useTalosSheetNav'
 import { TALOS_TABLET_CHAT_SIDEBAR_DEFAULT, TALOS_TABLET_CHAT_SIDEBAR_MIN, TALOS_TABLET_SIDEBAR_MAX, clampTalosTabletChatSidebarWidth, clampTalosTabletSidebarWidth, talosTabletLeavesChatsRoute, talosTabletLeavesHarnessListRoute, talosTabletRailVariant, talosTabletSidebarEffectiveWidth, talosTabletStationParent, segnaApertura } from '@/lib/tabletLayout'
@@ -61,6 +63,7 @@ import type { LauncherIconController } from '@/services/launcherIcon'
 import { talosChiudiCassettoAggiornamento, talosSegnaleAggiornamento } from '@/lib/updates/segnaleAggiornamento'
 import { parseTalosSessionLibraryContextPolicy } from '@/lib/chat/libraryPolicy'
 import { talosInputDellaScheda } from '@/lib/tools/inputDellaScheda'
+import { usePendingCrossChatCount } from '@/components/chat/usePendingCrossChatCount'
 const router = useRouter()
 const route = useRoute()
 const { t } = useTalosI18n()
@@ -114,8 +117,8 @@ const TalosMobileSidebar = defineAsyncComponent(
 )
 // Image consent is exceptional, so its dialog belongs outside the first-paint
 // chunk just like the other optional shell overlays below.
-const TalosMobileConfirmDialog = defineAsyncComponent(
-    () => import('@/components/shell/TalosMobileConfirmDialog.vue'),
+const TalosMobileImageConsent = defineAsyncComponent(
+    () => import('@/components/chat/TalosMobileImageConsent.vue'),
 )
 const TalosMobileToolSheet = defineAsyncComponent(
     () => import('@/components/shell/TalosMobileToolSheet.vue'),
@@ -139,11 +142,19 @@ const TalosMobileUpdateSheet = defineAsyncComponent(
 )
 const sidebarEverOpened = ref(false)
 /* U-5: i 14,5 rem del mockup per la sidebar fissa del tablet stanno in `TALOS_TABLET_CHAT_SIDEBAR_DEFAULT` (tabletLayout.ts): dal 12/09 la larghezza si trascina. */
-const locked = ref(false)
+/** Choices that could not be read count as a lock that is on: closed on a doubt, never open. */
+const pinGate = useTalosPinGate(() => settingsStore.impostazioniLette?.() === false || settingsStore.state.security.app_lock_enabled)
+const { locked, pinState, reading: pinReading } = pinGate
 const settingsHydrated = ref(false)
+/** Un documento delle scelte illeggibile riparte chiuso, e lo si dice una volta sola: qui o nella barra. */
+function avvisaScelteDaRifare(): void {
+    void settingsStore.avvisaScelteDaRifare?.(() => {
+        toastsStore.push({ message: t('chat.choicesToRedo'), durationMs: 10_000 })
+    }).catch(() => undefined)
+}
 const intro = useTalosMobileIntroState({
     hydrated: () => settingsHydrated.value,
-    blocked: () => showBoot.value || locked.value,
+    blocked: () => showBoot.value || locked.value || pinReading.value,
     onboarding: () => settingsStore.state.onboarding,
     setOnboarding: (patch) => settingsStore.setOnboarding(patch),
 })
@@ -194,6 +205,21 @@ const shellStyle = computed(() => ({
 // F1-T3 (D5/D6): hamburger sidebar state + the ChatScreen exposed session actions
 // (attachment revocation + draft scoping stay orchestrated in one place).
 const sidebarOpen = ref(false)
+
+const TalosMobileRiprendi = defineAsyncComponent(() => import('@/components/shell/TalosMobileRiprendi.vue'))
+const ingresso = useIngressoRiprendi({
+    bloccato: locked,
+    introAperta: intro.introOpen,
+    uiDiRipiego: uiFallback,
+    chat: chatController.chat,
+    temporanea: () => activeChatIsIncognito.value,
+    inStazione: () => isStation.value,
+    allaRadice: () => route.fullPath === '/',
+    occupata: () => sessionBusy.value,
+    scegliChat: (id) => sidebarSelect(id),
+})
+const { inRipresa, puoRiprendere, mostraChat, interazioneChat, apriRipresa, nienteDaRiprendere, riprendiChat } = ingresso
+
 async function openGlobalSidebar(): Promise<void> {
     // A modal <dialog> inside Harness lives in the browser top layer: no
     // z-index can place the global drawer above it. Close that transient layer
@@ -220,6 +246,9 @@ async function onUnlocked(): Promise<void> {
     } catch {
         // The banner stays; the Doctor already has the reason.
     }
+    void toccoNotifica?.then((tocco) => tocco.sbloccata())
+    // Il database adesso si legge: i risultati e i piani fermati dal blocco entrano nelle righe.
+    void chatController.tasks.list().catch(() => undefined)
 }
 
 // Debt S2: FLAG_SECURE — no screenshots, no screen recording, no readable
@@ -240,6 +269,10 @@ watch(() => [settingsHydrated.value, settingsStore.state.security.app_lock_enabl
     if (!idratate) return
     void import('@/lib/remoto/pluginRemoto')
         .then(({ pluginRemoto }) => pluginRemoto()?.svegliaRiservata?.({ attiva: bloccata }))
+        .catch(() => undefined)
+    // Le attività pianificate: all'avvio e a ogni cambio del blocco si mettono d'accordo con ciò che Android ha armato.
+    void import('@/services/taskSchedules')
+        .then(({ talosWakeTaskSchedules }) => talosWakeTaskSchedules(chatController.tasks.list))
         .catch(() => undefined)
 }, { immediate: true })
 
@@ -290,8 +323,10 @@ const sessionBusy = computed(() =>
  * The drawer is state, not a route, which is why history alone cannot answer
  * this: popping back to the chat would lose the menu the person came from.
  */
-const stationEntry = ref<TalosStationEntry | null>(null)
+const stationEntry = shallowRef<TalosStationEntry | null>(null)
 let enteringViaSidebar = false
+/** The entrance Back is undoing, only while that navigation is under way. */
+let leaving: { readonly entry: TalosStationEntry | null } | null = null
 
 function sidebarNavigate(name: TalosMobileRouteName, query: LocationQueryRaw = {}): void {
     enteringViaSidebar = true
@@ -318,19 +353,16 @@ function lifecycleAction(label: string, action: () => Promise<void>): void {
         .finally(() => { shellActionBusy.value = false })
 }
 
-function sidebarNewChat(): void {
-    sidebarOpen.value = false
-    lifecycleAction(t('chat.newChat'), async () => {
-        await chatController.sessionLifecycle.newSession()
-        // New Chat always LANDS in the chat — never leaves you on a station.
-        if (isStation.value) await navigate('chat')
-    })
-}
+const { sidebarNewChat, sidebarNormalMode, sidebarTemporaryChat, sidebarSelect: selectFromMenu } = useAzioniChatDelMenu({
+    controllo: chatController,
+    t,
+    azione: lifecycleAction,
+    chiudiMenu: () => { sidebarOpen.value = false },
+    mostraChat,
+    inStazione: () => isStation.value,
+    vaiAllaChat: () => navigate('chat'),
+})
 
-/**
- * F-14. The same act as New chat with one thing taken away, so it lives beside
- * it rather than in a settings screen you have to remember to switch back.
- */
 /** The switch reads the other way inside incognito, so the shells need to know. */
 const activeChatIsIncognito = computed(
     () => talosIsEphemeralSessionId(chatController.chat.activeSession.value?.id ?? ''),
@@ -346,50 +378,12 @@ const activeChatIsIncognito = computed(
  */
 const activeChatIsEmpty = computed(() => chatController.chat.messages.length === 0)
 
-/**
- * Owner 2026-07-31: the button you press must change into its opposite. Leaving
- * incognito opens an ORDINARY chat rather than converting the one you are in —
- * the same single rule in both directions, so there is never a question about
- * what happened to what you already wrote.
- */
-/**
- * Both directions of the switch, and the fate of the chat left behind decided
- * by ONE rule (see modeSwitch.ts) rather than by which button was pressed.
- */
-async function switchChatMode(ephemeral: boolean): Promise<void> {
-    const leaving = chatController.chat.activeSession.value?.id ?? null
-    // Read BEFORE the switch: afterwards this array belongs to the new chat.
-    const leavingWasEmpty = chatController.chat.messages.length === 0
-    await chatController.sessionLifecycle.newSession(ephemeral ? { ephemeral: true } : undefined)
-    const discarded = talosChatDiscardedByModeSwitch({
-        leaving, arrived: chatController.chat.activeSession.value?.id ?? null, leavingWasEmpty,
-    })
-    // Deleted AFTER the new chat exists, so there is never a moment with none.
-    if (discarded) await chatController.deleteSession(discarded).catch(() => undefined)
-    if (isStation.value) await navigate('chat')
-}
-
-function sidebarNormalMode(): void {
-    sidebarOpen.value = false
-    lifecycleAction(t('chat.normalMode'), () => switchChatMode(false))
-}
-
-function sidebarTemporaryChat(): void {
-    sidebarOpen.value = false
-    lifecycleAction(t('chat.temporaryChat'), () => switchChatMode(true))
-}
-
-function sidebarSelect(sessionId: string): void {
-    sidebarOpen.value = false
-    void talosLightImpact()
-    lifecycleAction(t('chat.openNamed', { title: '' }).trim(), async () => {
-        chatController.sessionLifecycle.selectSession(sessionId)
-        // Scegliere una chat recente LANDS in the chat, come sidebarNewChat:
-        // chi la tocca dalla Libreria o da un'altra stazione vuole leggerla,
-        // non restare dov'era con una chat diversa selezionata sotto.
-        if (isStation.value) await navigate('chat')
-    })
-}
+const { pending: pendingExit, stay, leave, requestExit, sidebarSelect, DialogoUscita } = useUscitaDellaShell({
+    chat: chatController.chat, t,
+    bloccata: () => locked.value,
+    rotta: () => route.fullPath,
+    apri: selectFromMenu,
+})
 
 function sidebarRename(sessionId: string, title: string): void {
     lifecycleAction(t('chat.renameChat'), () => chatController.sessionLifecycle.renameSession(sessionId, title))
@@ -519,19 +513,21 @@ const TalosMobileToolConsentSheet = defineAsyncComponent(
 const TalosMobileToolAuthorizationRecoveryCard = defineAsyncComponent(
     () => import('@/components/chat/TalosMobileToolAuthorizationRecoveryCard.vue'),
 )
-// ⛔ 01/10/2026 (owner D7): la modale «Provare i motori di questo telefono?»
-// non esiste più — la prova parte da sola in `chatController.selectModel`.
+// ⛔ 01/10/2026 (owner D7): niente modale per provare i motori, la prova parte da sola in `chatController.selectModel`.
 // ⛔ PKLA Qualcomm 2.1 b (owner, 01/10/2026): le condizioni NPU, proposte UNA
 // volta alla scelta di un modello locale (`lib/models/npuTermsPrompt.ts`).
 const TalosNpuTermsSheet = defineAsyncComponent(
     () => import('@/components/talos/models/TalosNpuTermsSheet.vue'),
 )
+const { pendingToolAuthorizations } = chatController
+watch(() => pendingToolAuthorizations.value.length > 0, (attesa) => { if (attesa) void import('@/services/permessiInNotificaTelefono').then((m) => m.avviaTalosPermessiInNotifica(chatController)).catch(() => {}) }, { immediate: true })
 const activeToolAuthorization = computed(() =>
-    chatController.pendingToolAuthorizations.value[0] ?? null)
+    pendingToolAuthorizations.value[0] ?? null)
+const pendingCrossChatCount = usePendingCrossChatCount(pendingToolAuthorizations)
 const activeToolAuthorizationRecovery = computed(() =>
     chatController.toolAuthorizationRecoveries.value[0] ?? null)
 const toolAuthorizationReviewCount = computed(() =>
-    chatController.pendingToolAuthorizations.value.length
+    pendingToolAuthorizations.value.length
     + chatController.toolAuthorizationRecoveries.value.length)
 
 /**
@@ -695,7 +691,7 @@ const immersiveHeader = computed(() => settingsStore.state.shell.immersive_heade
 function immersiveBack(): void {
     const stato = window.history.state as { back?: string | null } | null
     if (stato?.back) router.back()
-    else sidebarNewChat()
+    else requestExit({ kind: 'new' }, sidebarNewChat)
 }
 function immersiveRename(title: string): void {
     const id = chatController.chat.activeSession.value?.id
@@ -770,11 +766,7 @@ function focusModelLabRoute(element: Element): void {
 // over it — the mobile mirror of the desktop windowed workspace.
 const isStation = computed(() => activeRoute.value !== 'chat')
 const stationLocksBodyScroll = computed(() => activeRoute.value === 'harness-session')
-/**
- * Recorded when the STATION changes, never when you move within one: going from
- * the research list to a report is not entering a station, and treating it as
- * one would make Back navigate the list to itself.
- */
+/** Recorded when the STATION changes, never when you move within one (`talosStationEntryAfter`). */
 watch([activeRoute, () => route.params] as const, ([to], [from, fromParams]) => {
     if (isModelLabRouteName(to) && isModelLabRouteName(from)) {
         modelLabTransitionDirection.value = MODEL_LAB_ROUTE_DEPTH[to] >= MODEL_LAB_ROUTE_DEPTH[from]
@@ -786,6 +778,7 @@ watch([activeRoute, () => route.params] as const, ([to], [from, fromParams]) => 
         from,
         fromParams,
         viaSidebar: enteringViaSidebar,
+        undoing: leaving?.entry,
     })
     enteringViaSidebar = false
 })
@@ -793,34 +786,27 @@ watch([activeRoute, () => route.params] as const, ([to], [from, fromParams]) => 
 /**
  * Where a tapped notification lands.
  *
- * The address travels on the notification itself, so this stays a dumb router
- * push: the thing that finished knows which page it belongs to, and nothing
- * here has to guess from a title. Query parameters survive because other
- * notification targets may legitimately carry filters; Model Lab itself now
- * has dedicated routes.
- *
- * The sidebar closes on the way. Arriving from outside the app with the main
- * menu open over the page you asked for would be the notification landing
- * somewhere you then have to navigate out of.
+ * The address travels on the notification itself: the thing that finished knows which page it belongs to. The sidebar closes
+ * on the way, or the notification would land behind the main menu. PIN, chats still loading and the temporary chat's
+ * question are decided in `toccoNotifica.ts`, loaded on the first tap (riga 343).
  */
+let toccoNotifica: Promise<TalosToccoNotifica> | undefined
 async function followNotificationRoute(target: string): Promise<void> {
-    const [path, search] = target.split('?')
-    if (!path) return
-    sidebarOpen.value = false
-    await router.push({
-        path,
-        query: search ? Object.fromEntries(new URLSearchParams(search)) : {},
-    }).catch(() => undefined)
+    toccoNotifica ??= import('@/lib/notifications/toccoNotifica').then(({ talosToccoDellaApp }) => talosToccoDellaApp(chatController, requestExit, t, router,
+        () => locked.value,
+        () => { ingresso.seguiNotifica(); sidebarOpen.value = false }))
+    await toccoNotifica.then((tocco) => tocco.segui(target)).catch(() => { toccoNotifica = undefined; ingresso.seguiNotifica() })
 }
 
 /** Back at a station top: undo the move that brought you here. */
 function leaveStation(): void {
     const exit = talosStationExit(stationEntry.value)
-    void navigate(exit.route as TalosMobileRouteName, {}, exit.params)
-    // «Back torna al menu principale» (owner 2026-07-24) vale dove il menu e'
-    // un cassetto. Sul tablet, dopo U-5 (12/09/2026), il menu e' la sidebar
-    // FISSA della stazione chat: riaprire il cassetto sopra di lei — visto sul
-    // Pad il 12/09 — era un secondo menu identico che copriva il primo.
+    const mine = leaving = { entry: stationEntry.value }
+    // Refused or failed, the mark goes out all the same; a second press owns its own mark.
+    const done = (): void => { if (leaving === mine) leaving = null }
+    navigate(exit.route as TalosMobileRouteName, {}, exit.params).then(done, done)
+    // «Back torna al menu principale» (owner 2026-07-24) vale dove il menu e' un cassetto. Sul tablet, dopo U-5 (12/09/2026),
+    // il menu e' la sidebar FISSA: riaprirgli sopra il cassetto era un secondo menu identico (visto sul Pad il 12/09).
     // La barra si guarda dove si ARRIVA: qui la rotta e' ancora quella da cui si
     // esce, e nelle Impostazioni la barra non c'e' (0.1.54, visto sul Pad).
     sidebarOpen.value = exit.sidebar && !tabletChatRailVisibleOn(exit.route)
@@ -981,10 +967,14 @@ const sheetIcon = computed<Component | null>(() => {
     return stazione ? (SHEET_ICON[stazione] ?? null) : null
 })
 
-const navItems = computed(() => TALOS_MOBILE_ROUTES.map((entry) => ({
-    name: entry.name,
-    label: t(SHEET_TITLE_KEY[entry.name]),
-})))
+// Il ripiego conosce solo il nome della rotta. Un segmento facoltativo come
+// :id? in Codice R4 è ammesso, un :pcId obbligatorio richiede il suo elenco.
+const navItems = computed(() => TALOS_MOBILE_ROUTES
+    .filter(({ path }) => path.split('/').every((part) => !part.startsWith(':') || part.endsWith('?')))
+    .map((entry) => ({
+        name: entry.name,
+        label: t(SHEET_TITLE_KEY[entry.name]),
+    })))
 
 function pathFor(name: TalosMobileRouteName): string {
     return TALOS_MOBILE_ROUTES.find((entry) => entry.name === name)?.path ?? '/'
@@ -1136,7 +1126,8 @@ onMounted(async () => {
         document.addEventListener('visibilitychange', aggiornaVisibilita)
     })()
 
-    await preferences.hydrate()
+    // A failure here must not skip the reading of the PIN below.
+    await preferences.hydrate().catch(() => undefined)
     // Identity must hydrate before the unified setup opens, otherwise a
     // returning user can briefly see an empty name and duplicate work.
     // Peso d'avvio (giudice 0.1.54): il profilo locale (nome e iniziale) si
@@ -1148,7 +1139,7 @@ onMounted(async () => {
     // Intro gating waits for the REAL persisted onboarding state — a failed
     // read keeps the modal closed (fail-closed, no flash).
     try {
-        await settingsStore.hydrate()
+        await settingsStore.hydrate().finally(avvisaScelteDaRifare)
         settingsHydrated.value = true
     } catch {
         settingsHydrated.value = false
@@ -1164,23 +1155,9 @@ onMounted(async () => {
     // Debt S1 / SF-CRITICAL: the KEY decides, not the preference flag. If the
     // key is wrapped and the flag never made it to disk, deriving the lock from
     // the flag alone left the user with intact data, a valid PIN, and no
-    // surface anywhere in the app that would accept it.
-    // Only native has an encrypted database — on web this was a Keystore
-    // round-trip on the boot path that bought nothing and delayed first paint.
-    const keyProtected = Capacitor.isNativePlatform()
-        ? await import('@/services/databaseKey')
-            .then((module) => module.talosDatabaseKeyIsProtected())
-            .catch(() => false)
-        : false
-    if (keyProtected) {
-        locked.value = true
-    } else if (settingsStore.state.security.app_lock_enabled) {
-        // Arm only when a REAL PIN record exists — a dangling flag without a
-        // Keystore record must never brick the app (fail-open on the flag,
-        // fail-closed on the verification itself).
-        const { hasAppLockPin } = await import('@/services/appLock')
-        locked.value = await hasAppLockPin().catch(() => false)
-    }
+    // surface anywhere in the app that would accept it. The rules, and what an
+    // unreadable keystore means, are in `talosAppLockPinState`.
+    await pinGate.close()
     // SF6-F13: a phone-persisted 'chats' route is redundant on tablet — the
     // embedded panel IS the chats list; restoring it would open the station
     // sheet right next to the identical panel.
@@ -1213,8 +1190,8 @@ onMounted(async () => {
      * route is restored — restoring it afterwards would overwrite the very page
      * the person asked for by tapping.
      */
-    const launched = await talosTakeLaunchRoute()
-    if (launched) await followNotificationRoute(launched)
+    const launched = ingresso.decidiAvvio(await talosTakeLaunchRoute())
+    if (launched) void followNotificationRoute(launched)
     // And one tapped while the app was already up, which arrives as an event
     // because there is nobody to ask at that point.
     stopNotificationRoutes = talosOnNotificationRoute((target) => { void followNotificationRoute(target) })
@@ -1222,11 +1199,7 @@ onMounted(async () => {
         // R1-3 — the PIN protected only cold boots; the everyday path is a
         // resumed resident app. Re-arm the lock after a real background stay.
         resumeRelock = registerTalosResumeRelock({
-            isEnabled: async () => {
-                if (!settingsStore.state.security.app_lock_enabled) return false
-                const { hasAppLockPin } = await import('@/services/appLock')
-                return hasAppLockPin().catch(() => false)
-            },
+            isEnabled: pinGate.needed,
             // Owner 2026-07-29: the phone's own lock has to take TALOS with it —
             // immediately, not on the next resume and not after the grace
             // window. Asking Android WHY the app went away is what keeps a quick
@@ -1239,7 +1212,7 @@ onMounted(async () => {
                 // R1-SF-B2: an open vaul drawer sets body pointer-events:none
                 // — the lock screen would be dead to taps over it.
                 sidebarOpen.value = false
-                locked.value = true
+                void pinGate.close(true)
                 // Hide arguments while locked. “Later” is not denial and the
                 // encrypted durable request remains available after unlock.
                 chatController.hideToolAuthorizations()
@@ -1313,15 +1286,24 @@ function talosIndietro(canGoBack: boolean): 'handled' | 'history' | 'exit' {
         case 'close-sidebar': sidebarOpen.value = false; return 'handled'
         case 'sheet-subview-back': sheetNav.subView.value?.back(); return 'handled'
         case 'station-subpage-parent': {
-            // Only reached with nothing to undo, so this is a push to the level
-            // above rather than a pop.
+            // Nothing to undo: go one level up. `replace`, because a push would leave
+            // this page behind the parent, and the next Back would come down to it again.
             const parent = stationParent.value
-            if (parent) void router.push(parent)
+            if (parent) void router.replace(parent)
             return 'handled'
         }
         case 'leave-station': leaveStation(); return 'handled'
         case 'history': return 'history'
         case 'exit': {
+            if (ingresso.tornaARiprendi()) return 'handled'
+            // Pad, 31/12/2026: il secondo colpo chiudeva l'app e con lei la chat temporanea, senza dirlo. Prima la domanda di ogni altra
+            // uscita; senza niente da perdere `requestExit` risponde subito e valgono i due colpi. Sul PIN non si può chiedere.
+            let inAscolto = !locked.value
+            if (inAscolto) requestExit({ kind: 'new' }, () => { if (inAscolto) inAscolto = false; else sidebarNewChat() })
+            if (inAscolto) {
+                inAscolto = false
+                return 'handled'
+            }
             /*
              * ⛔ DUE COLPI PER USCIRE. Il perche', col numero che l'ha
              * provocato, sta su `talosUscitaConConferma`: dalla chat un solo
@@ -1329,7 +1311,7 @@ function talosIndietro(canGoBack: boolean): 'handled' | 'history' | 'exit' {
              * — nessuna pila da risalire, solo la porta.
              */
             const ora = Date.now()
-            if (talosUscitaConConferma({ ora, ultimaRichiesta: ultimaUscita }) === 'esci') {
+            if (talosUscitaConConferma(ora, ultimaUscita)) {
                 ultimaUscita = null
                 return 'exit'
             }
@@ -1363,10 +1345,13 @@ onBeforeUnmount(async () => {
         :style="shellStyle"
     >
         <TalosBootLogo v-if="showBoot" @done="showBoot = false" />
+        <div v-if="pinReading && !locked" data-testid="talos-lock-cover" class="fixed inset-0 z-[120] bg-[var(--talos-background)]" />
+
+        <DialogoUscita v-if="pendingExit && !locked" :exit="pendingExit" @stay="stay" @leave="leave" />
 
         <!-- F2-T6 app lock: gates the workspace until a REAL unlock. -->
         <TalosMobileLockScreen
-            v-if="locked"
+            v-if="locked" :booting="showBoot" :pin-state="pinState"
             :biometric-enabled="settingsStore.state.security.app_lock_biometric"
             @unlocked="onUnlocked"
         />
@@ -1399,10 +1384,7 @@ onBeforeUnmount(async () => {
 
         <!-- Fail-closed fallback: no upstream shadcn/reka components. -->
         <template v-if="uiFallback">
-            <main class="flex-1 overflow-y-auto">
-                <RouterView :key="chiaveDellaVista($route)" />
-            </main>
-            <nav :aria-label="$t('navigation.primary')" data-testid="ui-fallback" class="relative z-50 flex shrink-0 items-stretch justify-around border-t border-[var(--talos-border)] bg-[var(--talos-sidebar)]">
+            <nav :aria-label="$t('navigation.primary')" data-testid="ui-fallback" class="relative z-50 flex shrink-0 items-stretch overflow-x-auto border-b pt-[env(safe-area-inset-top)] border-[var(--talos-border)] bg-[var(--talos-sidebar)]">
                 <button
                     v-for="item in navItems"
                     :key="item.name"
@@ -1410,12 +1392,15 @@ onBeforeUnmount(async () => {
                     :data-nav="item.name"
                     :aria-label="item.label"
                     :aria-current="item.name === activeRoute ? 'page' : undefined"
-                    class="min-h-touch min-w-touch flex-1 px-2 py-2 text-xs text-[var(--talos-muted)] aria-[current=page]:text-[var(--talos-accent)]"
+                    class="min-h-touch min-w-touch shrink-0 whitespace-nowrap px-2 py-2 text-xs text-[var(--talos-muted)] aria-[current=page]:text-[var(--talos-accent)]"
                     @click="navigate(item.name)"
                 >
                     {{ item.label }}
                 </button>
             </nav>
+            <main class="flex-1 overflow-y-auto">
+                <RouterView :key="chiaveDellaVista($route)" />
+            </main>
         </template>
 
         <template v-else>
@@ -1445,35 +1430,19 @@ onBeforeUnmount(async () => {
                  DECISIONE, non un gesto. Sta sopra i cartellini dei tool perche'
                  blocca un'ingestione gia' cominciata: la foto non e' ancora nel
                  Vault, e la risposta decide se ci entra. -->
-            <TalosMobileConfirmDialog
+            <TalosMobileImageConsent
                 v-if="chatController.imageConsentRequest?.value"
-                data-testid="talos-image-consent"
-                :title="t('chat.imageConsentTitle')"
-                :description="t(
-                    chatController.imageConsentRequest.value!.count > 1
-                        ? 'chat.imageConsentBodyMany'
-                        : 'chat.imageConsentBody',
-                    { provider: chatController.imageConsentRequest.value!.provider },
-                )"
-                @close="void chatController.answerImageConsent?.('deny')"
-            >
-                <template #footer>
-                    <Button variant="ghost" data-testid="talos-image-consent-no" @click="void chatController.answerImageConsent?.('deny')">
-                        {{ t('chat.imageConsentNever') }}
-                    </Button>
-                    <Button variant="outline" data-testid="talos-image-consent-always" @click="void chatController.answerImageConsent?.('allow')">
-                        {{ t('chat.imageConsentAlways') }}
-                    </Button>
-                    <Button data-testid="talos-image-consent-once" @click="void chatController.answerImageConsent?.('once')">
-                        {{ t('chat.imageConsentOnce') }}
-                    </Button>
-                </template>
-            </TalosMobileConfirmDialog>
+                :count="chatController.imageConsentRequest.value.count"
+                :provider="chatController.imageConsentRequest.value.provider"
+                @answer="void chatController.answerImageConsent?.($event)"
+            />
 
             <TalosMobileToolAuthorizationRecoveryCard
                 v-if="recoveryCardShown && activeToolAuthorizationRecovery"
+                :key="activeToolAuthorizationRecovery.checkpoint_id"
                 :session-title="activeToolAuthorizationRecovery.session_title"
                 :tools="activeToolAuthorizationRecovery.tools"
+                :cross-chat-count="pendingCrossChatCount"
                 :recovery-count="chatController.toolAuthorizationRecoveries.value.length"
                 :error="activeToolAuthorizationRecovery.error ?? null"
                 :busy="toolAuthorizationRecoveryBusy === activeToolAuthorizationRecovery.checkpoint_id"
@@ -1491,14 +1460,16 @@ onBeforeUnmount(async () => {
             />
             <TalosMobileToolConsentSheet
                 v-else-if="consentSheetShown && activeToolAuthorization"
+                :key="activeToolAuthorization.request_id"
                 :title="activeToolAuthorization.title"
                 :description="activeToolAuthorization.description"
                 :input="talosInputDellaScheda(activeToolAuthorization)"
                 :actions="activeToolAuthorization.actions"
                 :session-title="activeToolAuthorization.session_title"
-                :pending-count="chatController.pendingToolAuthorizations.value.length"
+                :cross-chat-count="pendingCrossChatCount"
+                :pending-count="pendingToolAuthorizations.length"
                 :allow-persistent="activeToolAuthorization.allow_persistent"
-                :altra-chat="Boolean(activeToolAuthorization.altra_chat)"
+                :altra-chat="Boolean(activeToolAuthorization.altra_chat)" :dal-testo="activeToolAuthorization.dal_testo"
                 @allow-turn="void chatController.decideToolAuthorization(activeToolAuthorization.request_id, 'allow_turn')"
                 @always-allow="void chatController.decideToolAuthorization(activeToolAuthorization.request_id, 'always_allow')"
                 @deny="void chatController.decideToolAuthorization(activeToolAuthorization.request_id, 'deny')"
@@ -1527,15 +1498,14 @@ onBeforeUnmount(async () => {
                 v-if="toolAuthorizationReviewCount > 0 && !recoveryCardShown && !consentSheetShown && !reviewInComposer"
                 type="button"
                 data-testid="talos-tool-authorization-reopen"
-                class="talos-pressable pointer-events-auto fixed right-3 min-h-touch rounded-full border border-[var(--talos-border)] bg-[var(--talos-panel)] px-4 text-xs font-medium text-[var(--talos-text)] shadow-lg"
+                class="talos-pressable pointer-events-auto fixed right-3 min-h-touch max-w-[calc(100vw-1.5rem)] rounded-2xl border border-[var(--talos-border)] bg-[var(--talos-panel)] px-4 py-2 text-sm font-medium wrap-anywhere text-[var(--talos-text)] shadow-lg"
                 :class="planSheetShown
-                    ? 'top-[max(1rem,env(safe-area-inset-top))] z-[97]'
+                    ? 'talos-plan-review top-[max(1rem,env(safe-area-inset-top))] z-[97]'
                     : 'bottom-[max(1rem,env(safe-area-inset-bottom))] z-[94]'"
                 @click="chatController.showToolAuthorization()"
             >
-                {{ $t('chat.reviewToolActions', {
-                    count: toolAuthorizationReviewCount,
-                }) }}
+                {{ $t(toolAuthorizationReviewCount === 1 ? 'chat.decision.reviewOne' : 'chat.decision.reviewMany') }}
+                <span class="ml-1.5 tabular-nums">{{ toolAuthorizationReviewCount }}</span>
             </button>
 
             <TalosMobileSidebar
@@ -1622,13 +1592,32 @@ onBeforeUnmount(async () => {
                     ATTIVA nello stesso rettangolo, e un invio dal Codice r4 è partito dalla chat col suo modello. WAI-ARIA APG
                     «Dialog (Modal)»: «Windows under a modal dialog are inert». La barra delle chat del tablet sta fuori da qui.
                 -->
+                <TalosMobileRiprendi
+                    v-if="puoRiprendere"
+                    v-show="inRipresa"
+                    :review-count="reviewInComposer && !recoveryCardShown && !consentSheetShown ? toolAuthorizationReviewCount : 0"
+                    @review="chatController.showToolAuthorization()"
+                    :inert="isStation || undefined"
+                    :class="{ invisible: stationLocksBodyScroll }"
+                    :busy="sessionBusy"
+                    :rail="tabletChatRailVisible"
+                    @ready="apriRipresa"
+                    @empty="nienteDaRiprendere"
+                    @menu="openGlobalSidebar"
+                    @new-chat="sidebarNewChat"
+                    @resume="riprendiChat"
+                />
                 <div
+                    v-show="!(inRipresa && puoRiprendere)"
                     class="relative flex min-h-0 min-w-0 flex-1 flex-col"
+                    @pointerdown.capture="interazioneChat"
+                    @keydown.capture="interazioneChat"
+                    @input.capture="interazioneChat"
                     :class="{ invisible: stationLocksBodyScroll }"
                     :inert="isStation || undefined"
                 >
                     <TalosMobileHeader
-                        v-if="!immersiveHeader"
+                        v-if="!(inRipresa && puoRiprendere) && !immersiveHeader"
                         :title="headerTitle"
                         :creating-session="sessionBusy || chatController.chat.state.persistenceStatus !== 'ready'"
                         :hide-menu="tabletLayout.isTablet.value"
@@ -1650,7 +1639,7 @@ onBeforeUnmount(async () => {
                         @compact="compattaChatAttiva"
                     />
                     <TalosMobileImmersiveChrome
-                        v-else
+                        v-else-if="!(inRipresa && puoRiprendere)"
                         :active-title="headerTitle"
                         :busy="sessionBusy"
                         :hide-menu="tabletLayout.isTablet.value"

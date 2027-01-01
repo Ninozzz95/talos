@@ -91,6 +91,28 @@ describe('⛔ il tool: il racconto al modello e la scheda che chiede ogni volta'
         expect((conSi as { request: { allowPersistent: boolean } }).request.allowPersistent).toBe(false)
     })
 
+    it('PROT-VERO-04-bis un piano approvato non copre il passo delicato: la strada era già chiusa da R4, ora la chiude anche il motivo', async () => {
+        const { tool } = await strumento()
+        const { preflightTalosToolExecution } = await import('@/lib/tools/executor')
+        const { talosBuildPlan, talosPlanReplacesConsent } = await import('@/lib/tools/plan')
+        const { TALOS_EMPTY_CHAIN } = await import('@/lib/tools/security')
+        const esito = await preflightTalosToolExecution(tool,
+            { obiettivo: 'paga la bolletta', consenti_passo: 'Pagamento: «Paga ora»' }, await deps() as never)
+        expect(esito).toMatchObject({ request: { reason: 'passo_delicato', passoDelicato: true, risk: 'R4' } })
+        const passo = {
+            id: 'a', tool: 'device_screen_drive', title: 'x', input: {}, digest: '', actions: ['write'], allowed: true, asks: true,
+            critical: false,
+            security: { risk: 'R1', reversibility: 'reversible', readsPrivateData: false, readsUntrustedContent: false, canTransmit: false },
+        }
+        const piano = { ...talosBuildPlan('p1', [passo] as never, TALOS_EMPTY_CHAIN, 'turn'), state: 'approved', matchArguments: false } as never
+        const copre = (richiesta: object) => talosPlanReplacesConsent(piano,
+            { tool: 'device_screen_drive', digest: '', ...richiesta }, TALOS_EMPTY_CHAIN)
+        // Controprova: a rischio basso e senza motivo quel piano coprirebbe il passo. Ognuno dei due divieti basta da solo.
+        expect(copre({ risk: 'R1' })).toBe(true)
+        expect(copre({ risk: 'R4' })).toBe(false)
+        expect(copre({ risk: 'R1', reason: 'passo_delicato' })).toBe(false)
+    })
+
     it('PROT-VERO-05 il sì approvato arriva alla corsa, e dopo la corsa non resta in giro', async () => {
         let visto: string | undefined = 'non letto'
         const { tool } = await strumento(vi.fn(async () => {

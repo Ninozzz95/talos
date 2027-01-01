@@ -1,0 +1,85 @@
+/* Le due viste rimangono nel documento classico. Ogni sessione mantiene il suo testo. */
+:host(.talos-embedded) :is(.terminal-shell, .browser-shell) {
+    width: min(58rem, calc(100% - 1.5rem));
+    padding-block: 1rem;
+    color: var(--text);
+}
+:host(.talos-embedded) .terminal-shell { height: 100%; }
+:host(.talos-embedded) .terminal-shell .view-heading { flex: none; margin-bottom: 0.75rem; }
+:host(.talos-embedded) .terminal-shell .eyebrow { display: none; }
+:host(.talos-embedded) .terminal-shell h2 { margin: 0; font-size: calc(1.125rem * var(--talos-ui-scale, 1)); }
+:host(.talos-embedded) .terminal-window {
+    min-height: 5rem;
+    flex: 1 1 0;
+    padding: 0.875rem;
+    border-radius: 1rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: calc(0.875rem * var(--talos-ui-scale, 1))/1.6 var(--font-mono);
+    color: var(--text);
+    box-shadow: none;
+}
+:host(.talos-embedded) .terminal-window code { font: inherit; }
+:host(.talos-embedded) .terminal-composer {
+    flex: none;
+    margin-top: 0.75rem;
+    padding: 0.25rem 0.25rem 0.25rem 0.875rem;
+    background: var(--surface);
+    box-shadow: none;
+}
+:host(.talos-embedded) .terminal-composer-input { min-height: 48px; font-size: calc(1rem * var(--talos-ui-scale, 1)); }
+:host(.talos-embedded) .terminal-composer-send { width: 48px; height: 48px; box-shadow: none; }
+:host(.talos-embedded) .terminal-composer:focus-within,
+:host(.talos-embedded) .terminal-composer-send:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+:host(.talos-embedded) .terminal-composer-hint { color: var(--text-2); font: calc(0.875rem * var(--talos-ui-scale, 1))/1.45 var(--font-ui); }
+
+/* L'anteprima è il testo di naviga. Evitiamo di presentare comandi inerti come navigazione. */
+:host(.talos-embedded) .browser-bar {
+    display: block;
+    padding: 0.875rem 1rem;
+    border-radius: 1rem 1rem 0 0;
+}
+:host(.talos-embedded) .browser-bar [data-browser-action][aria-disabled="true"],
+:host(.talos-embedded) .browser-url .status-pulse { display: none; }
+:host(.talos-embedded) [data-anteprima-lettura] { font-size: calc(1rem * var(--talos-ui-scale, 1)); font-weight: 600; }
+:host(.talos-embedded) .browser-url {
+    height: auto;
+    display: block;
+    padding: 0.375rem 0 0;
+    border: 0;
+    color: var(--text-2);
+    font-size: calc(0.875rem * var(--talos-ui-scale, 1));
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+:host(.talos-embedded) .browser-shell .device-preview {
+    display: block;
+    min-height: 0;
+    padding: clamp(1rem, 3vw, 2rem);
+    background: var(--bg-deep);
+    border-radius: 0 0 1rem 1rem;
+}
+:host(.talos-embedded) .browser-real-output {
+    height: auto;
+    max-width: 72ch;
+    margin-inline: auto;
+    overflow-wrap: anywhere;
+    color: var(--text);
+    font: calc(1rem * var(--talos-ui-scale, 1))/1.65 var(--font-ui);
+    user-select: text;
+}
+:host(.talos-embedded) .browser-shell .board-empty { border: 0; font-size: calc(1rem * var(--talos-ui-scale, 1)); color: var(--text-2); }
+@media (max-width: 780px) {
+    :host(.talos-embedded) :is(.terminal-shell, .browser-shell) { padding-bottom: calc(var(--mobile-nav-h) + 0.75rem); }
+}
+@media (max-height: 430px) {
+    :host(.talos-embedded) .terminal-shell { padding-top: 0.375rem; }
+    :host(.talos-embedded) .terminal-shell .view-heading { margin-bottom: 0.375rem; }
+    :host(.talos-embedded) .terminal-window { min-height: 3rem; padding: 0.5rem; }
+    :host(.talos-embedded) .terminal-composer { margin-top: 0.375rem; }
+}
+:host(.talos-embedded-wide-short) :is(.terminal-shell, .browser-shell) { padding-bottom: 0.5rem; }
+@media (prefers-reduced-motion: reduce) {
+    :host(.talos-embedded) :is(.terminal-window, .browser-real-output) { scroll-behavior: auto; }
+    :host(.talos-embedded) .terminal-composer-send { transition: none; }
+}

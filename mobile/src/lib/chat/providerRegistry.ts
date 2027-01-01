@@ -101,8 +101,11 @@ export const TALOS_MOBILE_PROVIDER_ADAPTERS: Readonly<Record<TalosMobileProvider
     local: lazyAdapter('local', NOTHING_AT_ALL, async () => (await import('@/lib/chat/providers/localAdapter')).localAdapter),
 })
 
+/** The providers the chat reaches through the engine of the app: `nucleoNellaChat.ts` puts here the ones with a key. */
+export const ADATTATORI_DEL_NUCLEO = new Map<string, TalosMobileProviderAdapter>()
+
 export function providerAdapterFor(provider: TalosMobileProviderId | string): TalosMobileProviderAdapter {
-    const adapter = TALOS_MOBILE_PROVIDER_ADAPTERS[provider as TalosMobileProviderId]
+    const adapter = TALOS_MOBILE_PROVIDER_ADAPTERS[provider as TalosMobileProviderId] ?? ADATTATORI_DEL_NUCLEO.get(provider)
     if (adapter) return adapter
     throw new TalosMobileProviderError({
         provider: 'openai',

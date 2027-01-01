@@ -10,7 +10,7 @@ import { TALOS_IMMERSIVE_SEED, configureChatProvider, mockChatProvider, sendChat
  *
  * Measured with rectangles, never by eye, at the three sizes the judge named: phone portrait, tablet portrait, tablet landscape.
  *   1. at rest (the header well below the bar) the header starts where the reply text starts;
- *   2. scrolled under the bar, «Talos» and «model · time» stay clear of the left button and of the capsule;
+ *   2. scrolled under the bar, the orb, author, model and time stay clear of both buttons;
  *   3. the user's bubble never touches the right edge of the chat pane.
  * The phone pass is repeated with reduced motion (the global rule in style.css shortens every animation to 0.001 ms).
  */
@@ -24,19 +24,18 @@ const FILLER = Array.from({ length: 30 }, () => 'river stone cloud green small b
 /** A long reply: lots of content after the first header, so it can be scrolled right under the bar at every size. */
 const RISPOSTA = `Talos answers here. ${FILLER}`
 
-interface Striscia { left: number, right: number }
+interface Rettangolo { left: number, right: number, top: number, bottom: number }
 interface Misura {
-    /** Where the header box starts after its padding (the orb's left edge). */
-    testaInizio: number
+    glifo: Rettangolo
     /** Where the glyphs of the reply text start. */
     testoInizio: number
     testaTop: number
     barraFondo: number
-    tasto: Striscia | null
-    capsula: Striscia
-    talos: Striscia
-    metaRiga: Striscia
-    bolla: Striscia
+    tasto: Rettangolo
+    capsula: Rettangolo
+    talos: Rettangolo
+    metadati: Rettangolo[]
+    bolla: Rettangolo
     riquadroDestra: number
     padding: string
 }
@@ -65,35 +64,40 @@ const dueFotogrammi = (page: Page) => page.evaluate(() => new Promise<void>((r) 
 
 async function misura(page: Page): Promise<Misura> {
     return page.evaluate(() => {
-        const striscia = (r: DOMRect) => ({ left: Math.round(r.left * 100) / 100, right: Math.round(r.right * 100) / 100 })
-        const delTesto = (n: Node) => { const r = document.createRange(); r.selectNodeContents(n); return striscia(r.getBoundingClientRect()) }
+        const rettangolo = ({ left, right, top, bottom }: DOMRect) => ({ left, right, top, bottom })
+        const delTesto = (n: Node) => { const r = document.createRange(); r.selectNodeContents(n); return r }
         const testa = document.querySelector('.assistant-header') as HTMLElement
         const messaggio = testa.closest('.chat-message') as HTMLElement
         const testo = messaggio.querySelector('.assistant-text p, .assistant-text') as HTMLElement
-        const talos = [...testa.children].find((c) => c.textContent?.trim() === 'Talos') as HTMLElement
-        const tasto = document.querySelector('[data-testid="talos-shell-menu"], [data-testid="talos-chat-back"]')
+        const talos = testa.querySelector('.talos-autore') ?? testa.querySelector('.talos-orb + span')!
+        const tasto = document.querySelector('[data-testid="talos-shell-menu"], [data-testid="talos-chat-back"]')!
         const azioni = document.querySelector('[data-testid="talos-immersive-actions"]') as HTMLElement
         const bolle = [...document.querySelectorAll('.user-bubble')] as HTMLElement[]
         const bolla = bolle.reduce((a, b) => (b.getBoundingClientRect().right > a.getBoundingClientRect().right ? b : a))
         const riquadro = document.querySelector('[data-testid="talos-mobile-immersive-chrome"]') as HTMLElement
-        const fondi = [azioni, tasto].filter(Boolean).map((e) => (e as Element).getBoundingClientRect().bottom)
+        const riga = testa.querySelector('.talos-meta-riga')!
+        const nome = riga.querySelector('.talos-meta-nome')!
+        const ora = riga.querySelector('.talos-meta-tempo') ?? riga.lastElementChild!
+        // The orb occupies its own column. Measure the painted lines separately as the model wraps.
+        const metadati = [nome, ora].flatMap(n => [...delTesto(n).getClientRects()].filter(r => r.width > 0).map(rettangolo))
         return {
-            testaInizio: Math.round((testa.getBoundingClientRect().left + parseFloat(getComputedStyle(testa).paddingLeft)) * 100) / 100,
-            testoInizio: delTesto(testo).left,
+            glifo: rettangolo(testa.querySelector('.talos-orb')!.getBoundingClientRect()),
+            testoInizio: delTesto(testo).getBoundingClientRect().left,
             testaTop: Math.round(testa.getBoundingClientRect().top * 100) / 100,
-            barraFondo: Math.max(...fondi),
-            tasto: tasto ? striscia(tasto.getBoundingClientRect()) : null,
-            capsula: striscia(azioni.getBoundingClientRect()),
-            talos: delTesto(talos),
-            metaRiga: delTesto(testa.querySelector('.talos-meta-riga') as HTMLElement),
-            bolla: striscia(bolla.getBoundingClientRect()),
+            barraFondo: Math.max(azioni.getBoundingClientRect().bottom, tasto.getBoundingClientRect().bottom),
+            tasto: rettangolo(tasto.getBoundingClientRect()),
+            capsula: rettangolo(azioni.getBoundingClientRect()),
+            talos: rettangolo(delTesto(talos).getBoundingClientRect()),
+            metadati,
+            bolla: rettangolo(bolla.getBoundingClientRect()),
             riquadroDestra: riquadro.getBoundingClientRect().right,
             padding: getComputedStyle(testa).paddingInline,
         }
     })
 }
 
-const siToccano = (a: Striscia, b: Striscia) => a.left < b.right && b.left < a.right
+const siToccano = (a: Rettangolo, b: Rettangolo) =>
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 
 test('the reply header shares the text margin, and leaves it only while it sits under the bar (judge, round 285)', async ({ page }, info) => {
     test.setTimeout(120_000)
@@ -122,18 +126,20 @@ test('the reply header shares the text margin, and leaves it only while it sits 
             { message: `${m.nome}: the header could not be put below the bar` }).toBeGreaterThan(fondo + 40)
         const riposo = await misura(page)
         risultati[`${m.nome}-riposo`] = riposo
-        expect.soft(Math.abs(riposo.testaInizio - riposo.testoInizio), `${m.nome}: header and reply text on different margins at rest`).toBeLessThanOrEqual(1)
+        expect.soft(Math.abs(riposo.glifo.left - riposo.testoInizio), `${m.nome}: header and reply text on different margins at rest`).toBeLessThanOrEqual(1)
         // 3. the user's bubble keeps a margin from the right edge of the pane
         expect.soft(riposo.riquadroDestra - riposo.bolla.right, `${m.nome}: the user bubble touches the right edge`).toBeGreaterThanOrEqual(8)
         await page.screenshot({ path: info.outputPath(`${i + 1}a-${m.nome}-riposo.png`) })
 
-        // 2. under the bar: «Talos» and «model · time» stay clear of the left button and of the capsule
+        // 2. The scroll inset protects each visible part of the header.
         await expect.poll(async () => { await testaA(page, 'barra'); await dueFotogrammi(page); const x = await misura(page); return x.testaTop >= 0 && x.testaTop < x.barraFondo },
             { message: `${m.nome}: the header could not be put under the bar` }).toBe(true)
         const sotto = await misura(page)
         risultati[`${m.nome}-sotto-la-barra`] = sotto
-        expect.soft(sotto.tasto !== null && siToccano(sotto.talos, sotto.tasto), `${m.nome}: under the bar «Talos» runs under the left button`).toBe(false)
-        expect.soft(siToccano(sotto.metaRiga, sotto.capsula), `${m.nome}: under the bar «model · time» runs under the capsule`).toBe(false)
+        expect.soft(sotto.metadati.length, `${m.nome}: missing name or time`).toBeGreaterThanOrEqual(2)
+        const parti = [sotto.glifo, sotto.talos, ...sotto.metadati]
+        expect.soft(parti.some(r => siToccano(r, sotto.tasto)), `${m.nome}: header under the left button`).toBe(false)
+        expect.soft(parti.some(r => siToccano(r, sotto.capsula)), `${m.nome}: header under the capsule`).toBe(false)
         await page.screenshot({ path: info.outputPath(`${i + 1}b-${m.nome}-sotto-la-barra.png`) })
     }
     writeFileSync(info.outputPath('misure.json'), JSON.stringify(risultati, null, 1))

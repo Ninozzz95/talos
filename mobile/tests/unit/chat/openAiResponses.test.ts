@@ -181,3 +181,20 @@ describe('i tool, nella forma piatta che questo endpoint vuole', () => {
         expect(tool.function).toBeUndefined()
     })
 })
+
+describe('0156 - a refusal inside the stream', () => {
+    it('`error` and `response.failed` are failures with the service code; the other events are untouched', () => {
+        const limite = { message: 'limit', type: 'invalid_request_error', param: null, code: 'subscription_sharing_usage_limit_exceeded' }
+        expect(talosReadOpenAiResponsesEvent({ type: 'error', sequence_number: 3, error: limite }))
+            .toEqual({ kind: 'failed', error: { code: 'subscription_sharing_usage_limit_exceeded', message: 'limit', type: 'invalid_request_error', param: null } })
+        expect(talosReadOpenAiResponsesEvent({ type: 'response.failed', response: { status: 'failed', error: limite } }))
+            .toMatchObject({ kind: 'failed', error: { code: 'subscription_sharing_usage_limit_exceeded' } })
+        // a flat `error` event (code and message at the top) still names its code
+        expect(talosReadOpenAiResponsesEvent({ type: 'error', code: 'server_error', message: 'boom' }))
+            .toEqual({ kind: 'failed', error: { code: 'server_error', message: 'boom', type: null, param: null } })
+        // a failure that says nothing is still a failure, never ignored
+        expect(talosReadOpenAiResponsesEvent({ type: 'response.failed' })).toEqual({ kind: 'failed', error: { code: null, message: null, type: null, param: null } })
+        expect(talosReadOpenAiResponsesEvent({ type: 'response.metadata' })).toEqual({ kind: 'ignore' })
+        expect(talosReadOpenAiResponsesEvent({ type: 'response.in_progress' })).toEqual({ kind: 'ignore' })
+    })
+})

@@ -48,7 +48,9 @@ describe('la vista «Review» del Codice su r4 (K3 Revisione)', () => {
         const p = pannelloDi(flusso())
         const { w } = await monta(p)
         expect(linguette(w).map((l) => l.get('[data-parte="nome"]').text())).toEqual(['slugify.mjs', 'src/util.js', 'lib/util.js'])
-        expect(linguette(w).map((l) => l.findAll('span').map((s) => s.text()))).toEqual([['slugify.mjs', '+4', '−1'], ['src/util.js', '+0', '−4'], ['lib/util.js', '+1']])
+        // solo le parole: i due numeri stanno in un gruppo sotto il nome
+        const parole = (l: ReturnType<typeof linguette>[number]) => l.findAll('span').filter((s) => !s.element.children.length)
+        expect(linguette(w).map((l) => parole(l).map((s) => s.text()))).toEqual([['slugify.mjs', '+4', '−1'], ['src/util.js', '+0', '−4'], ['lib/util.js', '+1']])
         expect(linguette(w)[1].attributes('title')).toBe('src/util.js — turn 4 · modified file · ⚠ 1 symbol gone')
         expect(w.get('[data-testid="talos-codice-r4-revisione-sommario"]').text()).toBe(riassuntoReviewR4(p.file, 'en'))
         expect(linguette(w).map((l) => l.attributes('aria-selected'))).toEqual(['false', 'true', 'false'])

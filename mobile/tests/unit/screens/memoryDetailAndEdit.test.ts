@@ -54,7 +54,7 @@ vi.mock('vue-router', () => ({
 }))
 
 vi.mock('@/i18n', () => ({
-    useTalosI18n: () => ({ t: (key: string) => key, locale: { value: 'it' } }),
+    useTalosI18n: () => ({ t: (key: string) => key, tTesto: (key: string) => key, locale: { value: 'it' } }),
 }))
 
 vi.mock('@/stores/notificationCentre', () => ({ talosNotify: vi.fn() }))
@@ -90,8 +90,8 @@ describe('la pagina della memoria dice i tre fatti che non si leggono', () => {
         expect(wrapper.get('[data-testid="talos-memory-item-state"]').attributes('data-memory-state')).toBe('active')
         expect(wrapper.text()).toContain('memory.preference')
         expect(wrapper.text()).toContain('memory.global')
-        // Il piede dice a cosa serve QUESTO tipo di memoria.
-        expect(wrapper.text()).toContain('memory.hintPreference')
+        // Row 319: what a kind is for is said where the kind is chosen, in the form.
+        expect(wrapper.text()).not.toContain('memory.hintPreference')
     })
 
     /**

@@ -10,7 +10,7 @@ import {
     biometricUnlockAvailable,
     clearAppLock,
     requestBiometricUnlock,
-    setupAppLockPin,
+    assertAppLockPin,
     verifyAppLockPin,
     appLockThrottleRemainingMs,
 } from '@/services/appLock'
@@ -29,8 +29,7 @@ const { t } = useTalosI18n()
 
 const emit = defineEmits<{
     close: []
-    /** setup: PIN armed (the PIN travels so the caller can wrap the database
-     *  key with it) · verify: identity confirmed (caller disarms). */
+    /** setup: PIN chosen, nothing saved yet (the caller arms the lock with it) · verify: identity confirmed (caller disarms). */
     completed: [pin?: string]
 }>()
 
@@ -45,6 +44,7 @@ const pinConfirm = ref('')
 const verifyValue = ref('')
 const error = ref<string | null>(null)
 const biometricAvailable = ref(false)
+const pinInput = ref<InstanceType<typeof TalosMobilePinInput> | null>(null)
 const confirmInput = ref<InstanceType<typeof TalosMobilePinInput> | null>(null)
 const verifyInput = ref<InstanceType<typeof TalosMobilePinInput> | null>(null)
 
@@ -54,7 +54,20 @@ onMounted(async () => {
 
 function onSetupPinComplete(): void {
     error.value = null
+    try {
+        assertAppLockPin(pin.value)
+    } catch (cause) {
+        // Said here, before the same digits are asked for a second time.
+        error.value = refusal(cause)
+        pinInput.value?.clear()
+        return
+    }
     stage.value = 'confirm'
+}
+
+function refusal(cause: unknown): string {
+    return talosTranslatableErrorMessage(cause, t)
+        ?? (cause instanceof Error ? cause.message : t('lock.pinSaveFailed'))
 }
 
 async function onSetupConfirmComplete(): Promise<void> {
@@ -64,20 +77,25 @@ async function onSetupConfirmComplete(): Promise<void> {
         return
     }
     try {
-        await setupAppLockPin(pin.value)
-        // Debt S1: the panel needs the PIN to wrap the database key. It never
-        // leaves this pair of components and is never persisted in the clear.
+        assertAppLockPin(pin.value)
+        // Debt S1: the caller wraps the database key with the PIN and only then saves it: saved here, a protection
+        // that fails would leave the new PIN over the old key. It is never persisted in the clear.
         emit('completed', pin.value)
     } catch (cause) {
-        error.value = talosTranslatableErrorMessage(cause, t)
-            ?? (cause instanceof Error ? cause.message : t('lock.pinSaveFailed'))
+        error.value = refusal(cause)
     }
 }
 
 async function onVerifySubmit(): Promise<void> {
     error.value = null
-    if (await verifyAppLockPin(verifyValue.value)) {
-        emit('completed')
+    try {
+        if (await verifyAppLockPin(verifyValue.value)) {
+            emit('completed')
+            return
+        }
+    } catch {
+        // The keystore did not answer: that says nothing about this PIN, which stays in the field and counts nothing.
+        error.value = t('lock.pinUnreadable')
         return
     }
     // Debt S3: after three misses the CORRECT PIN is refused too — saying
@@ -109,12 +127,13 @@ defineExpose({ clearAppLock })
         role="dialog"
         aria-modal="true"
         tabindex="-1"
-        :aria-label="mode === 'setup' ? t('lock.setupLabel') : t('lock.confirmTitle')"
+        aria-labelledby="talos-pin-title"
+        aria-describedby="talos-pin-description"
         class="fixed inset-0 z-[85] flex flex-col bg-[var(--talos-window-bg,var(--talos-background))] pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] text-[var(--talos-text)] outline-none"
         @keydown.escape="emit('close')"
         @keydown="trapTab"
     >
-        <header class="flex items-center px-3">
+        <header class="flex shrink-0 items-center px-3">
             <button
                 type="button"
                 :aria-label="t('common.cancel')"
@@ -125,18 +144,21 @@ defineExpose({ clearAppLock })
             </button>
         </header>
 
-        <div class="flex flex-1 flex-col items-center justify-center gap-6 px-6">
-            <span class="flex size-14 items-center justify-center rounded-full bg-[var(--talos-active)]">
+        <!-- my-auto centres the content where it fits; on short screens it scrolls from the top instead of being cut. -->
+        <div class="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain px-4">
+        <div class="pin-content my-auto flex flex-col items-center gap-4 py-4">
+            <span class="flex size-14 shrink-0 items-center justify-center rounded-full bg-[var(--talos-active)]">
                 <ShieldCheck class="size-7 text-[var(--talos-accent)]" aria-hidden="true" />
             </span>
 
             <template v-if="mode === 'setup'">
                 <template v-if="stage === 'pin'">
                     <div class="text-center">
-                        <h2 class="text-lg font-semibold">{{ t('lock.chooseSixDigit') }}</h2>
-                        <p class="mt-1 text-sm text-[var(--talos-muted)]">{{ t('lock.neverLeaves') }}</p>
+                        <h2 id="talos-pin-title" aria-live="polite" class="text-lg font-semibold">{{ t('lock.chooseSixDigit') }}</h2>
+                        <p id="talos-pin-description" class="mt-1 text-sm text-[var(--talos-muted)]">{{ t('lock.neverLeaves') }}</p>
                     </div>
                     <TalosMobilePinInput
+                        ref="pinInput"
                         v-model="pin"
                         :label="t('lock.newPin')"
                         testid="talos-applock-pin"
@@ -146,8 +168,8 @@ defineExpose({ clearAppLock })
                 </template>
                 <template v-else>
                     <div class="text-center">
-                        <h2 class="text-lg font-semibold">{{ t('lock.confirmTitle') }}</h2>
-                        <p class="mt-1 text-sm text-[var(--talos-muted)]">{{ t('lock.repeatDigits') }}</p>
+                        <h2 id="talos-pin-title" aria-live="polite" class="text-lg font-semibold">{{ t('lock.confirmTitle') }}</h2>
+                        <p id="talos-pin-description" class="mt-1 text-sm text-[var(--talos-muted)]">{{ t('lock.repeatDigits') }}</p>
                     </div>
                     <TalosMobilePinInput
                         ref="confirmInput"
@@ -162,8 +184,8 @@ defineExpose({ clearAppLock })
 
             <template v-else>
                 <div class="text-center">
-                    <h2 class="text-lg font-semibold">{{ t('lock.enterPin') }}</h2>
-                    <p class="mt-1 text-sm text-[var(--talos-muted)]">{{ t('lock.disableDetail') }}</p>
+                    <h2 id="talos-pin-title" aria-live="polite" class="text-lg font-semibold">{{ t('b20Accesso.remove') }}</h2>
+                    <p id="talos-pin-description" class="mt-1 text-sm text-[var(--talos-muted)]">{{ t('lock.enterPin') }}</p>
                 </div>
                 <TalosMobilePinInput
                     ref="verifyInput"
@@ -177,7 +199,7 @@ defineExpose({ clearAppLock })
                     type="button"
                     data-testid="talos-applock-verify-submit"
                     :disabled="verifyValue.length < 4"
-                    class="talos-pressable min-h-touch w-full max-w-xs rounded-full bg-[var(--talos-accent,var(--primary))] text-sm text-[var(--talos-accent-contrast,var(--primary-foreground))] disabled:opacity-50"
+                    class="talos-pressable h-auto min-h-touch w-full max-w-xs whitespace-normal rounded-full bg-[var(--talos-accent,var(--primary))] text-sm text-[var(--talos-accent-contrast,var(--primary-foreground))] disabled:opacity-50"
                     @click="onVerifySubmit"
                 >
                     {{ t('lock.confirm') }}
@@ -187,7 +209,7 @@ defineExpose({ clearAppLock })
                     type="button"
                     variant="outline"
                     data-testid="talos-applock-verify-biometric"
-                    class="talos-pressable min-h-touch w-full max-w-xs gap-2"
+                    class="talos-pressable h-auto min-h-touch w-full max-w-xs whitespace-normal gap-2"
                     @click="verifyWithBiometrics"
                 >
                     <Fingerprint class="size-4" aria-hidden="true" />
@@ -197,6 +219,17 @@ defineExpose({ clearAppLock })
 
             <p v-if="error" role="alert" class="text-center text-xs text-[var(--talos-danger,#dc5b5b)]">{{ error }}</p>
         </div>
+        </div>
     </div>
     </Teleport>
 </template>
+
+<style scoped>
+.pin-content {
+    padding-right: env(safe-area-inset-right);
+    padding-left: env(safe-area-inset-left);
+    overflow-wrap: anywhere;
+}
+.pin-content > * { flex: none; max-width: min(100%, 360px); }
+.pin-content :deep([aria-hidden="true"].flex) { gap: clamp(4px, 1.5vw, 8px); }
+</style>

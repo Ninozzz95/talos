@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import TalosThemedCheckbox from '@/components/talos/ui/TalosThemedCheckbox.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useTalosModalSurface } from '@/composables/useTalosModalSurface'
 import { useTalosI18n, useTalosLocalization } from '@/i18n'
 import { ArrowLeft, Check, Mic, Pause, Play, RefreshCw, Volume1, Volume2, VolumeX } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
@@ -66,6 +67,9 @@ const { t } = useTalosI18n()
  * sistema.
  */
 const localization = useTalosLocalization()
+const dialog = ref<HTMLElement | null>(null)
+const { trapTab } = useTalosModalSurface(dialog)
+const content = ref<HTMLElement | null>(null)
 
 type Tier = 'whisper' | 'normal' | 'loud'
 interface Phrase { tier: Tier, text: string }
@@ -123,6 +127,12 @@ let previewReadingId: string | null = null
  * (freccia indietro dal wizard), e il microfono non deve restare ceduto
  * oltre quella finestra.
  */
+watch([stage, phraseIndex], () => {
+    if (!content.value) return
+    content.value.scrollTop = 0
+    content.value.focus({ preventScroll: true })
+}, { flush: 'post' })
+
 watch(stage, (next, previous) => {
     if (next === 'check') void talosStartMicLevelPeek()
     else if (previous === 'check') void talosStopMicLevelPeek()
@@ -391,9 +401,13 @@ const tierLabel = computed(() => {
     <Teleport to="body">
     <div
         data-testid="talos-personal-voice-enrollment"
+        ref="dialog"
         role="dialog"
         aria-modal="true"
-        class="fixed inset-0 z-[70] flex flex-col bg-[var(--talos-background)] pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] text-[var(--talos-text)]"
+        :aria-label="t('personalVoice.title')"
+        tabindex="-1"
+        class="voice-enrollment"
+        @keydown.tab="trapTab"
     >
         <header class="flex items-center justify-between px-5 pb-4">
             <p class="talos-orbitron-brand text-xs uppercase tracking-[0.3em] text-[var(--talos-accent)]">TALOS</p>
@@ -406,7 +420,9 @@ const tierLabel = computed(() => {
         </header>
 
         <ol v-if="stage === 'wizard'" class="mb-6 flex items-start gap-2 px-5" :aria-label="t('personalVoice.title')">
-            <li v-for="(_phrase, position) in PHRASES" :key="position" class="flex-1">
+            <li v-for="(_phrase, position) in PHRASES" :key="position" class="flex-1"
+                :aria-current="position === phraseIndex ? 'step' : undefined"
+                :aria-label="t('voice.phraseCount', { current: position + 1, total: PHRASES.length })">
                 <span
                     class="block h-0.5 rounded-full transition-colors duration-300"
                     :class="position < phraseIndex ? 'bg-[var(--talos-accent)]' : position === phraseIndex ? 'bg-[var(--talos-text)]' : 'bg-[var(--talos-border)]'"
@@ -414,11 +430,11 @@ const tierLabel = computed(() => {
             </li>
         </ol>
 
-        <section class="flex min-h-0 flex-1 flex-col overflow-y-auto px-5">
+        <section ref="content" class="voice-stage" tabindex="-1">
             <template v-if="stage === 'consent'">
                 <h1 class="talos-title text-2xl font-semibold leading-tight">{{ t('personalVoice.consentTitle') }}</h1>
                 <p class="mt-3 text-md leading-7 text-[var(--talos-muted)]">{{ t('personalVoice.consentBody') }}</p>
-                <div class="mt-6 flex flex-col gap-4 rounded-2xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-4">
+                <div class="voice-consents">
                     <label class="flex items-start gap-3 text-sm leading-6">
                         <TalosThemedCheckbox v-model="consentIdentity" class="mt-0.5" data-testid="talos-personal-voice-consent-identity" />
                         <span>{{ t('personalVoice.consentIdentity') }}</span>
@@ -445,9 +461,10 @@ const tierLabel = computed(() => {
 
             <template v-else-if="stage === 'wizard'">
                 <div class="text-center">
+                    <p class="voice-count" role="status">{{ t('voice.phraseCount', { current: phraseIndex + 1, total: PHRASES.length }) }}</p>
                     <span
                         class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold"
-                        :class="currentPhrase.tier === 'whisper' ? 'border-blue-400 text-blue-400' : currentPhrase.tier === 'loud' ? 'border-[var(--talos-warning-border)] text-[var(--talos-warning)]' : 'border-[var(--talos-accent-border)] text-[var(--talos-accent)]'"
+                        :class="currentPhrase.tier === 'whisper' ? 'voice-whisper' : currentPhrase.tier === 'loud' ? 'border-[var(--talos-warning-border)] text-[var(--talos-warning)]' : 'border-[var(--talos-accent-border)] text-[var(--talos-accent)]'"
                     >
                         <component :is="tierIcon" class="size-3.5" aria-hidden="true" />{{ tierLabel }}
                     </span>
@@ -468,7 +485,7 @@ const tierLabel = computed(() => {
                 <div class="mt-6 rounded-xl border border-[var(--talos-border)] px-4 py-3">
                     <TalosMicWaveform :level="micLevel" />
                 </div>
-                <div v-if="lastVerdict" class="mt-8 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm"
+                <div v-if="lastVerdict" :role="lastVerdict.accepted ? 'status' : 'alert'" class="mt-8 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm"
                     :class="lastVerdict.accepted ? 'border-[var(--talos-success-border)] bg-[var(--talos-success-soft)] text-[var(--talos-success)]' : 'border-[var(--talos-warning-border)] bg-[var(--talos-warning-soft)] text-[var(--talos-warning)]'"
                 >
                     <Check v-if="lastVerdict.accepted" class="size-4 shrink-0" aria-hidden="true" />
@@ -620,7 +637,7 @@ const tierLabel = computed(() => {
                 >{{ t('personalVoice.reviewEncode') }}</Button>
             </template>
             <template v-else-if="stage === 'preview'">
-                <Button type="button" variant="outline" data-testid="talos-personal-voice-redo" class="talos-pressable min-h-12 rounded-full px-4" @click="stage = 'wizard'; phraseIndex = 0">
+                <Button type="button" variant="outline" data-testid="talos-personal-voice-redo" :aria-label="t('personalVoice.reRecord')" class="talos-pressable min-h-12 rounded-full px-4" @click="stage = 'wizard'; phraseIndex = 0">
                     <RefreshCw class="size-4" aria-hidden="true" />
                 </Button>
                 <Button

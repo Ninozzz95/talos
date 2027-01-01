@@ -655,7 +655,8 @@ exact version, the origin and the checksum of each one.
   above, built by this project.
 
   talos.onnx — this project
-  Apache License 2.0
+  GNU Affero General Public License v3.0 only (AGPL-3.0-only). Copies already
+  granted under the Apache License 2.0 keep that licence.
   The wake-word classifier, trained by us on top of the two components above.
   It is not downloaded from anywhere: it is trained here and it lives in this
   repository, because the binary IS the feature.
@@ -680,6 +681,147 @@ exact version, the origin and the checksum of each one.
   liblz4.so — LZ4, Yann Collet
   BSD 2-Clause
 
+── Local model engine (libllama-common.so) ───────────────────────────────────
+
+These two are the copies kept in llama.cpp `vendor/`, at the commit of our
+submodule `mobile/third_party/llama.cpp`. They are compiled with it.
+
+  nlohmann/json 3.12.0 — Niels Lohmann
+  MIT License
+  https://github.com/nlohmann/json
+  Its header includes code by Evan Nemerson (Hedley), Björn Hoehrmann, Florian
+  Loitsch and The Abseil Authors, marked there as MIT.
+
+  MIT License
+
+  Copyright (c) 2013-2025 Niels Lohmann
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+  cpp-httplib 0.61.0 — yhirose
+  MIT License
+  https://github.com/yhirose/cpp-httplib
+
+  The MIT License (MIT)
+
+  Copyright (c) 2017 yhirose
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+── Push notifications ───────────────────────────────────────────────────────
+
+  org.unifiedpush.android:connector 3.3.5 — UnifiedPush
+  Apache License 2.0
+  https://unifiedpush.org/developers/android/
+
+  org.unifiedpush.android:embedded-fcm-distributor 3.1.0 — UnifiedPush
+  Apache License 2.0
+  https://unifiedpush.org/developers/embedded_fcm/
+
+── Voice (libtalos_pocket_sentencepiece.so and the code around it) ──────────
+
+The exact commits are in `mobile/android/pocket-tts-runtime/UPSTREAM.md`. The
+voice model weights are not inside the APK: they are downloaded on request.
+
+  SentencePiece 0.2.2 — Google
+  Apache License 2.0
+  https://github.com/google/sentencepiece
+  Linked statically. Only its CMake configure step is modified, by
+  `patches/sentencepiece-android-no-symlink.patch`.
+
+  Abseil 20260526.0 — Google
+  Apache License 2.0
+  https://github.com/abseil/abseil-cpp
+  Linked statically, as part of SentencePiece.
+
+  Pocket TTS 2.1.0 — Kyutai
+  MIT License
+  https://github.com/kyutai-labs/pocket-tts
+  The reference for our text preparation, voice conditioning and decoding.
+
+  Copyright (c) Kyutai
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+  libsamplerate 0.2.2 — Erik de Castro Lopo
+  BSD 2-Clause
+  https://github.com/libsndfile/libsamplerate
+  Linked statically, not modified.
+
+  Copyright (c) 2012-2016, Erik de Castro Lopo <erikd@mega-nerd.com>
+  All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions are
+  met:
+
+  1. Redistributions of source code must retain the above copyright
+     notice, this list of conditions and the following disclaimer.
+
+  2. Redistributions in binary form must reproduce the above copyright
+     notice, this list of conditions and the following disclaimer in the
+     documentation and/or other materials provided with the distribution.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+  IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+  TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+  PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+  HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+  SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+  TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+  LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+  NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
 ── Fonts ────────────────────────────────────────────────────────────────────
 
   Instrument Sans, JetBrains Mono, Manrope, Orbitron, Sora, Source Serif 4
@@ -687,5 +829,6 @@ exact version, the origin and the checksum of each one.
 
 ═══════════════════════════════════════════════════════════════════════════════
 
-The complete list of JavaScript dependencies and their licences is in
-THIRD_PARTY_NOTICES.md.
+The complete lists of JavaScript, Android and native components, with version
+and licence, are in the app (Settings, Legal notices) and in
+`mobile/src/generated/`.

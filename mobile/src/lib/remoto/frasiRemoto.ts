@@ -16,6 +16,7 @@ const FRASI: Readonly<Record<string, string>> = Object.freeze({
     SCANNER_UNAVAILABLE: 'computer.errors.scannerUnavailable',
     // revisione del blocco 10, F-R1: il lucchetto dei consensi del PC (503), da riprovare fra poco
     REMOTE_STORE_BUSY: 'computer.errors.busy',
+    REMOTE_FILES_NOT_PROTECTED: 'computer.errors.notProtected', // riga 132 (503): salvato, ma il PC non ha aggiornato la protezione
 })
 
 /** La chiave i18n della frase, `null` per «Annulla» (nessun messaggio), la generica per un codice che il telefono non conosce. */

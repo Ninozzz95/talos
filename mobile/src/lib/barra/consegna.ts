@@ -16,6 +16,8 @@
  * ⇒ L'id viaggia nell'indirizzo, che è l'unico canale che attraversa due
  * contesti web diversi, e qui si legge.
  */
+import { talosTTesto } from '@/i18n'
+import { talosIsEphemeralSessionId } from '@/lib/chat/ephemeralSession'
 
 /** L'id della conversazione da aprire, o `null` se questo non è quell'indirizzo. */
 export function talosSessioneDaAprire(indirizzo: string | null | undefined): string | null {
@@ -69,6 +71,8 @@ export interface TalosDestinazioneConsegna {
      * bozza e vassoio della chat lasciata). Col `selectSession` grezzo la foto della bozza di A finiva nel compositore di B.
      */
     sessionLifecycle?: { selectSession(id: string): Promise<unknown> }
+    /** What is open now: leaving a temporary chat is asked first, from here too. */
+    chat?: { activeSession: { value: { id: string } | null }, sessions: readonly { id: string, title: string }[] }
 }
 
 export interface TalosNavigazioneConsegna {
@@ -83,6 +87,12 @@ export async function talosConsegnaLaSessione(
     sessione: string,
 ): Promise<void> {
     await chat.init()
+    const aperta = chat.chat?.activeSession.value?.id
+    if (aperta && aperta !== sessione && talosIsEphemeralSessionId(aperta)) {
+        const [{ talosAskTemporaryExit }, { talosDaIntitolare }] = await Promise.all([import('@/composables/useTalosTemporaryExit'), import('@/stores/chat')])
+        const title = chat.chat?.sessions.find(({ id }) => id === sessione)?.title
+        if (!await talosAskTemporaryExit({ kind: 'open', id: sessione, title: title && !talosDaIntitolare(title) ? title : talosTTesto('chat.newChat') })) return
+    }
     await (chat.sessionLifecycle ?? chat).selectSession(sessione)
     const { talosDettaturaAnnota } = await import('@/services/dictation')
     talosDettaturaAnnota(`consegna: scelta=${sessione} rotta=${String(navigazione.currentRoute.value.name)}`)

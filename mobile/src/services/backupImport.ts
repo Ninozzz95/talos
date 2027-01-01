@@ -6,8 +6,10 @@ import {
     type TalosBackupRestorePlan,
     type TalosBackupSection,
     type TalosBackupStrategy,
+    type TalosBackupVaglio,
 } from '@/lib/backup/bundle'
 import { talosBackupDigest } from '@/lib/backup/backupCrypto'
+import { talosMentreSiRipristina } from '@/services/ripristinoInterrotto'
 
 /**
  * Il ripristino: prima si legge, poi si dice cosa succederà, e solo dopo si
@@ -55,8 +57,27 @@ export interface TalosBackupSinks {
     countExisting(section: TalosBackupSection): Promise<number>
     /** Quali id, fra quelli in arrivo, esistono già. */
     findCollisions(section: TalosBackupSection, ids: readonly string[]): Promise<readonly string[]>
-    /** Scrive le righe di una sezione. Riceve solo ciò che la strategia ha lasciato passare. */
-    write(section: TalosBackupSection, rows: readonly unknown[], strategy: TalosBackupStrategy): Promise<void>
+    /**
+     * Che cosa di una sezione si può riportare QUI: lo sa solo chi vede il
+     * dispositivo. Senza, vale ciò che si capisce dalla copia sola.
+     */
+    vaglia?(section: TalosBackupSection, rows: readonly unknown[]): Promise<TalosBackupRigheVagliate>
+    /**
+     * Scrive le righe di una sezione. `rows` è solo ciò che la strategia ha
+     * lasciato passare; `tutte` comprende le saltate, che tengono l'ordine.
+     */
+    write(
+        section: TalosBackupSection,
+        rows: readonly unknown[],
+        strategy: TalosBackupStrategy,
+        tutte?: readonly unknown[],
+    ): Promise<void>
+}
+
+export interface TalosBackupRigheVagliate {
+    righe: readonly unknown[]
+    nonRiportate: number
+    percorsoRifiutato?: number
 }
 
 interface Aperto {
@@ -144,6 +165,45 @@ export async function talosOpenBackup(file: TalosBackupFile): Promise<Aperto> {
     return { manifest, sezioni }
 }
 
+/**
+ * Le righe che il ripristino riporta DAVVERO. Il piano e il conto finale passano
+ * di qui, così non promettono ciò che nessuno scrive.
+ *
+ * Fuori: le impostazioni (le possiede lo store), i legami degli allegati alle
+ * chat, e i file della Libreria salvati senza contenuto.
+ */
+export function talosRigheRipristinabili(nome: TalosBackupSection, righe: readonly unknown[]): readonly unknown[] {
+    if (nome === 'settings' || nome === 'attachments') return []
+    if (nome !== 'vaultFiles') return righe
+    const pieno = (valore: unknown): boolean => typeof valore === 'string' && valore.length > 0
+    return righe.filter((riga) => {
+        const file = riga as { bytesBase64?: unknown, private_uri?: unknown } | null
+        return pieno(file?.bytesBase64) && pieno(file?.private_uri)
+    })
+}
+
+/** I legami di una riga di allegati: la copia ne ha una per chat, anche per quelle senza. */
+export function talosLegamiDi(riga: unknown): readonly unknown[] {
+    const ids = (riga as { fileIds?: unknown } | null)?.fileIds
+    return Array.isArray(ids) ? ids : []
+}
+
+/** Il vaglio del dispositivo, o quello che si capisce dalla copia sola. */
+async function vaglia(
+    sinks: TalosBackupSinks,
+    nome: TalosBackupSection,
+    tutte: readonly unknown[],
+): Promise<TalosBackupRigheVagliate> {
+    if (sinks.vaglia) return sinks.vaglia(nome, tutte)
+    const righe = talosRigheRipristinabili(nome, tutte)
+    return {
+        righe,
+        nonRiportate: nome === 'attachments'
+            ? tutte.reduce<number>((somma, riga) => somma + talosLegamiDi(riga).length, 0)
+            : tutte.length - righe.length,
+    }
+}
+
 /** Cosa succederà, detto prima di scrivere. */
 export async function talosPlanBackupRestore(
     aperto: Aperto,
@@ -152,13 +212,16 @@ export async function talosPlanBackupRestore(
 ): Promise<TalosBackupRestorePlan> {
     const presente: Partial<Record<TalosBackupSection, number>> = {}
     const collisioni: Partial<Record<TalosBackupSection, number>> = {}
+    const vaglio: Partial<Record<TalosBackupSection, TalosBackupVaglio>> = {}
     for (const nome of TALOS_BACKUP_SECTIONS) {
-        const righe = aperto.sezioni[nome]
-        if (!righe) continue
+        const tutte = aperto.sezioni[nome]
+        if (!tutte) continue
+        const { righe, nonRiportate, percorsoRifiutato } = await vaglia(sinks, nome, tutte)
+        vaglio[nome] = { riportabili: righe.length, nonRiportate, percorsoRifiutato }
         presente[nome] = await sinks.countExisting(nome)
         collisioni[nome] = (await sinks.findCollisions(nome, idsDi(nome, righe))).length
     }
-    return talosPlanRestore(aperto.manifest, presente, collisioni, strategy)
+    return talosPlanRestore(aperto.manifest, presente, collisioni, strategy, vaglio)
 }
 
 /**
@@ -173,25 +236,40 @@ export async function talosApplyBackupRestore(
     sinks: TalosBackupSinks,
     strategy: TalosBackupStrategy,
 ): Promise<Partial<Record<TalosBackupSection, number>>> {
+    // Uno alla volta: due ripristini insieme si cancellano a vicenda i file a metà.
+    return talosMentreSiRipristina(() => scriviLeSezioni(aperto, sinks, strategy), () => new TalosBackupImportError(
+        'TALOS_BACKUP_RESTORE_RUNNING',
+        null,
+        'Another restore is still writing. Nothing was written by this one.',
+    ))
+}
+
+async function scriviLeSezioni(
+    aperto: Aperto,
+    sinks: TalosBackupSinks,
+    strategy: TalosBackupStrategy,
+): Promise<Partial<Record<TalosBackupSection, number>>> {
     const scritte: Partial<Record<TalosBackupSection, number>> = {}
 
     for (const nome of TALOS_BACKUP_SECTIONS) {
-        const righe = aperto.sezioni[nome]
-        if (!righe) continue
+        const tutte = aperto.sezioni[nome]
+        if (!tutte) continue
 
-        let daScrivere = righe
-        if (strategy !== 'replace') {
-            const esistenti = new Set(await sinks.findCollisions(nome, idsDi(nome, righe)))
-            daScrivere = righe.filter((riga) => {
-                const id = idDi(nome, riga)
-                // Una riga senza id non si può confrontare, quindi passa: è il
-                // caso di `settings`, che è un oggetto solo.
-                return typeof id !== 'string' || !esistenti.has(id)
-            })
-        }
-
+        let daScrivere: readonly unknown[]
         try {
-            await sinks.write(nome, daScrivere, strategy)
+            // Anche queste due leggono il database: se si rompe qui, le sezioni prima sono già scritte, e va detto dove.
+            const { righe } = await vaglia(sinks, nome, tutte)
+            daScrivere = righe
+            if (strategy !== 'replace') {
+                const esistenti = new Set(await sinks.findCollisions(nome, idsDi(nome, righe)))
+                daScrivere = righe.filter((riga) => {
+                    const id = idDi(nome, riga)
+                    // Una riga senza id non si può confrontare, quindi passa:
+                    // sarà la scrittura a rifiutarla, non un silenzio qui.
+                    return typeof id !== 'string' || !esistenti.has(id)
+                })
+            }
+            await sinks.write(nome, daScrivere, strategy, righe)
         } catch (cause) {
             /*
              * ⛔ Ci si ferma qui.

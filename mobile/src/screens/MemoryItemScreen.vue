@@ -1,52 +1,9 @@
 <script setup lang="ts">
 import { useTalosSheetTitle } from '@/lib/sheetTitle'
-/**
- * Una memoria, per intero, nella forma del mockup «Talos Calm Finale».
- *
- * Mockup: `personalityDetail('memories')` (`src/app.js:234`) e `.p-memory-*`
- * (`section-personalities.css:168-177`). La pagina si legge in quattro gesti:
- *
- *   1. **che cos'è** — l'emblema del tipo, il suo nome sopra il titolo;
- *   2. **cosa dice** — la frase citata, grande, con il filo in accento;
- *   3. **dove vale, in che stato è, da dove viene** — tre fatti, non una prosa;
- *   4. **se il modello la legge** — un interruttore, che è la sola cosa che si
- *      cambia senza aprire un modulo.
- *
- * ## ⛔ L'interruttore dice cosa fa DAVVERO
- *
- * Nel mockup la riga si chiama «Attiva nel mockup» e la descrizione finisce con
- * «Nessun modello è collegato»: è una demo, e lo dichiara. Da noi il modello c'è
- * per davvero, quindi la frase dice la cosa vera — accesa, TALOS la rilegge in
- * ogni nuova conversazione; spenta, no. Copiare la frase del mockup sarebbe
- * l'unico modo di sbagliare questa pagina.
- *
- * ## ⛔ L'ETICHETTA DELL'INTERRUTTORE NON CAMBIA CON LO STATO
- *
- * WAI-ARIA APG, «Switch Pattern» (letto il 12/09/2026,
- * https://www.w3.org/WAI/ARIA/apg/patterns/switch/): *«It is critical the label
- * on a switch does not change when its state changes»* — lo stato lo porta già
- * `aria-checked`, e un nome che si capovolge si legge come un controllo diverso
- * ogni volta che lo si tocca. Quindi il titolo della riga è FISSO e nomina ciò
- * che si accende; a cambiare è solo la frase esplicativa sotto, che è
- * descrizione e non nome.
- *
- * ⇒ Per questo l'interruttore è `TalosThemedSwitch` e non uno disegnato qui:
- * quella regola è già cablata dentro (ricerca del 2026-08-02), insieme al fatto
- * che resta CONTROLLATO — il salvataggio può fallire, e un interruttore che si
- * capovolge da solo direbbe di aver fatto una cosa che non è successa.
- *
- * ## ⛔ U-12 — qui, e solo qui, si dice da dove viene il testo
- *
- * Nell'elenco non c'è più nessuna etichetta di attendibilità. Qui c'è, ed è un
- * fatto misurato invece che una formula: `content_origin` sa se la riga l'ha
- * scritta la persona o se l'ha annotata il modello dopo aver letto qualcosa di
- * esterno. **La disciplina non cambia** — `trust_level` resta `untrusted` e il
- * prompt continua a trattarle come contesto dichiarato che non può impartire
- * istruzioni.
- */
-import { computed, onMounted, ref } from 'vue'
+import '@/components/talos/memory/memoryViews.css'
+import { computed, nextTick, onMounted, ref, useId } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BookMarked, Download, Globe, SquarePen, Trash2 } from '@lucide/vue'
+import { ArrowLeft, Download, FileText, Folder, Globe, Info, MessageCircle, ShieldCheck, SquarePen, Trash2, UserRound } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
 import { useChatController } from '@/stores/chatController'
 import { Button } from '@/components/ui/button'
@@ -56,11 +13,10 @@ import TalosThemedSwitch from '@/components/talos/ui/TalosThemedSwitch.vue'
 import TalosMobileMemoryState from '@/components/talos/memory/TalosMobileMemoryState.vue'
 import {
     talosMemoryDate,
-    talosMemoryKindHintKey,
     talosMemoryKindIcon,
     talosMemoryKindLabelKey,
     talosMemoryScope,
-    talosMemoryStateOf,
+    talosMemoryDisplayState,
 } from '@/components/talos/memory/memoryShape'
 import { exportTalosMemoryText } from '@/components/talos/memory/memoryExport'
 import { useTalosTouchWave } from '@/composables/useTalosTouchWave'
@@ -68,7 +24,7 @@ import type { TalosLocalMemory } from '@/repositories/chatRepository'
 
 const route = useRoute()
 const router = useRouter()
-const { t, locale } = useTalosI18n()
+const { t, tTesto, locale } = useTalosI18n()
 const controller = useChatController()
 
 const item = ref<TalosLocalMemory | null>(null)
@@ -76,17 +32,21 @@ const loading = ref(true)
 const confirming = ref(false)
 const busy = ref(false)
 const error = ref<string | null>(null)
+const usageId = useId()
+const confirmId = useId()
+const cancelButton = ref<HTMLButtonElement | null>(null)
+const deleteButton = ref<HTMLButtonElement | null>(null)
 
 const id = computed(() => String(route.params.id ?? ''))
 
 const kindIcon = computed(() => talosMemoryKindIcon(item.value?.kind))
 const kindLabel = computed(() => t(talosMemoryKindLabelKey(item.value?.kind)))
-const kindHint = computed(() => t(talosMemoryKindHintKey(item.value?.kind)))
-const stato = computed(() => (item.value ? talosMemoryStateOf(item.value) : 'active'))
+const reviewKind = computed(() => item.value?.kind === 'rejected')
+const stato = computed(() => talosMemoryDisplayState(item.value ?? {}))
 const attiva = computed(() => stato.value === 'active')
 const scopeLabel = computed(() => {
     const ambito = talosMemoryScope(item.value ?? {})
-    return t(ambito.key, ambito.params)
+    return tTesto(ambito.key, ambito.params)
 })
 const modified = computed(() => talosMemoryDate(item.value?.updated_at, locale.value, true))
 
@@ -104,9 +64,18 @@ const originLabel = computed(() => t(
 
 /** La frase sotto l'interruttore: descrive, non nomina. Può cambiare. */
 const toggleBody = computed(() => {
-    if (stato.value === 'review') return t('memory.toggleReview')
-    return t(attiva.value ? 'memory.toggleOn' : 'memory.toggleOff')
+    if (stato.value === 'review' && !reviewKind.value) return t('memory.toggleReview')
+    if (!attiva.value) return t('memory.toggleOff')
+    return t(item.value?.scope_type === 'session' ? 'memory.sessionUseHint' : 'memory.chatUseHint')
 })
+
+async function showConfirmation(show: boolean): Promise<void> {
+    confirming.value = show
+    error.value = null
+    await nextTick()
+    const target = show ? cancelButton : deleteButton
+    target.value?.focus()
+}
 
 function describeError(cause: unknown): string {
     return cause instanceof Error && cause.message ? cause.message : String(cause)
@@ -199,191 +168,140 @@ useTalosSheetTitle(() => item.value?.title)
 </script>
 
 <template>
-    <div
-        data-testid="talos-memory-item"
-        class="mx-auto flex w-full max-w-[46rem] flex-col px-[var(--talos-space-page)] pb-[max(var(--talos-space-page),env(safe-area-inset-bottom))] pt-[var(--talos-space-section)]"
-    >
-        <p v-if="loading" class="py-6 text-center text-sm text-[var(--talos-muted)]">
-            {{ t('common.loading') }}
-        </p>
-
-        <!-- La memoria può essere stata cancellata da un'altra parte, o
-             l'indirizzo copiato a mano. Si dice, invece di mostrare una pagina
-             vuota che sembra un guasto. -->
-        <p
-            v-else-if="!item"
-            data-testid="talos-memory-item-missing"
-            class="py-6 text-center text-sm text-[var(--talos-muted)]"
-        >
-            {{ t('memory.itemMissing') }}
-        </p>
-
+    <div data-testid="talos-memory-item" class="memory-detail">
+        <p v-if="loading" role="status" class="memory-loading">{{ t('common.loading') }}</p>
         <template v-else>
-            <!-- Dove sono e quando l'ho toccata. Il nome della stazione è un
-                 bottone vero: è la via di ritorno che si vede, oltre a
-                 Indietro. -->
-            <div class="mb-[var(--talos-space-section)] flex min-h-touch flex-wrap items-center gap-[var(--talos-space-inline)] text-xs text-[var(--talos-muted)]">
-                <BookMarked class="size-4 shrink-0" aria-hidden="true" />
+            <header class="memory-top">
                 <button
                     type="button"
                     data-testid="talos-memory-item-back"
-                    class="talos-pressable talos-wave-host min-h-touch max-w-[80%] rounded-[var(--talos-radius-control)] text-left leading-[1.5] text-[var(--talos-text)]"
+                    class="memory-link talos-pressable talos-wave-host"
                     @click="router.push({ name: 'memory' })"
                     @pointerdown="onda.onPointerDown"
                 >
+                    <ArrowLeft aria-hidden="true" />
                     {{ t('navigation.memory') }}
                 </button>
-                <span class="ml-auto text-2xs">{{ modified }}</span>
-            </div>
-
-            <article
-                :data-memory-state="stato"
-                class="overflow-hidden rounded-[var(--talos-radius-card)] border bg-[var(--talos-card,var(--talos-panel))]"
-                :class="stato === 'active'
-                    ? 'border-solid border-[var(--talos-border)]'
-                    : 'border-dashed border-[var(--talos-border-strong)]'"
-            >
-                <header class="flex items-center gap-[var(--talos-space-section)] p-[calc(var(--talos-space-page)*2)]">
-                    <!-- L'emblema: 4 rem, bordo in accento, l'icona del tipo.
-                         È il pezzo che dice «che cos'è questa cosa» prima di
-                         qualunque parola. -->
-                    <span
-                        aria-hidden="true"
-                        data-testid="talos-memory-item-emblem"
-                        class="grid size-16 shrink-0 place-items-center rounded-[var(--talos-radius-card)] border border-[var(--talos-accent-border)] bg-[var(--talos-active)] text-[var(--talos-accent)]"
-                    >
-                        <component :is="kindIcon" class="size-[26px]" aria-hidden="true" />
+                <button
+                    v-if="item"
+                    type="button"
+                    data-testid="talos-memory-item-edit"
+                    :aria-label="t('memory.editTitle')"
+                    class="memory-link talos-pressable talos-wave-host"
+                    @click="edit"
+                    @pointerdown="onda.onPointerDown"
+                >
+                    <SquarePen aria-hidden="true" />
+                </button>
+            </header>
+            <p v-if="!item && !error" data-testid="talos-memory-item-missing" role="status" class="memory-loading">
+                {{ t('memory.itemMissing') }}
+            </p>
+            <article v-if="item" :data-memory-state="stato" :data-memory-kind="item.kind" class="memory-paper">
+                <header class="memory-summary">
+                    <span class="memory-emblem" data-testid="talos-memory-item-emblem">
+                        <component :is="kindIcon" aria-hidden="true" />
                     </span>
-                    <div class="min-w-0">
-                        <span class="mb-[var(--talos-space-card)] block text-xs text-[var(--talos-muted)]">
-                            {{ kindLabel }}
-                        </span>
-                        <h1 data-talos-sheet-title class="text-2xl font-semibold leading-[1.35] tracking-[-0.025em] text-[var(--talos-text)] [overflow-wrap:anywhere]">
-                            {{ item.title }}
-                        </h1>
+                    <div>
+                        {{ kindLabel }}
+                        <small>{{ modified }}</small>
                     </div>
+                    <TalosMobileMemoryState :state="stato" :review-kind="reviewKind" test-id="talos-memory-item-state" />
                 </header>
-
-                <!-- La frase, citata per intero. Il filo in accento è ciò che
-                     dice «queste sono parole di qualcuno»: qui non si taglia,
-                     perché questa è la pagina che CONTIENE. -->
-                <p
-                    data-testid="talos-memory-item-quote"
-                    class="mx-[calc(var(--talos-space-page)*2)] mb-[calc(var(--talos-space-page)*2)] mt-[var(--talos-space-inline)] whitespace-pre-line border-l-2 border-[var(--talos-accent)] pl-[var(--talos-space-section)] text-xl leading-[1.75] text-[var(--talos-text)] [overflow-wrap:anywhere]"
-                >{{ item.content }}</p>
-
-                <!-- Tre fatti, non una prosa: dove vale, in che stato è, da
-                     dove viene il testo. -->
-                <div class="grid grid-cols-2 gap-[var(--talos-space-section)] border-t border-[var(--talos-border)] bg-[var(--talos-panel)] px-[calc(var(--talos-space-page)*2)] py-[var(--talos-space-section)]">
-                    <div class="flex flex-col items-start gap-[var(--talos-space-inline)]">
-                        <span class="text-xs text-[var(--talos-muted)]">{{ t('memory.scopeLabel') }}</span>
-                        <strong class="flex items-center gap-[var(--talos-space-inline)] text-sm font-medium text-[var(--talos-text)]">
-                            <Globe class="size-4 shrink-0" aria-hidden="true" />
-                            {{ scopeLabel }}
-                        </strong>
+                <h1 data-talos-sheet-title>{{ item.title }}</h1>
+                <p data-testid="talos-memory-item-quote" class="memory-prose">{{ item.content }}</p>
+                <p v-if="reviewKind" class="memory-warning">
+                    <Info aria-hidden="true" />
+                    <span>{{ t('memory.reviewHint') }}</span>
+                </p>
+                <dl class="memory-facts">
+                    <div>
+                        <dt>{{ t('memory.scopeLabel') }}</dt>
+                        <dd>
+                            <component
+                                :is="item.scope_type === 'project' ? Folder : item.scope_type === 'session' ? MessageCircle : Globe"
+                                aria-hidden="true"
+                            />
+                            <span>{{ scopeLabel }}</span>
+                        </dd>
                     </div>
-                    <div class="flex flex-col items-start gap-[var(--talos-space-inline)]">
-                        <span class="text-xs text-[var(--talos-muted)]">{{ t('memory.stateLabel') }}</span>
-                        <TalosMobileMemoryState :state="stato" test-id="talos-memory-item-state" />
+                    <div>
+                        <dt>{{ t('memory.originLabel') }}</dt>
+                        <dd data-testid="talos-memory-item-origin" :title="t('memory.explanation')">
+                            <component :is="item.content_origin === 'user-direct' ? UserRound : FileText" aria-hidden="true" />
+                            <span>{{ originLabel }}</span>
+                        </dd>
                     </div>
-                    <!-- U-12: una volta sola, e qui. La frase lunga che spiega
-                         cosa vuol dire resta come descrizione estesa, per chi la
-                         cerca. -->
-                    <div class="flex flex-col items-start gap-[var(--talos-space-inline)]">
-                        <span class="text-xs text-[var(--talos-muted)]">{{ t('memory.originLabel') }}</span>
-                        <strong
-                            data-testid="talos-memory-item-origin"
-                            class="text-sm font-medium text-[var(--talos-text)]"
-                            :title="t('memory.explanation')"
-                        >{{ originLabel }}</strong>
-                    </div>
-                </div>
-
-                <!-- L'unica cosa che si cambia senza aprire un modulo. -->
-                <div class="flex items-center justify-between gap-[var(--talos-space-section)] px-[calc(var(--talos-space-page)*2)] py-[calc(var(--talos-space-page)*1.5)]">
-                    <div class="min-w-0">
-                        <strong class="text-sm font-medium text-[var(--talos-text)]">{{ t('memory.toggleTitle') }}</strong>
-                        <p class="mt-[6px] text-xs leading-[1.7] text-[var(--talos-muted)]">{{ toggleBody }}</p>
+                </dl>
+                <div class="memory-use">
+                    <div>
+                        <strong>{{ t(reviewKind ? 'memory.chatUse' : 'memory.toggleTitle') }}</strong>
+                        <p :id="usageId">{{ toggleBody }}</p>
                     </div>
                     <TalosThemedSwitch
                         :model-value="attiva"
                         :disabled="busy"
-                        :aria-label="t('memory.toggleNamed', { title: item.title })"
+                        :aria-label="tTesto(reviewKind ? 'memory.chatUseNamed' : 'memory.toggleNamed', { title: item.title })"
+                        :aria-describedby="usageId"
                         test-id="talos-memory-item-toggle"
                         @update:model-value="toggle"
                     />
                 </div>
-
-                <!-- Il piede dice a cosa serve questo tipo di memoria, e offre
-                     l'unica azione che ne cambia il testo. -->
-                <div class="flex flex-wrap items-center justify-between gap-[var(--talos-space-inline)] border-t border-[var(--talos-border)] px-[calc(var(--talos-space-page)*2)] py-[var(--talos-space-control)] text-2xs text-[var(--talos-muted)]">
-                    <span>{{ kindHint }}</span>
-                    <Button
+            </article>
+            <p v-if="error" role="alert" data-testid="talos-memory-item-error" class="memory-error">{{ error }}</p>
+            <template v-if="item">
+                <div v-if="!confirming" class="memory-bottom">
+                    <button
                         type="button"
-                        variant="outline"
-                        data-testid="talos-memory-item-edit"
-                        class="talos-pressable talos-wave-host min-h-touch rounded-[var(--talos-radius-control)] text-xs"
-                        @click="edit"
+                        data-testid="talos-memory-item-export"
+                        class="memory-link talos-pressable talos-wave-host"
+                        @click="exportText"
                         @pointerdown="onda.onPointerDown"
                     >
-                        <SquarePen class="size-4" aria-hidden="true" />
-                        {{ t('memory.edit') }}
-                    </Button>
-                </div>
-            </article>
-
-            <p v-if="error" role="alert" data-testid="talos-memory-item-error" class="mt-[var(--talos-space-card)] text-xs text-[var(--talos-danger)]">
-                {{ error }}
-            </p>
-
-            <!-- Due azioni, mai di più affiancate: quella che porta la memoria
-                 fuori e quella che la toglie di mezzo, agli estremi opposti
-                 della riga perché non si tocchi l'una per l'altra. -->
-            <div v-if="!confirming" class="mt-[var(--talos-space-section)] flex flex-wrap items-center justify-between gap-[var(--talos-space-inline)]">
-                <Button
-                    type="button"
-                    variant="outline"
-                    data-testid="talos-memory-item-export"
-                    class="talos-pressable talos-wave-host min-h-touch rounded-[var(--talos-radius-control)] text-xs"
-                    @click="exportText"
-                    @pointerdown="onda.onPointerDown"
-                >
-                    <Download class="size-4" aria-hidden="true" />
-                    {{ t('memory.exportText') }}
-                </Button>
-                <Button
-                    type="button"
-                    variant="ghost"
-                    data-testid="talos-memory-item-delete"
-                    class="talos-pressable talos-wave-host min-h-touch text-xs text-[var(--talos-muted)]"
-                    @click="confirming = true"
-                    @pointerdown="onda.onPointerDown"
-                >
-                    <Trash2 class="size-4" aria-hidden="true" />
-                    {{ t('common.delete') }}
-                </Button>
-            </div>
-            <!-- La conferma sta qui accanto, non in una finestra sopra: la
-                 memoria resta visibile mentre si decide di cancellarla. (Dall'
-                 ELENCO, dove non si vede tutta, la conferma è una finestra
-                 vera — vedi `MemoryScreen.vue`.) -->
-            <div v-else class="mt-[var(--talos-space-section)] flex flex-wrap items-center justify-between gap-[var(--talos-space-inline)]">
-                <p class="min-w-0 text-xs text-[var(--talos-text)]">{{ t('memory.deleteTitle') }}</p>
-                <div class="flex items-center gap-[var(--talos-space-inline)]">
-                    <Button type="button" variant="ghost" class="min-h-touch text-xs" @click="confirming = false">
-                        {{ t('common.cancel') }}
-                    </Button>
-                    <Button
+                        <Download aria-hidden="true" />{{ t('memory.exportText') }}
+                    </button>
+                    <button
+                        ref="deleteButton"
                         type="button"
-                        variant="destructive"
-                        data-testid="talos-memory-item-delete-confirm"
-                        :class="['min-h-touch text-xs', TALOS_DANGER_ACTION_CLASS]"
-                        @click="remove"
+                        data-testid="talos-memory-item-delete"
+                        :aria-label="tTesto('memory.deleteNamed', { title: item.title })"
+                        class="memory-link memory-delete talos-pressable talos-wave-host"
+                        @click="showConfirmation(true)"
+                        @pointerdown="onda.onPointerDown"
                     >
-                        {{ t('common.delete') }}
-                    </Button>
+                        <Trash2 aria-hidden="true" />{{ t('common.delete') }}
+                    </button>
                 </div>
-            </div>
+                <section v-else :aria-labelledby="confirmId" class="memory-confirm" @keydown.esc.stop="showConfirmation(false)">
+                    <h2 :id="confirmId">{{ t('memory.deleteTitle') }}</h2>
+                    <p>{{ tTesto('memory.deleteDescription', { title: item.title }) }}</p>
+                    <div class="memory-buttons">
+                        <button
+                            ref="cancelButton"
+                            type="button"
+                            data-testid="talos-memory-item-delete-cancel"
+                            class="talos-pressable rounded-xl border border-[var(--talos-border)]"
+                            @click="showConfirmation(false)"
+                        >
+                            {{ t('common.cancel') }}
+                        </button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            data-testid="talos-memory-item-delete-confirm"
+                            :class="TALOS_DANGER_ACTION_CLASS"
+                            :aria-label="tTesto('memory.deleteNamed', { title: item.title })"
+                            @click="remove"
+                        >
+                            <Trash2 aria-hidden="true" />{{ t('common.delete') }}
+                        </Button>
+                    </div>
+                </section>
+                <p class="memory-privacy">
+                    <ShieldCheck aria-hidden="true" />
+                    <span>{{ t('memory.privacyNote') }}</span>
+                </p>
+            </template>
         </template>
     </div>
 </template>

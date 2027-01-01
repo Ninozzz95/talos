@@ -11,6 +11,7 @@ import {
     talosArgomentiDiUnModelloPiccolo,
     talosSenzaRaffica,
 } from '@/lib/chat/argomentiDiUnModelloPiccolo'
+import { creaLettoreDelCodice } from '@/lib/chat/chiamateGrezze'
 
 export interface TalosLocalToolCall {
     readonly name: string
@@ -109,9 +110,11 @@ function scalareToolCode(grezzo: string): string | number | boolean | null {
     return valore
 }
 
-function recuperaBlocchiToolCode(
+/** In `tolti`, se dato, finiscono le righe dei blocchi riconosciuti: dalla prima inclusa all'ultima esclusa. */
+export function recuperaBlocchiToolCode(
     testo: string,
     offerti: ReadonlySet<string>,
+    tolti?: Array<[number, number]>,
 ): TalosChiamateNude {
     const righe = testo.split('\n')
     const calls: Array<{ name: string, arguments: string }> = []
@@ -154,6 +157,7 @@ function recuperaBlocchiToolCode(
         }
 
         calls.push({ name: nome, arguments: JSON.stringify(argomenti) })
+        tolti?.push([indice, cursore])
         indice = cursore
         // Una riga vuota delimita il blocco ma appartiene alla prosa che segue.
         if (indice < righe.length && (righe[indice] ?? '').trim() === '') {
@@ -195,22 +199,27 @@ function recuperaBlocchiToolCode(
  * salta. Vincolare sempre costerebbe a ogni turno anche quando nessuno chiama
  * un tool; leggere meglio costa una scansione di una risposta già finita.
  *
- * ## ⛔ Perché promuovere del testo ad AZIONE non apre una porta
+ * ## ⛔ Quello che esce da qui PUÒ diventare un'azione
  *
- * Perché questo testo è l'uscita del MODELLO, che è esattamente il posto da cui
- * le chiamate arrivano per definizione — non è un messaggio della persona né
- * contenuto letto dal web. E perché la promozione non salta niente: la chiamata
- * recuperata entra nello stesso cancello delle altre, quindi passa dai permessi,
- * dalla scheda di consenso e dal piano. Una chiamata recuperata non ESEGUE:
- * diventa una domanda.
+ * Fino al 29/12/2026 qui c'era scritto che una chiamata recuperata «non esegue,
+ * diventa una domanda». Era falso: passa dai permessi come le altre, e col
+ * permesso «consenti» partiva senza chiedere niente.
+ *
+ * ⇒ PAR-087: si promuove SOLO sul trasporto `prompt-json-v1`, dove il modello
+ * non ha un altro modo di chiamare. Dove il motore legge le chiamate da sé il
+ * testo non parte mai: `chiamataScritta.ts` usa questa lettura solo per
+ * toglierlo dallo schermo, e il ciclo chiede di rifarla.
  *
  * Il filtro che conta è il **nome**: si accettano solo gli strumenti offerti in
  * QUESTA richiesta. Un oggetto JSON che nomina qualcosa che non abbiamo messo
  * sul tavolo resta prosa, e resta visibile.
+ *
+ * `chiaviStrette`: solo le chiavi di una chiamata; `{"name":…,"anni":3}` è un dato chiesto dalla persona.
  */
 export function talosRecuperaChiamateNude(
     testo: string,
     offerti: ReadonlySet<string>,
+    chiaviStrette = false,
 ): TalosChiamateNude {
     if (!testo || offerti.size === 0) return { calls: [], text: testo }
 
@@ -237,7 +246,7 @@ export function talosRecuperaChiamateNude(
         if (chiude === -1) { resto += testoSenzaRighe.slice(indice); break }
 
         const candidato = testoSenzaRighe.slice(apre, chiude + 1)
-        const chiamata = comeChiamata(candidato, offerti)
+        const chiamata = comeChiamata(candidato, offerti, chiaviStrette)
         if (chiamata) {
             resto += testoSenzaRighe.slice(indice, apre)
             calls.push(chiamata)
@@ -316,9 +325,10 @@ function fineOggetto(testo: string, da: number): number {
  * diversi template locali per la stessa cosa, e il cancello che protegge resta
  * il nome, non la chiave.
  */
-function comeChiamata(
+export function comeChiamata(
     grezzo: string,
     offerti: ReadonlySet<string>,
+    chiaviStrette: boolean,
 ): { name: string, arguments: string } | null {
     let oggetto: unknown
     try { oggetto = JSON.parse(grezzo) }
@@ -330,6 +340,7 @@ function comeChiamata(
     // Tre chiavi al massimo: `name`, gli argomenti, ed eventualmente un `id`.
     // Un oggetto più ricco è dati, non una chiamata.
     if (chiavi.length > 3) return null
+    if (chiaviStrette && !chiavi.every((k) => k === 'name' || k === 'arguments' || k === 'parameters' || k === 'id')) return null
 
     const nome = campi.name
     if (typeof nome !== 'string' || !offerti.has(nome)) return null
@@ -398,6 +409,7 @@ const TAG_DEL_PROTOCOLLO = [
     'tools', 'tool_details', 'tool_name', 'tool_description',
     'tool_input', 'tool_results', 'tool_result', 'tool_call',
 ] as const
+const COPERTO = '\uFFFE'
 
 /**
  * Il testo senza il protocollo degli strumenti.
@@ -415,7 +427,11 @@ export function talosSenzaProtocolloDeiTool(testo: string): string {
      * («expected '\nC = 2 kg.' to be 'C = 2 kg.'») proprio perché l'uscita
      * anticipata saltava la ripulitura.
      */
-    let fuori = testo
+    // Nel codice Markdown un tag è spiegato, non usato: lì `<` si copre con un segno che nessun testo contiene (28/12/2026).
+    const nelCodice = creaLettoreDelCodice()
+    let fuori = testo.includes('<')
+        ? [...testo].map((c) => (nelCodice(c) && c === '<' ? COPERTO : c)).join('')
+        : testo
     if (fuori.includes('<')) {
         for (const tag of TAG_DEL_PROTOCOLLO) {
             fuori = fuori
@@ -433,5 +449,5 @@ export function talosSenzaProtocolloDeiTool(testo: string): string {
     )
     // ⛔ Le righe vuote lasciate dietro sono parte del difetto: una risposta che
     // comincia con tre a capo sembra rotta anche quando non lo è più.
-    return fuori.replace(/\n{3,}/g, '\n\n').trim()
+    return fuori.replaceAll(COPERTO, '<').replace(/\n{3,}/g, '\n\n').trim()
 }

@@ -46,7 +46,8 @@ function servizio(esiste: (uri: string) => Promise<boolean> | boolean) {
         copyToPrivate: vi.fn(),
         readPrivate: vi.fn().mockResolvedValue(new Uint8Array([1])),
         deletePrivate: vi.fn(),
-        existsPrivate: vi.fn(async (uri: string) => esiste(uri)),
+        privateSize: vi.fn(async (uri: string) => await esiste(uri) ? 1 : null),
+        deleteHalfCopy: vi.fn(async () => true),
     } as unknown as TalosAttachmentFileStore
     const service = createTalosVaultService({
         repository,

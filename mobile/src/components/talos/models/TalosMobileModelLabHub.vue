@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, type Component } from 'vue'
-import { Boxes, ChevronRight, Cpu, KeyRound } from '@lucide/vue'
+import { Boxes, ChevronRight, HardDrive, KeyRound, Undo2 } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
 import TalosMobilePageHeader from '@/components/talos/ui/TalosMobilePageHeader.vue'
 import { useTalosSheetTitle } from '@/lib/sheetTitle'
@@ -11,6 +11,7 @@ import { talosOnlyModelFiles } from '@/lib/models/installedModels'
 import { talosOnLocalCatalogueChange } from '@/lib/models/localCatalogueSignal'
 import { talosLocalModels, talosRefreshHuggingFaceToken } from '@/stores/localModels'
 import TalosMobileDeviceCapacityCard from './TalosMobileDeviceCapacityCard.vue'
+import './modelHub.css'
 
 /**
  * ⛔ PIGRO, e non per abitudine: `Model Lab` si apre da Impostazioni, non
@@ -30,6 +31,16 @@ const TalosMobileLocalBackendChoice = defineAsyncComponent(
  * `nativeBackendInventory`: se un motore non è registrato su QUESTO telefono,
  * la sua riga resta e dice che qui non c'è, invece di sparire in silenzio.
  */
+const engineState = ref<'pending' | 'unavailable' | 'idle' | 'unknown' | 'active'>('pending')
+const engineMessage = computed(() => {
+    switch (engineState.value) {
+        case 'pending': return t('models.hub18Pending')
+        case 'unavailable': return t('models.hub18Unavailable')
+        case 'idle': return t('models.hub18Idle')
+        case 'unknown': return t('models.hub18Unknown')
+        case 'active': return null // The choice panel reports the measured device.
+    }
+})
 const backendDevices = ref<Array<{ registry: string, name: string, canOffload: boolean }>>([])
 const backendInUse = ref<'cpu' | 'gpu' | 'hexagon' | null>(null)
 const backendInUseDevice = ref<string | null>(null)
@@ -117,6 +128,9 @@ async function leggiIDispositivi(): Promise<void> {
             offloadDevices: fatti.offloadDevices,
         })
         backendInUse.value = stato.loadedPath === null ? null : inUso.actual
+        if (!stato.available) engineState.value = 'unavailable'
+        else if (stato.loadedPath === null) engineState.value = 'idle'
+        else engineState.value = inUso.actual === null ? 'unknown' : 'active'
         /*
          * ⛔⛔⛔ IL DISPOSITIVO E' UN NOME, NON UNA FAMIGLIA — visto a schermo l'11/09/2026.
          *
@@ -160,8 +174,7 @@ async function leggiIDispositivi(): Promise<void> {
             backendQuantisation.value = await talosLocalModelQuantisation(scelto.id)
         }
     } catch {
-        // Una diagnosi che non riesce non deve rompere la schermata: le righe
-        // restano, e diranno «qui non c'è» invece di mentire.
+        if (engineState.value === 'pending') engineState.value = 'unknown'
     }
 }
 
@@ -197,15 +210,16 @@ const destinations = computed<Array<{
         icon: Boxes,
         label: t('models.catalogTitle'),
         description: t('models.catalogDescription'),
-        status: t('models.catalogStatus', { count: profileCount.value }),
+        status: !controller.profiliCaricati.value ? t('models.hub18Pending')
+            : profileCount.value === 1 ? t('models.hub18Profile') : t('models.hub18Profiles', { count: profileCount.value }),
     },
     {
         route: 'settings-models-local',
-        icon: Cpu,
+        icon: HardDrive,
         label: t('models.localTitle'),
         description: t('models.localDescription'),
         status: installedCount.value === null
-            ? t('models.measurePending')
+            ? t('models.hub18Pending')
             : installedCount.value === 1
                 ? t('localModelsPage.modelsOne')
                 : t('localModelsPage.modelsMany', { n: installedCount.value }),
@@ -245,56 +259,56 @@ onMounted(async () => {
 </script>
 
 <template>
-    <div data-testid="talos-model-lab-hub" class="flex min-w-0 flex-col gap-[var(--talos-space-section)]">
-        <!-- ⛔ G1 (14/10/2026): l'intestazione delle stazioni, col titolo e la riga della scheda del centro Modelli. -->
-        <TalosMobilePageHeader :title="t('models.labTitle')" :subtitle="t('models.labDescription')" />
-
-        <TalosMobileDeviceCapacityCard />
-
-        <TalosMobileLocalBackendChoice
-            :devices="backendDevices"
-            :in-use="backendInUse"
-            :in-use-device="backendInUseDevice"
-            :quantisation="backendQuantisation"
-            :npu="npuStato"
-            @open-npu-terms="foglioNpu = true"
-        />
-        <div
-            v-if="npuStato?.accepted || npuRitirato"
-            data-testid="talos-npu-terms-status"
-            class="flex flex-col items-start gap-[var(--talos-space-inline)] text-2xs leading-4 text-[var(--talos-muted)]"
-        >
-            <p v-if="npuStato?.accepted && npuAccettataIl">{{ t('localModels.npuTermsAcceptedOn', { date: npuAccettataIl }) }}</p>
-            <button
-                v-if="npuStato?.accepted"
-                type="button"
-                data-testid="talos-npu-terms-withdraw"
-                class="talos-pressable min-h-touch font-medium text-[var(--talos-accent)] underline-offset-2 hover:underline"
-                @click="ritiraNpu"
-            >{{ t('localModels.npuTermsWithdraw') }}</button>
-            <p v-if="npuRitirato" role="status">{{ t('localModels.npuTermsWithdrawn') }}</p>
-        </div>
-        <TalosNpuTermsSheet v-if="foglioNpu" @decide="decisioneNpu" />
-
-        <nav :aria-label="t('models.labDestinations')" class="flex flex-col gap-[var(--talos-space-inline)]">
+    <div data-testid="talos-model-lab-hub" class="model-hub">
+        <TalosMobilePageHeader :title="t('models.labTitle')" />
+        <nav :aria-label="t('models.labDestinations')" class="model-hub-links">
             <RouterLink
                 v-for="destination in destinations"
                 :key="destination.route"
                 :to="{ name: destination.route }"
                 data-testid="talos-model-lab-destination"
-                class="talos-pressable flex min-h-touch min-w-0 items-center gap-[var(--talos-space-inline)] rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-panel)] p-[var(--talos-space-card)] text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
+                class="talos-pressable model-hub-card"
             >
-                <span class="grid size-[var(--talos-touch-target)] shrink-0 place-items-center rounded-[var(--talos-radius-control)] bg-[var(--talos-active)] text-[var(--talos-accent)]">
-                    <component :is="destination.icon" class="size-[var(--talos-icon-size)]" aria-hidden="true" />
+                <span class="model-hub-mark">
+                    <component :is="destination.icon" aria-hidden="true" />
                 </span>
-                <span class="min-w-0 flex-1">
-                    <strong class="block text-sm text-[var(--talos-text)]">{{ destination.label }}</strong>
-                    <span class="block text-xs leading-5 text-[var(--talos-muted)]">{{ destination.description }}</span>
-                    <span class="block font-mono text-3xs text-[var(--talos-accent)]">{{ destination.status }}</span>
+                <span class="model-hub-caption">
+                    <strong>{{ destination.label }}</strong>
+                    <span>{{ destination.description }}</span>
+                    <span data-testid="talos-model-lab-count">{{ destination.status }}</span>
                 </span>
-                <ChevronRight class="size-[var(--talos-icon-size)] shrink-0 text-[var(--talos-muted)]" aria-hidden="true" />
-                <span class="sr-only">{{ t('models.openDestination', { destination: destination.label }) }}</span>
+                <ChevronRight aria-hidden="true" />
             </RouterLink>
         </nav>
+
+        <TalosMobileDeviceCapacityCard />
+
+        <section class="model-engine">
+            <h2 class="talos-title">{{ t('models.hub18Engine') }}</h2>
+            <p v-if="engineMessage" data-testid="talos-backend-state" role="status">{{ engineMessage }}</p>
+            <TalosMobileLocalBackendChoice
+                v-if="engineState !== 'unavailable'"
+                :devices="backendDevices"
+                :in-use="backendInUse"
+                :in-use-device="backendInUseDevice"
+                :quantisation="backendQuantisation"
+                :npu="npuStato"
+                @open-npu-terms="foglioNpu = true"
+            />
+            <div v-if="npuStato?.accepted || npuRitirato" data-testid="talos-npu-terms-status">
+                <p v-if="npuStato?.accepted && npuAccettataIl">{{ t('localModels.npuTermsAcceptedOn', { date: npuAccettataIl }) }}</p>
+                <button
+                    v-if="npuStato?.accepted"
+                    type="button"
+                    data-testid="talos-npu-terms-withdraw"
+                    class="talos-pressable model-hub-action"
+                    @click="ritiraNpu"
+                >
+                    <Undo2 aria-hidden="true" />{{ t('localModels.npuTermsWithdraw') }}
+                </button>
+                <p v-if="npuRitirato" role="status">{{ t('localModels.npuTermsWithdrawn') }}</p>
+            </div>
+            <TalosNpuTermsSheet v-if="foglioNpu" @decide="decisioneNpu" />
+        </section>
     </div>
 </template>

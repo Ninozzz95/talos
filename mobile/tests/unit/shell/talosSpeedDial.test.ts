@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import TalosMobileSpeedDial from '@/components/shell/TalosMobileSpeedDial.vue'
+import { __resetTalosOverlayBackForTests, handleTalosOverlayBack } from '@/composables/useTalosOverlayBack'
 import { TALOS_MOBILE_ROUTES } from '@/lib/mobileRoutes'
 
 /**
@@ -41,10 +42,50 @@ async function apriIlVentaglio(props: Record<string, unknown> = {}) {
 }
 
 afterEach(() => {
+    __resetTalosOverlayBackForTests()
     document.body.innerHTML = ''
 })
 
 describe('TalosMobileSpeedDial', () => {
+    it('consuma solo il primo Escape e lascia il secondo al dialog della sidebar', async () => {
+        const { wrapper } = await apriIlVentaglio({ iconOnly: true })
+        const fab = wrapper.get('[data-testid="talos-speed-dial-trigger"]').element
+        const escape = () => new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+        expect(document.activeElement?.dispatchEvent(escape())).toBe(false)
+        await flushPromises()
+        expect(document.activeElement).toBe(fab)
+        expect(fab.dispatchEvent(escape())).toBe(true)
+        wrapper.unmount()
+    })
+
+    it('Indietro richiude solo Crea e riporta il fuoco al pulsante', async () => {
+        const { wrapper } = await apriIlVentaglio({ iconOnly: true })
+        expect(handleTalosOverlayBack()).toBe(true)
+        await flushPromises()
+        expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+        expect(document.activeElement).toBe(wrapper.get('[data-testid="talos-speed-dial-trigger"]').element)
+        expect(handleTalosOverlayBack()).toBe(false)
+        expect(wrapper.emitted('started')).toBeUndefined()
+        wrapper.unmount()
+    })
+
+    it('esclude solo velo e menu dal trascinamento del cassetto', async () => {
+        const { wrapper } = await apriIlVentaglio({ iconOnly: true })
+        expect(wrapper.findAll('[data-talos-no-drawer-gesture]').map((node) => node.attributes('data-testid')))
+            .toEqual(['talos-speed-dial-scrim', 'talos-speed-dial-menu'])
+        wrapper.unmount()
+    })
+
+    it('identifica Crea e salta la chat disabilitata dalla tastiera nel pannello', async () => {
+        const { wrapper } = await apriIlVentaglio({ iconOnly: true, creatingChat: true })
+        expect(wrapper.get('[data-testid="talos-speed-dial-title"]').text()).toBe('Create')
+        const task = wrapper.get('[data-testid="talos-speed-dial-task"]')
+        expect(document.activeElement).toBe(task.element)
+        await task.trigger('keydown', { key: 'ArrowUp' })
+        expect(document.activeElement).toBe(wrapper.get('[data-testid="talos-speed-dial-research"]').element)
+        wrapper.unmount()
+    })
+
     it('parte chiuso e lo dichiara a chi non vede', async () => {
         const r = router()
         const wrapper = mount(TalosMobileSpeedDial, { global: { plugins: [r] } })

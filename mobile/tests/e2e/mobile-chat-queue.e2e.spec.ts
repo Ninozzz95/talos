@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
-import { TALOS_PROVIDER_STATE } from './chatFixtures'
+import { reopenFromResume, TALOS_PROVIDER_STATE } from './chatFixtures'
 import { geminiCompletionFulfill } from './completionMock'
 
 /**
@@ -88,7 +88,9 @@ test('B3-E2E-02 lo Stop mette la coda in pausa; dopo una ricarica è ancora lì 
     await expect(page.getByTestId('talos-queue-count')).toHaveText('1 paused')
     finto.rilascia()
 
+    // A paused queue is something to resume, so the app opens on Resume: the chat is one tap away.
     await page.reload()
+    await reopenFromResume(page, 'Start something long.')
     await expect(page.getByTestId('talos-queue-strip')).toBeVisible({ timeout: 15_000 })
     await expect(page.getByTestId('talos-queue-count')).toHaveText('1 paused')
     expect(finto.richieste).toHaveLength(1)

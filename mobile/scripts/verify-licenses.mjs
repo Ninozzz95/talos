@@ -18,7 +18,7 @@
  */
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, writeFileSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -100,13 +100,36 @@ export function verifyLicenses(report, reviewed = REVIEWED) {
     return { verdict: issues.length === 0 ? 'PASS' : 'FAIL', issues, packages }
 }
 
+/**
+ * The production packages the lock file promises, that are installed here and that the report does not name.
+ * 27/12/2026: with `node_modules` reached through a link the reader saw 77 packages out of 250 and the check still said PASS, so the
+ * legal notes would have lost the rest. A package left out for this platform is not on disk and is not asked for.
+ * @param {{packages?: Record<string, {version?: string, name?: string, dev?: boolean, devOptional?: boolean, link?: boolean}>}} lock
+ * @param {(place: string) => boolean} installed
+ * @returns {string[]}
+ */
+export function missingPackages(lock, report, installed) {
+    const missing = Object.entries(lock.packages ?? {})
+        .filter(([place, info]) => place.startsWith('node_modules/') && !info.dev && !info.devOptional && !info.link && installed(place))
+        .map(([place, info]) => `${info.name ?? place.split('node_modules/').at(-1)}@${info.version}`)
+        .filter((name) => !Object.hasOwn(report, name))
+    return [...new Set(missing)].sort()
+}
+
 function main() {
     const radice = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
     const bin = path.join(radice, 'node_modules', 'license-checker-rseidelsohn', 'bin', 'license-checker-rseidelsohn.js')
-    const json = execFileSync(process.execPath, [bin, '--production', '--json', '--start', radice], {
+    const json = execFileSync(process.execPath, [bin, '--production', '--json', '--start', path.dirname(realpathSync(path.join(radice, 'node_modules')))], {
         encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
     })
-    const esito = verifyLicenses(JSON.parse(json))
+    const letti = JSON.parse(json)
+    const mancanti = missingPackages(JSON.parse(readFileSync(path.join(radice, 'package-lock.json'), 'utf8')), letti,
+        (posto) => existsSync(path.join(radice, posto, 'package.json')))
+    if (mancanti.length > 0) {
+        console.error(`verify-licenses: FAIL — ${mancanti.length} pacchetti installati mancano dall'elenco delle licenze: ${mancanti.slice(0, 10).join(', ')}`)
+        process.exit(1)
+    }
+    const esito = verifyLicenses(letti)
     for (const i of esito.issues) console.error(`✗ ${i.package}: ${i.license}`)
     if (esito.verdict === 'FAIL') {
         console.error('verify-licenses: FAIL — licenza GPL/LGPL/AGPL o non nota (PKLA Qualcomm 3.6). Verificala e, se è permissiva, aggiungila a REVIEWED con la fonte.')

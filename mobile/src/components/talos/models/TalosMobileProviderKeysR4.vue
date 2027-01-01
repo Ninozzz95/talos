@@ -1,145 +1,205 @@
 <script setup lang="ts">
 /**
- * ⛔ Riga 281 (owner v3058): i fornitori del registro di r4 che la chat del telefono non ha (Groq, Mistral, xAI…) si usano nel Codice,
- * e senza una chiave nell'app il Codice non li offre (`profiliDelNucleoR4`). Qui la persona la mette: una riga per fornitore, con la
- * stessa grammatica delle righe sopra (intestazione che si apre, «Chiave salvata», casella, Salva, cestino) e il collegamento alla
- * pagina dove il fornitore la dà (`paginaChiavi` del registro). Le righe vengono dal registro, non da un elenco a mano.
+ * La scheda di un fornitore del registro che la chat del telefono non ha (Groq, Mistral, xAI…): stessa grammatica delle altre schede
+ * dell'elenco (marchio, intestazione che si apre, «Chiave salvata», casella, Salva, cestino) e il collegamento alla pagina dove il
+ * fornitore dà la chiave (`paginaChiavi` del registro). Riga 281 (owner v3058): senza una chiave nell'app il Codice non lo offre
+ * (`profiliDelNucleoR4`). Owner 31/12/2026: con la chiave lo usa anche la chat (`nucleoNellaChat.ts`), e l'intestazione dice quanti
+ * modelli ha, come le altre schede; «Lo usa solo il Codice» resta dove la chat non può arrivarci (l'app senza il nucleo, o col nucleo
+ * che non ha i giri della chat: `NUCLEO_CON_LA_CHAT`).
  * La chiave va nell'archivio sicuro (`talos.provider.key.<id>`), lo stesso che il Codice spinge a r4 alla scelta del modello.
+ * Chi non vuole una chiave (piano ChatGPT, modelli sul telefono, LM Studio) riempie `stato` e `corpo` da fuori.
  */
-import { onMounted, reactive, ref, watch } from 'vue'
-import { BadgeCheck, ChevronDown, ExternalLink, Trash2 } from '@lucide/vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { BadgeCheck, Check, ChevronDown, CircleAlert, ExternalLink, Trash2 } from '@lucide/vue'
+import TalosMobileProviderIcon from '@/components/models/TalosMobileProviderIcon.vue'
+import TalosMobileKeyRemoveSheet from '@/components/talos/models/TalosMobileKeyRemoveSheet.vue'
 import { useTalosI18n } from '@/i18n'
 import { talosTranslatableErrorMessage } from '@/i18n/uiErrors'
-import TalosMobileProviderIcon from '@/components/models/TalosMobileProviderIcon.vue'
-import { TALOS_MOBILE_PROVIDERS } from '@/lib/mobileProviders'
-import { fornitoriSoloDelCodiceR4, nomeDelFornitoreR4 } from '@/lib/harness/r4/fornitoriR4'
-import { clearProviderKey, hasProviderKey, setProviderKey } from '@/services/secureKeyStore'
+import { nomeDelFornitoreR4, NUCLEO_CON_LA_CHAT, type FornitoreDelTelefonoR4 } from '@/lib/harness/r4/fornitoriR4'
+import { hasProviderKey } from '@/services/secureKeyStore'
 import { openTalosLinkOnce } from '@/services/inAppBrowserService'
+import { useChatController, type ProviderCatalogState } from '@/stores/chatController'
+import type { TalosMobileProviderId } from '@/components/chat/mobileChatTypes'
 import { talosLocalModels, talosRefreshHuggingFaceToken } from '@/stores/localModels'
 
+const props = defineProps<{ fornitore: FornitoreDelTelefonoR4 }>()
+const aperta = defineModel<boolean>('aperta', { default: false })
+/** La chiave c'è o non c'è: l'elenco mette in alto chi è già configurato. */
+const emit = defineEmits<{ stato: [salvata: boolean] }>()
+
 const { t, locale } = useTalosI18n()
-const righe = fornitoriSoloDelCodiceR4(new Set(TALOS_MOBILE_PROVIDERS.map((p) => p.id)))
-const salvata = reactive<Record<string, boolean>>({})
-const bozze = reactive<Record<string, string>>({})
-const aperta = reactive<Record<string, boolean>>({})
-const occupato = ref<string | null>(null)
-const errore = ref('')
+const id = props.fornitore.app
+const controller = useChatController()
+/** Il fornitore nella chat: c'è solo con la chiave e col nucleo nell'app. */
+const catalogo = computed(() => (controller.catalogs as Readonly<Record<string, ProviderCatalogState | undefined>>)[id])
+const modelli = computed(() => {
+    const { status, models } = catalogo.value ?? { status: 'idle', models: [] }
+    if (status === 'loading') return t('models.discovering')
+    if (status === 'error') return t('models.discoveryFailed')
+    return models.length === 1 ? t('models.availableOne') : t('models.availableMany', { count: models.length })
+})
+const salvata = ref(false)
+const bozza = ref('')
+const occupato = ref(false)
+const errore = ref<string | null>(null)
+const nome = computed(() => nomeDelFornitoreR4(id, locale.value) ?? id)
+watch(salvata, (presente) => { emit('stato', presente) })
+
 // la voce «huggingface» è anche il token dei download dei modelli locali (`localModels.ts`): dopo Salva e cestino lo store la rilegge,
 // e quando lo salva o lo toglie la scheda «Accesso Hugging Face» sulla stessa schermata la riga lo segue subito (lista 0.1.52 voce b)
-const HF = 'huggingface'
-async function rileggiTokenDeiDownload(id: string): Promise<void> {
-    if (id === HF) await talosRefreshHuggingFaceToken()
+const condivisa = id === 'huggingface'
+async function rileggiTokenDeiDownload(): Promise<void> {
+    if (condivisa) await talosRefreshHuggingFaceToken()
 }
-watch(() => talosLocalModels.hasToken, (presente) => { salvata[HF] = presente })
-
-function nome(id: string): string {
-    return nomeDelFornitoreR4(id, locale.value) ?? id
-}
+if (condivisa) watch(() => talosLocalModels.hasToken, (presente) => {
+    salvata.value = presente
+    // salvata o tolta dalla scheda dei download: la chat rilegge l'archivio. Mai `removeKey` da qui: un archivio che non risponde
+    // direbbe «nessun token» e cancellerebbe una chiave buona
+    if (presente !== Boolean(catalogo.value)) void controller.refreshSecrets().catch(() => null)
+})
 
 onMounted(async () => {
     // un archivio che non risponde vale «nessuna chiave», come nel Codice (`fornitoriConChiaveR4`)
-    await Promise.all(righe.map(async (f) => { salvata[f.app] = await hasProviderKey(f.app).catch(() => false) }))
+    if (props.fornitore.chiave) salvata.value = await hasProviderKey(id).catch(() => false)
 })
 
-async function esegui(id: string, azione: () => Promise<void>): Promise<void> {
+async function esegui(azione: () => Promise<void>): Promise<void> {
     if (occupato.value) return
-    occupato.value = id
-    errore.value = ''
+    occupato.value = true
+    errore.value = null
     try {
         await azione()
     } catch (causa) {
         errore.value = talosTranslatableErrorMessage(causa, t) ?? t('models.providerOperationFailed')
     } finally {
-        occupato.value = null
+        occupato.value = false
     }
 }
 
-async function salva(id: string): Promise<void> {
-    const chiave = bozze[id]?.trim() ?? ''
+async function salva(): Promise<void> {
+    const chiave = bozza.value.trim()
     if (!chiave) return
-    await esegui(id, async () => {
-        await setProviderKey(id, chiave)
-        bozze[id] = ''
-        salvata[id] = true
-        await rileggiTokenDeiDownload(id)
+    await esegui(async () => {
+        await controller.saveKey(id as TalosMobileProviderId, chiave, () => {
+            bozza.value = ''
+            salvata.value = true
+        }).catch((causa: unknown) => {
+            // la chiave è salva: se è l'elenco dei modelli a non arrivare, lo dice la riga del catalogo, con «Riprova»
+            if (!salvata.value || !catalogo.value?.error) throw causa
+        })
+        await rileggiTokenDeiDownload()
     })
 }
 
-async function togli(id: string): Promise<void> {
-    await esegui(id, async () => {
-        await clearProviderKey(id)
-        salvata[id] = false
-        await rileggiTokenDeiDownload(id)
+/** L'errore resta scritto nel catalogo: qui non c'è altro da dire. */
+const riprova = (): Promise<void> => esegui(async () => {
+    await controller.refreshProvider(id as TalosMobileProviderId).catch(() => null)
+})
+
+const daTogliere = ref(false)
+async function togli(): Promise<void> {
+    daTogliere.value = false
+    await esegui(async () => {
+        await controller.removeKey(id as TalosMobileProviderId)
+        salvata.value = false
+        await rileggiTokenDeiDownload()
     })
 }
 
-function apriPagina(indirizzo: string | null): void {
-    if (indirizzo) void openTalosLinkOnce(indirizzo, 'system_browser')
+function apriPagina(): void {
+    if (props.fornitore.paginaChiavi) void openTalosLinkOnce(props.fornitore.paginaChiavi, 'system_browser')
 }
 </script>
 
 <template>
-    <section data-testid="talos-provider-keys-r4" aria-labelledby="talos-provider-keys-r4-title" class="space-y-[var(--talos-space-control)]">
-        <div>
-            <h4 id="talos-provider-keys-r4-title" class="text-sm font-semibold text-[var(--talos-text)]">{{ $t('models.moreProvidersTitle') }}</h4>
-            <p class="text-2xs text-[var(--talos-muted)]">{{ $t('models.moreProvidersHint') }}</p>
-        </div>
-        <p v-if="errore" role="alert" class="rounded-[var(--talos-radius-control)] border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] p-[var(--talos-space-control)] text-sm text-[var(--talos-text)]">
-            {{ errore }}
-        </p>
-        <div
-            v-for="f in righe"
-            :key="f.app"
-            data-provider-key-r4
-            :data-provider="f.app"
-            class="rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-panel)]"
+    <section
+        :data-provider-key-r4="fornitore.chiave ? '' : undefined"
+        :data-provider="id"
+        :aria-labelledby="`provider-r4-${id}-title`"
+        class="provider-card"
+    >
+        <button
+            type="button"
+            :aria-expanded="aperta"
+            :aria-controls="`provider-r4-${id}-body`"
+            class="talos-pressable provider-toggle"
+            @click="aperta = !aperta"
         >
-            <button
-                type="button"
-                :aria-expanded="aperta[f.app] === true"
-                :aria-controls="`provider-r4-${f.app}-body`"
-                class="talos-pressable flex min-h-touch w-full min-w-0 items-center gap-[var(--talos-space-inline)] rounded-[var(--talos-radius-control)] p-[var(--talos-space-card)] text-left"
-                @click="aperta[f.app] = aperta[f.app] !== true"
-            >
-                <TalosMobileProviderIcon :provider="f.app" class="size-[calc(var(--talos-icon-size)*1.75)] shrink-0" />
-                <span class="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--talos-text)]">{{ nome(f.app) }}</span>
-                <span v-if="salvata[f.app]" data-testid="key-present" class="inline-flex items-center gap-[var(--talos-space-inline)] text-2xs font-semibold text-[var(--talos-success)]">
-                    <BadgeCheck class="size-[var(--talos-icon-size)]" aria-hidden="true" /> {{ $t('models.keySaved') }}
-                </span>
-                <ChevronDown class="size-[var(--talos-icon-size)] shrink-0 text-[var(--talos-muted)] transition-transform" :class="aperta[f.app] === true ? '' : '-rotate-90'" aria-hidden="true" />
-            </button>
-            <div v-show="aperta[f.app] === true" :id="`provider-r4-${f.app}-body`" class="px-[var(--talos-space-card)] pb-[var(--talos-space-card)]">
-                <p v-if="f.app === HF" data-testid="talos-provider-key-hf-shared" class="mb-[var(--talos-space-inline)] text-2xs text-[var(--talos-muted)]">{{ $t('models.huggingFaceSharedToken') }}</p>
-                <div class="flex gap-[var(--talos-space-inline)]">
-                    <label class="min-w-0 flex-1">
-                        <span class="sr-only">{{ $t('models.apiKey', { provider: nome(f.app) }) }}</span>
-                        <input
-                            v-model="bozze[f.app]"
-                            type="password"
-                            autocomplete="new-password"
-                            :aria-label="$t('models.apiKey', { provider: nome(f.app) })"
-                            :placeholder="salvata[f.app] ? $t('models.replacementKey') : $t('models.pasteApiKey')"
-                            class="h-[var(--talos-touch-target)] w-full rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-input)] px-[var(--talos-space-control)] text-sm text-[var(--talos-text)] outline-none placeholder:text-[var(--talos-muted)] focus:border-[var(--talos-accent)]"
-                        >
-                    </label>
-                    <button type="button" :aria-label="$t('models.saveKey', { provider: nome(f.app) })" :disabled="occupato === f.app || !bozze[f.app]?.trim()" class="h-[var(--talos-touch-target)] rounded-[var(--talos-radius-control)] bg-[var(--talos-accent)] px-[var(--talos-space-control)] text-sm font-medium text-[var(--talos-accent-text)] disabled:opacity-50" @click="salva(f.app)">
-                        {{ $t('common.save') }}
+            <TalosMobileProviderIcon :provider="id" aria-hidden="true" class="provider-mark" />
+            <span class="provider-heading">
+                <strong :id="`provider-r4-${id}-title`">{{ nome }}</strong>
+                <template v-if="fornitore.chiave">
+                    <span v-if="salvata" data-testid="key-present" class="provider-hint provider-ready">
+                        <BadgeCheck aria-hidden="true" /> {{ t('models.keySaved') }}
+                    </span>
+                    <span v-else class="provider-hint">{{ t('models.provider18NoKey') }}</span>
+                    <span v-if="salvata || !NUCLEO_CON_LA_CHAT" :data-testid="`talos-provider-models-${id}`" class="provider-hint">
+                        {{ catalogo ? modelli : t('models.provider18CodeOnly') }}
+                    </span>
+                </template>
+                <slot v-else name="stato" />
+            </span>
+            <ChevronDown class="provider-chevron" aria-hidden="true" />
+        </button>
+        <div v-show="aperta" :id="`provider-r4-${id}-body`" class="provider-body">
+            <template v-if="fornitore.chiave">
+                <label class="provider-field">
+                    <span>{{ condivisa ? t('models.huggingFaceAccessInput') : t('models.apiKey', { provider: nome }) }}</span>
+                    <span v-if="condivisa" data-testid="talos-provider-key-hf-shared" class="provider-hint">{{ t('models.huggingFaceSharedToken') }}</span>
+                    <input
+                        v-model="bozza"
+                        type="password"
+                        autocomplete="new-password"
+                        autocapitalize="none"
+                        spellcheck="false"
+                        :aria-label="t('models.apiKey', { provider: nome })"
+                        :aria-describedby="errore ? `provider-r4-${id}-error` : undefined"
+                        :placeholder="salvata ? t('models.replacementKey') : t('models.pasteApiKey')"
+                    >
+                </label>
+                <div class="provider-actions">
+                    <button
+                        type="button"
+                        :aria-label="t('models.saveKey', { provider: nome })"
+                        :disabled="occupato || !bozza.trim()"
+                        class="provider-action provider-primary"
+                        @click="salva"
+                    >
+                        <Check aria-hidden="true" /> {{ t('models.provider18Key') }}
                     </button>
-                    <button v-if="salvata[f.app]" type="button" :aria-label="$t('models.removeKey', { provider: nome(f.app) })" :disabled="occupato === f.app" class="inline-flex size-[var(--talos-touch-target)] items-center justify-center rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] text-[var(--talos-muted)] disabled:opacity-50" @click="togli(f.app)">
-                        <Trash2 class="size-[var(--talos-icon-size)]" aria-hidden="true" />
+                    <button
+                        v-if="salvata"
+                        type="button"
+                        :aria-label="t('models.removeKey', { provider: nome })"
+                        :disabled="occupato"
+                        class="provider-action provider-remove"
+                        @click="daTogliere = true"
+                    >
+                        <Trash2 aria-hidden="true" /> {{ t('models.provider18Remove') }}
                     </button>
                 </div>
                 <button
-                    v-if="f.paginaChiavi"
+                    v-if="fornitore.paginaChiavi"
                     type="button"
-                    :data-testid="`talos-provider-key-page-${f.app}`"
-                    :aria-label="$t('models.getKeyFor', { provider: nome(f.app) })"
-                    class="talos-pressable mt-[var(--talos-space-inline)] inline-flex min-h-touch items-center gap-[var(--talos-space-inline)] rounded-[var(--talos-radius-control)] px-[var(--talos-space-inline)] text-xs font-medium text-[var(--talos-accent)]"
-                    @click="apriPagina(f.paginaChiavi)"
+                    :data-testid="`talos-provider-key-page-${id}`"
+                    :aria-label="t('models.getKeyFor', { provider: nome })"
+                    class="talos-pressable provider-action provider-link"
+                    @click="apriPagina"
                 >
-                    <ExternalLink class="size-[var(--talos-icon-size)]" aria-hidden="true" /> {{ $t('models.getKey') }}
+                    <ExternalLink aria-hidden="true" /> {{ t('models.getKey') }}
                 </button>
-            </div>
+            </template>
+            <slot v-else name="corpo" />
         </div>
+        <div v-if="catalogo?.error" role="status" class="provider-result provider-error">
+            <CircleAlert aria-hidden="true" /><span>{{ catalogo.error }}</span>
+            <button type="button" :data-testid="`talos-provider-retry-${id}`" :disabled="occupato" class="provider-action" @click="riprova">
+                {{ t('common.retry') }}
+            </button>
+        </div>
+        <p v-if="errore" :id="`provider-r4-${id}-error`" role="alert" class="provider-result provider-error">
+            <CircleAlert aria-hidden="true" /><span>{{ errore }}</span>
+        </p>
+        <TalosMobileKeyRemoveSheet v-if="daTogliere" :provider="nome" @close="daTogliere = false" @confirm="togli" />
     </section>
 </template>

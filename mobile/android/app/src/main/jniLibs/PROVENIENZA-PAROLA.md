@@ -322,8 +322,10 @@ funzione litigano, si tiene la funzione e si alza il tetto.
   mel non ha pesi ed è calcolato da formule dal nostro script. Nessun byte
   viene dai file di openWakeWord: lo script non li legge, li usa solo
   `confronta_modelli_parola.py` per la misura.
-- `talos.onnx`: nostro, addestrato con
-  [`livekit-wakeword`](https://github.com/livekit/livekit-wakeword), Apache-2.0.
+- `talos.onnx`: nostro, **AGPL-3.0-only** come TALOS (owner, 13/09/2026; la
+  vecchia dichiarazione Apache vale solo per le copie già concesse). Addestrato
+  con [`livekit-wakeword`](https://github.com/livekit/livekit-wakeword), che è
+  Apache-2.0.
 - openWakeWord: il **codice** è Apache-2.0 (David Scripka) e la catena del
   telefono ne segue lo schema; i suoi **modelli pre-addestrati** sono
   CC BY-NC-SA 4.0 (README, sezione License) e dalla 0.1.53 nessuno è

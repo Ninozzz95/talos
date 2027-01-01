@@ -129,5 +129,5 @@
     "vitest": "4.1.10",
     "vue-tsc": "3.3.7"
   },
-  "license": "Apache-2.0"
+  "license": "AGPL-3.0-only"
 }

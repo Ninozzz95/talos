@@ -82,7 +82,9 @@ describe('Impostazioni › Aggiornamenti', () => {
         talosApplicaStatoAggiornamenti({ fase: 'PRONTA' })
         await flushPromises()
         expect(w.find('[data-testid="talos-updates-check-result"]').exists()).toBe(false)
-        expect(w.get('[data-testid="talos-updates-install"]').text()).toBe('Install 0.1.44 and restart')
+        expect(w.get('[data-testid="talos-updates-install"]').text()).toBe('View update')
+        expect(w.get('[data-testid="talos-updates-last-check"]').text()).toContain('0.1.44')
+        expect(w.get('[data-testid="talos-updates-install"]').attributes('aria-haspopup')).toBe('dialog')
     })
 
     // ⛔ D-UPD-1 (PJZ110, 25/10): mentre la 0.1.45 non si scaricava, il pannello diceva insieme «TALOS è aggiornato» e «la sto

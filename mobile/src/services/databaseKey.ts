@@ -26,6 +26,17 @@ import type { SecureKeyBackend } from '@/services/secureKeyStore'
 const PLAIN_KEY = 'talos.db.key.v1'
 const WRAPPED_KEY = 'talos.db.key.wrapped.v1'
 /**
+ * La chiave IN ATTESA: cifra il giornale di un'adozione che non è finita, e finché
+ * non diventa quella vera è l'unica che lo apre. Sta nello stesso deposito
+ * protetto della chiave vera, mai altrove.
+ *
+ * ⛔ Due regole la tengono innocua:
+ *  - se c'è anche la chiave vera, sono la STESSA;
+ *  - se c'è la chiave avvolta dal PIN, questa non c'è più: sarebbe una copia che
+ *    si apre senza PIN.
+ */
+const PENDING_KEY = 'talos.db.key.pending.v1'
+/**
  * The SECOND wrapping of the same database key — the one a fingerprint opens.
  *
  * Owner 2026-07-26: reopening the app asked only for the PIN. It had to: the
@@ -150,6 +161,11 @@ async function readPlain(backend: SecureKeyBackend): Promise<string | null> {
     return typeof value === 'string' && value.length >= 32 ? value : null
 }
 
+async function readPending(backend: SecureKeyBackend): Promise<string | null> {
+    const value = await backend.get(PENDING_KEY)
+    return typeof value === 'string' && chiaveValida(value) ? value : null
+}
+
 export async function talosDatabaseKeyIsProtected(backend: SecureKeyBackend = defaultBackend): Promise<boolean> {
     /*
      * ⛔⛔ TUTTI E DUE I FORMATI. Un difetto che ho introdotto io e che i test
@@ -177,6 +193,18 @@ export async function talosDatabaseKeyIsProtected(backend: SecureKeyBackend = de
     }
 }
 
+/** A key wrapped by a PIN is stored. Unlike `talosDatabaseKeyIsProtected`, asking changes nothing. */
+export async function talosWrappedDatabaseKeyExists(backend: SecureKeyBackend = defaultBackend): Promise<boolean> {
+    const raw = await backend.get(WRAPPED_KEY)
+    return parseV2(raw) !== null || parseWrapped(raw) !== null
+}
+
+/** The stored key without a PIN around it opens the chats. With the lock flag on and no PIN left, the lock was being turned off. */
+export async function talosClearKeyOpensTheDatabase(backend: SecureKeyBackend = defaultBackend): Promise<boolean> {
+    const key = await readPlain(backend)
+    return key !== null && (await import('@/services/databaseKeyProbe')).talosKeyOpensTheDatabase(key)
+}
+
 export async function readTalosDatabaseKeyState(
     backend: SecureKeyBackend = defaultBackend,
 ): Promise<TalosDatabaseKeyState> {
@@ -189,8 +217,14 @@ export async function readTalosDatabaseKeyState(
  * The key for opening the database when the lock is OFF. Fails loudly when the
  * key is PIN-protected and still locked: silently minting a new key there would
  * hand the user a working-looking app over a database they can never read again.
+ *
+ * `databaseExists` is asked BEFORE any key is created: a key stored over a database it does not open made the
+ * second launch believe the key was there. Hermes refuses the same way when its ciphertext outlives its key.
  */
-export async function resolveTalosDatabaseKey(backend: SecureKeyBackend = defaultBackend): Promise<string> {
+export async function resolveTalosDatabaseKey(
+    backend: SecureKeyBackend = defaultBackend,
+    databaseExists: () => Promise<boolean> = async () => false,
+): Promise<string> {
     if (cached) return cached
     // Read the plaintext key FIRST: when both records exist the protection was
     // interrupted, and refusing here would brick an app whose key is right there.
@@ -202,10 +236,30 @@ export async function resolveTalosDatabaseKey(backend: SecureKeyBackend = defaul
     if (await talosDatabaseKeyIsProtected(backend)) {
         throw new Error('TALOS_DB_KEY_LOCKED: the database key is protected by the PIN.')
     }
-    const created = randomKey()
-    await backend.set(PLAIN_KEY, created)
-    cached = created
+    if (await databaseExists()) {
+        throw new Error('TALOS_CHAT_DB_KEY_MISSING: the encrypted chat database key is unavailable.')
+    }
+    // Un'adozione interrotta ha già scelto la chiave: coniarne un'altra qui
+    // renderebbe illeggibile il giornale che la aspetta.
+    const created = await readPending(backend) ?? randomKey()
+    await commitTalosDatabaseKey(created, backend)
     return created
+}
+
+/**
+ * La chiave che apre il giornale della migrazione.
+ *
+ * ⛔ Non ne conia MAI una: una chiave nata adesso non può aprire un file scritto
+ * prima, e lasciarla nel deposito farebbe credere che il database sia già suo.
+ * Una chiave protetta dal PIN e ancora chiusa si rifiuta come sempre.
+ */
+export async function resolveTalosJournalKey(backend: SecureKeyBackend = defaultBackend): Promise<string> {
+    const pending = await readPending(backend)
+    if (pending) return pending
+    if (await readTalosDatabaseKeyState(backend) === 'absent') {
+        throw new Error('TALOS_DB_JOURNAL_KEY_MISSING: the key that encrypted the migration journal is not on this device.')
+    }
+    return resolveTalosDatabaseKey(backend)
 }
 
 /**
@@ -214,6 +268,11 @@ export async function resolveTalosDatabaseKey(backend: SecureKeyBackend = defaul
  * the caller runs the migration in between. Persisting first meant a failed
  * migration left a stored key the database had never seen — and the next
  * attempt then SKIPPED the migration, wrapping a key that opens nothing.
+ *
+ * ⛔ «Only in memory» lost the chats: the journal is encrypted with this key, so
+ * a kill in between left a journal nobody could open. `mint` now writes it under
+ * PENDING_KEY, which the state above never counts as a stored key, and a second
+ * attempt gets the SAME key back: a journal still waiting stays readable.
  */
 /**
  * ⛔⛔⛔ IL RECORD DEL PIN, VERSIONE 2 — e la versione è il punto.
@@ -357,8 +416,18 @@ async function apriV2(record: WrappedV2, pin: string): Promise<string> {
     return new TextDecoder().decode(chiaro)
 }
 
-export function mintTalosDatabaseKey(): string {
-    return randomKey()
+export async function mintTalosDatabaseKey(backend: SecureKeyBackend = defaultBackend): Promise<string> {
+    // ⛔ Anche quella definitiva: un'apertura nello stesso momento può averla appena spostata lì.
+    // Una seconda chiave scritta sopra renderebbe illeggibili giornale e database.
+    const waiting = await readPending(backend) ?? await readPlain(backend)
+    if (waiting) return waiting
+    const key = randomKey()
+    await backend.set(PENDING_KEY, key)
+    // Il database sta per essere cancellato contando su questa riga: si rilegge.
+    if (await readPending(backend) !== key) {
+        throw new Error('TALOS_DB_KEY_UNVERIFIED: the new database key did not read back as written, so nothing was changed.')
+    }
+    return key
 }
 
 export async function commitTalosDatabaseKey(
@@ -367,6 +436,8 @@ export async function commitTalosDatabaseKey(
 ): Promise<void> {
     await backend.set(PLAIN_KEY, key)
     cached = key
+    // Se non si toglie non è un guasto: è la stessa chiave, nello stesso posto.
+    try { await backend.remove(PENDING_KEY) } catch { /* la toglie `protect`, prima di avvolgere */ }
 }
 
 /** Wrap the CURRENT key with a PIN. The database is never re-encrypted. */
@@ -381,11 +452,50 @@ export async function protectTalosDatabaseKey(
      * che si rinnova da solo.
      */
     const record = await avvolgiV2(key, pin.trim())
+    // ⛔ PRIMA di avvolgere, e se non riesce ci si ferma: dopo, sarebbe una copia
+    // della chiave che nessun PIN protegge.
+    await backend.remove(PENDING_KEY)
     await backend.set(WRAPPED_KEY, JSON.stringify(record))
     // Order matters: the wrapped copy exists BEFORE the plaintext one is
     // destroyed, so a crash in between leaves the data recoverable, never lost.
     await backend.remove(PLAIN_KEY)
     cached = key
+}
+
+/** Opens either format. Reads and writes nothing: neither the keystore nor `cached`. */
+async function apriAvvolta(grezzo: unknown, pin: string): Promise<string> {
+    const v2 = parseV2(grezzo)
+    const v1 = v2 ? null : parseWrapped(grezzo)
+    if (!v2 && !v1) throw new Error('TALOS_DB_KEY_UNLOCK_FAILED: no protected key on this device.')
+    let chiave = ''
+    try {
+        if (v2) chiave = await apriV2(v2, pin)
+        else if (v1) {
+            const kek = await deriveKek(pin, fromBase64(v1.salt), v1.iterations)
+            chiave = new TextDecoder().decode(await crypto.subtle.decrypt(
+                { name: 'AES-GCM', iv: fromBase64(v1.iv) as BufferSource },
+                kek,
+                fromBase64(v1.payload) as BufferSource,
+            ))
+        }
+    } catch { /* below: the same refusal as a key of the wrong shape */ }
+    if (!chiaveValida(chiave)) {
+        throw new Error('TALOS_DB_KEY_UNLOCK_FAILED: wrong PIN or damaged record.')
+    }
+    return chiave
+}
+
+/**
+ * Does this PIN open the wrapped key? `null` when there is no wrapped key; a keystore that cannot be read throws.
+ * For `verifyAppLockPin` when the PIN record is gone: it counts the attempts. The opened key is not kept here.
+ */
+export async function talosPinOpensDatabaseKey(
+    pin: string,
+    backend: SecureKeyBackend = defaultBackend,
+): Promise<boolean | null> {
+    const grezzo = await backend.get(WRAPPED_KEY)
+    if (parseV2(grezzo) === null && parseWrapped(grezzo) === null) return null
+    return apriAvvolta(grezzo, pin.trim()).then(() => true, () => false)
 }
 
 /** Unwrap with the PIN. AES-GCM is authenticated: a wrong PIN throws. */
@@ -394,39 +504,10 @@ export async function unlockTalosDatabaseKey(
     backend: SecureKeyBackend = defaultBackend,
 ): Promise<string> {
     const grezzo = await backend.get(WRAPPED_KEY)
-
-    // ── v2: la strada normale da qui in avanti ───────────────────────────────
-    const v2 = parseV2(grezzo)
-    if (v2) {
-        let chiave: string
-        try { chiave = await apriV2(v2, pin.trim()) }
-        catch { throw new Error('TALOS_DB_KEY_UNLOCK_FAILED: wrong PIN or damaged record.') }
-        if (!chiaveValida(chiave)) {
-            throw new Error('TALOS_DB_KEY_UNLOCK_FAILED: wrong PIN or damaged record.')
-        }
-        cached = chiave
-        return chiave
-    }
-
-    // ── v1: si apre, e poi si SALE di versione ───────────────────────────────
-    const record = parseWrapped(grezzo)
-    if (!record) throw new Error('TALOS_DB_KEY_UNLOCK_FAILED: no protected key on this device.')
-    let chiave: string
-    try {
-        const kek = await deriveKek(pin.trim(), fromBase64(record.salt), record.iterations)
-        const plain = await crypto.subtle.decrypt(
-            { name: 'AES-GCM', iv: fromBase64(record.iv) as BufferSource },
-            kek,
-            fromBase64(record.payload) as BufferSource,
-        )
-        chiave = new TextDecoder().decode(plain)
-    } catch {
-        throw new Error('TALOS_DB_KEY_UNLOCK_FAILED: wrong PIN or damaged record.')
-    }
-    if (!chiaveValida(chiave)) {
-        throw new Error('TALOS_DB_KEY_UNLOCK_FAILED: wrong PIN or damaged record.')
-    }
+    const chiave = await apriAvvolta(grezzo, pin.trim())
     cached = chiave
+    // v2: la strada normale. Il v1 si apre, e poi si SALE di versione.
+    if (parseV2(grezzo)) return chiave
 
     /*
      * ⛔⛔⛔ LA MIGRAZIONE AVVIENE QUI, E FALLIRE NON DEVE COSTARE NIENTE.

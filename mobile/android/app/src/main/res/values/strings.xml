@@ -115,7 +115,13 @@
     <string name="talos_download_fine_irraggiungibile">Could not reach the server: try again later</string>
     <string name="talos_download_fine_spazio">Not enough free space</string>
     <string name="talos_download_fine_pausa">Paused: resumes where it left off</string>
-    <string name="talos_download_fine_fermato">Stopped: %1$s</string>
+    <string name="talos_download_fine_fermato">Stopped before the end. Open TALOS to try again.</string>
+    <string name="talos_attivita_non_partita">It did not start at its time. Tap to schedule it again</string>
+    <string name="talos_attivita_senza_modello">Its model is no longer on this device. Tap to choose another one</string>
+    <string name="talos_attivita_non_riuscita">It did not succeed. Tap to open it</string>
+    <string name="talos_attivita_errore_pubblica">Task ended with an error</string>
+    <string name="talos_attivita_mancata_pubblica">Task did not start</string>
+    <string name="talos_attivita_senza_titolo">Scheduled task</string>
     <plurals name="talos_download_attivi">
         <item quantity="one">%d transfer active</item>
         <item quantity="other">%d transfers active</item>

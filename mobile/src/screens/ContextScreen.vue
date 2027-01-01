@@ -1,27 +1,32 @@
 <script setup lang="ts">
+import { talosFormatBytes } from '@/lib/models/presentation'
 import { useTalosSheetTitle } from '@/lib/sheetTitle'
 import TalosMobilePageHeader from '@/components/talos/ui/TalosMobilePageHeader.vue'
 import type { Component, ComponentPublicInstance } from 'vue'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useInfiniteScroll } from '@vueuse/core'
+import { useTalosModalSurface } from '@/composables/useTalosModalSurface'
+import { useInfiniteScroll, useMediaQuery } from '@vueuse/core'
 import { pageTalosLibrarySections, TALOS_LIBRARY_PAGE_SIZE } from '@/lib/libraryPagination'
 import TalosRowActions, { type TalosRowAction } from '@/components/talos/ui/TalosRowActions.vue'
 import { useTalosI18n } from '@/i18n'
 import { useTalosBulkSelection } from '@/composables/useTalosBulkSelection'
 import { useTalosLibraryThumbnails } from '@/composables/useTalosLibraryThumbnails'
 import { talosSfasamento } from '@/composables/useTalosCalmMotion'
+import { returnTalosFocusToMenuTrigger } from '@/composables/useTalosMenuTriggerFocus'
+import { useTalosRadioGroupKeys } from '@/composables/useTalosRadioGroupKeys'
 import { useTalosSlidingIndicator } from '@/composables/useTalosSlidingIndicator'
 import { useTalosTouchWave } from '@/composables/useTalosTouchWave'
 import { useTalosTabletLayout } from '@/composables/useTalosTabletLayout'
+import { useTalosTemporaryExit } from '@/composables/useTalosTemporaryExit'
 import {
-    AlertTriangle, Database, FileText,
+    AlertTriangle, Database,
     Download, ExternalLink, LayoutGrid, List, LoaderCircle, Paperclip, Plus, RefreshCw, Search, SlidersHorizontal, Trash2, X,
     Check,
-    Eye,
 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import TalosMobileConfirmDialog from '@/components/shell/TalosMobileConfirmDialog.vue'
 import TalosMobileScreen from '@/components/shell/TalosMobileScreen.vue'
+import TalosMobileLibraryRemovalSummary from '@/components/talos/library/TalosMobileLibraryRemovalSummary.vue'
 import TalosMobileLibraryFileRow from '@/components/talos/library/TalosMobileLibraryFileRow.vue'
 import TalosMobileSavedLinkRow from '@/components/talos/library/TalosMobileSavedLinkRow.vue'
 import TalosMobileLibraryFileTile from '@/components/talos/library/TalosMobileLibraryFileTile.vue'
@@ -30,7 +35,7 @@ import TalosAttesaCarta from '@/components/chat/TalosAttesaCarta.vue'
 import TalosThemedSwitch from '@/components/talos/ui/TalosThemedSwitch.vue'
 import { talosLibraryFilePresentation } from '@/lib/libraryFilePresentation'
 import TalosMobileImageViewer from '@/components/talos/library/TalosMobileImageViewer.vue'
-import TalosMobileFileOriginCard from '@/components/talos/library/TalosMobileFileOriginCard.vue'
+import TalosMobileLibraryDocumentViewer from '@/components/talos/library/TalosMobileLibraryDocumentViewer.vue'
 import { useTalosFileOrigin } from '@/composables/useTalosFileOrigin'
 import TalosMobileSavedLinkTile from '@/components/talos/library/TalosMobileSavedLinkTile.vue'
 import { groupTalosLibraryByChat, type TalosLibrarySort } from '@/lib/libraryGrouping'
@@ -47,17 +52,18 @@ import {
     filterLibraryFiles,
     matchesTalosLibrarySurfaceTab,
     parseVaultOrigin,
-    parseVaultSourceUrl,
     talosLibraryFileType,
     talosSavedLinkRows,
     type TalosLibrarySurfaceTab,
 } from '@/lib/vaultLibrary'
 import { useTalosMobileToasts } from '@/stores/toasts'
 import TalosThemedFilter from '@/components/talos/ui/TalosThemedFilter.vue'
+import '@/components/talos/ui/elencoSchede.css'
 import { parseTalosFileProvenance } from '@/lib/files/provenance'
 
 const controller = useChatController()
 const router = useRouter()
+const requestExit = useTalosTemporaryExit()
 const { t } = useTalosI18n()
 const settings = useSettingsStore()
 /** Sul tablet il pulsante primario dice cosa fa; sul telefono è un quadrato. */
@@ -66,7 +72,6 @@ const toasts = useTalosMobileToasts()
 const attachments = controller.attachments
 const actionBusy = ref(false)
 const savingFileId = ref<string | null>(null)
-const feedback = ref('')
 const deleteOpen = ref(false)
 const deleteTarget = ref<TalosLocalVaultFile | null>(null)
 const contextPolicySavingFileId = ref<string | null>(null)
@@ -180,7 +185,7 @@ const docOrigin = computed(() => cardFor(docView.value))
  * the way back has to actually arrive somewhere. It selects the chat AND leaves
  * the Library, because selecting alone would look like nothing happened.
  */
-async function openOriginChat(sessionId: string): Promise<void> {
+function openOriginChat(sessionId: string): void {
     /**
      * The card only offers this for a chat it could NAME, so the id is live at
      * render time — but a chat can be deleted from another surface between the
@@ -199,12 +204,13 @@ async function openOriginChat(sessionId: string): Promise<void> {
      * would disable "New chat" app-wide and claim local storage is unavailable
      * — a disproportionate answer to a chat someone deleted in another tab.
      */
-    if (!controller.chat.sessions.some((session) => session.id === sessionId)) {
+    const session = controller.chat.sessions.find(({ id }) => id === sessionId)
+    if (!session) {
         showOpenError(t('library.originChatGone'))
         return
     }
-    await controller.sessionLifecycle.selectSession(sessionId)
-    await router.push({ name: 'chat' })
+    requestExit({ kind: 'open', id: sessionId, title: session.title }, () => void controller.sessionLifecycle.selectSession(sessionId)
+        .then(() => router.push({ name: 'chat' })))
 }
 
 // Provenance: resolve the origin chat title for grouping + the per-file subtitle.
@@ -257,9 +263,6 @@ function openSavedCopy(fileId: string): void {
     if (file) tapFile(file)
 }
 
-/** Present while the open document is a page that came from somewhere. */
-const docSourceUrl = computed(() => (docView.value ? parseVaultSourceUrl(docView.value.metadata) : null))
-
 /**
  * U-20 — LE ANTEPRIME VERE.
  *
@@ -280,6 +283,11 @@ onBeforeUnmount(closeLightbox)
 const lightboxFile = ref<TalosLocalVaultFile | null>(null)
 const lightboxUrl = ref<string | null>(null)
 const docView = ref<TalosLocalVaultFile | null>(null)
+const docViewer = ref<ComponentPublicInstance | null>(null)
+const docDialog = computed<HTMLElement | null>(() => docViewer.value?.$el ?? null)
+const { trapTab: trapDocumentTab } = useTalosModalSurface(docDialog, {
+    active: computed(() => docView.value !== null),
+})
 /**
  * ⛔⛔⛔ PDF-APRE-IL-FOGLIO-DI-CONDIVISIONE-01 — «Apri» CONDIVIDEVA.
  *
@@ -307,10 +315,11 @@ const docText = ref<string | null>(null)
  * «Share…», only when no app opens the file, is the toast's action and goes with it.
  */
 let openErrorToast: number | null = null
-function showOpenError(message: string | null, share?: () => Promise<void>): void {
+const DONE_MS = 6_000 // 0.2.11: attached and deleted are said here too, and go away by themselves.
+function showOpenError(message: string | null, share?: () => Promise<void>, durationMs?: number): void {
     if (openErrorToast !== null) toasts.dismiss(openErrorToast)
     openErrorToast = message === null ? null : toasts.push({
-        message,
+        message, durationMs,
         action: share ? { label: t('library.shareInstead'), run: () => { void share().catch(() => undefined) } } : undefined,
     })
 }
@@ -459,7 +468,7 @@ function deleteFromDoc(): void {
 
 async function addFiles(): Promise<void> {
     if (actionBusy.value) return
-    feedback.value = ''
+    showOpenError(null)
     actionBusy.value = true
     // ⛔ `library`, not the default: adding a file here files it in the Vault and
     // stops there — it is not staged for the next message, and it is not asked
@@ -472,11 +481,11 @@ async function addFiles(): Promise<void> {
 
 async function attachFile(file: TalosLocalVaultFile): Promise<void> {
     if (actionBusy.value || file.status !== 'available') return
-    feedback.value = ''
+    showOpenError(null)
     actionBusy.value = true
     try {
         if (await attachments.attachExisting(file)) {
-            feedback.value = t('library.attachReady', { name: file.display_name })
+            showOpenError(t('library.attachReady', { name: file.display_name }), undefined, DONE_MS)
         }
     } finally { actionBusy.value = false }
 }
@@ -648,6 +657,7 @@ function fileCaption(file: TalosLocalVaultFile): TalosLibraryCaptionPiece[] {
     const pieces: TalosLibraryCaptionPiece[] = []
     if (parseVaultOrigin(file.metadata) === 'generated') pieces.push({ text: t('library.generated'), accent: true })
     pieces.push({ text: talosLibraryFilePresentation(file.display_name, file.media_type).extension, accent: false })
+    pieces.push({ text: talosFormatBytes(file.size_bytes), accent: false })
     const chat = groupByChat.value ? originChat(file) : null
     if (chat) pieces.push({ text: chat, accent: false })
     const excluded = fileExcludedLabel(file)
@@ -689,8 +699,8 @@ function linkActions(row: TalosSavedLinkRow): TalosRowAction[] {
         },
         {
             id: 'delete',
-            label: t('common.delete'),
-            ariaLabel: t('library.deleteNamed', { name: row.title }),
+            label: t('library.deleteFile'),
+            ariaLabel: t('library.deleteNamedCopy', { name: file?.display_name ?? row.title }),
             icon: Trash2,
             disabled: !file || actionBusy.value,
             danger: true,
@@ -729,6 +739,11 @@ function onFileAction(file: TalosLocalVaultFile, action: string, checked?: boole
  */
 const bulk = useTalosBulkSelection()
 const bulkDeleteOpen = ref(false)
+const bulkDeleteFiles = computed(() => {
+    const byId = new Map(attachments.vaultFiles.map(file => [file.id, file]))
+    return bulk.ids.value.flatMap(id => byId.get(id) ?? [])
+})
+
 function bulkDeleteDescription(): string {
     const count = bulk.count.value
     return t(
@@ -915,9 +930,11 @@ watch(typeFilter, (value) => {
  * Se una scivolasse e l'altra no, si leggerebbero come due grammatiche diverse
  * nella stessa schermata — è la ragione per cui il mockup le elenca insieme.
  */
+const compactSearch = useMediaQuery('(max-width: 425px)')
 const gruppoVista = ref<HTMLElement | null>(null)
 const gruppoFiltri = ref<HTMLElement | null>(null)
 useTalosSlidingIndicator(gruppoVista, viewMode)
+const moveViewFocus = useTalosRadioGroupKeys(gruppoVista)
 useTalosSlidingIndicator(gruppoFiltri, typeFilter)
 
 /** L'onda al tocco, sui controlli disegnati qui. */
@@ -949,7 +966,7 @@ const onda = useTalosTouchWave()
  * verticale — le stesse del mockup — senza che nessun numero di colonne sia
  * scritto qui.
  */
-const CLASSE_GRIGLIA = 'mt-[var(--talos-space-card)] grid grid-cols-[repeat(auto-fill,minmax(min(100%,clamp(8.5rem,42%,13rem)),1fr))] items-start gap-[var(--talos-space-section)]'
+const CLASSE_GRIGLIA = 'mt-[var(--talos-space-card)] grid grid-cols-[repeat(auto-fill,minmax(min(100%,clamp(122px,42%,185px)),1fr))] items-start gap-2.5'
 
 /**
  * La griglia da misurare per sapere quanto dev'essere larga una miniatura.
@@ -1059,7 +1076,7 @@ async function confirmBulkDelete(): Promise<void> {
     if (actionBusy.value) return
     const ids = bulk.ids.value
     actionBusy.value = true
-    feedback.value = ''
+    showOpenError(null)
     try {
         const failed = await attachments.deleteVaultFiles(ids)
         /*
@@ -1077,9 +1094,9 @@ async function confirmBulkDelete(): Promise<void> {
         }
         const gone = ids.length - failed.length
         const why = attachments.takeDeleteFailure()
-        feedback.value = failed.length
+        showOpenError(failed.length
             ? t('library.partialDelete', { deleted: gone, failed: failed.length, detail: why ?? '' })
-            : t(gone === 1 ? 'library.deletedOne' : 'library.deletedMany', { count: gone })
+            : t(gone === 1 ? 'library.deletedOne' : 'library.deletedMany', { count: gone }), undefined, failed.length ? undefined : DONE_MS)
         bulkDeleteOpen.value = false
         // Whatever survived stays selected; the rest must not linger as a count
         // of rows the user can no longer see.
@@ -1091,6 +1108,7 @@ function isSelected(fileId: string): boolean {
     return attachments.items.some((item) => item.vaultFileId === fileId && item.status === 'authorized')
 }
 function requestDelete(file: TalosLocalVaultFile): void {
+    returnTalosFocusToMenuTrigger()
     deleteTarget.value = file
     deleteOpen.value = true
 }
@@ -1098,11 +1116,11 @@ async function confirmDelete(): Promise<void> {
     const file = deleteTarget.value
     if (!file || actionBusy.value) return
     actionBusy.value = true
-    feedback.value = ''
+    showOpenError(null)
     try {
         await attachments.deleteVaultFile(file.id)
         await thumbnails.forget(file.id)
-        feedback.value = t('library.fileDeleted', { name: file.display_name })
+        showOpenError(t('library.fileDeleted', { name: file.display_name }), undefined, DONE_MS)
         deleteOpen.value = false
         deleteTarget.value = null
     } finally { actionBusy.value = false }
@@ -1130,31 +1148,6 @@ function chooseSort(value: string): void {
     if (found) sortOrder.value = found.value
 }
 
-/**
- * ⛔ Owner 14/09/2026: un `.md` aperto dalla Libreria si legge FORMATTATO, col
- * renderer delle risposte in chat — non un secondo renderer Markdown, che prima o
- * poi disegnerebbe una tabella in un altro modo. «Testo» resta a un tocco: chi ha
- * scritto il file può voler vedere i segni. Pigro, come il visore dei PDF: chi non
- * apre mai un Markdown non ne paga un byte all'avvio.
- */
-const ContenutoMarkdown = defineAsyncComponent(
-    () => import('@/components/chat/TalosMobileMessageContent.vue'),
-)
-const docMarkdown = computed(() => {
-    const file = docView.value
-    if (!file) return false
-    return file.media_type === 'text/markdown' || /\.(md|markdown)$/i.test(file.display_name)
-})
-const docReading = ref<'formatted' | 'text'>('formatted')
-watch(() => docView.value?.id, () => { docReading.value = 'formatted' })
-const docReadingOptions = computed(() => [
-    { value: 'formatted', label: t('library.docFormatted'), testId: 'talos-library-doc-formatted' },
-    { value: 'text', label: t('library.docText'), testId: 'talos-library-doc-text' },
-])
-function chooseDocReading(value: string): void {
-    if (value === 'formatted' || value === 'text') docReading.value = value
-}
-
 // Owner 2026-09-14: scorrendo, il titolo si ripiega nella barra del foglio.
 useTalosSheetTitle(() => t('library.title'))
 </script>
@@ -1173,7 +1166,7 @@ useTalosSheetTitle(() => t('library.title'))
              Libreria partiva a 86 px, sotto il bordo della barra (91), quello di Note a 103 — le altre
              stazioni hanno `pt-[var(--talos-space-section)]` sul loro contenitore, questa no. -->
         <TalosMobilePageHeader
-            class="pt-[var(--talos-space-section)]"
+            class="library-heading pt-[var(--talos-space-section)]"
             :title="t('library.title')"
             :subtitle="t('library.subtitle')"
         >
@@ -1184,7 +1177,7 @@ useTalosSheetTitle(() => t('library.title'))
                     data-testid="talos-library-add"
                     :aria-label="t('library.addFile')"
                     :disabled="actionBusy"
-                    class="talos-pressable talos-wave-host shrink-0 rounded-[var(--talos-radius-control)] bg-[var(--talos-accent)] text-[var(--talos-accent-text)] hover:bg-[var(--talos-accent-hover)] size-12 p-0 disabled:opacity-60"
+                    class="library-add talos-pressable talos-wave-host shrink-0 rounded-2xl bg-[var(--talos-text)] text-[var(--talos-background)] hover:opacity-90 size-12 p-0 disabled:opacity-60"
                     @click="addFiles"
                     @pointerdown="onda.onPointerDown"
                 >
@@ -1198,20 +1191,18 @@ useTalosSheetTitle(() => t('library.title'))
              catena `v-if` che dipende dai risultati: dev'essere visibile anche
              quando la lista è vuota, perché è con la lista vuota che si cancella
              la ricerca.
-             ⛔ `min-w-[8rem]`: sul telefono i quattro controlli stanno su una
-             riga solo se il campo cede per primo; `flex-wrap` resta come rete
-             per gli schermi più stretti. -->
-        <div v-if="!bulk.active.value" class="mt-[var(--talos-space-section)] flex flex-wrap items-stretch gap-[var(--talos-space-inline)]">
-            <label class="relative min-w-[8rem] flex-1">
+             La ricerca si adatta alla larghezza disponibile. -->
+        <div v-if="!bulk.active.value" class="library-tools mt-[var(--talos-space-section)] flex flex-wrap items-stretch gap-1.5">
+            <label class="relative min-w-[92px] flex-1">
                 <Search class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--talos-muted)]" aria-hidden="true" />
                 <input
                     v-model="query"
                     type="search"
                     inputmode="search"
                     data-testid="talos-library-search"
-                    :placeholder="t('library.searchLibrary')"
+                    :placeholder="t(compactSearch ? 'common.search' : 'library.searchLibrary')"
                     :aria-label="t('library.searchLibrary')"
-                    class="min-h-12 w-full rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-panel)] pl-9 pr-3 text-sm text-[var(--talos-text)] outline-none placeholder:text-[var(--talos-muted)] focus:border-[var(--talos-accent)]"
+                    class="min-h-12 w-full rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-panel)] pl-9 pr-1 text-base text-[var(--talos-text)] outline-none placeholder:text-[var(--talos-muted)] focus:border-[var(--talos-accent)]"
                 >
             </label>
 
@@ -1222,6 +1213,7 @@ useTalosSheetTitle(() => t('library.title'))
                  ambra che scivola — niente fondo chiaro sotto l'icona. -->
             <div
                 ref="gruppoVista"
+                @keydown="moveViewFocus"
                 role="radiogroup"
                 :aria-label="t('library.viewLabel')"
                 class="flex shrink-0 items-center rounded-[var(--talos-radius-control)] border border-[var(--talos-border)]"
@@ -1232,6 +1224,7 @@ useTalosSheetTitle(() => t('library.title'))
                     type="button"
                     role="radio"
                     :aria-checked="viewMode === mode[0]"
+                    :tabindex="viewMode === mode[0] ? 0 : -1"
                     :aria-label="mode[1]"
                     :data-testid="`talos-library-view-${mode[0]}`"
                     :class="[
@@ -1264,7 +1257,7 @@ useTalosSheetTitle(() => t('library.title'))
                 :aria-label="t('library.options')"
                 aria-haspopup="dialog"
                 :aria-expanded="optionsOpen"
-                class="min-h-12 min-w-12 shrink-0 rounded-[var(--talos-radius-control)] border border-[var(--talos-border)]"
+                class="library-options min-h-12 min-w-12 shrink-0 rounded-[var(--talos-radius-control)] border border-[var(--talos-border)]"
                 @click="optionsOpen = true"
             >
                 <SlidersHorizontal class="size-5" aria-hidden="true" />
@@ -1279,7 +1272,7 @@ useTalosSheetTitle(() => t('library.title'))
                 :aria-label="t('library.addFile')"
                 :disabled="actionBusy"
                 :class="[
-                    'talos-pressable talos-wave-host shrink-0 rounded-[var(--talos-radius-control)] bg-[var(--talos-accent)] text-[var(--talos-accent-text)] hover:bg-[var(--talos-accent-hover)] disabled:opacity-60',
+                    'talos-pressable talos-wave-host shrink-0 rounded-2xl bg-[var(--talos-text)] text-[var(--talos-background)] hover:opacity-90 disabled:opacity-60',
                     'min-h-12 gap-2 px-5 text-sm font-medium',
                 ]"
                 @click="addFiles"
@@ -1295,11 +1288,11 @@ useTalosSheetTitle(() => t('library.title'))
         <div
             v-if="bulk.active.value"
             data-testid="talos-library-selection-bar"
-            class="mt-[var(--talos-space-section)] flex items-center gap-1 rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-panel)] py-1 pl-1 pr-2"
+            class="mt-[var(--talos-space-section)] flex flex-wrap items-center gap-1 rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-panel)] py-1 pl-1 pr-2"
         >
             <Button type="button" size="icon" variant="ghost" class="min-h-12 min-w-12 rounded-full" :aria-label="t('library.cancelSelection')" @click="bulk.exit()"><X class="size-4" aria-hidden="true" /></Button>
-            <span class="text-sm font-medium">{{ t(bulk.count.value === 1 ? 'library.selectedOne' : 'library.selected', { count: bulk.count.value }) }}</span>
-            <Button type="button" variant="ghost" size="sm" class="ml-auto min-h-12" @click="bulk.selectAll(visibleIds)">
+            <span class="min-w-0 flex-1 wrap-anywhere text-sm font-semibold">{{ t(bulk.count.value === 1 ? 'library.selectedOne' : 'library.selected', { count: bulk.count.value }) }}</span>
+            <Button type="button" variant="ghost" size="sm" class="ml-auto min-h-12 min-w-12 shrink-0 px-1 text-[var(--talos-text)]" @click="bulk.selectAll(visibleIds)">
                 {{ bulk.allSelected(visibleIds) ? t('common.none') : t('library.all') }}
             </Button>
             <Button
@@ -1315,8 +1308,7 @@ useTalosSheetTitle(() => t('library.title'))
         </div>
 
         <!--
-            ⛔ COSA STO GUARDANDO — la striscia dei filtri del mockup: Tutto ·
-            File · Immagini · Link, con un filo d'accento sotto la voce attiva.
+            ⛔ COSA STO GUARDANDO: Tutto · File · Immagini · Link, come le schede delle Chat.
 
             Resta `TalosThemedFilter` e non quattro bottoni scritti a mano: è la
             grammatica condivisa di tutta l'app — un `radiogroup` vero, una sola
@@ -1337,9 +1329,9 @@ useTalosSheetTitle(() => t('library.title'))
             Ricerca, dove in questo momento stanno lavorando altri. L'onda resta
             sui controlli scritti qui (vista, «Aggiungi file») e sulle schede.
         -->
-        <div ref="gruppoFiltri" class="mt-[var(--talos-space-card)]">
+        <div ref="gruppoFiltri" class="library-filters mt-1.5">
             <TalosThemedFilter
-                group-class="flex min-h-12 items-center gap-[var(--talos-space-inline)] overflow-x-auto border-b border-[var(--talos-border)] [scrollbar-width:none]"
+                group-class="talos-elenco-schede flex min-h-12 items-center gap-[var(--talos-space-inline)] overflow-x-auto border-b border-[var(--talos-border)] [scrollbar-width:none]"
                 :model-value="typeFilter"
                 :options="typeFilterOptions"
                 :group-label="t('library.filterByType')"
@@ -1370,7 +1362,7 @@ useTalosSheetTitle(() => t('library.title'))
             class="flex min-h-12 items-center text-xs text-[var(--talos-muted)]"
         >
             <!-- UI-111 (owner 29/10 sera, «69 file»): il conteggio come le altre sezioni a elenco -->
-            {{ t('library.countFiles', { count: logicalLibraryItemCount }) }}
+            {{ t('library.countFiles', { count: !query.trim() ? logicalLibraryItemCount : typeFilter === 'links' ? linkRows.length : filteredFiles.length + linkRows.length }) }}
         </p>
 
         <div v-if="attachments.vaultError.value" role="alert" class="mb-3 flex items-center gap-2 rounded-md border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] p-3 text-sm text-[var(--talos-danger)]">
@@ -1624,11 +1616,11 @@ useTalosSheetTitle(() => t('library.title'))
                         @contextmenu="(event: Event) => menuContestuale(entry.file, event)"
                 >
                     <template #meta>
-                        <span class="min-w-0 truncate">
-                            <template v-for="(pezzo, posto) in fileCaption(entry.file)" :key="pezzo.text">
+                        <span class="min-w-0 wrap-anywhere">
+                            <template v-for="(pezzo, posto) in fileCaption(entry.file)" :key="posto">
                                 <span v-if="posto > 0" aria-hidden="true"> · </span><span
                                     :data-testid="pezzo.testId"
-                                    :class="pezzo.accent ? 'text-[var(--talos-accent)]' : ''"
+                                    :class="pezzo.accent ? 'library-generated font-medium text-[var(--talos-accent)]' : ''"
                                 >{{ pezzo.text }}</span>
                             </template>
                         </span>
@@ -1657,7 +1649,6 @@ useTalosSheetTitle(() => t('library.title'))
                 @click="loadMoreLibraryItems"
             >{{ t('library.loadMore') }}</Button>
         </div>
-        <p class="sr-only" role="status" aria-live="polite">{{ feedback }}</p>
     </TalosMobileScreen>
 
     <!-- Image lightbox -->
@@ -1702,65 +1693,25 @@ useTalosSheetTitle(() => t('library.title'))
             @chiudi="pdfView = null"
         />
 
-        <div v-if="docView" data-testid="talos-library-doc" role="dialog" aria-modal="true" :aria-label="docView.display_name" tabindex="-1" class="fixed inset-0 z-[95] flex flex-col bg-[var(--talos-window-bg,var(--talos-background))] pt-[max(1rem,env(safe-area-inset-top))] text-[var(--talos-text)] outline-none" @keydown.escape="docView = null">
-            <header class="flex items-center gap-1 border-b border-[var(--talos-border)] px-3 pb-2">
-                <FileText class="size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
-                <span class="min-w-0 flex-1 truncate text-sm font-semibold">{{ docView.display_name }}</span>
-                <button v-if="docSourceUrl" type="button" data-testid="talos-library-doc-open-source" :aria-label="t('library.openOriginalPage')" class="talos-pressable flex size-12 items-center justify-center rounded-full" @click="openLink(docSourceUrl)"><ExternalLink class="size-5 text-[var(--talos-accent)]" aria-hidden="true" /></button>
-                <!--
-                    ⛔ Owner 2026-08-27 — «un pulsante vedi codice per
-                    switchare»: qui è il contrario, «vedi come pagina», perché
-                    aprendo il file questo schermo (il codice) è già quello che
-                    resta sotto se il rendering fallisce o la persona torna
-                    indietro dalla WebView isolata — il codice non ha bisogno
-                    di un pulsante per mostrarsi, ce l'ha già davanti.
-                -->
-                <button v-if="docView.media_type === 'text/html'" type="button" data-testid="talos-library-doc-view-as-page" :aria-label="t('library.viewAsPage')" class="talos-pressable flex size-12 items-center justify-center rounded-full" @click="renderArtifactFile(docView)"><Eye class="size-5 text-[var(--talos-accent)]" aria-hidden="true" /></button>
-                <button v-if="docView.status === 'available' && !isSelected(docView.id)" type="button" :aria-label="t('library.attachNamedToMessage', { name: docView.display_name })" :disabled="actionBusy" class="talos-pressable flex size-12 items-center justify-center rounded-full" @click="attachFromOverlay(docView)"><Paperclip class="size-5 text-[var(--talos-accent)]" aria-hidden="true" /></button>
-                <button
-                    v-if="docView.status === 'available'"
-                    type="button"
-                    :data-testid="`talos-library-save-overlay-${docView.id}`"
-                    :aria-label="t('library.saveNamedToDevice', { name: docView.display_name })"
-                    :disabled="savingFileId !== null"
-                    class="talos-pressable flex size-12 items-center justify-center rounded-full text-[var(--talos-accent)] disabled:opacity-50"
-                    @click="saveFileToDevice(docView)"
-                ><Download class="size-5" aria-hidden="true" /></button>
-                <button type="button" :aria-label="t('library.deleteNamed', { name: docView.display_name })" class="talos-pressable flex size-12 items-center justify-center rounded-full text-[var(--talos-danger)]" @click="deleteFromDoc"><Trash2 class="size-5" aria-hidden="true" /></button>
-                <button type="button" :aria-label="t('common.close')" class="talos-pressable flex size-12 items-center justify-center rounded-full" @click="docView = null"><X class="size-5" aria-hidden="true" /></button>
-            </header>
-            <div class="min-h-0 flex-1 overflow-auto p-4">
-                <TalosMobileFileOriginCard
-                    v-if="docOrigin"
-                    :card="docOrigin"
-                    can-open-chat
-                    class="mb-3"
-                    @open-chat="openOriginChat"
-                />
-                <div v-if="docText && docMarkdown" class="mb-3">
-                    <TalosThemedFilter
-                        group-class="inline-flex min-h-12 items-center gap-[var(--talos-space-inline)] border-b border-[var(--talos-border)]"
-                        :model-value="docReading"
-                        :options="docReadingOptions"
-                        :group-label="t('library.docReadingMode')"
-                        :option-class="typeFilterOptionClass"
-                        @update:model-value="chooseDocReading"
-                    >
-                        <template #option="{ option, selected }">
-                            <span>{{ option.label }}</span>
-                            <span
-                                v-if="selected"
-                                aria-hidden="true"
-                                class="absolute bottom-0 left-[var(--talos-space-control)] right-[var(--talos-space-control)] h-[2px] rounded-full bg-[var(--talos-accent)]"
-                            />
-                        </template>
-                    </TalosThemedFilter>
-                </div>
-                <ContenutoMarkdown v-if="docText && docMarkdown && docReading === 'formatted'" :content="docText" />
-                <pre v-else-if="docText" class="whitespace-pre-wrap break-words font-sans text-sm leading-6">{{ docText }}</pre>
-                <p v-else class="text-sm text-[var(--talos-muted)]">{{ t('library.noPreviewText') }}</p>
-            </div>
-        </div>
+        <TalosMobileLibraryDocumentViewer
+            v-if="docView"
+            ref="docViewer"
+            :file="docView"
+            :text="docText"
+            :origin="docOrigin"
+            :attached="isSelected(docView.id)"
+            :busy="actionBusy"
+            :saving="savingFileId !== null"
+            :option-class="typeFilterOptionClass"
+            @keydown="trapDocumentTab"
+            @open-source="openLink"
+            @view-as-page="renderArtifactFile(docView)"
+            @attach="attachFromOverlay(docView)"
+            @save="saveFileToDevice(docView)"
+            @delete="deleteFromDoc"
+            @close="docView = null"
+            @open-origin-chat="openOriginChat"
+        />
     </Teleport>
 
     <!--
@@ -1806,9 +1757,10 @@ useTalosSheetTitle(() => t('library.title'))
     <TalosMobileConfirmDialog
         v-if="deleteOpen"
         :title="t('library.deleteFileTitle')"
-        :description="t('library.deleteFileDescription', { name: deleteTarget?.display_name ?? '' })"
+        :description="t('library.deleteLocalCopy')"
         @close="actionBusy ? undefined : deleteOpen = false"
     >
+        <TalosMobileLibraryRemovalSummary v-if="deleteTarget" :files="[deleteTarget]" :links="allLinkRows" />
         <template #footer>
             <Button type="button" variant="outline" :disabled="actionBusy" class="min-h-12" @click="deleteOpen = false">{{ t('common.cancel') }}</Button>
             <Button type="button" :disabled="actionBusy" class="min-h-12 border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] text-[var(--talos-danger)]" @click="confirmDelete">{{ t('library.deleteFile') }}</Button>
@@ -1821,12 +1773,60 @@ useTalosSheetTitle(() => t('library.title'))
         :description="bulkDeleteDescription()"
         @close="actionBusy ? undefined : bulkDeleteOpen = false"
     >
+        <TalosMobileLibraryRemovalSummary :files="bulkDeleteFiles" :links="allLinkRows" />
         <template #footer>
             <Button type="button" variant="outline" :disabled="actionBusy" class="min-h-12" @click="bulkDeleteOpen = false">{{ t('common.cancel') }}</Button>
             <Button type="button" data-testid="talos-library-bulk-delete-confirm" :disabled="actionBusy" class="min-h-12 border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] text-[var(--talos-danger)]" @click="confirmBulkDelete">
                 <LoaderCircle v-if="actionBusy" class="size-4 animate-spin" aria-hidden="true" />
-                {{ actionBusy ? t('chat.deleting') : t('common.delete') }}
+                <template v-if="actionBusy">{{ t('chat.deleting') }}</template>
+                <template v-else>{{ bulk.count.value === 1 ? t('library.deleteFile') : t('library.deleteFileCount', { count: bulk.count.value }) }}</template>
             </Button>
         </template>
     </TalosMobileConfirmDialog>
 </template>
+
+<style scoped>
+/* Preserve the theme accent without losing small text on pale surfaces. */
+.library-generated { color: color-mix(in srgb, var(--talos-accent) 39%, var(--talos-text)); }
+.library-heading :deep(.library-add) {
+    min-width: 48px;
+    min-height: 48px;
+}
+.library-heading :deep(h1) {
+    letter-spacing: -.04em;
+    font-size: calc(clamp(1.75rem, 4vw, 2rem) * var(--talos-ui-scale, 1));
+}
+.library-heading :deep(p) { line-height: 1.35; }
+.library-tools :is(input, [role="radiogroup"], .library-options) {
+    height: 50px;
+    border-radius: 15px;
+}
+.library-tools input:focus-visible { box-shadow: 0 0 0 2px var(--talos-accent-soft); }
+.library-tools [role="radio"] { padding-inline: 0; }
+.library-filters :deep(.talos-elenco-schede[role="radiogroup"]) {
+    gap: 4px;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--talos-border);
+}
+.library-filters :deep(.talos-elenco-schede [role="radio"]) {
+    min-width: 48px;
+    justify-content: center;
+    border: 0;
+    border-radius: 0;
+    gap: 5px;
+    padding-inline: 3px;
+    color: var(--talos-muted);
+    font-size: calc(0.92rem * var(--talos-ui-scale, 1));
+    font-weight: 550;
+    letter-spacing: -.01em;
+}
+.library-filters :deep(.talos-elenco-schede [role="radio"][aria-checked="true"]) {
+    color: var(--talos-text);
+    background: transparent;
+    font-weight: 680;
+}
+.library-filters :deep(.talos-elenco-schede [data-talos-indicator]) {
+    inset: auto 2px 0;
+    background: var(--talos-accent);
+}
+</style>

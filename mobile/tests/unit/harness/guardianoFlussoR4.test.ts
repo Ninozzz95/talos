@@ -717,6 +717,23 @@ describe('ATT l\'attesa della prima parola nel Codice', () => {
         expect(conv.sorgente.attesa!.value).toBeNull()
     })
 
+    it('ATT-05 the plan limit: its time moves to this device\'s clock; beyond seven days there is no card and the turn wait stays', async () => {
+        const GIORNO = 24 * 60 * 60_000
+        const ORA = Date.now()
+        for (const [retryAt, atteso] of [[ORA + 60_000, ORA + 60_000 + GIORNO], [ORA + 6.5 * GIORNO, null], [1, null]] as const) {
+            const { c, conv } = await pronta({ oraDelPc: (ms: number) => ms + GIORNO })
+            await conv.invia('Ciao')
+            c.pezzo(avvioAlle(ORA))
+            c.pezzo(sse({ type: 'CUSTOM', name: 'talos.provider-retry', value: {
+                schema: 'talos.provider-retry.v1', runId: 'r9', threadId: 't1', requestId: 'q1', giro: 1, fase: 'attesa', modello: 'gpt-5.5',
+                tentativo: 2, tentativiMassimi: 6, httpStatus: 429, attesaMs: 60_000, retryAt, motivo: 'limite-del-piano',
+            } }))
+            await aspetta()
+            expect(conv.attesaDelPiano.value?.riprendeAlle ?? null).toBe(atteso)
+            expect(conv.sorgente.attesa!.value?.fase ?? null).toBe(atteso === null ? 'giro' : null)
+        }
+    })
+
     // revisione del Desktop su R4 (S3): un giro partito ALTROVE (dal PC, da un'automazione) senza ora non conta da un invio vecchio
     it('ATT-04 giro chiuso, poi un RunStarted senza ora partito da un altro: `dal` nullo (niente secondi), mai l\'ora dell\'invio vecchio', async () => {
         const { c, conv } = await pronta()

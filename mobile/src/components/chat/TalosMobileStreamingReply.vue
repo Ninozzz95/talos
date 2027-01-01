@@ -10,6 +10,7 @@ import { useTalosSmoothReveal } from '@/composables/useTalosSmoothReveal'
 import { useChatController } from '@/stores/chatController'
 import { useSettingsStore } from '@/stores/settings'
 import { TALOS_SORGENTE_STREAMING, talosSorgenteStreamingDellaChat } from '@/lib/chat/sorgenteStreaming'
+import { nucleoInPreparazione } from '@/lib/chat/nucleoInPreparazione'
 import { creaScansione } from '@/lib/streaming/desktop/markdown-in-arrivo.js'
 import { languageClass } from '@/lib/talosMessageMarkdown'
 import { aperturaDelRecinto } from '@/lib/streaming/aperturaDelRecinto'
@@ -653,7 +654,7 @@ onBeforeUnmount(() => {
         <TalosMobileAssistantHeader :working="!inPausa" />
         <!-- owner 28/10: l'orb resta l'unico segno animato dell'attesa (regola del 13/09); la riga dice solo frase e secondi -->
         <TalosRigaInCorso
-            v-if="fraseDellAttesa && caricoPercento === null && !gpuInPreparazione"
+            v-if="fraseDellAttesa && caricoPercento === null && !gpuInPreparazione && !nucleoInPreparazione"
             segno="nessuno"
             :testo="fraseDellAttesa"
             :inizio="attesa?.dal ?? null"
@@ -674,6 +675,13 @@ onBeforeUnmount(() => {
             data-testid="talos-local-gpu-preparing"
             class="mt-1.5 font-mono text-2xs text-[var(--talos-muted)]"
         >{{ $t('chat.localPreparingGpu') }}</p>
+        <!-- 31/12/2026: il motore dell'app si accende alla prima richiesta di un fornitore che passa da lui. -->
+        <p
+            v-else-if="nucleoInPreparazione"
+            role="status"
+            data-testid="talos-provider-preparing"
+            class="mt-1.5 font-mono text-2xs text-[var(--talos-muted)]"
+        >{{ $t('chat.preparingProvider') }}</p>
         <div
             v-if="caricoPercento !== null"
             data-testid="talos-local-load-progress"

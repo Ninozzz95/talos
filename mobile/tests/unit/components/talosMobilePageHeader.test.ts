@@ -75,11 +75,13 @@ describe('TalosMobilePageHeader (G1)', () => {
     })
 
     it('G1-CANCELLO-03 le pagine «nuova…»: titolo con l’intestazione comune, un solo riquadro, niente etichette in maiuscolo', () => {
-        const riquadro = 'rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-panel)]/60 p-[var(--talos-space-page)]'
-        for (const pagina of ['NoteNewScreen', 'MemoryNewScreen', 'TaskNewScreen', 'ResearchNewScreen']) {
+        // PR 65 and PR 81: each page is one flat sheet with a single named area, instead of the old box.
+        const fogli = { NoteNewScreen: 'note-editor', MemoryNewScreen: 'memory-editor', TaskNewScreen: 'task-editor', ResearchNewScreen: 'research-setup' }
+        for (const [pagina, foglio] of Object.entries(fogli)) {
             const sorgente = readFileSync(resolve(process.cwd(), 'src', 'screens', `${pagina}.vue`), 'utf8')
             expect(sorgente, pagina).toContain('<TalosMobilePageHeader')
-            expect(sorgente, pagina).toContain(riquadro)
+            expect(sorgente.match(new RegExp(`class="(?:[\\w-]+ )*${foglio}(?: [\\w-]+)*"`, 'g')), pagina).toHaveLength(1)
+            expect(sorgente, pagina).not.toContain('bg-[var(--talos-panel)]/60')
             expect(sorgente, pagina).not.toMatch(/uppercase tracking-wide/)
         }
     })
@@ -100,7 +102,9 @@ describe('TalosMobilePageHeader (G1)', () => {
         for (const pagina of ['ResearchReportScreen', 'ResearchClaimScreen', 'ResearchSourceScreen']) {
             const sorgente = readFileSync(resolve(process.cwd(), 'src', 'screens', `${pagina}.vue`), 'utf8')
             expect(sorgente, pagina).not.toMatch(/uppercase tracking-wide/)
-            expect(sorgente, pagina).toMatch(/<h1 data-talos-sheet-title class="talos-title [^"]*text-xl font-semibold leading-7/)
+            // PR 65: the three titles take their look from one shared style sheet, not from classes of their own.
+            expect(sorgente, pagina).toContain('<h1 data-talos-sheet-title class="talos-title">')
+            expect(sorgente, pagina).toContain("import '@/components/talos/research/researchEvidence.css'")
         }
     })
 

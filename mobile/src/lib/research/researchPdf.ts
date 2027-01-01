@@ -1,8 +1,10 @@
 import type { TalosReportBlock, TalosReportInput } from '@/lib/documents/reportBuilder'
+import { citationSource } from '@/lib/research/citationSource'
 import {
     talosResearchSupportLabel,
     type TalosResearchReportRecord,
 } from '@/lib/research/researchReport'
+import { useTalosI18n, type TalosI18nAdapter } from '@/i18n'
 
 /**
  * Una ricerca che diventa un PDF, in tre toni.
@@ -47,13 +49,17 @@ export interface TalosResearchPdfOptions {
     readonly title?: string | null
 }
 
+/** The words follow the language of the app; `tTesto` keeps names and passages as they are, because neither file is HTML. */
+const tTesto: TalosI18nAdapter['tTesto'] = (key, parameters) => useTalosI18n().tTesto(key, parameters)
+
 function verdetto(claim: TalosResearchReportRecord['claims'][number]): string {
     return talosResearchSupportLabel(claim.checks)
 }
 
-function fonteDi(report: TalosResearchReportRecord, index: number): string {
-    const source = report.sources[index]
-    if (!source) return '—'
+function fonteDi(report: TalosResearchReportRecord, numero: unknown): string {
+    const source = citationSource(report.sources, numero)?.source
+    // Le stesse parole del Markdown: un trattino non dice che la fonte manca.
+    if (!source) return tTesto('research.reportFile.sourceMissing')
     // Il titolo se c'e', altrimenti il dominio: un URL intero in una cella di
     // tabella la sfonda, e nessuno lo legge comunque.
     if (source.title.trim().length > 0) return source.title
@@ -95,8 +101,8 @@ function nota(report: TalosResearchReportRecord): TalosReportBlock {
     return {
         t: 'note',
         x: report.judge
-            ? `Le affermazioni sono state giudicate da ${report.judge}, confrontandole con il passaggio della fonte.`
-            : 'Nessun giudice indipendente era disponibile: i verdetti vengono dal solo controllo meccanico della citazione.',
+            ? tTesto('research.reportFile.judgedBy', { judge: report.judge })
+            : tTesto('research.reportFile.notJudged'),
     }
 }
 
@@ -104,20 +110,20 @@ function copertina(report: TalosResearchReportRecord, options: TalosResearchPdfO
     return {
         t: 'cover',
         title: options.title?.trim() || report.question,
-        subtitle: options.title?.trim() ? report.question : 'Ricerca approfondita TALOS',
+        subtitle: options.title?.trim() ? report.question : tTesto('research.reportFile.deepResearch'),
         ...(options.date ? { date: options.date } : {}),
     }
 }
 
-function bilancio(report: TalosResearchReportRecord): TalosReportBlock {
+function bilancio(report: TalosResearchReportRecord): Extract<TalosReportBlock, { t: 'kpi' }> {
     const tally = talosResearchPdfTally(report)
     return {
         t: 'kpi',
         items: [
-            { l: 'Sostenute', v: String(tally.supported) },
-            { l: 'In parte', v: String(tally.partial) },
-            { l: 'Smentite', v: String(tally.contradicted) },
-            { l: 'Non verificate', v: String(tally.unverified) },
+            { l: tTesto('research.reportFile.supported'), v: String(tally.supported) },
+            { l: tTesto('research.reportFile.partial'), v: String(tally.partial) },
+            { l: tTesto('research.reportFile.contradicted'), v: String(tally.contradicted) },
+            { l: tTesto('research.reportFile.unverified'), v: String(tally.unverified) },
         ],
     }
 }
@@ -125,31 +131,31 @@ function bilancio(report: TalosResearchReportRecord): TalosReportBlock {
 function rapportoCompleto(report: TalosResearchReportRecord, options: TalosResearchPdfOptions): TalosReportBlock[] {
     const blocks: TalosReportBlock[] = [
         copertina(report, options),
-        { t: 'h', lvl: 1, x: 'In breve' },
+        { t: 'h', lvl: 1, x: tTesto('research.reportFile.brief') },
         { t: 'p', x: report.summary },
         bilancio(report),
         nota(report),
         { t: 'pb' },
-        { t: 'h', lvl: 1, x: 'Le affermazioni, una per una' },
+        { t: 'h', lvl: 1, x: tTesto('research.reportFile.oneByOne') },
     ]
     report.claims.forEach((claim, index) => {
         blocks.push({ t: 'h', lvl: 3, x: `${index + 1}. ${claim.text}` })
-        blocks.push({ t: 'p', x: `Verdetto: ${verdetto(claim)} — fonte: ${fonteDi(report, claim.sourceIndex)}` })
+        blocks.push({ t: 'p', x: tTesto('research.reportFile.claimLine', { verdict: verdetto(claim), source: fonteDi(report, claim.sourceIndex) }) })
         // Il passaggio e' la prova. Senza, «sostenuta» e' una parola che chiede
         // fiducia invece di darla.
-        if (claim.passage.trim().length > 0) blocks.push({ t: 'note', x: `«${claim.passage}»` })
+        if (claim.passage.trim().length > 0) blocks.push({ t: 'note', x: tTesto('research.reportFile.quoted', { passage: claim.passage }) })
     })
     if (report.sources.length > 0) {
-        blocks.push({ t: 'pb' }, { t: 'h', lvl: 1, x: 'Le fonti' })
+        blocks.push({ t: 'pb' }, { t: 'h', lvl: 1, x: tTesto('research.reportFile.sources') })
         blocks.push({
             t: 'table',
-            head: ['#', 'Titolo', 'Indirizzo', 'Come'],
+            head: ['#', tTesto('research.reportFile.columnTitle'), tTesto('research.reportFile.columnAddress'), tTesto('research.reportFile.columnHow')],
             align: ['r', 'l', 'l', 'l'],
             rows: report.sources.map((source, index) => [
                 String(index + 1),
                 source.title || '—',
                 source.url,
-                source.obtained === 'page' ? 'pagina letta' : 'solo estratto',
+                source.obtained === 'page' ? tTesto('research.reportFile.pageRead') : tTesto('research.reportFile.snippet'),
             ]),
         })
     }
@@ -179,13 +185,13 @@ function sintesi(report: TalosResearchReportRecord, options: TalosResearchPdfOpt
         bilancio(report),
     ]
     if (regge.length > 0) {
-        blocks.push({ t: 'h', lvl: 2, x: 'Quello che regge' })
+        blocks.push({ t: 'h', lvl: 2, x: tTesto('research.reportFile.holds') })
         // Cinque, non tutte: una sintesi che riporta trenta punti non e' una
         // sintesi, e' il rapporto senza le prove.
         blocks.push({ t: 'list', items: regge.slice(0, 4).map((claim) => claim.text) })
     }
     if (nonRegge.length > 0) {
-        blocks.push({ t: 'h', lvl: 2, x: 'Quello che NON regge' })
+        blocks.push({ t: 'h', lvl: 2, x: tTesto('research.reportFile.doesNotHold') })
         blocks.push({
             t: 'list',
             items: nonRegge.slice(0, 4).map((claim) => `${claim.text} — ${verdetto(claim)}`),
@@ -194,7 +200,7 @@ function sintesi(report: TalosResearchReportRecord, options: TalosResearchPdfOpt
     if (tally.unverified > 0) {
         blocks.push({
             t: 'note',
-            x: `${tally.unverified} affermazioni non e' stato possibile verificarle: la fonte non e' stata riaperta o il passaggio non c'era.`,
+            x: tTesto('research.reportFile.couldNotVerify', { count: tally.unverified }),
         })
     }
     blocks.push(nota(report))
@@ -204,11 +210,11 @@ function sintesi(report: TalosResearchReportRecord, options: TalosResearchPdfOpt
 function dossier(report: TalosResearchReportRecord, options: TalosResearchPdfOptions): TalosReportBlock[] {
     return [
         copertina(report, options),
-        { t: 'h', lvl: 1, x: 'Affermazioni e prove' },
+        { t: 'h', lvl: 1, x: tTesto('research.reportFile.evidence') },
         nota(report),
         {
             t: 'table',
-            head: ['#', 'Affermazione', 'Verdetto', 'Fonte'],
+            head: ['#', tTesto('research.reportFile.columnClaim'), tTesto('research.reportFile.columnVerdict'), tTesto('research.reportFile.columnSource')],
             align: ['r', 'l', 'l', 'l'],
             rows: report.claims.map((claim, index) => [
                 String(index + 1),
@@ -220,7 +226,7 @@ function dossier(report: TalosResearchReportRecord, options: TalosResearchPdfOpt
         {
             t: 'chart',
             kind: 'pie',
-            labels: ['Sostenute', 'In parte', 'Smentite', 'Non verificate'],
+            labels: bilancio(report).items.map((voce) => voce.l),
             series: [{ data: Object.values(talosResearchPdfTally(report)) }],
         },
     ]
@@ -242,7 +248,7 @@ export function talosResearchPdfSpec(
         ? [
             copertina(report, options),
             { t: 'p', x: report.summary } as TalosReportBlock,
-            { t: 'note', x: 'Questa ricerca non ha prodotto affermazioni verificabili.' } as TalosReportBlock,
+            { t: 'note', x: tTesto('research.reportFile.noClaims') } as TalosReportBlock,
         ]
         : tone === 'brief'
             ? sintesi(report, options)
@@ -253,7 +259,7 @@ export function talosResearchPdfSpec(
     return {
         // Il dossier vive di tabelle larghe; gli altri due si leggono.
         theme: tone === 'dossier' ? 'plain' : 'report',
-        footer: { text: 'TALOS · ricerca approfondita', pageNo: true },
+        footer: { text: tTesto('research.reportFile.footer'), pageNo: true },
         blocks,
     }
 }

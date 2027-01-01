@@ -325,7 +325,7 @@ function onSwipeEnd(event: PointerEvent): void {
     >
         <TabsList
             :aria-label="ariaLabel"
-            class="relative flex items-stretch gap-1 overflow-x-auto border-b border-[var(--talos-border)]"
+            class="relative flex items-stretch gap-1 overflow-x-auto overscroll-x-contain border-b border-[var(--talos-border)]"
             :class="listClass"
         >
             <!-- The press dip is Tailwind rather than `.talos-pressable`, which
@@ -338,7 +338,7 @@ function onSwipeEnd(event: PointerEvent): void {
                 :key="view.id"
                 :value="view.id"
                 :data-talos-tab="view.id"
-                class="relative inline-flex min-h-touch shrink-0 items-center justify-center gap-2 whitespace-nowrap px-3 text-sm font-medium text-[var(--talos-muted)] outline-none transition-[color,transform] duration-[var(--talos-motion-duration-control,160ms)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 data-[state=active]:text-[var(--talos-text)] focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)] focus-visible:ring-inset"
+                class="relative inline-flex min-h-touch min-w-touch shrink-0 grow items-center justify-center gap-2 whitespace-nowrap px-3 text-sm font-medium text-[var(--talos-muted)] outline-none transition-[color,scale] duration-[var(--talos-motion-duration-control,160ms)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 data-[state=active]:text-[var(--talos-text)] data-[state=active]:font-semibold focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)] focus-visible:ring-inset"
             >
                 <!-- Leading chrome only — Model Lab puts a key, a box and a
                      chip beside its three names. The label itself is never
@@ -350,7 +350,7 @@ function onSwipeEnd(event: PointerEvent): void {
             <!-- The underline follows the selection instead of each trigger
                  drawing its own, so a tab cannot disagree with the indicator. -->
             <TabsIndicator
-                class="absolute bottom-0 left-0 h-0.5 w-[var(--reka-tabs-indicator-size)] translate-x-[var(--reka-tabs-indicator-position)] rounded-full bg-[var(--talos-accent)] transition-[width,transform] duration-200"
+                class="absolute bottom-0 left-0 h-0.5 w-[var(--reka-tabs-indicator-size)] translate-x-[var(--reka-tabs-indicator-position)] rounded-full bg-[var(--talos-ring)] transition-[width,translate] duration-[var(--talos-motion-duration-tab-change,160ms)] motion-reduce:transition-none"
             />
         </TabsList>
         <!-- `touch-pan-y` is what makes the swipe exist at all on a phone, and it

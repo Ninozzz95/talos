@@ -1,67 +1,12 @@
 <script setup lang="ts">
 import { useTalosSheetTitle } from '@/lib/sheetTitle'
 import TalosMobilePageHeader from '@/components/talos/ui/TalosMobilePageHeader.vue'
-/**
- * La Memoria, nella forma del mockup «Talos Calm Finale» (owner 12/09/2026).
- *
- * La pagina si legge dall'alto in un ordine solo: **che posto è** (il titolo e
- * una riga che dice cosa ci si mette), **come lo restringo** (ricerca e
- * densità), **cosa sto guardando** (i filtri col loro conteggio), **quante sono
- * e in che ordine**, e poi le memorie.
- *
- * ## Le regole dell'owner che il mockup NON cambia
- *
- * - La riga e la scheda APRONO la memoria (2026-08-04: «ogni scheda apre una
- *   pagina dedicata, il pulsante indietro va alla precedente, dev'essere
- *   lineare»).
- * - L'anteprima anticipa, non contiene: mai il testo intero in elenco.
- * - Due assenze diverse, due frasi diverse — «non ce ne sono» e «il filtro le
- *   nasconde» sono due stati differenti, e solo il secondo si può annullare.
- * - Il modulo di creazione NON sta nell'elenco: è una pagina. ⛔ Qui è la
- *   modifica più grossa — prima questa schermata teneva titolo, contenuto, tipo
- *   e ambito in un modulo che si apriva sopra la lista, cioè il difetto già
- *   corretto sulle Note il 2026-08-06.
- * - Mai più di due azioni affiancate su una memoria (owner 10/09/2026): qui c'è
- *   solo il menu dei tre puntini, e tutto vive dentro.
- * - «Nuova memoria» è il pulsante primario del titolo, non un bottone largo in
- *   mezzo alla pagina.
- *
- * ## ⛔ U-18 — i filtri sono per TIPO, più uno che non è un tipo
- *
- * Il mockup filtra per i quattro tipi (`pFilterChoices`, `src/app.js:129`).
- * L'owner ha aggiunto «Da rivedere» il 12/09/2026, e non è una svista di
- * simmetria: il nostro modello ha righe che il MODELLO ha proposto e che
- * nessuno ha approvato (`status` `quarantined`/`rejected`, o `kind: 'rejected'`).
- * Senza quel filtro esisterebbero nell'elenco senza un modo per trovarle, e la
- * loro esistenza si scoprirebbe solo scorrendo.
- *
- * ⇒ Sono DUE assi nella stessa striscia — quattro voci dicono *cos'è* e una
- * dice *in che stato è*. Lo si accetta perché la domanda vera che ci si fa
- * davanti a questa pagina è una sola, «fammi vedere quelle che…», e dividerla
- * in due strisce chiederebbe di sceglierne una prima di sapere cosa si cerca.
- *
- * ## ⛔ Il punto in cui il mockup perde
- *
- * Il mockup fissa le colonne della griglia a un numero. L'owner aveva già
- * deciso il contrario il 2026-08-06, dopo due correzioni sul tablet: le colonne
- * le decide la **larghezza minima leggibile**, perché nessuno conosce in
- * anticipo la larghezza di ogni riquadro di ogni dispositivo. Vince l'owner — e
- * il `clamp()` qui sotto arriva comunque agli stessi due numeri del mockup
- * sulle due viewport che contano.
- *
- * ## ⛔ U-12 — l'etichetta «non attendibile» non è più qui
- *
- * Stava scritta per esteso sopra l'elenco. Adesso vive una volta sola, nella
- * pagina della memoria aperta, come «Contenuto fornito dall'utente». **La
- * disciplina non cambia**: le memorie restano `trust_level: 'untrusted'` e
- * continuano a entrare nel prompt come contesto dichiarato che non può
- * impartire istruzioni. È cambiato solo quante volte lo scriviamo addosso a chi
- * le sta leggendo.
- */
+import { navigateRadioGroup } from '@/components/talos/ui/navigateRadioGroup'
+import '@/components/talos/memory/memoryViews.css'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useTalosI18n } from '@/i18n'
-import { LayoutGrid, List, Plus, Search, SlidersHorizontal } from '@lucide/vue'
+import { LayoutGrid, List, Plus, Search, SlidersHorizontal, X } from '@lucide/vue'
 import TalosMobileMemoryCard from '@/components/talos/memory/TalosMobileMemoryCard.vue'
 import TalosMobileMemoryRow from '@/components/talos/memory/TalosMobileMemoryRow.vue'
 import TalosMobileConfirmDialog from '@/components/shell/TalosMobileConfirmDialog.vue'
@@ -75,6 +20,7 @@ import {
     talosMemoryDate,
     talosMemoryKindLabelKey,
     talosMemoryStateOf,
+    talosMemoryIsActive,
     type TalosMemoryKindId,
 } from '@/components/talos/memory/memoryShape'
 import { exportTalosMemoryText } from '@/components/talos/memory/memoryExport'
@@ -85,7 +31,7 @@ import { useTalosTouchWave } from '@/composables/useTalosTouchWave'
 import type { TalosLocalMemory } from '@/repositories/chatRepository'
 
 const controller = useChatController()
-const { t, locale } = useTalosI18n()
+const { t, tTesto, locale } = useTalosI18n()
 const router = useRouter()
 const { isTablet } = useTalosTabletLayout()
 
@@ -108,6 +54,7 @@ const viewMode = ref<'grid' | 'list'>('list')
 const entries = ref<TalosLocalMemory[]>([])
 const error = ref<string | null>(null)
 const query = ref('')
+const search = ref<HTMLInputElement | null>(null)
 
 /** I quattro tipi, più «tutte» e più lo stato che non è un tipo (U-18). */
 type TalosMemoryFilter = 'all' | TalosMemoryKindId | 'review'
@@ -126,11 +73,8 @@ const sort = ref<TalosMemorySort>('recent')
 
 function matchesFilter(memory: TalosLocalMemory, value: TalosMemoryFilter): boolean {
     if (value === 'all') return true
-    // ⛔ «Da rivedere» guarda lo STATO, non il tipo: una proposta del modello
-    // può avere un tipo perfettamente normale ed essere comunque in attesa di
-    // un sì. Le due domande si incrociano — una preferenza in quarantena si
-    // conta sia in «Preferenza» sia qui — ed è corretto che sia così: sono due
-    // fatti veri sulla stessa riga.
+    // Una voce rifiutata resta da rivedere anche se è attiva per le chat.
+    // Una preferenza in quarantena compare anche nel filtro per tipo.
     if (value === 'review') return talosMemoryStateOf(memory) === 'review'
     return memory.kind === value
 }
@@ -198,6 +142,7 @@ const shown = computed(() => {
  * nasconde», che restano due frasi diverse.
  */
 const caricato = ref(false)
+const readFailed = ref(false)
 
 const countLabel = computed(() => t('memory.count', { count: shown.value.length }))
 /** Il filtro è l'unica assenza che si può annullare: la ricerca conta come filtro. */
@@ -214,14 +159,12 @@ function describeError(cause: unknown): string {
 async function refresh(): Promise<void> {
     try {
         entries.value = await controller.memories.list()
+        readFailed.value = false
         error.value = null
     } catch (cause) {
+        readFailed.value = true
         error.value = describeError(cause)
     } finally {
-        // Nel `finally` e non nel ramo felice: anche una lista che FALLISCE è
-        // una risposta. Lasciando `caricato` a falso dopo un errore, la pagina
-        // resterebbe muta per sempre — con l'errore scritto sopra e sotto il
-        // vuoto, che è il solo posto dove la via d'uscita è scritta.
         caricato.value = true
     }
 }
@@ -243,16 +186,9 @@ function clearFilters(): void {
     filter.value = 'all'
 }
 
-/**
- * Accendere e spegnere: l'unica cosa che cambia è se il modello la rilegge.
- *
- * Su una riga «da rivedere» accenderla vuol dire APPROVARLA — è la stessa
- * transizione, e non ne serve una seconda: quello che la persona sta dicendo,
- * in entrambi i casi, è «sì, portala nelle prossime conversazioni».
- */
 async function toggleStatus(memory: TalosLocalMemory): Promise<void> {
     try {
-        const attiva = talosMemoryStateOf(memory) === 'active'
+        const attiva = talosMemoryIsActive(memory)
         await controller.memories.setStatus(memory.id, attiva ? 'disabled' : 'active')
         await refresh()
     } catch (cause) {
@@ -285,17 +221,19 @@ async function exportMemory(memory: TalosLocalMemory): Promise<void> {
 
 const pendingDelete = ref<TalosLocalMemory | null>(null)
 const deleting = ref(false)
+const deleteError = ref<string | null>(null)
 
 async function confirmDelete(): Promise<void> {
     const target = pendingDelete.value
     if (!target || deleting.value) return
     deleting.value = true
+    deleteError.value = null
     try {
         await controller.memories.remove(target.id)
         pendingDelete.value = null
         await refresh()
     } catch (cause) {
-        error.value = describeError(cause)
+        deleteError.value = describeError(cause)
     } finally {
         deleting.value = false
     }
@@ -318,7 +256,7 @@ function runAction(memory: TalosLocalMemory, action: TalosMemoryActionId): void 
         // righe, e decidere di cancellarla è decidere su un testo che non si è
         // riletto. Nella pagina della memoria, dove c'è tutta, la conferma è in
         // linea; qui deve fermare.
-        case 'delete': pendingDelete.value = memory; break
+        case 'delete': deleteError.value = null; pendingDelete.value = memory; break
     }
 }
 
@@ -383,61 +321,60 @@ const sortOptions = computed<Array<{ value: TalosMemorySort; label: string }>>((
     { value: 'kind', label: t('memory.sortKind') },
 ])
 useTalosSheetTitle(() => t('navigation.memory'))
+
 </script>
 
 <template>
-    <div
-        class="flex min-h-full flex-col px-[var(--talos-space-page)] pb-[max(var(--talos-space-page),env(safe-area-inset-bottom))] pt-[var(--talos-space-section)]"
-        data-testid="talos-memory-screen"
-    >
-        <!-- Che posto è questo. Il titolo e una riga sola che dice cosa ci si
-             mette: è il primo pezzo del mockup, e serve perché una stazione
-             aperta dal menu deve dire da sola dove si è finiti. -->
-        <TalosMobilePageHeader
-            :title="t('navigation.memory')"
-            :subtitle="t('memory.subtitle')"
-        >
+    <div class="memory-station" data-testid="talos-memory-screen">
+        <div class="memory-brand" aria-hidden="true">
+            <span class="talos-short-logo"><span class="talos-short-logo-mark" /></span>
+            TALOS
+        </div>
+        <TalosMobilePageHeader :title="t('navigation.memory')">
             <template #action>
                 <Button
                     v-if="!isTablet"
                     type="button"
                     data-testid="talos-memory-new"
                     :aria-label="t('memory.newMemory')"
-                    class="talos-pressable talos-wave-host shrink-0 rounded-[var(--talos-radius-control)] bg-[var(--talos-accent)] text-[var(--talos-accent-text)] hover:bg-[var(--talos-accent-hover)] size-12 p-0"
+                    class="memory-create talos-pressable talos-wave-host"
                     @click="startNew"
                     @pointerdown="onda.onPointerDown"
                 >
-                    <Plus class="size-5" aria-hidden="true" />
+                    <Plus aria-hidden="true" />
                 </Button>
             </template>
         </TalosMobilePageHeader>
 
-        <!-- Ricerca e densità, sulla stessa riga: sono le due cose che si fanno
-             prima di guardare. Il campo sta FUORI da ogni catena `v-if` — deve
-             restare visibile anche quando la lista è vuota, perché è con la
-             lista vuota che si cancella il filtro. -->
-        <div class="mt-[var(--talos-space-section)] flex flex-wrap items-stretch gap-[var(--talos-space-inline)]">
-            <label class="relative min-w-[8rem] flex-1">
-                <Search class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--talos-muted)]" aria-hidden="true" />
+        <div class="memory-tools">
+            <div class="memory-search">
+                <Search class="size-4 shrink-0" aria-hidden="true" />
                 <input
+                    ref="search"
                     v-model="query"
                     type="search"
                     inputmode="search"
                     data-testid="talos-memory-search"
                     :placeholder="t('common.search')"
                     :aria-label="t('memory.searchPlaceholder')"
-                    class="min-h-touch w-full rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-panel)] pl-9 pr-3 text-sm text-[var(--talos-text)] outline-none placeholder:text-[var(--talos-muted)] focus:border-[var(--talos-accent)]"
                 >
-            </label>
+                <button
+                    v-if="query"
+                    type="button"
+                    :aria-label="t('memory.clearSearch')"
+                    data-testid="talos-memory-clear-search"
+                    @click="query = ''; search?.focus()"
+                >
+                    <X class="size-4" aria-hidden="true" />
+                </button>
+            </div>
 
-            <!-- Un radiogroup e non due bottoni indipendenti: sono
-                 alternative, e dirlo è ciò che le rende comprensibili a chi
-                 naviga con lo screen reader. -->
             <div
                 ref="gruppoVista"
                 role="radiogroup"
                 :aria-label="t('memory.viewLabel')"
-                class="flex shrink-0 items-center gap-[2px] rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-panel)] px-[3px]"
+                class="memory-density"
+                @keydown="navigateRadioGroup"
             >
                 <button
                     v-for="mode in ([['list', t('memory.viewList'), List], ['grid', t('memory.viewGrid'), LayoutGrid]] as const)"
@@ -446,73 +383,49 @@ useTalosSheetTitle(() => t('navigation.memory'))
                     role="radio"
                     :aria-checked="viewMode === mode[0]"
                     :aria-label="mode[1]"
+                    :tabindex="viewMode === mode[0] ? 0 : -1"
                     :data-testid="`talos-memory-view-${mode[0]}`"
-                    :class="[
-                        'talos-pressable talos-wave-host relative flex min-h-touch min-w-touch items-center justify-center gap-[var(--talos-space-inline)] rounded-[var(--talos-radius-control)] px-[var(--talos-space-control)] text-xs',
-                        viewMode === mode[0]
-                            ? 'text-[var(--talos-text)]'
-                            : 'text-[var(--talos-muted)]',
-                    ]"
+                    class="talos-pressable talos-wave-host"
                     @click="viewMode = mode[0]"
                     @pointerdown="onda.onPointerDown"
                 >
-                    <component :is="mode[2]" class="size-4" aria-hidden="true" />
-                    <span v-if="isTablet">{{ mode[1] }}</span>
-                    <!-- U-14: `data-talos-indicator` è ciò che
-                         `useTalosSlidingIndicator` cerca dentro il gruppo. Il
-                         filo non sparisce e riappare: SCIVOLA da dov'era. -->
-                    <span
-                        v-if="viewMode === mode[0]"
-                        data-talos-indicator
-                        aria-hidden="true"
-                        class="talos-calm-indicator absolute bottom-[5px] left-1/2 h-[2px] w-4 -translate-x-1/2 rounded-full bg-[var(--talos-accent)]"
-                    />
+                    <component :is="mode[2]" class="size-5" aria-hidden="true" />
+                    <span v-if="viewMode === mode[0]" class="memory-selection talos-calm-indicator" data-talos-indicator aria-hidden="true" />
                 </button>
             </div>
-
-            <!-- Fase 6 (owner 14/09/2026): l'ordine sta in un foglio dal basso, come
-                 nella Libreria — niente più `<select>` nativo sotto le schede. -->
             <Button
                 type="button"
-                size="icon"
                 variant="ghost"
                 data-testid="talos-memory-options"
                 :aria-label="t('memory.options')"
                 aria-haspopup="dialog"
                 :aria-expanded="optionsOpen"
-                class="min-h-touch min-w-touch shrink-0 rounded-[var(--talos-radius-control)] border border-[var(--talos-border)]"
+                class="memory-options"
+                :class="{ 'memory-sorted': sort !== 'recent' }"
                 @click="optionsOpen = true"
             >
-                <SlidersHorizontal class="size-5" aria-hidden="true" />
+                <SlidersHorizontal aria-hidden="true" />
             </Button>
-
-            <!-- L'azione principale nella riga degli strumenti, sul TABLET (owner 13/09),
-                 con l'etichetta. Sul telefono sta accanto al titolo (owner 14/09). -->
             <Button
                 v-if="isTablet"
                 type="button"
                 data-testid="talos-memory-new"
                 :aria-label="t('memory.newMemory')"
-                :class="[
-                    'talos-pressable talos-wave-host shrink-0 rounded-[var(--talos-radius-control)] bg-[var(--talos-accent)] text-[var(--talos-accent-text)] hover:bg-[var(--talos-accent-hover)]',
-                    'min-h-touch gap-2 px-5 text-sm font-medium',
-                ]"
+                class="memory-create talos-pressable talos-wave-host"
                 @click="startNew"
                 @pointerdown="onda.onPointerDown"
             >
-                <Plus class="size-5" aria-hidden="true" />
+                <Plus aria-hidden="true" />
                 <span>{{ t('memory.newMemory') }}</span>
             </Button>
         </div>
-
-        <!-- Cosa sto guardando, col conto di quante ce ne sono in ciascun
-             gruppo: il numero è ciò che fa decidere se cambiare filtro. -->
         <div
             ref="gruppoFiltri"
             role="radiogroup"
             :aria-label="t('memory.filterLabel')"
             data-testid="talos-memory-filters"
-            class="mt-[var(--talos-space-card)] flex min-h-touch items-center gap-[var(--talos-space-inline)] overflow-x-auto border-b border-[var(--talos-border)] [scrollbar-width:none]"
+            class="memory-filters"
+            @keydown="navigateRadioGroup"
         >
             <button
                 v-for="choice in filters"
@@ -522,26 +435,18 @@ useTalosSheetTitle(() => t('navigation.memory'))
                 :aria-checked="filter === choice.id"
                 :tabindex="filter === choice.id ? 0 : -1"
                 :data-testid="`talos-memory-filter-${choice.id}`"
-                :class="[
-                    'talos-pressable talos-wave-host relative inline-flex min-h-touch shrink-0 items-center gap-[var(--talos-space-inline)] whitespace-nowrap rounded-[var(--talos-radius-control)] px-[var(--talos-space-control)] text-xs',
-                    filter === choice.id ? 'text-[var(--talos-text)]' : 'text-[var(--talos-muted)]',
-                ]"
+                class="talos-pressable talos-wave-host"
                 @click="filter = choice.id"
                 @pointerdown="onda.onPointerDown"
             >
                 <span>{{ choice.label }}</span>
-                <small class="text-2xs tabular-nums">{{ choice.count }}</small>
-                <span
-                    v-if="filter === choice.id"
-                    data-talos-indicator
-                    aria-hidden="true"
-                    class="talos-calm-indicator absolute bottom-0 left-[var(--talos-space-control)] right-[var(--talos-space-control)] h-[2px] rounded-full bg-[var(--talos-accent)]"
-                />
+                <small v-if="caricato && !readFailed">{{ choice.count }}</small>
+                <span v-if="filter === choice.id" class="memory-underline talos-calm-indicator" data-talos-indicator aria-hidden="true" />
             </button>
         </div>
-
-        <div class="flex min-h-touch items-center justify-between gap-[var(--talos-space-inline)] text-xs text-[var(--talos-muted)]">
-            <span role="status" aria-live="polite" data-testid="talos-memory-count">{{ caricato ? countLabel : '' }}</span>
+        <div class="memory-counts">
+            <span role="status" aria-live="polite" data-testid="talos-memory-count">{{ caricato && !readFailed ? countLabel : '' }}</span>
+            <span v-if="shown.length">{{ sortOptions.find(option => option.value === sort)?.label }}</span>
         </div>
 
         <TalosMobileStationOptionsSheet
@@ -555,15 +460,17 @@ useTalosSheetTitle(() => t('navigation.memory'))
             @close="optionsOpen = false"
         />
 
-        <p v-if="error" role="alert" data-testid="talos-memory-error" class="py-[var(--talos-space-inline)] text-xs text-[var(--talos-danger)]">
+        <p v-if="error" role="alert" data-testid="talos-memory-error" class="memory-error">
             {{ error }}
         </p>
+
+        <p v-if="!caricato" role="status" class="memory-loading">{{ t('common.loading') }}</p>
 
         <!-- Due assenze diverse, due frasi diverse: «non ce ne sono» e «il
              filtro le nasconde» sono due stati differenti, e solo il secondo si
              può annullare. -->
         <div
-            v-if="caricato && shown.length === 0"
+            v-else-if="!readFailed && shown.length === 0"
             :data-testid="filtering ? 'talos-memory-no-matches' : 'talos-memory-empty'"
             role="status"
             class="flex flex-1 flex-col items-center justify-center gap-[var(--talos-space-inline)] py-[calc(var(--talos-space-page)*2)] text-center"
@@ -573,7 +480,9 @@ useTalosSheetTitle(() => t('navigation.memory'))
                  TRACCIA, una volta sola — uno spazio bianco fermo si legge come
                  un guasto, un tratto che si disegna dice «qui non c'è ancora
                  niente». -->
+            <Search v-if="filtering" aria-hidden="true" class="size-9 text-[var(--talos-muted)]" />
             <svg
+                v-else
                 class="talos-calm-line-art mb-[var(--talos-space-section)] h-[132px] w-[140px] text-[var(--talos-border-strong)]"
                 viewBox="0 0 150 140"
                 aria-hidden="true"
@@ -599,7 +508,7 @@ useTalosSheetTitle(() => t('navigation.memory'))
             <Button
                 type="button"
                 :data-testid="filtering ? 'talos-memory-clear-filters' : 'talos-memory-empty-new'"
-                class="talos-pressable mt-[var(--talos-space-section)] min-h-touch rounded-[var(--talos-radius-control)] bg-[var(--talos-accent)] px-5 text-xs text-[var(--talos-accent-text)]"
+                class="memory-create talos-pressable mt-4"
                 @click="filtering ? clearFilters() : startNew()"
             >
                 {{ filtering ? t('memory.clearFilters') : t('memory.newMemory') }}
@@ -614,11 +523,11 @@ useTalosSheetTitle(() => t('navigation.memory'))
              — si dichiara la transizione, la geometria la calcola lui, e chi
              ESCE va fuori dal flusso o i conti di chi resta sbagliano). -->
         <TransitionGroup
-            v-else-if="caricato && viewMode === 'grid'"
+            v-else-if="shown.length && viewMode === 'grid'"
             tag="div"
             role="list"
             data-testid="talos-memory-grid"
-            class="mt-[var(--talos-space-card)] grid grid-cols-[repeat(auto-fill,minmax(clamp(10.5rem,45%,17rem),1fr))] items-start gap-[calc(var(--talos-space-section)*1.25)]"
+            class="memory-grid"
             move-class="talos-calm-move"
             leave-active-class="talos-calm-leave-active"
             leave-to-class="talos-calm-leave-to"
@@ -634,10 +543,11 @@ useTalosSheetTitle(() => t('navigation.memory'))
         </TransitionGroup>
 
         <TransitionGroup
-            v-else-if="caricato"
+            v-else-if="shown.length"
             tag="div"
+            role="list"
             data-testid="talos-memory-list"
-            class="mt-[var(--talos-space-card)] flex flex-col"
+            class="memory-list"
             move-class="talos-calm-move"
             leave-active-class="talos-calm-leave-active"
             leave-to-class="talos-calm-leave-to"
@@ -659,18 +569,19 @@ useTalosSheetTitle(() => t('navigation.memory'))
         <TalosMobileConfirmDialog
             v-if="pendingDelete"
             :title="t('memory.deleteTitle')"
-            :description="t('memory.deleteDescription', { title: pendingDelete.title })"
+            :description="tTesto('memory.deleteDescription', { title: pendingDelete.title })"
             @close="deleting ? undefined : pendingDelete = null"
         >
+            <p v-if="deleteError" role="alert" class="memory-error">{{ deleteError }}</p>
             <template #footer>
-                <Button type="button" variant="outline" :disabled="deleting" class="min-h-12" @click="pendingDelete = null">
+                <Button type="button" variant="outline" :disabled="deleting" class="h-auto min-h-12 whitespace-normal" @click="pendingDelete = null">
                     {{ t('common.cancel') }}
                 </Button>
                 <Button
                     type="button"
                     data-testid="talos-memory-delete-confirm"
                     :disabled="deleting"
-                    class="min-h-12 border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] text-[var(--talos-danger)]"
+                    class="h-auto min-h-12 whitespace-normal border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] text-[var(--talos-danger)]"
                     @click="confirmDelete"
                 >
                     {{ t('common.delete') }}

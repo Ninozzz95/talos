@@ -29,14 +29,15 @@ export interface TalosAgentPlanDoctorInput {
 export async function talosAgentPlanDoctorRows(
     input: TalosAgentPlanDoctorInput,
 ): Promise<TalosEngineDiagnosticRow[]> {
-    const [{ talosChainFor }, { talosPlanFor }, { TALOS_TOOL_SECURITY }] = await Promise.all([
+    const [{ talosChainFor }, { talosPianoInVigore }, { TALOS_TOOL_SECURITY }, { productionChatRepository }] = await Promise.all([
         import('@/lib/tools/chainStore'),
         import('@/lib/tools/planStore'),
         import('@/lib/tools/securityCatalog'),
+        import('@/repositories/productionChatRepositorySingleton'),
     ])
 
-    const catena = talosChainFor(input.sessionId)
-    const piano = talosPlanFor(input.sessionId)
+    const catena = await talosChainFor(input.sessionId, productionChatRepository)
+    const piano = await talosPianoInVigore(input.sessionId)
     const tutti = Object.values(TALOS_TOOL_SECURITY)
 
     /*

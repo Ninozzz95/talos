@@ -104,7 +104,7 @@ describe('i testi delle licenze nelle Note legali (N1)', () => {
             const sha = (elenco[voce.name] ?? []).filter((f) => !(f.url ?? '').includes('/OpenMDW/OpenMDW/')).map((f) => commit.exec(f.url ?? '')?.[1]).find(Boolean)
             return sha ? [{ nome: voce.name, versione: voce.version, attesa: sha.slice(0, 7) }] : []
         })
-        expect(fissati.map((v) => v.nome).sort()).toEqual(['Classificatore della parola «TALOS»', 'SentencePiece', 'Silero VAD'])
+        expect(fissati.map((v) => v.nome).sort()).toEqual(['Classificatore della parola «TALOS»', 'Silero VAD'])
         for (const voce of fissati) expect(voce.versione, voce.nome).toBe(voce.attesa)
     })
 

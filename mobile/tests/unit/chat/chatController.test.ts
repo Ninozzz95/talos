@@ -450,6 +450,23 @@ async function createBroadAnswerGuardDocuments(
 }
 
 describe('chatController', () => {
+    it('says the archive is open while the model lists are still on their way, and never calls the profiles known before', async () => {
+        const { deps } = makeDeps()
+        let answer!: () => void
+        const slow = new Promise<void>((resolve) => { answer = resolve })
+        deps.getEndpoint = async () => { await slow; return null }
+        const controller = createChatController(deps)
+        const start = controller.init()
+
+        await controller.archivio
+        expect(controller.chat.state.persistenceStatus).toBe('ready')
+        expect(controller.profiliCaricati.value).toBe(false)
+
+        answer()
+        await start
+        expect(controller.profiliCaricati.value).toBe(true)
+    })
+
     it('I18N-TS-03 emits model-probe guidance through the selected locale', async () => {
         const { deps } = makeDeps()
         deps.translate = talosTestT('it')
@@ -3397,6 +3414,28 @@ describe('chatController', () => {
         })
     })
 
+    it('keeps hidden and unsupported models in the catalog but never makes them the chosen model', async () => {
+        const { deps, store, settings, request } = makeDeps()
+        store.set('anthropic', 'sk-ant')
+        store.set('gemini', 'gemini-key')
+        settings.state.model_lab.model_overrides['gemini:gemini-live'] = { show_in_composer: false }
+        const answer = request.getMockImplementation()!
+        request.mockImplementation(async (arg: { url: string }) => arg.url.includes('googleapis.com/v1beta/models?')
+            ? { status: 200, data: { models: [
+                { name: 'models/gemini-live', displayName: 'Gemini Live', supportedGenerationMethods: ['generateContent'] },
+                { name: 'models/gemini-embed', displayName: 'Gemini Embed', supportedGenerationMethods: ['embedContent'] },
+            ] } }
+            : await answer(arg))
+        const controller = createChatController(deps)
+        await controller.init()
+
+        for (const [id, status] of [['gemini:gemini-live', 'untested'], ['gemini:gemini-embed', 'disabled']] as const) {
+            expect(controller.profiles.value.find((profile) => profile.id === id)).toMatchObject({ status, show_in_composer: false })
+            await controller.selectModel(id)
+            expect(controller.selectedModelId.value).toBe('anthropic:claude-live')
+        }
+    })
+
     it('adds and removes a manual model as a real provider-backed profile', async () => {
         const { deps, store, settings } = makeDeps()
         store.set('openai', 'sk-openai')
@@ -3421,6 +3460,13 @@ describe('chatController', () => {
             capabilityProvenance: 'declared',
         })
         expect(controller.canSend.value).toBe(true)
+        expect(settings.state.model_lab.manual_models).toEqual([manual])
+
+        // A change that does not hold is refused out loud, never dropped in silence by the tolerant reader.
+        const writes = vi.mocked(settings.setModelLabPreferences).mock.calls.length
+        await expect(controller.saveManualModel({ ...manual, id: 'too-long', model: 'other', display_name: 'x'.repeat(256) }))
+            .rejects.toThrow()
+        expect(vi.mocked(settings.setModelLabPreferences).mock.calls.length).toBe(writes)
         expect(settings.state.model_lab.manual_models).toEqual([manual])
 
         await controller.removeManualModel(manual.id)
@@ -6700,6 +6746,19 @@ describe('chatController', () => {
         await controller.removeKey('anthropic')
         expect(controller.secrets.anthropic).toBe(false)
         expect(controller.canSend.value).toBe(false)
+    })
+
+    // The provider panel empties its key field on this call: after the secure write, never when the write fails.
+    it('tells the caller the key is stored before the model list, and not when the write fails', async () => {
+        const { deps } = makeDeps()
+        const controller = createChatController(deps)
+        await controller.init()
+        const seen: boolean[] = []
+        await controller.saveKey('gemini', 'gemini-key', () => seen.push(controller.secrets.gemini === true))
+        expect(seen).toEqual([true])
+        deps.setKey = async () => { throw new Error('keystore locked') }
+        await expect(controller.saveKey('gemini', 'other-key', () => seen.push(true))).rejects.toThrow('keystore locked')
+        expect(seen).toEqual([true])
     })
 
     it('never exposes key bytes in reactive catalog state or errors', async () => {

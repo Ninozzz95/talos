@@ -1,3 +1,4 @@
+import { talosStrumentoPerNotifica } from '@/lib/notifications/testoNotifica'
 import { TALOS_TOOL_LABEL_KEYS, TALOS_TOOL_LABELS } from '@/lib/tools/toolLabels'
 import type { TalosToolAuditRow } from '@/lib/tools/executor'
 
@@ -110,11 +111,27 @@ const MOTIVI: Readonly<Record<string, string>> = {
     TALOS_WEB_SEARCH_NOT_CONFIGURED: 'toolActivity.perche.webSearchNotConfigured',
     TALOS_WEB_OFFLINE: 'toolActivity.perche.webOffline',
     TALOS_WEB_TIMEOUT: 'toolActivity.perche.webTimeout',
+    // `webSearchRuntime`: né la ricerca né una pagina in particolare, il web intero.
+    TALOS_NETWORK_UNAVAILABLE: 'toolActivity.perche.networkUnavailable',
     // Riga 300 N3 (Pad 08/12/2026, foto 12): la ricerca rifiutata diceva solo «Did not work»; il motivo vero era «HTTP 202»
     TALOS_SEARCH_BLOCKED: 'toolActivity.perche.searchBlocked',
     TALOS_SEARCH_RATE_LIMITED: 'toolActivity.perche.searchRateLimited',
     TALOS_SEARCH_KEY_REJECTED: 'toolActivity.perche.searchKeyRejected',
     TALOS_SEARCH_FAILED: 'toolActivity.perche.searchFailed',
+    // La ricerca del fornitore del modello (`providerSearchRuntime`): la chiave e il credito sono quelli del modello.
+    TALOS_SEARCH_PROVIDER_KEY: 'toolActivity.perche.searchProviderKey',
+    TALOS_SEARCH_PROVIDER_DENIED: 'toolActivity.perche.searchProviderDenied',
+    TALOS_SEARCH_PROVIDER_CREDIT: 'toolActivity.perche.searchProviderCredit',
+    TALOS_SEARCH_PROVIDER_LIMITED: 'toolActivity.perche.searchProviderLimited',
+    TALOS_SEARCH_PROVIDER_NO_SOURCES: 'toolActivity.perche.searchProviderNoSources',
+    TALOS_SEARCH_PROVIDER_FAILED: 'toolActivity.perche.searchProviderFailed',
+    CHATGPT_LIMITE_DEL_PIANO: 'models.chatgptErrors.CHATGPT_LIMITE_DEL_PIANO',
+    CHATGPT_PIANO_NON_AMMESSO: 'models.chatgptErrors.CHATGPT_PIANO_NON_AMMESSO',
+    CHATGPT_RICHIESTA_NON_AMMESSA: 'models.chatgptErrors.CHATGPT_RICHIESTA_NON_AMMESSA',
+    CHATGPT_ACCESSO_NON_VALIDO: 'models.chatgptErrors.CHATGPT_ACCESSO_NON_VALIDO',
+    CHATGPT_PIANO_NON_ABILITATO: 'models.chatgptErrors.CHATGPT_PIANO_NON_ABILITATO',
+    CHATGPT_SERVIZIO_NON_DISPONIBILE: 'models.chatgptErrors.CHATGPT_SERVIZIO_NON_DISPONIBILE',
+    CHATGPT_ERRORE: 'models.chatgptErrors.CHATGPT_ERRORE',
 }
 
 /**
@@ -156,7 +173,8 @@ export function talosAvvisoDiTool(
     row: Pick<TalosToolAuditRow, 'tool' | 'status' | 'error' | 'code'>,
     t: TalosTraduttore,
 ): TalosAvvisoDiTool {
-    const title = talosEtichettaUmana(row.tool, t)
+    // Riga 343: questa riga esce dall'app. Mai il nome interno, mai l'etichetta inglese: quello resta nella chat.
+    const title = talosStrumentoPerNotifica(row.tool, t)
     if (row.status !== 'failed') return { title }
 
     const motivo = talosFraseDelMotivo(row.code, t)

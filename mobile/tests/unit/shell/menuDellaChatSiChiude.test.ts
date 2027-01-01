@@ -57,6 +57,23 @@ async function apri(testata: Awaited<ReturnType<typeof monta>>['testata']) {
 const menuAperto = () => document.querySelector('[data-testid="talos-chat-options-menu"]') !== null
 
 describe('Il menu ⋮ della chat si chiude (collaudo 0.1.53, giro 285)', () => {
+    it('identifica la chat, scorre le azioni e restituisce il fuoco al pulsante', async () => {
+        const { testata } = await monta()
+        await apri(testata)
+        expect(testata.get('[data-testid="talos-chat-options-title"]').text()).toBe('Chat')
+        const voci = testata.findAll('[role="menuitem"]')
+        const prima = voci[0]!
+        const ultima = voci[voci.length - 1]!
+        await prima.trigger('keydown', { key: 'End' })
+        expect(document.activeElement).toBe(ultima.element)
+        await ultima.trigger('keydown', { key: 'ArrowDown' })
+        expect(document.activeElement).toBe(prima.element)
+        await prima.trigger('keydown', { key: 'Escape' })
+        expect(menuAperto()).toBe(false)
+        expect(document.activeElement).toBe(testata.get('[aria-haspopup="menu"]').element)
+        testata.unmount()
+    })
+
     it('al tocco fuori dal menu', async () => {
         const { testata, fuori } = await monta()
         await apri(testata)

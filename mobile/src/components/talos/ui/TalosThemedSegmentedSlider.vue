@@ -107,7 +107,11 @@ function onSliderValue(values: number[] | undefined): void {
     <div
         :data-testid="testId"
         class="talos-segmented-slider"
-        :class="{ 'talos-segmented-slider--disabled': effectivelyDisabled, 'talos-segmented-slider--vuoto': vuoto }"
+        :class="{
+            'talos-segmented-slider--disabled': effectivelyDisabled,
+            'talos-segmented-slider--vuoto': vuoto,
+            'talos-segmented-slider--dense': normalizedOptions.length > 4,
+        }"
         :data-value="selectedOption?.value ?? ''"
         :data-index="selectedIndex"
     >
@@ -171,7 +175,6 @@ function onSliderValue(values: number[] | undefined): void {
 
 <style scoped>
 .talos-segmented-slider {
-    --talos-segmented-slider-border: var(--talos-border, var(--border));
     --talos-segmented-slider-panel: var(--talos-panel, var(--card));
     --talos-segmented-slider-muted: var(--talos-muted, var(--muted-foreground));
     --talos-segmented-slider-accent: var(--talos-accent, var(--primary));
@@ -183,17 +186,12 @@ function onSliderValue(values: number[] | undefined): void {
 .talos-segmented-slider__surface {
     min-width: 0;
     padding: 0;
-    transition:
-        border-color var(--talos-motion-duration-fast, 160ms) ease,
-        box-shadow var(--talos-motion-duration-fast, 160ms) ease;
 }
-
-
 
 .talos-segmented-slider__root {
     position: relative;
     display: flex;
-    height: 2.75rem;
+    height: var(--talos-touch-target);
     min-width: 0;
     align-items: center;
     margin-inline: 1rem;
@@ -201,12 +199,20 @@ function onSliderValue(values: number[] | undefined): void {
     user-select: none;
 }
 
+/* Let Reka receive taps just beyond the first and last stops. Its measured
+   track stays fixed, so the endpoint coordinates and drag mapping agree. */
+.talos-segmented-slider__root::before {
+    position: absolute;
+    inset: 0 -1rem;
+    content: "";
+}
+
 .talos-segmented-slider__track {
     position: relative;
     flex: 1 1 auto;
     height: 0.3125rem;
     border-radius: 999px;
-    background: color-mix(in srgb, var(--talos-segmented-slider-muted) 28%, transparent);
+    background: color-mix(in srgb, var(--talos-segmented-slider-muted) 48%, transparent);
 }
 
 .talos-segmented-slider__range {
@@ -214,7 +220,6 @@ function onSliderValue(values: number[] | undefined): void {
     height: 100%;
     border-radius: inherit;
     background: var(--talos-segmented-slider-accent);
-    box-shadow: 0 0 0.75rem color-mix(in srgb, var(--talos-segmented-slider-accent) 38%, transparent);
 }
 
 .talos-segmented-slider__marker {
@@ -223,14 +228,12 @@ function onSliderValue(values: number[] | undefined): void {
     top: 50%;
     width: 0.5625rem;
     height: 0.5625rem;
-    border: 1px solid var(--talos-segmented-slider-border);
+    border: 1px solid var(--talos-segmented-slider-muted);
     border-radius: 999px;
     background: var(--talos-segmented-slider-panel);
     transform: translate(-50%, -50%);
     pointer-events: none;
     transition:
-        width var(--talos-motion-duration-fast, 160ms) ease,
-        height var(--talos-motion-duration-fast, 160ms) ease,
         border-color var(--talos-motion-duration-fast, 160ms) ease,
         background var(--talos-motion-duration-fast, 160ms) ease;
 }
@@ -241,76 +244,62 @@ function onSliderValue(values: number[] | undefined): void {
 }
 
 .talos-segmented-slider__marker--current {
-    width: 0.6875rem;
-    height: 0.6875rem;
+    scale: 1.15;
 }
 
 .talos-segmented-slider__thumb {
     position: relative;
     z-index: 2;
     display: grid;
-    width: 2rem;
-    height: 2rem;
+    width: 1.5rem;
+    height: 1.5rem;
     place-items: center;
-    border: 1px solid color-mix(in srgb, var(--talos-segmented-slider-accent) 78%, white 22%);
-    border-radius: 999px;
-    background:
-        linear-gradient(145deg,
-            color-mix(in srgb, var(--talos-segmented-slider-accent) 62%, white 38%),
-            var(--talos-segmented-slider-accent));
-    box-shadow:
-        0 0.25rem 0.75rem color-mix(in srgb, black 34%, transparent),
-        0 0 1rem color-mix(in srgb, var(--talos-segmented-slider-accent) 42%, transparent);
+    border: 3px solid var(--talos-segmented-slider-panel);
+    border-radius: 50%;
+    background: var(--talos-segmented-slider-accent);
+    box-shadow: 0 0 0 1px var(--talos-segmented-slider-ring);
     outline: none;
     cursor: grab;
-    transition:
-        width var(--talos-motion-duration-fast, 160ms) ease,
-        height var(--talos-motion-duration-fast, 160ms) ease,
-        box-shadow var(--talos-motion-duration-fast, 160ms) ease;
+    transition: scale var(--talos-motion-duration-control, 160ms) var(--talos-motion-ease, ease-out);
 }
 
-/*
- * The visible thumb remains compact, while this transparent extension makes
- * its pointer target 44px without changing the coordinate Reka uses.
- */
+/* Reka selects a stop on track taps, but only focuses on thumb taps.
+   Extend the hit area vertically so nearby stops remain tappable on phones. */
 .talos-segmented-slider__thumb::before {
     position: absolute;
-    inset: -0.375rem;
-    border-radius: inherit;
+    top: 50%;
+    inset-inline: 0;
+    height: var(--talos-touch-target);
+    transform: translateY(-50%);
     content: "";
 }
 
-.talos-segmented-slider__thumb:hover {
-    width: 2.125rem;
-    height: 2.125rem;
-}
-
-.talos-segmented-slider__thumb:active {
-    width: 2.375rem;
-    height: 2.375rem;
+.talos-segmented-slider__root:active .talos-segmented-slider__thumb:not([data-disabled]) {
+    scale: 1.18;
     cursor: grabbing;
 }
 
-.talos-segmented-slider__thumb:focus-visible {
-    box-shadow:
-        0 0 0 3px var(--talos-segmented-slider-panel),
-        0 0 0 5px var(--talos-segmented-slider-ring),
-        0 0 1rem color-mix(in srgb, var(--talos-segmented-slider-accent) 42%, transparent);
+/* Chromium may retarget touch to the focusable thumb instead of the
+   neighbouring stop on a short rail. Reka handles both tap and drag on
+   the rail. The centre of the thumb remains focusable by touch. */
+@media (pointer: coarse) {
+    .talos-segmented-slider--dense .talos-segmented-slider__thumb { pointer-events: none; }
+    .talos-segmented-slider--dense .talos-segmented-slider__thumb::before {
+        pointer-events: auto;
+        inset-inline: 40%;
+    }
 }
 
-.talos-segmented-slider__thumb i {
-    width: 0.5rem;
-    height: 0.5rem;
-    border-radius: inherit;
-    background: color-mix(in srgb, white 76%, var(--talos-segmented-slider-accent));
-    box-shadow: 0 0 0.45rem color-mix(in srgb, white 48%, transparent);
+.talos-segmented-slider__thumb:focus-visible {
+    outline: 2px solid var(--talos-segmented-slider-ring);
+    outline-offset: 3px;
 }
 
 .talos-segmented-slider__labels {
     position: relative;
     height: 1.75rem;
     min-width: 0;
-    margin: 0.25rem 1.25rem 0;
+    margin: 0.25rem 1rem 0;
 }
 
 .talos-segmented-slider__label {
@@ -340,7 +329,7 @@ function onSliderValue(values: number[] | undefined): void {
 }
 
 .talos-segmented-slider__label[data-selected="true"] {
-    color: var(--talos-segmented-slider-accent);
+    color: var(--talos-text);
     font-weight: 700;
 }
 
@@ -348,7 +337,12 @@ function onSliderValue(values: number[] | undefined): void {
     background: var(--talos-window-bg, var(--talos-segmented-slider-panel));
     box-shadow: inset 0 0 0 2px var(--talos-segmented-slider-accent);
 }
-.talos-segmented-slider--vuoto .talos-segmented-slider__thumb i { background: var(--talos-segmented-slider-accent); box-shadow: none; }
+.talos-segmented-slider--vuoto .talos-segmented-slider__thumb i {
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: inherit;
+    background: var(--talos-segmented-slider-accent);
+}
 
 .talos-segmented-slider--disabled {
     opacity: 0.62;
@@ -359,7 +353,7 @@ function onSliderValue(values: number[] | undefined): void {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .talos-segmented-slider__surface,
+    .talos-segmented-slider__root:active .talos-segmented-slider__thumb:not([data-disabled]) { scale: 1; }
     .talos-segmented-slider__marker,
     .talos-segmented-slider__thumb,
     .talos-segmented-slider__label {

@@ -79,14 +79,105 @@ describe('SCHEDE i fornitori come schede a pillola', () => {
         expect(w.get('[data-scheda="anthropic"]').attributes('aria-selected')).toBe('true')
     })
 
-    it('SCHEDE-06 cercando, le schede spariscono e si cerca in tutti i fornitori', async () => {
+    it('SCHEDE-06 la ricerca globale mantiene le schede e i conteggi, poi torna al fornitore visitato', async () => {
         const molti = [...PROFILI, profilo('openrouter', 'a', 'Alfa'), profilo('openrouter', 'b', 'Beta')]
         const w = monta({ modelProfiles: molti })
-        await w.get('[data-testid="talos-model-search"]').setValue('5')
-        expect(w.find('[role="tablist"]').exists()).toBe(false)
+        const prima = schede(w).map(s => s.text())
+        await w.get('[data-scheda="local"]').trigger('click')
+        const campo = w.get<HTMLInputElement>('[data-testid="talos-model-search"]')
+        campo.element.focus()
+        await campo.setValue('5')
+        expect(schede(w).map(s => s.text())).toEqual(prima)
+        expect(w.find('[role="tab"][aria-selected="true"]').exists()).toBe(false)
+        expect(w.get('[data-scheda="anthropic"]').find('[data-testid="talos-provider-tab-chosen"]').exists()).toBe(true)
+        expect(w.find('#talos-provider-tabpanel').exists()).toBe(true)
+        expect(document.activeElement).toBe(campo.element)
         const trovati = modelliVisibili(w).join(' ')
         expect(trovati).toContain('Claude Opus 5.5')
         expect(trovati).toContain('LFM2.5-2.6B')
+        await campo.trigger('keydown', { key: 'Escape' })
+        expect(campo.element.value).toBe('')
+        expect(w.get('[role="tabpanel"]').attributes('aria-labelledby')).toBe('talos-provider-tab-local')
+        expect(w.emitted('requestClose')).toBeUndefined()
+        await campo.trigger('keydown', { key: 'Escape' })
+        expect(w.emitted('requestClose')).toHaveLength(1)
+    })
+
+    it('SCHEDE-13 dopo una scelta nella ricerca globale il filtro si chiude sul nuovo fornitore', async () => {
+        const w = monta({ dentroAlFoglio: true })
+        await w.get('[data-scheda="local"]').trigger('click')
+        const campo = w.get<HTMLInputElement>('[data-testid="talos-model-search"]')
+        await campo.setValue('Luna')
+        const risultati = w.get<HTMLElement>('[data-talos-model-results]')
+        risultati.element.scrollTop = 42
+        await w.get('[data-model-profile-id="chatgpt:gpt-6-luna"]').trigger('click')
+        expect(w.emitted('selectModelProfile')).toEqual([['chatgpt:gpt-6-luna']])
+        await w.setProps({ selectedModelProfileId: 'chatgpt:gpt-6-luna' })
+        expect(campo.element.value).toBe('Luna')
+        expect(risultati.element.scrollTop).toBe(42)
+        await campo.setValue('')
+        expect(w.get('[role="tab"][aria-selected="true"]').attributes('data-scheda')).toBe('chatgpt')
+        expect(w.get('[data-model-profile-id="chatgpt:gpt-6-luna"]').attributes('aria-selected')).toBe('true')
+    })
+
+    it('SCHEDE-09 catalogo breve, ricerca fissa e azzeramento accessibile anche senza risultati', async () => {
+        const w = monta({ dentroAlFoglio: true })
+        const risultati = w.get<HTMLElement>('[data-talos-model-results]')
+        const campo = w.get<HTMLInputElement>('[data-talos-model-find] input[type="search"]')
+        expect(risultati.find('[role="tablist"], input[type="search"]').exists()).toBe(false)
+        expect(risultati.find('[role="listbox"]').exists()).toBe(true)
+        expect(w.find('footer').exists()).toBe(false)
+        risultati.element.scrollTop = 320
+        await campo.setValue('zz-non-esiste')
+        expect(risultati.element.scrollTop).toBe(0)
+        expect(risultati.get('[role="status"]').text()).toContain('zz-non-esiste')
+        await w.get('[data-talos-model-find] button').trigger('click')
+        expect(document.activeElement).toBe(campo.element)
+        expect(campo.element.value).toBe('')
+        await campo.setValue('qwen')
+        await w.get('[data-scheda="chatgpt"]').trigger('click')
+        expect(campo.element.value).toBe('')
+        expect(modelliVisibili(w)).toHaveLength(2)
+    })
+
+    it('SCHEDE-10 Invio rispetta la composizione e salta i gruppi chiusi, le frecce non scelgono un modello', async () => {
+        const w = monta()
+        const campo = w.get<HTMLInputElement>('[data-testid="talos-model-search"]')
+        await campo.setValue('5')
+        await w.get('[data-testid="talos-model-group-anthropic"]').trigger('click')
+        campo.element.focus()
+        await campo.trigger('keydown', { key: 'Enter', isComposing: true })
+        expect(document.activeElement).toBe(campo.element)
+        await campo.trigger('keydown', { key: 'ArrowDown' })
+        expect(document.activeElement?.getAttribute('data-model-profile-id')).toBe('local:lfm2.5')
+        await campo.trigger('keydown', { key: 'Enter' })
+        expect(document.activeElement?.getAttribute('data-model-profile-id')).toBe('local:lfm2.5')
+        expect(w.emitted('selectModelProfile')).toBeUndefined()
+    })
+
+    it('SCHEDE-12 il trascinamento degli spazi fra le schede non raggiunge la maniglia del foglio', async () => {
+        const w = monta({ dentroAlFoglio: true })
+        const trascina = vi.fn()
+        w.element.addEventListener('pointerdown', trascina)
+        await w.get('[data-talos-model-results]').trigger('pointerdown')
+        expect(trascina).not.toHaveBeenCalled()
+        await w.setProps({ schede: false })
+        await w.get('[role="listbox"]').trigger('pointerdown')
+        expect(trascina).toHaveBeenCalledTimes(1)
+    })
+
+    it('SCHEDE-11 la rotta si centra solo nei risultati, senza spostare ricerca o pagina', async () => {
+        const w = monta({ dentroAlFoglio: true, routingProfiles: [ROTTA], selectedRoutingProfileId: ROTTA.id })
+        const risultati = w.get<HTMLElement>('[data-talos-model-results]').element
+        const rotta = w.get<HTMLElement>('[data-routing-profile-id]').element
+        risultati.getBoundingClientRect = () => new DOMRect(0, 100, 300, 240)
+        rotta.getBoundingClientRect = () => new DOMRect(0, 400 - risultati.scrollTop, 300, 60)
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        expect(risultati.scrollTop).toBe(210)
+        expect(document.documentElement.scrollTop).toBe(0)
+        await w.get('[data-routing-profile-id]').trigger('click')
+        expect(w.emitted('selectModelRoutingProfile')).toEqual([[ROTTA.id]])
+        expect(w.emitted('selectModelProfile')).toBeUndefined()
     })
 
     it('SCHEDE-08 (APG Tabs, revisione del Desktop) ogni scheda controlla il pannello, e il pannello lo nomina la scheda attiva', async () => {

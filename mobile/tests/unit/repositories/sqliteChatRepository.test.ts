@@ -390,6 +390,8 @@ describe('createSqliteChatRepository', () => {
             // l'immagine era stata generata e salvata benissimo.
             expect.stringContaining('INSERT OR IGNORE INTO talos_chat_attachments'),
             expect.stringContaining('UPDATE talos_chat_sessions'),
+            // Riga 319: il parziale di questa chat se ne va nella transazione della riga che lo sostituisce.
+            expect.stringContaining('DELETE FROM talos_chat_state'),
         ])
         expect(writes[1]?.[1]).toEqual([
             'binding-1',

@@ -10,7 +10,9 @@ import {
 } from '@/lib/tools/toolAuthorizations'
 import { isTalosAuthorizableToolName } from '@/lib/tools/toolControls'
 import type { TalosToolAction } from '@/lib/tools/permissionTypes'
+import { segniPrimaDellaDomanda, type SegniDiRevoca } from '@/lib/tools/planRevocations'
 import type { TalosToolCardDetail } from '@/lib/tools/registry'
+import { creaUnaContinuazione, type TalosAnsweredElsewhere } from '@/lib/tools/unaContinuazione'
 import {
     cloneJsonObject,
     type TalosChatRepository,
@@ -62,6 +64,10 @@ export interface TalosToolAuthorizationPendingView {
     readonly created_at: string
     /** ⛔ Quarta revisione privacy 0.1.54: il file di un'altra chat che la scheda nomina (solo sul telefono). */
     readonly altra_chat?: { readonly file_id: string; readonly file_name: string }
+    /** ⛔ Owner 2026-12-29 17:46: l'azione è stata letta dal testo del modello, e la scheda lo dice. */
+    readonly dal_testo?: true
+    /** ⛔ Il passo chiede ogni volta (`confermaOgniVoltaSe`): il sì vale solo per questa richiesta. */
+    readonly passo_delicato?: true
     readonly card_detail?: TalosToolCardDetail
 }
 
@@ -288,6 +294,9 @@ function parseRequest(value: unknown): TalosToolAuthorizationRequestV1 | null {
         ) return null
         altraChat = Object.freeze({ file_id: altra.file_id as string, file_name: altra.file_name })
     }
+    // ⛔ Owner 2026-12-29 17:46: un'azione letta dal testo non porta mai il «sempre»
+    if (record.dal_testo !== undefined && (record.dal_testo !== true || record.allow_persistent !== false)) return null
+    if (record.passo_delicato !== undefined && (record.passo_delicato !== true || record.allow_persistent !== false)) return null
     // Sesta revisione privacy 0.1.54: i dettagli della scheda, solo testo breve
     let cardDetail: TalosToolCardDetail | undefined
     if (record.card_detail !== undefined) {
@@ -295,13 +304,14 @@ function parseRequest(value: unknown): TalosToolAuthorizationRequestV1 | null {
         const breve = (valore: unknown) => valore === undefined || (typeof valore === 'string' && valore.length > 0 && valore.length <= 512)
         const nomi = dettaglio?.file_names
         if (
-            !dettaglio || !breve(dettaglio.new_name) || !breve(dettaglio.provider)
+            !dettaglio || !breve(dettaglio.new_name) || !breve(dettaglio.provider) || !breve(dettaglio.azione)
             || !(nomi === undefined || (Array.isArray(nomi) && nomi.length <= 64 && nomi.every((nome) => breve(nome) && nome !== undefined)))
         ) return null
         cardDetail = Object.freeze({
             ...(nomi ? { file_names: Object.freeze([...nomi as string[]]) } : {}),
             ...(dettaglio.new_name ? { new_name: dettaglio.new_name as string } : {}),
             ...(dettaglio.provider ? { provider: dettaglio.provider as string } : {}),
+            ...(dettaglio.azione ? { azione: dettaglio.azione as string } : {}),
         })
     }
     try {
@@ -327,6 +337,8 @@ function parseRequest(value: unknown): TalosToolAuthorizationRequestV1 | null {
         created_at: record.created_at,
         decided_at: record.decided_at,
         ...(altraChat ? { altra_chat: altraChat } : {}),
+        ...(record.dal_testo === true ? { dal_testo: true as const } : {}),
+        ...(record.passo_delicato === true ? { passo_delicato: true as const } : {}),
         ...(cardDetail ? { card_detail: cardDetail } : {}),
     })
 }
@@ -429,6 +441,15 @@ function checkpointFromActivity(
     return checkpoint
 }
 
+/** Gli strumenti che la scheda chiede; un record rotto non ne ha, e a metterlo in quarantena ci pensa `hydrateOne`. */
+function strumentiDellaScheda(activity: TalosLocalToolActivity): string[] {
+    try {
+        return checkpointFromActivity(activity)?.requests.map((request) => request.tool) ?? []
+    } catch {
+        return []
+    }
+}
+
 async function hasValidDigests(
     checkpoint: TalosToolAuthorizationCheckpointV1,
 ): Promise<boolean> {
@@ -444,10 +465,19 @@ async function hasValidDigests(
     return true
 }
 
+async function checkpointVerificato(activity: TalosLocalToolActivity): Promise<TalosToolAuthorizationCheckpointV1 | null> {
+    const checkpoint = checkpointFromActivity(activity)
+    return checkpoint && await hasValidDigests(checkpoint) ? checkpoint : null
+}
+
 export interface TalosToolAuthorizationCoordinator {
     hydrate(): Promise<void>
     suspend(checkpoint: TalosToolAuthorizationCheckpointV1): Promise<void>
     pending(): TalosToolAuthorizationPendingView[]
+    /** La risposta di questo invio è ancora ferma su una carta, o sta riprendendo dopo il sì. */
+    aperta(sendId: string): boolean
+    /** I segni di revoca letti prima che la richiesta diventasse una scheda; `null` = illeggibili, e «per questa richiesta» vale una volta. */
+    segniDellaDomanda(requestId: string): SegniDiRevoca | null
     recoveries(): TalosToolAuthorizationRecoveryView[]
     decide(
         requestId: string,
@@ -469,6 +499,32 @@ export interface TalosToolAuthorizationCoordinator {
     settled(): Promise<void>
 }
 
+function unresolved(checkpoint: TalosToolAuthorizationCheckpointV1) {
+    return checkpoint.requests.filter((request) => request.decision === 'pending')
+}
+
+/** Le schede ancora senza risposta di un checkpoint, come le mostra l'interfaccia. */
+function domandeInAttesa(checkpoint: TalosToolAuthorizationCheckpointV1): TalosToolAuthorizationPendingView[] {
+    return unresolved(checkpoint).map((request) => ({
+        request_id: request.id,
+        checkpoint_id: checkpoint.id,
+        session_id: checkpoint.session_id,
+        session_title: checkpoint.send_identity.sessionTitle,
+        model_profile_id: checkpoint.send_identity.modelProfileId,
+        send_id: checkpoint.send_identity.sendId,
+        // parseRequest has already rejected tools outside the
+        // settings-controlled catalog; retain that narrow UI type.
+        tool: request.tool,
+        actions: [...request.actions],
+        input: request.input,
+        allow_persistent: request.allow_persistent,
+        created_at: request.created_at,
+        ...(request.altra_chat ? { altra_chat: request.altra_chat } : {}), ...(request.dal_testo ? { dal_testo: request.dal_testo } : {}),
+        ...(request.passo_delicato ? { passo_delicato: request.passo_delicato } : {}),
+        ...(request.card_detail ? { card_detail: request.card_detail } : {}),
+    }))
+}
+
 export function createTalosToolAuthorizationCoordinator(deps: {
     repository: TalosChatRepository
     now?: () => string
@@ -480,6 +536,10 @@ export function createTalosToolAuthorizationCoordinator(deps: {
      * non ha più un chiamante a cui risalire, e arriva qui. Assente ⇒ inghiottito (mai un rifiuto non gestito).
      */
     onReadyFailed?: (checkpoint: TalosToolAuthorizationCheckpointV1, error: unknown) => void
+    /** L'altra schermata (app o barra) ha portato avanti un permesso che stava anche qui: l'elenco è cambiato. */
+    onElsewhere?: () => void
+    /** Il tocco non può più valere perché l'altra schermata è arrivata prima: la persona deve saperlo. */
+    onAnsweredElsewhere?: TalosAnsweredElsewhere
     /**
      * ⭐⭐⭐ 6.4 — ASSENTE: comportamento invariato, nessuna chiamata. Presente
      * (in produzione: `contaDecisioneReale` di `toolAuthorizationFriction.ts`):
@@ -498,6 +558,12 @@ export function createTalosToolAuthorizationCoordinator(deps: {
         activity: TalosLocalToolActivity
         checkpoint: TalosToolAuthorizationCheckpointV1
     }>()
+    /** Per checkpoint; la prima lettura resta, perché da lì in poi la scheda può essere già sullo schermo. */
+    const segni = new Map<string, SegniDiRevoca | null>()
+    async function leggiISegni(checkpoint: TalosToolAuthorizationCheckpointV1, comuni?: SegniDiRevoca | null): Promise<void> {
+        if (segni.has(checkpoint.id)) return
+        segni.set(checkpoint.id, comuni !== undefined ? comuni : await segniPrimaDellaDomanda(unresolved(checkpoint).map((request) => request.tool)))
+    }
     /** A3-OSS-1 — le continuazioni partite da `decide` e non ancora finite; non rifiutano mai (vedi `settled`). */
     const continuazioni = new Set<Promise<void>>()
     /**
@@ -530,6 +596,7 @@ export function createTalosToolAuthorizationCoordinator(deps: {
         view: TalosToolAuthorizationRecoveryView
     }>()
     let mutationTail: Promise<void> = Promise.resolve()
+    const una = creaUnaContinuazione({ ...deps, open, leggi: checkpointVerificato, adotta: hydrateOne })
 
     function scartato(
         activity: TalosLocalToolActivity,
@@ -568,10 +635,6 @@ export function createTalosToolAuthorizationCoordinator(deps: {
         })
     }
 
-    function unresolved(checkpoint: TalosToolAuthorizationCheckpointV1) {
-        return checkpoint.requests.filter((request) => request.decision === 'pending')
-    }
-
     /**
      * I-05. Hydrate ONE record, absorbing its own failure.
      *
@@ -584,7 +647,7 @@ export function createTalosToolAuthorizationCoordinator(deps: {
      * The reason is bounded to a short code. The thrown message can come from
      * anywhere, and this evidence is read back into the Doctor.
      */
-    async function hydrateOne(activity: TalosLocalToolActivity): Promise<void> {
+    async function hydrateOne(activity: TalosLocalToolActivity, segniComuni?: SegniDiRevoca | null): Promise<void> {
         let adopted: string | null = null
         // ⛔ Tenuto FUORI dal try: nel `catch` serve per dire QUALE richiesta è
         // caduta, e ri-parsificarlo lì significherebbe poter lanciare dentro il
@@ -598,6 +661,7 @@ export function createTalosToolAuthorizationCoordinator(deps: {
                 scartato(activity, checkpoint, 'TALOS_TOOL_AUTHORIZATION_CHECKPOINT_INVALID')
                 return
             }
+            await leggiISegni(checkpoint, segniComuni)
             open.set(checkpoint.id, { activity, checkpoint })
             adopted = checkpoint.id
             // An uncertain side effect is never automatically repeated.
@@ -609,6 +673,8 @@ export function createTalosToolAuthorizationCoordinator(deps: {
             }
             await announceReady(checkpoint)
         } catch (error) {
+            // La quarantena è per i dati non validi: se l'archivio non si legge, il permesso già dato resta buono.
+            if (letto && una.ferma(letto)) return deps.onReadyFailed?.(letto, error)
             if (adopted !== null) open.delete(adopted)
             const reason = error instanceof Error && /^[A-Z0-9_]{4,64}$/.test(error.message)
                 ? error.message
@@ -629,7 +695,7 @@ export function createTalosToolAuthorizationCoordinator(deps: {
             checkpoint.phase === 'before_model'
             || (checkpoint.phase === 'before_tools' && unresolved(checkpoint).length === 0)
         ) {
-            await deps.onReady(checkpoint)
+            await una.continua(checkpoint)
         }
     }
 
@@ -679,23 +745,13 @@ export function createTalosToolAuthorizationCoordinator(deps: {
                     left.created_at.localeCompare(right.created_at)
                     || left.id.localeCompare(right.id))
 
+            // Una lettura sola per tutte le schede: a disco lento, una a scheda le metterebbe in fila e l'app aspetterebbe la somma.
+            const segniComuni = activities.length ? await segniPrimaDellaDomanda(activities.flatMap(strumentiDellaScheda)) : null
             for (const activity of activities) {
-                // I-05: one record must cost that record and nothing else.
-                //
-                // A checkpoint that fails to PARSE was already quarantined here,
-                // but `announceReady()` was not guarded — and the consumer
-                // behind it throws: the controller validates the serialised
-                // runtime and raises TALOS_TOOL_AUTHORIZATION_RUNTIME_INVALID
-                // when a field is absent. That throw escaped this loop, escaped
-                // hydrate(), and `performInit()` awaits hydrate() — so a single
-                // bad record stopped the entire app from starting and took every
-                // valid checkpoint after it down with it.
-                //
-                // The trigger is upgrading, not corruption: the validator
-                // requires fields that earlier builds never wrote, so a
-                // checkpoint left pending across an update poisons the first
-                // launch of the new build.
-                await hydrateOne(activity)
+                // I-05: one record must cost that record and nothing else. A throw here (an unparseable record, or
+                // TALOS_TOOL_AUTHORIZATION_RUNTIME_INVALID from the consumer, for a field that earlier builds never
+                // wrote) once escaped hydrate(), which performInit() awaits: the entire app did not start.
+                await hydrateOne(activity, segniComuni)
             }
         },
         async suspend(value) {
@@ -708,6 +764,7 @@ export function createTalosToolAuthorizationCoordinator(deps: {
             ) {
                 throw new Error('TALOS_TOOL_AUTHORIZATION_CHECKPOINT_INVALID')
             }
+            await leggiISegni(checkpoint)
             const activity = await deps.repository.appendToolActivity({
                 id: checkpoint.id,
                 session_id: checkpoint.session_id,
@@ -728,27 +785,16 @@ export function createTalosToolAuthorizationCoordinator(deps: {
                 .sort((left, right) =>
                     left.checkpoint.created_at.localeCompare(right.checkpoint.created_at)
                     || left.checkpoint.id.localeCompare(right.checkpoint.id))
-                .flatMap(({ checkpoint }) => unresolved(checkpoint).map((request) => ({
-                    request_id: request.id,
-                    checkpoint_id: checkpoint.id,
-                    session_id: checkpoint.session_id,
-                    session_title: checkpoint.send_identity.sessionTitle,
-                    model_profile_id: checkpoint.send_identity.modelProfileId,
-                    send_id: checkpoint.send_identity.sendId,
-                    // parseRequest has already rejected tools outside the
-                    // settings-controlled catalog; retain that narrow UI type.
-                    tool: request.tool,
-                    actions: [...request.actions],
-                    input: request.input,
-                    allow_persistent: request.allow_persistent,
-                    created_at: request.created_at,
-                    ...(request.altra_chat ? { altra_chat: request.altra_chat } : {}),
-                    ...(request.card_detail ? { card_detail: request.card_detail } : {}),
-                })))
+                .flatMap(({ checkpoint }) => domandeInAttesa(checkpoint))
+        },
+        aperta: (sendId) => [...open.values()].some(({ checkpoint }) => checkpoint.send_identity.sendId === sendId),
+        segniDellaDomanda(requestId) {
+            const suo = [...open.values()].find(({ checkpoint }) => checkpoint.requests.some((request) => request.id === requestId))
+            return suo ? segni.get(suo.checkpoint.id) ?? null : null
         },
         recoveries() {
             const riprendibili: TalosToolAuthorizationRecoveryView[] = [...open.values()]
-                .filter(({ checkpoint }) => checkpoint.phase === 'running_tools')
+                .filter(({ checkpoint }) => checkpoint.phase === 'running_tools' || una.ferma(checkpoint))
                 .map(({ checkpoint }) => ({
                     checkpoint_id: checkpoint.id,
                     session_id: checkpoint.session_id,
@@ -772,16 +818,19 @@ export function createTalosToolAuthorizationCoordinator(deps: {
         async decide(requestId, decision) {
             let result = false
             let pronto: TalosToolAuthorizationCheckpointV1 | null = null
-            const operation = mutationTail.then(async () => {
-                const owner = [...open.values()].find(({ checkpoint }) =>
-                    checkpoint.requests.some((request) =>
-                        request.id === requestId && request.decision === 'pending'))
-                if (!owner) return
-                const target = owner.checkpoint.requests.find(
-                    (request) => request.id === requestId,
-                )!
+            const operation = mutationTail.then(() => una.domanda(requestId, async (mia, owner) => {
+                const target = (owner ?? mia).checkpoint.requests.find((request) => request.id === requestId)
+                if (!target) return
                 // ⛔ Quarta revisione privacy 0.1.54: il sì a un file di un'altra chat vale solo per questa richiesta
-                if (target.altra_chat && decision !== 'deny') decision = 'allow_once'
+                if ((target.altra_chat || target.dal_testo || target.passo_delicato) && decision !== 'deny') decision = 'allow_once'
+                const { prima, scrivi } = await una.giaRisposto(mia, owner, requestId, decision)
+                if (prima !== 'pending') deps.onElsewhere?.()
+                if (!scrivi) {
+                    // L'altra schermata ha già risposto: ci si mette in fila solo dietro la stessa risposta, mai dietro quella opposta.
+                    if (!prima || (prima === 'deny') !== (decision === 'deny')) return
+                    pronto = owner?.checkpoint ?? null
+                    if (decision !== 'always_allow') return
+                }
                 /**
                  * Which other pending requests this decision also answers.
                  *
@@ -796,7 +845,7 @@ export function createTalosToolAuthorizationCoordinator(deps: {
                  * action the grant does not carry is a different question and
                  * still has to be asked.
                  */
-                let alsoAnswered: (request: typeof target) => boolean = (request) => request.id === requestId
+                let alsoAnswered: (request: NonNullable<typeof target>) => boolean = (request) => request.id === requestId
                 if (decision === 'always_allow') {
                     if (!target.allow_persistent) return
                     if (!isTalosAuthorizableToolName(target.tool)) {
@@ -809,13 +858,14 @@ export function createTalosToolAuthorizationCoordinator(deps: {
                     if (!grant || !target.actions.every((action) => grant.actions.includes(action))) {
                         throw new Error('TALOS_TOOL_AUTHORIZATION_GRANT_NOT_PERSISTED')
                     }
-                    alsoAnswered = (request) => request.id === requestId || (
+                    // Un sì già scritto dall'altra schermata resta com'è: chi sta per eseguire non ha ancora questa concessione in memoria.
+                    alsoAnswered = (request) =>
                         request.decision === 'pending'
                         && request.tool === target.tool
                         && request.allow_persistent
                         && request.actions.every((action) => grant.actions.includes(action))
-                    )
                 }
+                if (!owner || !scrivi) return
                 const decidedAt = now()
                 const checkpoint = parseTalosToolAuthorizationCheckpoint({
                     ...owner.checkpoint,
@@ -833,7 +883,7 @@ export function createTalosToolAuthorizationCoordinator(deps: {
                 void deps.registraDecisioneReale?.(target.tool, decision, decidedAt)
                     .catch(() => { /* diagnostica: non deve mai rompere una decisione vera */ })
                 pronto = checkpoint
-            })
+            }))
             mutationTail = operation.then(() => undefined, () => undefined)
             await operation
             /*
@@ -863,33 +913,34 @@ export function createTalosToolAuthorizationCoordinator(deps: {
             while (continuazioni.size > 0) await Promise.all([...continuazioni])
         },
         async markRunningTools(checkpointId) {
-            const owner = open.get(checkpointId)
-            if (!owner) throw new Error('TALOS_TOOL_AUTHORIZATION_CHECKPOINT_NOT_FOUND')
-            if (unresolved(owner.checkpoint).length > 0) {
-                throw new Error('TALOS_TOOL_AUTHORIZATION_DECISION_PENDING')
-            }
-            const checkpoint = parseTalosToolAuthorizationCheckpoint({
-                ...owner.checkpoint,
-                phase: 'running_tools',
-                updated_at: now(),
+            // Le decisioni valgono come sono sul disco in questo istante: da qui in poi un «No» dell'altra schermata è tardi, prima no.
+            return una.parte(checkpointId, async (owner) => {
+                if (unresolved(owner.checkpoint).length > 0) {
+                    throw new Error('TALOS_TOOL_AUTHORIZATION_DECISION_PENDING')
+                }
+                const checkpoint = parseTalosToolAuthorizationCheckpoint({
+                    ...owner.checkpoint,
+                    phase: 'running_tools',
+                    updated_at: now(),
+                })
+                if (!checkpoint) throw new Error('TALOS_TOOL_AUTHORIZATION_CHECKPOINT_INVALID')
+                await persistCheckpoint(owner.activity, checkpoint, 'recovery_required')
+                return checkpoint
             })
-            if (!checkpoint) throw new Error('TALOS_TOOL_AUTHORIZATION_CHECKPOINT_INVALID')
-            await persistCheckpoint(owner.activity, checkpoint, 'recovery_required')
-            return checkpoint
         },
         async saveBeforeModel(checkpointId, loop, runtime) {
-            const owner = open.get(checkpointId)
-            if (!owner) throw new Error('TALOS_TOOL_AUTHORIZATION_CHECKPOINT_NOT_FOUND')
-            const checkpoint = parseTalosToolAuthorizationCheckpoint({
-                ...owner.checkpoint,
-                phase: 'before_model',
-                loop,
-                runtime: runtime ?? owner.checkpoint.runtime,
-                updated_at: now(),
+            return una.parte(checkpointId, async (owner) => {
+                const checkpoint = parseTalosToolAuthorizationCheckpoint({
+                    ...owner.checkpoint,
+                    phase: 'before_model',
+                    loop,
+                    runtime: runtime ?? owner.checkpoint.runtime,
+                    updated_at: now(),
+                })
+                if (!checkpoint) throw new Error('TALOS_TOOL_AUTHORIZATION_CHECKPOINT_INVALID')
+                await persistCheckpoint(owner.activity, checkpoint, 'pending')
+                return checkpoint
             })
-            if (!checkpoint) throw new Error('TALOS_TOOL_AUTHORIZATION_CHECKPOINT_INVALID')
-            await persistCheckpoint(owner.activity, checkpoint, 'pending')
-            return checkpoint
         },
         async complete(checkpointId) {
             const owner = open.get(checkpointId)
@@ -923,8 +974,11 @@ export function createTalosToolAuthorizationCoordinator(deps: {
                 })
                 return
             }
-            const owner = open.get(checkpointId)
-            if (!owner) return
+            const mia = open.get(checkpointId)
+            if (!mia) return
+            // Finito intanto nell'altra schermata: non c'è niente da annullare. Se la rilettura fallisce si annulla lo stesso.
+            const owner = await una.rileggi(mia).catch(() => mia)
+            if (!owner) return deps.onElsewhere?.()
             await deps.repository.updateToolActivity(owner.activity.id, {
                 status: 'cancelled',
                 evidence: {
@@ -936,12 +990,7 @@ export function createTalosToolAuthorizationCoordinator(deps: {
             })
             open.delete(checkpointId)
         },
-        async retryRecovery(checkpointId) {
-            const owner = open.get(checkpointId)
-            if (!owner || owner.checkpoint.phase !== 'running_tools') return false
-            await deps.onReady(owner.checkpoint)
-            return true
-        },
+        retryRecovery: una.riprova,
     }
     return api
 }

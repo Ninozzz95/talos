@@ -239,12 +239,12 @@ describe('la conversazione del Codice su r4 (K3-B2)', () => {
     it('USR4-11 figli e hook arrivano nella forma di r4; un guasto dà null', async () => {
         const c = clienteFinto((r) => {
             if (r.percorso.endsWith('/children')) return { stato: 200, corpo: JSON.stringify({ ok: true, data: { figli: [{ sessionId: 'f1', task: 'Leggi i test', conclusa: true, esitoDelega: 'concluso' }] } }) }
-            if (r.percorso.endsWith('/hooks')) return { stato: 200, corpo: JSON.stringify({ ok: true, data: { hooks: [{ id: 'formatta', eventi: ['PostToolUse'], fidato: false }], errore: null } }) }
+            if (r.percorso.endsWith('/hooks')) return { stato: 200, corpo: JSON.stringify({ ok: true, data: { hooks: [{ id: 'formatta', eventi: ['PostToolUse'], fidato: false, comando: 'npm run fmt', impronta: 'imp-1' }], errore: null } }) }
             return { stato: 500, corpo: '{}' }
         })
         const conv = monta({ cliente: c.ponte, cartella: '/w', sessioneId: 's1', attesaRiapertura: () => 0 })
         expect(await conv.figli()).toEqual([{ sessionId: 'f1', task: 'Leggi i test', conclusa: true, esitoDelega: 'concluso' }])
-        expect(await conv.hook()).toEqual({ hooks: [{ id: 'formatta', eventi: ['PostToolUse'], fidato: false }], errore: null })
+        expect(await conv.hook()).toEqual({ hooks: [{ id: 'formatta', eventi: ['PostToolUse'], fidato: false, comando: 'npm run fmt', impronta: 'imp-1' }], errore: null })
         const rotto = monta({ cliente: clienteFinto(() => ({ stato: 500, corpo: 'no' })).ponte, cartella: '/w', sessioneId: 's1', attesaRiapertura: () => 0 })
         expect(await rotto.figli()).toBeNull()
         expect(await rotto.hook()).toBeNull()
@@ -264,8 +264,8 @@ describe('la conversazione del Codice su r4 (K3-B2)', () => {
             ? { stato: 403, corpo: '{"ok":false,"error":{"code":"HOOK_TRUST_FORBIDDEN","message":"Not allowed"}}' }
             : { stato: 200, corpo: '{"ok":true,"data":{"ok":true}}' }))
         const conv = monta({ cliente: c.ponte, cartella: '/w', sessioneId: 's1', attesaRiapertura: () => 0 })
-        expect(await conv.fidaHook('formatta prima')).toBe(true)
-        expect(c.richieste.at(-1)).toEqual({ metodo: 'POST', percorso: '/api/v1/sessions/s1/hooks/formatta%20prima/trust', corpo: '{}' })
+        expect(await conv.fidaHook('formatta prima', 'imp-1')).toBe(true)
+        expect(c.richieste.at(-1)).toEqual({ metodo: 'POST', percorso: '/api/v1/sessions/s1/hooks/formatta%20prima/trust', corpo: '{"impronta":"imp-1"}' })
         expect(await conv.fidaHook('rotto')).toBe(false)
         expect(conv.errore.value).toEqual({ code: 'HOOK_TRUST_FORBIDDEN', message: 'Not allowed' })
     })
@@ -341,6 +341,16 @@ describe('la conversazione del Codice su r4 (K3-B2)', () => {
         expect(c.richieste.at(-1)).toMatchObject({ metodo: 'GET', percorso: '/api/v1/sessions/s1/compaction-policy' })
         expect(await conv.cacheSessione()).toEqual({ percentuale: 85, giriMisurati: 11 })
         expect(c.richieste.at(-1)).toMatchObject({ metodo: 'GET', percorso: '/api/v1/sessions/s1/metrics' })
+    })
+
+    it('USR4-16b a PC that does not know the compaction policy (403): no policy, no error in the chat', async () => {
+        const c = clienteFinto((r) => (r.percorso.endsWith('/compaction-policy')
+            ? { stato: 403, corpo: '{"ok":false,"error":{"code":"UNKNOWN_OPERATION","message":"no"}}' }
+            : { stato: 200, corpo: '{"ok":true,"data":{}}' }))
+        const conv = monta({ cliente: c.ponte, cartella: '/w', sessioneId: 's1', attesaRiapertura: () => 0 })
+        await conv.apri()
+        expect(await conv.politicaCompattazione()).toBeNull()
+        expect(conv.errore.value).toBeNull()
     })
 
     // K3-C3b-2a: il menu della riga dei Processi e le risorse; un rifiuto dice il suo perché alla riga e non tocca l'errore della chat

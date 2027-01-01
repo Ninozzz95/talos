@@ -20,7 +20,7 @@ const props = defineProps<{
     apriPercorso?: (percorso: string) => string | null
 }>()
 const emit = defineEmits<{ apriAllegato: [percorso: string] }>()
-const { t, locale } = useTalosI18n()
+const { t, tTesto, locale } = useTalosI18n()
 const anteprima = ref(false)
 
 const apertura = computed<{ percorso: string } | { vault: true } | null>(() => {
@@ -52,19 +52,21 @@ function formatBytes(value: number): string {
         <component
             :is="apertura ? 'button' : 'span'"
             :type="apertura ? 'button' : undefined"
-            :aria-label="apertura ? t('chat.openAttachment', { name: attachment.display_name }) : undefined"
+            :aria-label="apertura ? tTesto('chat.openAttachment', { name: attachment.display_name }) : undefined"
             :data-message-attachment-id="attachment.id"
             :title="attachment.percorso ?? attachment.media_type"
-            class="inline-flex max-w-full items-center gap-1.5 rounded-md border border-current/25 bg-black/5 px-2 py-1 text-2xs leading-4"
+            class="inline-flex min-w-0 max-w-full items-center gap-2 rounded-xl border border-current/25 px-2 py-1.5 text-left text-xs leading-snug"
             :class="apertura ? 'talos-pressable min-h-touch' : ''"
             @click="apri"
         >
-            <FileText class="size-3.5 shrink-0" aria-hidden="true" />
-            <span class="max-w-[180px] truncate">{{ attachment.display_name }}</span>
-            <!-- K3-C Allegati A3: un file del Codice su r4 non ha un peso; il costo solo se il testo è partito -->
-            <span v-if="attachment.percorso === undefined" class="shrink-0 opacity-75">{{ formatBytes(attachment.size_bytes) }}</span>
-            <span v-else-if="attachment.caratteri" class="shrink-0 opacity-75">{{ costoDelFileR4(attachment.caratteri, locale) }}</span>
-            <span v-if="attachment.grant_status === 'revoked'" class="shrink-0">{{ t('chat.accessRevoked') }}</span>
+            <FileText class="size-4 shrink-0" aria-hidden="true" />
+            <span class="min-w-0 [overflow-wrap:anywhere]">
+                <span class="block truncate font-medium">{{ attachment.display_name }}</span>
+                <!-- K3-C Allegati A3: un file del Codice su r4 non ha un peso; il costo solo se il testo è partito -->
+                <span v-if="attachment.percorso === undefined">{{ formatBytes(attachment.size_bytes) }}</span>
+                <span v-else-if="attachment.caratteri">{{ costoDelFileR4(attachment.caratteri, locale) }}</span>
+                <span v-if="attachment.grant_status === 'revoked'" class="block font-semibold">{{ t('chat.accessRevoked') }}</span>
+            </span>
         </component>
         <TalosMobileAttachmentPreviewSheet v-if="anteprima" :attachment="attachment" @close="anteprima = false" />
     </span>

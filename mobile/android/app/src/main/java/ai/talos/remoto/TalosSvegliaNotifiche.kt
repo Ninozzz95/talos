@@ -3,6 +3,7 @@ package ai.talos.remoto
 import ai.talos.MainActivity
 import ai.talos.R
 import ai.talos.TalosDoneNotification
+import ai.talos.TalosNotificaAspetto
 import ai.talos.remoto.TalosSvegliaAvvisi.Avviso
 import ai.talos.remoto.TalosSvegliaAvvisi.Tipo
 import ai.talos.remoto.TalosSvegliaAvvisi.richiesta
@@ -183,13 +184,14 @@ object TalosSvegliaNotifiche {
     private fun riassunto(context: Context, pcId: String, nomePc: String) {
         val id = idRiassunto(pcId)
         val n = NotificationCompat.Builder(context, canaleRichieste(context, pcId))
-            .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
+            .setSmallIcon(TalosNotificaAspetto.ICONA)
             .setContentTitle(nomePc)
             .setContentIntent(apri(context, id, rottaDelPc(pcId)))
             .setGroup(gruppoNotifiche(pcId))
             .setGroupSummary(true)
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(TalosNotificaAspetto.pubblica(context, canaleRichieste(context, pcId), R.string.talos_sveglia_pubblica_richiesta))
             .setAutoCancel(true)
             .build()
         context.getSystemService(NotificationManager::class.java)?.notify(id, n)
@@ -199,6 +201,7 @@ object TalosSvegliaNotifiche {
         val intento = Intent(context, MainActivity::class.java)
             .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra(TalosDoneNotification.EXTRA_ROUTE, rotta)
+            .putExtra(TalosNotificaAspetto.EXTRA_GETTONE, TalosNotificaAspetto.gettone(context))
             .putExtra(TalosDoneNotification.EXTRA_NONCE, java.util.UUID.randomUUID().toString())
         return PendingIntent.getActivity(context, id, intento, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
@@ -209,12 +212,12 @@ object TalosSvegliaNotifiche {
     ): Notification {
         // a schermo bloccato: niente nome del PC, della sessione né testo (owner R-M5 Q1)
         val pubblica = NotificationCompat.Builder(context, canale)
-            .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
+            .setSmallIcon(TalosNotificaAspetto.ICONA)
             .setContentTitle(context.getString(R.string.talos_sveglia_pubblica_titolo))
             .setContentText(context.getString(if (richiesta) R.string.talos_sveglia_pubblica_richiesta else R.string.talos_sveglia_pubblica_finito))
             .build()
         return NotificationCompat.Builder(context, canale)
-            .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
+            .setSmallIcon(TalosNotificaAspetto.ICONA)
             .setContentTitle(titolo)
             .setContentText(testo)
             .setStyle(NotificationCompat.BigTextStyle().bigText(testo))

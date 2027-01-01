@@ -33,6 +33,8 @@ vi.mock('vue-router', () => ({ useRoute: () => routeState, useRouter: () => rout
 import { __resetSettingsStoreForTests, useSettingsStore } from '@/stores/settings'
 import TalosThemedTabs from '@/components/talos/ui/TalosThemedTabs.vue'
 import ResearchReportScreen from '@/screens/ResearchReportScreen.vue'
+import ResearchClaimScreen from '@/screens/ResearchClaimScreen.vue'
+import ResearchSourceScreen from '@/screens/ResearchSourceScreen.vue'
 import ResearchNewScreen from '@/screens/ResearchNewScreen.vue'
 import TalosThemedSelect from '@/components/talos/ui/TalosThemedSelect.vue'
 import { TALOS_IT_MESSAGES } from '@/i18n/locales/it'
@@ -701,6 +703,31 @@ describe('R-5 — what a dossier is worth after the day it was made', () => {
         expect(line).toContain('stay readable here')
     })
 
+    it('B21 keeps the progress icon legible until the follow-up finishes', async () => {
+        const ctrl = controllerWith(REPORT)
+        let finish!: (fileId: string) => void
+        ctrl.research.followUp.mockReturnValueOnce(new Promise<string>((resolve) => { finish = resolve }))
+        mockState.controller = ctrl
+        const wrapper = mount(ResearchReportScreen)
+        try {
+            await openReport(wrapper)
+            await wrapper.get('[data-testid="talos-research-followup"]').setValue('e Antonelli?')
+            const send = wrapper.get('[data-testid="talos-research-followup-send"]')
+            await send.trigger('click')
+            expect(send.attributes('disabled')).toBeDefined()
+            expect(send.classes()).toContain('report-primary')
+            expect(send.classes()).toContain('disabled:opacity-100')
+            expect(send.classes()).not.toContain('disabled:opacity-50')
+            expect(send.get('.animate-spin').attributes('aria-hidden')).toBe('true')
+
+            finish('file-answer')
+            await settle(wrapper)
+            expect(send.attributes('disabled')).toBeUndefined()
+            expect(send.classes()).toContain('report-primary')
+            expect(send.find('.animate-spin').exists()).toBe(false)
+        } finally { wrapper.unmount() }
+    })
+
     it('answers a follow-up from the sources already paid for, verdicts included', async () => {
         const wrapper = mount(ResearchReportScreen)
         await openReport(wrapper)
@@ -776,6 +803,7 @@ describe('R-5 — what a dossier is worth after the day it was made', () => {
         await settle(wrapper)
 
         expect(wrapper.get('[data-testid="talos-research-report-error"]').text()).toContain('font mancante')
+        expect(document.querySelector('[data-testid="talos-confirm-dialog"] [role="alert"]')?.textContent).toContain('font mancante')
         // E il popup resta aperto: si puo' riprovare con un altro tono senza
         // ricominciare dal bottone.
         expect(document.querySelector('[data-testid="talos-research-export-brief"]')).not.toBeNull()
@@ -1004,6 +1032,17 @@ describe('le due schede che il rapporto tiene aperte', () => {
             ...over,
         }
     }
+
+    it('B15 shows the corresponding source titles in both report evidence cards', async () => {
+        const report = conSchede({})
+        const claims = report.claims.map((claim, i) => ({ ...claim, sourceIndex: i + 1 }))
+        mockState.controller = controllerWith({ ...report, claims })
+        const wrapper = mount(ResearchReportScreen)
+        await settle(wrapper)
+        expect(wrapper.get('[data-testid="talos-research-contesa-aperta"]').text()).toContain(REPORT.sources[0]!.title)
+        expect(wrapper.get('[data-testid="talos-research-eccede"]').text()).toContain(REPORT.sources[1]!.title)
+        wrapper.unmount()
+    })
 
     it('apre la contesa sul rapporto, coi due passaggi affiancati', async () => {
         mockState.controller = controllerWith(conSchede({}))
@@ -1318,6 +1357,93 @@ describe('le sezioni attese, prima che il rapporto esista', () => {
         // AL CONTRARIO, sulla riga accanto: ha girato, non ha prodotto.
         expect(stati[1]).toBe(TALOS_EN_MESSAGES.research.sectionNothingSaved)
         expect(stati[1]).not.toContain('research.')
+        wrapper.unmount()
+    })
+})
+
+describe('B15 · citation numbers in a saved report and indices in routes', () => {
+    beforeEach(() => {
+        routeState.params = { id: 'run-1', index: '0' }
+        routerCalls.push.mockClear()
+    })
+
+    afterEach(() => { routeState.params = { id: 'run-1' } })
+
+    it.each([[0, 0], [1, 1]])('opens the source of claim %i at route index %i', async (at, expected) => {
+        const ctrl = controllerWith(REPORT)
+        mockState.controller = ctrl
+        routeState.params.index = String(at)
+        const wrapper = mount(ResearchClaimScreen)
+        await settle(wrapper)
+        const source = wrapper.get('[data-testid="talos-research-claim-source"]')
+        expect(source.text()).toContain(REPORT.sources[expected]!.title)
+        await source.trigger('click')
+        expect(routerCalls.push).toHaveBeenCalledWith({
+            name: 'research-source', params: { id: 'run-1', index: String(expected) },
+        })
+        expect(REPORT.claims[at]!.sourceIndex).toBe(expected + 1)
+        wrapper.unmount()
+    })
+
+    it('returns to the original indices of two non-adjacent claims on the only page', async () => {
+        const first = REPORT.claims[0]!
+        const claims = [first, REPORT.claims[1]!, { ...first, text: 'Una seconda frase' }]
+        mockState.controller = controllerWith({ ...REPORT, claims, sources: REPORT.sources.slice(0, 1) })
+        const wrapper = mount(ResearchSourceScreen)
+        await settle(wrapper)
+        const rows = wrapper.findAll('[data-testid="talos-research-source-claim"]')
+        expect(rows).toHaveLength(2)
+        expect(rows[0]!.text()).toContain(first.text)
+        await rows[1]!.trigger('click')
+        expect(routerCalls.push).toHaveBeenCalledWith({
+            name: 'research-claim', params: { id: 'run-1', index: '2' },
+        })
+        wrapper.unmount()
+    })
+
+    it('on the last page, keeps only its own dependants', async () => {
+        routeState.params.index = '1'
+        mockState.controller = controllerWith(REPORT)
+        const wrapper = mount(ResearchSourceScreen)
+        await settle(wrapper)
+        const rows = wrapper.findAll('[data-testid="talos-research-source-claim"]')
+        expect(rows).toHaveLength(1)
+        expect(rows[0]!.text()).toContain(REPORT.claims[1]!.text)
+        wrapper.unmount()
+    })
+
+    it('keeps a page with no external address readable without an empty link', async () => {
+        const page = { ...REPORT.sources[0]!, url: '  ' }
+        mockState.controller = controllerWith({ ...REPORT, sources: [page] })
+        const wrapper = mount(ResearchSourceScreen)
+        await settle(wrapper)
+        expect(wrapper.find('[data-testid="talos-research-source-url"]').exists()).toBe(false)
+        expect(wrapper.text()).toContain(page.title)
+        expect(wrapper.get('[data-testid="talos-research-source-claim"]').text()).toContain(REPORT.claims[0]!.text)
+        wrapper.unmount()
+    })
+
+    it.each([0, -1, 3, 1.5, '1', null, undefined, Number.NaN])('does not redirect a malformed reference (%s)', async (saved) => {
+        const claim = { ...REPORT.claims[0]!, sourceIndex: saved as number }
+        mockState.controller = controllerWith({ ...REPORT, claims: [claim] })
+        const wrapper = mount(ResearchClaimScreen)
+        await settle(wrapper)
+        expect(wrapper.find('[data-testid="talos-research-claim-source"]').exists()).toBe(false)
+        expect(wrapper.get('[data-testid="talos-research-citation-unavailable"]').text()).not.toBe('')
+        expect(wrapper.text()).toContain(claim.text)
+        expect(routerCalls.push).not.toHaveBeenCalled()
+        wrapper.unmount()
+    })
+
+    it('focuses the follow-up field without submitting a question', async () => {
+        const ctrl = controllerWith(REPORT)
+        mockState.controller = ctrl
+        const wrapper = mount(ResearchReportScreen, { attachTo: document.body })
+        await settle(wrapper)
+        await wrapper.get('[data-testid="talos-research-followup-jump"]').trigger('click')
+        await settle(wrapper)
+        expect(document.activeElement).toBe(wrapper.get('[data-testid="talos-research-followup"]').element)
+        expect(ctrl.research.followUp).not.toHaveBeenCalled()
         wrapper.unmount()
     })
 })

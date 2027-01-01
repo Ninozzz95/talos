@@ -150,6 +150,8 @@ describe('il canale di lavoro, lato telefono', () => {
         expect(req.op).toBe('session.events')
         expect(req.args).toMatchObject({ sessionId: 'sess-1', after: 12 })
         expect(req.args.sub).toMatch(/^[A-Za-z0-9_-]{1,32}$/u)
+        // riga 316: il PC rimanda un permesso solo se ogni telefono collegato alla chat lo dichiara; nessun'altra capacità
+        expect((req.args as { capacita?: unknown }).capacita).toEqual(['permesso-tardivo'])
         f.arriva({ v: 1, t: 'res', n: req.n, ok: true, data: { sub: req.args.sub, after: 12 } })
         const iscrizione = await p
         f.arriva({ v: 1, t: 'evt', sub: req.args.sub, data: { type: 'RunStarted' } })

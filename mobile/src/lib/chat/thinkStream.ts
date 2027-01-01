@@ -1,6 +1,11 @@
 import {
+    ATTESA, FUNZIONE, LLAMA, MISTRAL, TESTO, creaLettoreDelCodice, fineDelBloccoAperto, fineDellaChiamata,
+} from '@/lib/chat/chiamateGrezze'
+import { talosParseInlineToolCalls } from '@/lib/chat/inlineToolCall'
+import {
     talosIsPlainToolDetailsLine,
     talosIsToolCodeHeaderLine,
+    talosSenzaProtocolloDeiTool,
 } from '@/lib/chat/localToolCalls'
 
 /**
@@ -80,25 +85,34 @@ const TOOL_CHIUSURA = '</tool_call>'
  *
  * Vale la stessa ragione della chiamata: non ha niente da aggiungere a nessuno
  * dei due cassetti. Chi vuole sapere quali strumenti esistono ha un pannello.
+ *
+ * Gemma 4 (Pad, 28/12/2026): `<|tool_call>call:nome{…}<tool_call|>`. L'apertura comprende `call:`, che la grammatica di
+ * llama.cpp impone dopo il segno: così il segno da solo, in una risposta che lo spiega, resta leggibile.
  */
+const GEMMA_APERTURA = '<|tool_call>call:'
 const DA_BUTTARE = [
     { apre: TOOL_APERTURA, chiude: TOOL_CHIUSURA },
     { apre: '<tools>', chiude: '</tools>' },
     { apre: '<|tool_call_start|>', chiude: '<|tool_call_end|>' },
+    { apre: GEMMA_APERTURA, chiude: '<tool_call|>' },
 ] as const
 
-/** La prima delle aperture da buttare che compare, con la sua chiusura. */
-function primaDi(
-    testo: string,
-    aperture: readonly string[],
-): { dove: number, apre: string, chiude: string } {
-    let dove = -1
-    let quale = 0
-    for (let i = 0; i < aperture.length; i += 1) {
-        const at = testo.indexOf(aperture[i]!)
-        if (at >= 0 && (dove < 0 || at < dove)) { dove = at; quale = i }
-    }
-    return { dove, apre: DA_BUTTARE[quale]!.apre, chiude: DA_BUTTARE[quale]!.chiude }
+/** Il ragionamento: per Gemma 4 finisce anche dove parte la chiamata (llama.cpp, `parsers/gemma4.cpp:307-309`). */
+const GEMMA_FINE_CANALE = '<channel|>'
+const RAGIONAMENTI = [
+    { apre: APERTURA, chiudono: [CHIUSURA] },
+    { apre: '<|channel>thought', chiudono: [GEMMA_FINE_CANALE, GEMMA_APERTURA] },
+] as const
+const APERTURE: readonly string[] = [
+    ...RAGIONAMENTI.map((r) => r.apre), ...DA_BUTTARE.map((b) => b.apre), GEMMA_FINE_CANALE, FUNZIONE, LLAMA, MISTRAL,
+]
+
+/** Risposta fermata a metà di un segno: quanta coda si butta. `<`, `<|` o `<func` da soli sono anche testo normale. */
+function segnoTroncato(testo: string): number {
+    return Math.max(0, ...APERTURE.map((apre) => {
+        const coda = codaAmbigua(testo, apre)
+        return coda > (apre.startsWith('<|') ? 2 : apre === FUNZIONE ? 8 : Infinity) ? coda : 0
+    }))
 }
 
 export interface TalosThinkSlice {
@@ -246,8 +260,10 @@ export function talosCreateThinkSplitter(startsInReasoning = false): TalosThinkS
     const filtraRagionamento = creaFiltroRigaToolDetails()
     const filtraToolCodeTesto = creaFiltroBloccoToolCode()
     const filtraToolCodeRagionamento = creaFiltroBloccoToolCode()
-    /** Quale chiusura sta aspettando lo stato «chiamata»: le aperture sono due. */
-    let chiusuraAttesa: string = TOOL_CHIUSURA
+    /** Quali chiusure stanno aspettando gli stati «ragionamento» e «chiamata». */
+    let fineDelRagionamento: readonly string[] = RAGIONAMENTI[0].chiudono
+    let bloccoAperto: (typeof DA_BUTTARE)[number] = DA_BUTTARE[0]
+    const nelCodice = creaLettoreDelCodice()
     /** Il blocco «chiamata» in corso, accumulato fra un pezzo e l'altro. */
     let bloccoInCorso = ''
     /** Le chiusure che segnano una chiamata (il catalogo `<tools>` no). */
@@ -273,42 +289,49 @@ export function talosCreateThinkSplitter(startsInReasoning = false): TalosThinkS
                  * ⇒ Stesso trattamento: si butta. Un catalogo a schermo non
                  * aggiunge niente a nessuno dei due cassetti, esattamente come
                  * una chiamata già eseguita.
+                 *
+                 * La PRIMA che compare, non una preferita: l'ordine lo decide il testo. ⛔ E mai dentro del codice: lì il
+                 * segno è spiegato, non usato (28/12/2026).
                  */
-                const dovePensiero = sospeso.indexOf(APERTURA)
-                const doveChiamata = primaDi(sospeso, DA_BUTTARE.map((b) => b.apre))
-                // La PRIMA delle due, non una preferita: l'ordine lo decide il
-                // testo, non noi.
-                const primo = dovePensiero < 0 ? doveChiamata.dove
-                    : doveChiamata.dove < 0 ? dovePensiero
-                        : Math.min(dovePensiero, doveChiamata.dove)
-                if (primo >= 0) {
-                    text += sospeso.slice(0, primo)
-                    const pensiero = primo === dovePensiero
-                    sospeso = sospeso.slice(
-                        primo + (pensiero ? APERTURA : doveChiamata.apre).length,
-                    )
-                    if (!pensiero) chiusuraAttesa = doveChiamata.chiude
-                    stato = pensiero ? 'ragionamento' : 'chiamata'
+                let i = 0
+                let salta = 0
+                let apre: string | undefined
+                for (; i < sospeso.length; i += 1) {
+                    const c = sospeso[i]!
+                    if (nelCodice(c) || (c !== '<' && c !== '[')) continue
+                    apre = APERTURE.find((segno) => sospeso.startsWith(segno, i))
+                    if (apre === FUNZIONE || apre === LLAMA || apre === MISTRAL) {
+                        salta = fineDellaChiamata(sospeso.slice(i), chiudendo)
+                        if (salta !== TESTO) break
+                        apre = undefined
+                    } else if (apre) {
+                        salta = apre.length
+                        break
+                    } else if (!chiudendo && APERTURE.some((segno) => segno.startsWith(sospeso.slice(i)))) break
+                }
+                text += sospeso.slice(0, i)
+                sospeso = sospeso.slice(i)
+                if (apre && salta !== ATTESA) {
+                    sospeso = sospeso.slice(salta)
+                    const ragiona = RAGIONAMENTI.find((r) => r.apre === apre)
+                    const butta = DA_BUTTARE.find((b) => b.apre === apre)
+                    if (ragiona) { stato = 'ragionamento'; fineDelRagionamento = ragiona.chiudono }
+                    if (butta) { stato = 'chiamata'; bloccoAperto = butta }
                     continue
                 }
-                /*
-                 * Nessuna apertura intera: si emette tutto tranne la coda che
-                 * potrebbe esserne l'inizio. Si trattiene la PIU' LUNGA delle
-                 * code possibili, altrimenti `«…ecco <tool_c»` uscirebbe a
-                 * schermo perche' non e' un prefisso di `<think>`.
-                 */
-                const trattenuti = chiudendo ? 0 : Math.max(
-                    codaAmbigua(sospeso, APERTURA),
-                    ...DA_BUTTARE.map((b) => codaAmbigua(sospeso, b.apre)),
-                )
-                text += sospeso.slice(0, sospeso.length - trattenuti)
-                sospeso = sospeso.slice(sospeso.length - trattenuti)
+                // Qui resta solo ciò che potrebbe ancora essere una chiamata: a risposta finita è una chiamata troncata.
+                if (chiudendo) {
+                    sospeso = ''
+                    const tronca = nelCodice('') ? 0 : segnoTroncato(text)
+                    if (tronca) text = text.slice(0, -tronca)
+                }
                 // Le chiamate raccolte PRIMA di tornare nel testo viaggiano con la fetta.
                 return calls.length ? { text, reasoning, calls } : { text, reasoning }
             }
 
-            const chiusura = stato === 'ragionamento' ? CHIUSURA : chiusuraAttesa
-            const at = sospeso.indexOf(chiusura)
+            const chiusure = stato === 'ragionamento' ? fineDelRagionamento : [bloccoAperto.chiude]
+            const [at, chiusura] = chiusure.map((segno) => [sospeso.indexOf(segno), segno] as const)
+                .reduce((a, b) => (b[0] >= 0 && (a[0] < 0 || b[0] < a[0]) ? b : a))
             if (at >= 0) {
                 // ⛔ Il contenuto della chiamata non va a schermo: si raccoglie
                 // (D-F1-2) e lo decide chi riceve la fetta.
@@ -318,20 +341,31 @@ export function talosCreateThinkSplitter(startsInReasoning = false): TalosThinkS
                     if (CHIUSURE_DI_CHIAMATA.includes(chiusura)) calls.push(bloccoInCorso)
                     bloccoInCorso = ''
                 }
-                sospeso = sospeso.slice(at + chiusura.length)
+                // La chiamata di Gemma che interrompe il ragionamento resta lì: la legge lo stato «testo».
+                sospeso = sospeso.slice(chiusura === GEMMA_APERTURA ? at : at + chiusura.length)
                 stato = 'testo'
                 continue
             }
 
-            const trattenuti = chiudendo ? 0 : codaAmbigua(sospeso, chiusura)
+            if (chiudendo && stato === 'ragionamento') sospeso = sospeso.slice(0, sospeso.length - segnoTroncato(sospeso))
+            const trattenuti = chiudendo ? 0 : Math.max(...chiusure.map((segno) => codaAmbigua(sospeso, segno)))
             if (stato === 'ragionamento') {
                 reasoning += sospeso.slice(0, sospeso.length - trattenuti)
             } else {
                 bloccoInCorso += sospeso.slice(0, sospeso.length - trattenuti)
             }
             sospeso = sospeso.slice(sospeso.length - trattenuti)
-            // Chiusura dello stream a metà chiamata: il blocco troncato si butta.
-            if (chiudendo) bloccoInCorso = ''
+            // Chiusura dello stream a metà chiamata: il blocco troncato si butta, ma non la risposta che gli viene dopo.
+            if (chiudendo && stato === 'chiamata') {
+                const mezzaChiusura = codaAmbigua(bloccoInCorso, bloccoAperto.chiude)
+                const corpo = bloccoInCorso.slice(0, bloccoInCorso.length - mezzaChiusura)
+                const fine = fineDelBloccoAperto(corpo, bloccoAperto.apre === GEMMA_APERTURA)
+                if (fine === null) text += bloccoAperto.apre
+                sospeso = corpo.slice(fine ?? 0)
+                bloccoInCorso = ''
+                stato = 'testo'
+                continue
+            }
             return calls.length ? { text, reasoning, calls } : { text, reasoning }
         }
     }
@@ -408,3 +442,37 @@ export function talosSplitFinalThink(
     }
 }
 
+/**
+ * I modelli piccoli chiudono spesso la chiamata in un blocco di codice (28/12/2026). Se la risposta FINITA è solo quel blocco,
+ * con dentro una sola chiamata a uno strumento offerto, torna il testo senza il recinto; ogni altra cosa torna com'è.
+ */
+export function talosFuoriDalRecinto(testo: string, offerti: ReadonlySet<string>): string {
+    const { text, calls } = talosSplitFinalThink(testo, null)
+    const blocco = text.trim()
+    const recinto = /^(?:`{3,}|~{3,})/.exec(blocco)?.[0]
+    if (calls || !recinto || !blocco.endsWith(`\n${recinto}`)) return testo
+    const dentro = blocco.slice(blocco.indexOf('\n') + 1, -recinto.length)
+    const letto = talosSplitFinalThink(dentro, null)
+    const chiamate = letto.calls?.length === 1 ? talosParseInlineToolCalls(letto.calls[0]!) : []
+    if (letto.text.trim() || letto.reasoning.trim() || chiamate.length !== 1 || !offerti.has(chiamate[0]!.name)) return testo
+    // L'ultimo: il ragionamento prima può citare lo stesso blocco.
+    const dove = testo.lastIndexOf(blocco)
+    return dove < 0 ? testo : testo.slice(0, dove) + dentro + testo.slice(dove + blocco.length)
+}
+
+/** Lo stesso a fine stream: la chiamata va tra i `blocchi` raccolti e torna il testo che resta. */
+export function talosRaccogliDalRecinto(testo: string, blocchi: string[], offerti?: readonly { name: string }[]): string {
+    const fuori = blocchi.length ? testo : talosFuoriDalRecinto(testo, new Set(offerti?.map((tool) => tool.name)))
+    if (fuori === testo) return testo
+    blocchi.push(...talosSplitFinalThink(fuori, null).calls ?? [])
+    return ''
+}
+
+/**
+ * La risposta era TUTTA una chiamata che nessuno ha letto: niente bolla vuota, si dice (28/12/2026). Dopo uno strumento, o
+ * al tetto dei token, la frase giusta la mette già `chatController`: lì non si chiede.
+ */
+export function talosEraSoloUnaChiamata(grezzo: string): boolean {
+    const { text, reasoning } = talosSplitFinalThink(grezzo, null)
+    return !!grezzo.trim() && !reasoning.trim() && !talosSenzaProtocolloDeiTool(text)
+}

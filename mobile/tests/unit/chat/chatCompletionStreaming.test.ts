@@ -9,6 +9,7 @@ const registryMock = vi.hoisted(() => ({ providerAdapterFor: vi.fn() }))
 vi.mock('@/lib/chat/providerRegistry', () => registryMock)
 
 import { buildChatCompletion } from '@/lib/chat/chatCompletion'
+import { runTalosAgentLoop } from '@/lib/tools/agentLoop'
 
 const profile: TalosMobileModelProfileView = {
     id: 'claude-opus', provider: 'anthropic', model: 'claude-opus-4-8', display_name: 'Claude Opus 4.8',
@@ -169,5 +170,44 @@ describe('buildChatCompletion streaming routing (F2-T4)', () => {
         const text = await completion([{ role: 'user', content: 'hi' }], { onChunk: () => {} })
         expect(text.text).toBe('Plain answer')
         expect(complete).toHaveBeenCalledOnce()
+    })
+
+    // PAR-087: il return in diretta è costruito campo per campo; un segno non copiato lascia una bolla bianca e nessuna ripresa.
+    it.each(['chiamataNelTesto', 'toolCallMissed'] as const)('PAR-087-DIRETTA: %s crosses the live path', async (segno) => {
+        const complete = vi.fn()
+        registryMock.providerAdapterFor.mockReturnValue({
+            provider: 'anthropic', requiresSecret: true, complete,
+            streamComplete: vi.fn(async () => ({ text: '', model: 'm', [segno]: true })),
+        })
+        const esito = await buildChatCompletion(contextFor)([{ role: 'user', content: 'hi' }], { onChunk: () => {} })
+        expect(esito[segno]).toBe(true)
+        expect(complete).not.toHaveBeenCalled()
+    })
+
+    it.each([true, false])('DALTESTO-12: the origin of a call survives, live = %s', async (diretta) => {
+        const risposta = { text: '', model: 'm', toolCalls: [{ id: 'c1', name: 'x', arguments: '{}', provenienza: 'motore' as const }] }
+        registryMock.providerAdapterFor.mockReturnValue({
+            provider: 'anthropic', requiresSecret: true, complete: vi.fn(async () => risposta),
+            ...(diretta ? { streamComplete: vi.fn(async () => risposta) } : {}),
+        })
+        const esito = await buildChatCompletion(contextFor)([{ role: 'user', content: 'hi' }], { onChunk: () => {} })
+        expect(esito.toolCalls).toEqual(risposta.toolCalls)
+    })
+
+    it('PAR-087-DIRETTA: a call written as text on the live path is asked again once and never runs', async () => {
+        const streamComplete = vi.fn()
+            .mockResolvedValueOnce({ text: '', model: 'm', chiamataNelTesto: true })
+            .mockResolvedValueOnce({ text: 'Ecco.', model: 'm' })
+        registryMock.providerAdapterFor.mockReturnValue({
+            provider: 'anthropic', requiresSecret: true, complete: vi.fn(), streamComplete,
+        })
+        const completion = buildChatCompletion(contextFor)
+        const execute = vi.fn(async () => ({ content: 'fatto', ok: true }))
+        const esito = await runTalosAgentLoop([{ role: 'user', content: 'hi' }], {
+            complete: (turni) => completion(turni, { onChunk: () => {} }), execute,
+        })
+        expect(streamComplete).toHaveBeenCalledTimes(2)
+        expect(execute).not.toHaveBeenCalled()
+        expect(esito.text).toBe('Ecco.')
     })
 })

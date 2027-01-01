@@ -85,6 +85,9 @@ object TalosR4Avvio {
         // pacchetto, che si sostituisce a ogni aggiornamento dell'APK (misurato sul Pad, 15/10).
         a["TALOS_HARNESS_UI_SESSIONS_DIR"] = File(d.stato, "sessions-store").path
         a["TALOS_DESKTOP_DATA_DIR"] = File(d.stato, "dati").path
+        // Dal nucleo del 31/12/2026 un server senza pagina del desktop non parte («The page of the app is not built»); qui la pagina è
+        // l'app stessa e il pacchetto non ne ha (Pad, copia 371: Codice spento). Una cartella detta a mano, vuota: nessuna pagina, 404.
+        a["TALOS_HARNESS_UI_PUBLIC_DIR"] = File(d.stato, "senza-pagina").path
         a["TALOS_HARNESS_UI_PROJECT_DIRS"] = lavoro.path
         a["TALOS_HARNESS_UI_KEYRING"] = "modulo:${d.modulo.path}"
         a["TALOS_R4_PORTACHIAVI_FILE"] = d.portachiavi.path
@@ -121,7 +124,10 @@ object TalosR4Avvio {
 
     private fun radiceDi(context: Context) = File(context.filesDir, "codice-r4")
 
-    /** Solo nella build di sviluppo fatta con `-PtalosR4Archivio`. */
+    /**
+     * True when this APK carries the server: every public release does (`app/build.gradle` refuses a release without
+     * `-PtalosR4Archivio`, and `release.yml` checks the signed APK). A local debug build has it only with that property.
+     */
     fun disponibile(context: Context): Boolean =
         runCatching { context.assets.open(ASSET_ARCHIVIO).close(); true }.getOrDefault(false)
 
@@ -169,11 +175,16 @@ object TalosR4Avvio {
         }
     }
 
+    /** The server gives itself 9.5 s to close its processes and the port (`server.mjs`): killed earlier, it leaves both behind. */
     @Synchronized
     fun ferma() {
         processo?.let { p ->
+            val secondi = java.util.concurrent.TimeUnit.SECONDS
             p.destroy()
-            if (!runCatching { p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS) }.getOrDefault(false)) p.destroyForcibly()
+            if (!runCatching { p.waitFor(10, secondi) }.getOrDefault(false)) {
+                p.destroyForcibly()
+                runCatching { p.waitFor(1, secondi) }
+            }
         }
         processo = null
         tokenAttivo = null

@@ -64,15 +64,18 @@ import TalosMicWaveform from '@/components/brand/TalosMicWaveform.vue'
 import TalosMobileProviderIcon from '@/components/models/TalosMobileProviderIcon.vue'
 import TalosSciaParole from '@/components/brand/TalosSciaParole.vue'
 import { useChatController } from '@/stores/chatController'
+import { useSettingsStore } from '@/stores/settings'
 import { useTalosMobileDictation } from '@/composables/useTalosMobileDictation'
 import { talosDettaturaAnnota as annota } from '@/services/dictation'
 import { useTalosRispostaAVoce } from '@/composables/useTalosRispostaAVoce'
 import { useTalosSpeech } from '@/composables/useTalosSpeech'
 import { talosOffsetDelTrascinamento, talosTrascinamentoApre } from '@/lib/barra/trascinamento'
 import { talosCorniceDelloSchermo } from '@/lib/barra/corniceDelloSchermo'
+import { talosSchermoDalPonte } from '@/lib/barra/schermoDalPonte'
 import { TALOS_METADATA_DETTATO, TALOS_METADATA_SCHERMO } from '@/lib/tools/tracciaAzione'
 import type { TalosModoBarra } from '@/lib/barra/modoBarra'
 import { talosInputDellaScheda } from '@/lib/tools/inputDellaScheda'
+import { talosAttesaDellaMigrazione } from '@/lib/barra/attesaMigrazione'
 
 /*
  * ⛔ `chiamata` non sta in `TalosModoBarra` perché non si legge dall'indirizzo:
@@ -132,9 +135,11 @@ const TalosMobileSourcesChip = defineAsyncComponent(
 
 const SchedaConsenso = defineAsyncComponent(
     () => import('@/components/chat/TalosMobileToolConsentSheet.vue'))
+const TalosMobileImageConsent = defineAsyncComponent(() => import('@/components/chat/TalosMobileImageConsent.vue'))
 
 const bozza = ref('')
 const errore = ref<string | null>(null)
+const migrazione = talosAttesaDellaMigrazione(chat, (frase) => { errore.value = frase }, () => t('barra.migrationPending'))
 const copiato = ref(false)
 
 /**
@@ -1278,7 +1283,8 @@ function lasciaLaManiglia(evento: PointerEvent): void {
  */
 const lettura = useTalosSpeech()
 const ID_LETTURA = 'talos-barra'
-const staLeggendo = computed(() => lettura.speakingId.value === ID_LETTURA)
+// Nella barra c'è una risposta sola: anche quando la lettura è partita da sé (e porta l'id del turno) il pulsante la ferma.
+const staLeggendo = computed(() => lettura.speakingId.value !== null)
 
 /**
  * ⭐⭐ LA CONVERSAZIONE CONTINUA — finito di parlare, TALOS riapre l'orecchio.
@@ -1577,74 +1583,38 @@ function alternaContesto(): void {
     scelta.value = !guardo.value
 }
 
-/**
- * ⭐⭐ QUELLO CHE TALOS VEDE, DAVVERO DENTRO LA DOMANDA.
- *
- * ## ⛔ Il difetto: la spia diceva 357 e al modello arrivava ZERO
- *
- * Owner 2026-08-11: «icona occhio a cosa serve? A vedere elementi su schermo
- * giusto? Ma se chiedo "cosa vedi" mi risponde che non vede nulla e non ha
- * accesso allo schermo».
- *
- * Aveva ragione su tutta la linea. `invia()` mandava testo, modello, metadati e
- * allegati — e il contesto dello schermo **non entrava da nessuna parte**. Anzi:
- * alla barra arrivava solo il NUMERO dei nodi, perché il servizio assistente li
- * contava e poi buttava la struttura. Un numero vero su un contenuto che non
- * esisteva più.
- *
- * ⇒ È la forma peggiore di difetto: l'interfaccia promette e il modello nega. E
- * chi legge crede al modello, quindi smette di fidarsi anche di ciò che funziona.
- *
- * ## Come è fatto adesso
- *
- * Il testo si chiede al ponte SOLO se l'occhio è acceso, e il ponte lo consegna
- * una volta sola azzerandolo. Va in testa alla domanda dentro una cornice che
- * DICE cos'è: un modello che riceve del testo senza cornice non sa se viene
- * dalla persona o dallo schermo, e finisce per rispondere allo schermo.
- */
+/** Il ponte dà lo schermo una volta sola: un invio rifiutato lo tiene per il prossimo, finché l'occhio resta acceso. */
+let corniceInMano = ''
+
+/** Lo schermo si chiede SOLO a occhio acceso (`lib/barra/schermoDalPonte.ts`). */
 async function contestoDaMandare(): Promise<string> {
     if (!guardo.value || !contestoDisponibile.value) return ''
-    try {
-        const { registerPlugin } = await import('@capacitor/core')
-        const ponte = registerPlugin<{
-            contestoSchermo(): Promise<{ testo: string, nodi: number, pagina?: string }>
-        }>('TalosBarra')
-        const visto = await ponte.contestoSchermo()
-        /*
-         * ⭐⭐⭐ E L'INDIRIZZO DELLA PAGINA, quando c'è — rilievo #4.
-         *
-         * Il testo dello schermo è quello VISIBILE: su un articolo lungo è il
-         * primo schermo e basta. L'indirizzo apre tutto il resto, perché con
-         * quello il modello può leggere la pagina intera con `web_read` invece
-         * di rispondere sul frammento che si vede.
-         *
-         * ⛔ Va DETTO cos'è, come il testo: un URL nudo in cima a una domanda
-         * non dice a un modello se sia da aprire, da citare o da ignorare.
-         *
-         * ⛔ E si manda anche SENZA testo: su una pagina che l'occhio non riesce
-         * a leggere, l'indirizzo da solo è già tutto ciò che serve.
-         */
-        // A0-2: dentro una cornice col segno di questa domanda, indirizzo compreso (`lib/barra/corniceDelloSchermo.ts`)
-        return talosCorniceDelloSchermo({ testo: visto?.testo, pagina: visto?.pagina }, t)
-    } catch {
-        // ⛔ Nessun ponte, nessun contesto: la domanda parte nuda invece di non
-        // partire. Una domanda senza schermo è utile; una che non parte no.
-        return ''
-    }
+    const visto = await talosSchermoDalPonte()
+    // A0-2: dentro una cornice col segno di questa domanda, indirizzo compreso (`lib/barra/corniceDelloSchermo.ts`)
+    return (visto && talosCorniceDelloSchermo(visto, t)) || corniceInMano
 }
 
 /**
  * ⛔ La chat pronta, per chi ne ha bisogno DAVVERO — cioè solo l'invio.
  *
- * Da quando l'ascolto parte PRIMA dell'apertura del database (vedi `onMounted`,
- * e il motivo è che la persona parla guardando lo schermo, non SQLite), esiste
- * una finestra in cui c'è una frase e non c'è ancora una sessione dove metterla.
- * È stretta — la frase arriva dopo che qualcuno ha parlato — ma «stretta» è la
- * misura di quanto raramente si presenta, non di quanto fa male quando capita.
+ * L'ascolto parte PRIMA dell'apertura del database (vedi `onMounted`): esiste una
+ * finestra, stretta, con una frase e senza ancora una sessione dove metterla.
  */
 let pronta: Promise<void> | null = null
+/** Un invio può aspettare la domanda sulle foto: un secondo tocco non ne comincia un altro. */
+let inPartenza = false
 
 async function invia(): Promise<void> {
+    if (inPartenza) return
+    inPartenza = true
+    try {
+        await manda()
+    } finally {
+        inPartenza = false
+    }
+}
+
+async function manda(): Promise<void> {
     const testo = bozza.value.trim()
     /*
      * ⛔⛔ UN ALLEGATO DA SOLO BASTA — e senza questa riga il pulsante che ho
@@ -1659,7 +1629,7 @@ async function invia(): Promise<void> {
      * condizione è la stessa che decide se il pulsante si vede, e devono
      * restare uguali: se un giorno divergono, torna il pulsante morto.
      */
-    if ((!testo && allegati.items.length === 0) || lavora.value) return
+    if ((!testo && allegati.items.length === 0) || lavora.value || migrazione.inCorso.value) return
     // ⛔ Costa zero quando è già finita, e salva l'unico caso in cui non lo è.
     if (pronta) await pronta
     // ⛔ La domanda è partita: da qui l'ascolto non si riaccende da solo.
@@ -1683,8 +1653,10 @@ async function invia(): Promise<void> {
      * `cartaVisibile`), e cosa è partito lo dicono i gettoni. Una cosa sola,
      * detta una volta sola.
      */
+    const domandaPrima = domanda.value
     domanda.value = testo
     errore.value = null
+    let registrato = false
     const metadati: Record<string, unknown> = {}
     if (dettato) metadati[TALOS_METADATA_DETTATO] = true
     /*
@@ -1698,8 +1670,8 @@ async function invia(): Promise<void> {
      * ⛔ Resta PRIMA della `send` e con l'`await`: il testo dello schermo si
      * consegna una volta sola e si azzera. Chiesto dopo, sarebbe già sparito.
      */
-    const cornice = await contestoDaMandare()
-    if (cornice) metadati[TALOS_METADATA_SCHERMO] = cornice
+    corniceInMano = await contestoDaMandare()
+    if (corniceInMano) metadati[TALOS_METADATA_SCHERMO] = corniceInMano
     const inviato = await chat.send(
         testo,
         controller.sceltaSalvata(), // C-1: la barra manda come la chat, o toglie il pro alla chat pro e lo cancella dal salvataggio
@@ -1709,6 +1681,9 @@ async function invia(): Promise<void> {
         // registrato — un attimo prima che la generazione finisca.
         allegati.bindings.value,
         () => {
+            registrato = true
+            inPartenza = false
+            corniceInMano = ''
             bozza.value = ''
             // ⛔ PRIMA di `clearSent`: dopo, i nomi non ci sono più.
             allegatiPartiti.value = allegati.items.map((pezzo) => pezzo.displayName)
@@ -1727,7 +1702,11 @@ async function invia(): Promise<void> {
             allegati.clearSent()
         },
     )
-    if (!inviato) errore.value = chat.state.lastError ?? t('barra.sendFailed')
+    if (inviato) return
+    // Fermato prima di partire (le foto): testo e foto sono ancora nel campo, e qui non c'è una domanda in attesa.
+    if (!registrato) domanda.value = domandaPrima
+    const perLeFoto = allegati.items.length ? controller.imageRefusal?.value : null
+    errore.value = chat.state.lastError ?? perLeFoto ?? t('barra.sendFailed')
 }
 
 function tastoInvio(evento: KeyboardEvent): void {
@@ -1763,10 +1742,12 @@ onMounted(async () => {
      */
     if (props.modo.daVoce && !props.modo.bloccata) vogliAscoltare('apertura della barra')
     pronta = (async () => {
+        await migrazione.finita()
         await controller.init()
         if (!chat.activeSession.value) await controller.newSession()
     })()
     await pronta
+    void useSettingsStore().avvisaScelteDaRifare(() => { errore.value = t('chat.choicesToRedo') }).catch(() => undefined)
     // ⛔ Senza, `vaultFiles` resta vuoto e la Libreria sembra non avere niente:
     // un elenco vuoto che in realtà non è ancora stato letto è una bugia.
     void allegati.initialize()
@@ -1937,7 +1918,7 @@ onMounted(async () => {
                     :aria-pressed="staLeggendo"
                     :aria-label="staLeggendo ? t('chat.stopSpeaking') : t('chat.speak')"
                     data-testid="talos-barra-leggi"
-                    @click="lettura.toggle(ID_LETTURA, risposta)"
+                    @click="lettura.toggle(lettura.speakingId.value ?? ID_LETTURA, risposta)"
                 >
                     <VolumeX v-if="staLeggendo" class="icona" aria-hidden="true" />
                     <Volume2 v-else class="icona" aria-hidden="true" />
@@ -1986,7 +1967,7 @@ onMounted(async () => {
             superficie, misurata contro Gemini. ⇒ Si prende il LINGUAGGIO
             (titolo, chiusura, riquadri, cerchi), non il guscio.
         -->
-        <div v-if="menuAllegati" class="menu" data-testid="talos-barra-menu-allegati">
+        <div v-if="menuAllegati" class="menu menu--allegati" data-testid="talos-barra-menu-allegati">
             <div class="menu-testa">
                 <!--
                     ⛔ NON `chat.addToChat`: qui non stai «aggiungendo alla
@@ -2284,22 +2265,29 @@ onMounted(async () => {
         quella che è: una riga sola, finché non serve altro.
     -->
     <SchedaConsenso
-        v-if="consensoVisibile && consenso"
+        v-if="consensoVisibile && consenso" :key="consenso.request_id"
         :title="consenso.title"
         :description="consenso.description"
         :input="talosInputDellaScheda(consenso)"
         :actions="consenso.actions"
         :session-title="consenso.session_title"
-        :pending-count="controller.pendingToolAuthorizations.value.length"
+        :pending-count="controller.pendingToolAuthorizations.value.length" :cross-chat-count="controller.pendingToolAuthorizations.value.filter((r) => r.altra_chat).length"
         :allow-persistent="consenso.allow_persistent"
-        :altra-chat="Boolean(consenso.altra_chat)"
+        :altra-chat="Boolean(consenso.altra_chat)" :dal-testo="consenso.dal_testo"
         @allow-turn="void controller.decideToolAuthorization(consenso.request_id, 'allow_turn')"
         @always-allow="void controller.decideToolAuthorization(consenso.request_id, 'always_allow')"
         @deny="void controller.decideToolAuthorization(consenso.request_id, 'deny')"
         @later="controller.dismissToolAuthorization()"
     />
+    <TalosMobileImageConsent
+        v-if="controller.imageConsentRequest?.value"
+        :count="controller.imageConsentRequest.value.count"
+        :provider="controller.imageConsentRequest.value.provider"
+        @answer="void controller.answerImageConsent?.($event)"
+    />
 </template>
 
+<style scoped src="./menu-allegati.css"></style>
 <style scoped>
 /*
  * ⛔ I colori NON sono scritti qui: sono quelli del tema che la persona ha
@@ -3131,7 +3119,6 @@ onMounted(async () => {
  * nome del modello, il provider e le sue capacità su una riga. 460 px è la
  * stessa larghezza dei gettoni degli allegati: la colonna resta una.
  */
-
 /*
  * ⛔⛔ LA TENDINA PARLA LA LINGUA DELLA CHAT — owner 2026-08-15, «molto brutta».
  *

@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { defineAsyncComponent } from 'vue'
 import { talosSegnaleAggiornamento } from '@/lib/updates/segnaleAggiornamento'
+import { talosDaIntitolare } from '@/stores/chat'
 import type { TalosSessionCleanupPlan } from '@/lib/chat/sessionCleanup'
 import { Menu } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
+import { useTalosI18n } from '@/i18n'
+
+const { tTesto } = useTalosI18n()
 
 const TalosMobileNotificationBell = defineAsyncComponent(
     () => import('@/components/shell/TalosMobileNotificationBell.vue'),
@@ -101,7 +105,7 @@ const emit = defineEmits<{
          Claude). A very-low downward shadow dissolves into the content. -->
     <header
         data-testid="talos-mobile-header"
-        class="relative z-10 flex h-[calc(3rem+env(safe-area-inset-top))] shrink-0 items-center gap-2 bg-[var(--talos-header)]/92 px-3 pt-[env(safe-area-inset-top)] shadow-[0_8px_16px_-14px_rgba(0,0,0,0.55)] backdrop-blur"
+        class="relative z-10 flex min-h-[calc(3rem+env(safe-area-inset-top))] shrink-0 flex-wrap items-center gap-x-2 bg-[var(--talos-header)]/92 px-3 pt-[env(safe-area-inset-top)] shadow-[0_8px_16px_-14px_rgba(0,0,0,0.55)] backdrop-blur"
     >
         <Button
             v-if="!hideMenu"
@@ -121,23 +125,23 @@ const emit = defineEmits<{
              messaging app opens chat info. It is a button now, not a <p>: an
              invisible tap target on a paragraph is not an affordance, and the
              same action lives in the ⋮ menu for anyone who never tries it. -->
-        <div class="min-w-0 flex-1 text-center">
+        <div class="header-title min-w-0 flex-1 text-center">
             <button
                 v-if="canOpenMedia"
                 type="button"
                 data-testid="talos-mobile-header-title"
                 aria-haspopup="dialog"
-                :aria-label="$t('chat.mediaIn', { title: title.trim() || $t('chat.thisChat') })"
-                class="talos-pressable talos-title min-h-touch max-w-full truncate rounded-lg px-2 text-md font-semibold leading-tight text-[var(--talos-text)]"
+                :aria-label="tTesto('chat.mediaIn', { title: talosDaIntitolare(title) ? $t('chat.thisChat') : title.trim() })"
+                class="talos-pressable talos-title min-h-touch max-w-full wrap-anywhere rounded-lg px-2 text-md font-semibold leading-tight text-[var(--talos-text)]"
                 @click="emit('media')"
             >
-                {{ title.trim() || $t('chat.newChat') }}
+                <span class="line-clamp-2">{{ talosDaIntitolare(title) ? $t('chat.newChat') : title.trim() }}</span>
             </button>
             <p
                 v-else
                 data-testid="talos-mobile-header-title"
-                class="talos-title truncate text-md font-semibold leading-tight text-[var(--talos-text)]"
-            >{{ title.trim() || $t('chat.newChat') }}</p>
+                class="talos-title line-clamp-2 wrap-anywhere text-md font-semibold leading-tight text-[var(--talos-text)]"
+            >{{ talosDaIntitolare(title) ? $t('chat.newChat') : title.trim() }}</p>
         </div>
 
         <!--
@@ -145,7 +149,7 @@ const emit = defineEmits<{
             tablet ce li ha, le opzioni della chat no. Vedi la nota accanto
             alle proprietà — contarli male si è visto a schermo due volte.
         -->
-        <div class="flex shrink-0 items-center">
+        <div class="header-actions ml-auto flex shrink-0 items-center">
             <template v-if="!hideAppActions">
                 <TalosMobileNotificationBell /><TalosMobileUpdateSignal v-if="talosSegnaleAggiornamento.visibile" />
                 <TalosMobileDownloadRing />
@@ -172,3 +176,19 @@ const emit = defineEmits<{
         </div>
     </header>
 </template>
+
+<style scoped>
+/* Allow a long chat title to reflow without taking over the conversation. */
+.header-title {
+    max-height: clamp(3rem, 20dvh, 8rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+@media (max-width: 410px) {
+    /* With multiple indicators the remaining space is narrower than a word. */
+    header:has(.header-actions > button:nth-of-type(2)) .header-title {
+        order: 1;
+        flex-basis: 100%;
+    }
+}
+</style>

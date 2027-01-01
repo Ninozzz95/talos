@@ -191,7 +191,8 @@ describe('TalosMobileUpdateSheet', () => {
             const w = monta()
             expect(w.findAll('[data-testid="talos-update-note"]').map((n) => n.text())).toEqual(['Motore locale più veloce.'])
             expect(w.get('[data-testid="talos-update-restart"]').text()).toBe('Riavvia ora')
-            expect(w.get('[data-testid="talos-update-next-launch"]').text()).toBe('Al prossimo avvio')
+            expect(w.get('[data-testid="talos-update-next-launch"]').text()).toBe('Installa all’uscita')
+            expect(w.get('#talos-update-exit-hint').text()).toContain('non ci sono attività in corso')
         } finally {
             globale.locale.value = prima
         }

@@ -104,6 +104,57 @@ describe('Tool Forge validator', () => {
         })
     })
 
+    /** Titolo e descrizione finiscono nella carta di permesso: non devono poter fingere un altro testo o un altro pulsante. */
+    describe('titolo e descrizione senza segni che ingannano l’occhio', () => {
+        const esito = (campo: 'title' | 'description', testo: string) => (
+            validateTalosLocalTool({ ...structuredClone(manifest), [campo]: testo })
+        )
+
+        it.each([
+            ['un controllo', 'Digest\u0007ok', 'U+0007'],
+            ['l’inversione del verso', 'Digest \u202Eitnesnoc', 'U+202E'],
+            ['un isolamento del verso', 'Digest \u2066ok\u2069', 'U+2066'],
+            ['uno spazio invisibile', 'Dig\u200Best', 'U+200B'],
+            ['un separatore di riga', 'Digest\u2028Allow', 'U+2028'],
+            ['un riempitivo vuoto', 'Digest\u3164', 'U+3164'],
+            ['un giuntore fra lettere latine', 'Dig\u200Dest', 'U+200D'],
+            ['etichette nascoste senza bandiera', 'Digest\u{E0041}', 'U+E0041'],
+        ])('FV-01 rifiuta %s nel titolo e nella descrizione, col motivo', (_nome, testo, codice) => {
+            for (const [campo, atteso] of [
+                ['title', 'FORGE_TITLE_CHARACTERS'], ['description', 'FORGE_DESCRIPTION_CHARACTERS'],
+            ] as const) {
+                const risultato = esito(campo, testo)
+                expect(risultato.ok).toBe(false)
+                expect(risultato.diagnostics.find((d) => d.code === atteso)?.message).toContain(codice)
+            }
+        })
+
+        it('FV-02 l’a capo è rifiutato nel titolo e resta nella descrizione', () => {
+            for (const testo of ['Digest\nAllow', 'Digest\r\nAllow']) {
+                expect(esito('title', testo).ok).toBe(false)
+                expect(esito('description', testo).ok).toBe(true)
+            }
+            expect(esito('description', 'Digest\rAllow').ok).toBe(false)
+        })
+
+        it.each([
+            ['famiglia', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}'],
+            ['cuore in fiamme', '\u2764\uFE0F\u200D\u{1F525}'],
+            ['medico con carnagione', '\u{1F469}\u{1F3FD}\u200D\u2695\uFE0F'],
+            ['tasto uno', '1\uFE0F\u20E3'],
+            ['bandiera della Scozia', '\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}'],
+            ['persiano con ZWNJ', '\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645'],
+            ['hindi con ZWJ', '\u0915\u094D\u200D\u0937'],
+            ['malayalam con ZWJ in fondo', '\u0D28\u0D4D\u200D'],
+            ['ebraico', '\u05E9\u05DC\u05D5\u05DD'],
+            ['variante di un ideogramma', '\u845B\u{E0100}'],
+            ['italiano accentato', 'Perché no? È già qui'],
+        ])('FV-03 %s passa nella descrizione e nel titolo', (_nome, testo) => {
+            expect(esito('title', testo).diagnostics).toEqual([])
+            expect(esito('description', testo).diagnostics).toEqual([])
+        })
+    })
+
     describe('itemVar/indexVar di un foreach seguono la stessa grammatica di path', () => {
         it('rifiuta un itemVar pericoloso', () => {
             const broken = structuredClone(manifest)

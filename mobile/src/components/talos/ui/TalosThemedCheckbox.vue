@@ -44,13 +44,13 @@ defineEmits<{ 'update:modelValue': [value: boolean] }>()
         :model-value="props.modelValue"
         :disabled="props.disabled"
         :data-tono="props.tone === 'danger' ? 'pericolo' : 'accento'"
-        class="talos-calm-marker grid size-5 shrink-0 place-items-center rounded-[calc(var(--talos-radius-control)/2)] border-[1.5px] border-[var(--talos-border-strong)] text-[var(--talos-accent-text)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)] disabled:cursor-not-allowed disabled:opacity-50"
+        class="talos-calm-marker grid size-5 shrink-0 place-items-center rounded-[calc(var(--talos-radius-control)/2)] border-[1.5px] border-[var(--talos-border-strong)] text-[var(--talos-accent-text)] outline-none data-[state=unchecked]:border-[var(--talos-muted)] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--talos-panel)] forced-colors:border-[ButtonText] focus-visible:ring-[var(--talos-ring)] disabled:cursor-not-allowed disabled:opacity-50"
         :class="props.tone === 'danger'
             ? 'data-[state=checked]:border-[var(--talos-danger-border)] data-[state=checked]:bg-[var(--talos-danger-soft)] data-[state=checked]:text-[var(--talos-danger)]'
             : 'data-[state=checked]:border-[var(--talos-accent)] data-[state=checked]:bg-[var(--talos-accent)]'"
         @update:model-value="$emit('update:modelValue', $event === true)"
     >
-        <CheckboxIndicator class="grid place-items-center">
+        <CheckboxIndicator class="grid place-items-center forced-colors:text-[ButtonText]">
             <Check class="size-4" :stroke-width="2.5" aria-hidden="true" />
         </CheckboxIndicator>
     </CheckboxRoot>

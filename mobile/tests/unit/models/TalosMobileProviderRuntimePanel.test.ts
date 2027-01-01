@@ -154,7 +154,7 @@ describe('TalosMobileProviderRuntimePanel', () => {
         await wrapper.get('[aria-label="OpenAI timeout seconds"]').setValue('42')
         await wrapper.get('[aria-label="Save OpenAI runtime options"]').trigger('click')
 
-        expect(target.saveKey).toHaveBeenCalledWith('deepseek', 'sk-deepseek')
+        expect(target.saveKey).toHaveBeenCalledWith('deepseek', 'sk-deepseek', expect.any(Function))
         expect(target.saveEndpoint).toHaveBeenCalledWith('openai', 'https://gateway.example.test/v1')
         expect(target.setProviderTimeout).toHaveBeenCalledWith('openai', 42)
     })

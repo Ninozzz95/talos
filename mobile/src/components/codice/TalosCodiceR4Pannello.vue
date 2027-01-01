@@ -7,7 +7,8 @@
  * K3-C3b-2a: la scheda «Processi» (`TalosCodiceR4Processi.vue`), col numero dei comandi vivi accanto al nome, come il desktop
  * (`contaProcessiAttivi`; a zero il numero non c'è).
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { Activity, ChartNoAxesColumn, Files, Layers, Network } from '@lucide/vue'
 import TalosCodiceR4Processi from './TalosCodiceR4Processi.vue'
 import TalosCodiceR4Agenti from './TalosCodiceR4Agenti.vue'
 import TalosCodiceR4File from './TalosCodiceR4File.vue'
@@ -17,6 +18,8 @@ import { campoDellaMemoriaR4, creaMemoriaPannelloR4, type MemoriaPannelloR4 } fr
 import { agentiDelPannelloR4, contaAgentiAttiviR4, testoAgentiR4, type AgenteR4 } from '@/lib/harness/r4/agentiR4'
 import { contaProcessiAttiviR4, processiDagliEventiR4, STATI_PROCESSO_R4, type AzioneProcessoR4, type RisorsaR4 } from '@/lib/harness/r4/processiR4'
 import { useTalosI18n } from '@/i18n'
+import { useTalosEntrataPannello } from '@/composables/talosMovimenti'
+import { useTalosSlidingIndicator } from '@/composables/useTalosSlidingIndicator'
 import {
     anteprimaIndiceGiriR4, giriDelPannelloR4, limiteCheAgisceR4, riassuntoFileR4, righeAmbienteR4, righeFileR4, righeFinestraR4,
     righeFinestraSulLimiteR4, righeGiriR4, testoPannelloR4, nomeSchedaPannelloR4, SCHEDE_PANNELLO_R4, type PannelloR4,
@@ -61,6 +64,29 @@ const { locale } = useTalosI18n()
 // Pad 16/10: la scheda scelta resta passando dalla colonna al foglio (la memoria la tiene la schermata)
 const memoriaLocale = creaMemoriaPannelloR4()
 const scheda = campoDellaMemoriaR4(() => props.memoria, memoriaLocale, 'scheda')
+const icone = { contesto: Layers, file: Files, agenti: Network, processi: Activity, consumo: ChartNoAxesColumn }
+const idPannello = useId()
+const schede = ref<HTMLElement | null>(null)
+useTalosSlidingIndicator(schede, scheda)
+useTalosEntrataPannello(() => document.getElementById(idPannello), scheda)
+const attributiPannello = computed(() => ({
+    id: idPannello, 'aria-labelledby': `${idPannello}-${scheda.value}`, tabindex: 0,
+}))
+function mostraScheda() {
+    schede.value?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+}
+onMounted(mostraScheda)
+watch(scheda, mostraScheda, { flush: 'post' })
+function tastoScheda(evento: KeyboardEvent, indice: number) {
+    if (evento.altKey || evento.ctrlKey || evento.metaKey) return
+    const n = SCHEDE_PANNELLO_R4.length
+    const verso: Record<string, number> = { ArrowRight: indice + 1, ArrowLeft: indice - 1, Home: 0, End: n - 1 }
+    if (!Object.hasOwn(verso, evento.key)) return
+    evento.preventDefault()
+    const destinazione = (verso[evento.key] + n) % n
+    scheda.value = SCHEDE_PANNELLO_R4[destinazione]
+    schede.value?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[destinazione]?.focus()
+}
 const politica = ref<Record<string, unknown> | null>(null)
 const cache = ref<Record<string, unknown> | null>(null)
 
@@ -149,20 +175,28 @@ async function fermaAgente(sessionId: string): Promise<{ ok: true } | { ok: fals
 </script>
 
 <template>
-    <div data-testid="talos-codice-r4-pannello-contenuto" class="flex min-h-0 flex-col">
-        <div class="talos-codice-r4-schede" role="tablist" :aria-label="t('modello.inspector.columnSections')">
+    <div data-testid="talos-codice-r4-pannello-contenuto" class="flex min-h-0 min-w-0 flex-col">
+        <div ref="schede" class="talos-codice-r4-schede" role="tablist" :aria-label="t('modello.inspector.columnSections')">
             <button
-                v-for="s in SCHEDE_PANNELLO_R4"
+                v-for="(s, i) in SCHEDE_PANNELLO_R4"
                 :key="s"
+                :id="`${idPannello}-${s}`"
                 type="button"
                 role="tab"
                 :data-scheda="s"
                 :aria-selected="scheda === s"
+                :aria-controls="idPannello"
+                :tabindex="scheda === s ? 0 : -1"
                 class="talos-codice-r4-scheda"
                 @click="scheda = s"
-            >{{ nomeScheda(s) }}<span v-if="s === 'processi' && attivi > 0" data-testid="talos-codice-r4-processi-numero" class="talos-codice-r4-scheda-numero">{{ attivi }}</span><span v-if="s === 'agenti' && agentiAttivi > 0" data-testid="talos-codice-r4-agenti-numero" class="talos-codice-r4-scheda-numero">{{ agentiAttivi }}</span></button>
+                @keydown="tastoScheda($event, i)"
+            >
+                <span v-if="scheda === s" data-talos-indicator class="talos-codice-r4-indicatore" aria-hidden="true" />
+                <component :is="icone[s]" class="size-[1.125rem]" aria-hidden="true" />
+                <span>{{ nomeScheda(s) }}<span v-if="s === 'processi' && attivi > 0" data-testid="talos-codice-r4-processi-numero" class="talos-codice-r4-scheda-numero">{{ attivi }}</span><span v-if="s === 'agenti' && agentiAttivi > 0" data-testid="talos-codice-r4-agenti-numero" class="talos-codice-r4-scheda-numero">{{ agentiAttivi }}</span></span>
+            </button>
         </div>
-        <div v-if="scheda === 'contesto'" role="tabpanel" data-testid="talos-codice-r4-pannello-contesto" class="flex flex-col gap-4 py-3">
+        <div v-if="scheda === 'contesto'" v-bind="attributiPannello" role="tabpanel" data-testid="talos-codice-r4-pannello-contesto" class="flex flex-col gap-3 py-3">
             <section class="talos-codice-r4-sezione">
                 <h3>{{ t('modello.inspector.environment') }}</h3>
                 <dl>
@@ -188,6 +222,7 @@ async function fermaAgente(sessionId: string): Promise<{ ok: true } | { ok: fals
         </div>
         <TalosCodiceR4Agenti
             v-else-if="scheda === 'agenti'"
+            v-bind="attributiPannello"
             role="tabpanel"
             :agenti="agenti"
             :errore="erroreAgenti"
@@ -196,6 +231,7 @@ async function fermaAgente(sessionId: string): Promise<{ ok: true } | { ok: fals
         />
         <TalosCodiceR4Processi
             v-else-if="scheda === 'processi'"
+            v-bind="attributiPannello"
             role="tabpanel"
             :processi="processi"
             :azione="azioneProcesso"
@@ -204,18 +240,19 @@ async function fermaAgente(sessionId: string): Promise<{ ok: true } | { ok: fals
         />
         <TalosCodiceR4Consumo
             v-else-if="scheda === 'consumo'"
+            v-bind="attributiPannello"
             role="tabpanel"
             forma="scheda"
             :stato="consumo ?? { stato: 'caricamento' }"
             @tocca="(cosa) => { if (cosa === 'riprova') emit('riprovaConsumo') }"
         />
-        <div v-else role="tabpanel" data-testid="talos-codice-r4-pannello-file" class="flex flex-col gap-2 py-3">
+        <div v-else v-bind="attributiPannello" role="tabpanel" data-testid="talos-codice-r4-pannello-file" class="flex flex-col gap-2 py-3">
             <p class="talos-codice-r4-nota">{{ riassuntoFileR4(pannello.file, locale) }}</p>
             <p v-if="file.length === 0" class="talos-codice-r4-nota">{{ t('processi.inspector.filesNone') }}</p>
             <dl v-else class="talos-codice-r4-sezione">
                 <div v-for="r in file" :key="r[0]" class="talos-codice-r4-kv" :data-file="r[0]"><dt class="font-mono">{{ r[0] }}</dt><dd>{{ r[1] }}</dd></div>
             </dl>
-            <p v-if="soloDalPc" data-testid="talos-codice-r4-file-solo-dal-pc" class="talos-codice-r4-nota" role="status">{{ $t('computer.filesOnlyFromPc') }}</p>
+            <p v-if="soloDalPc" data-testid="talos-codice-r4-file-solo-dal-pc" class="talos-codice-r4-nota talos-codice-r4-nota-pc" role="status">{{ $t('computer.filesOnlyFromPc') }}</p>
             <TalosCodiceR4File
                 v-else-if="caricaAlbero && cercaFile && apriFile"
                 :carica-albero="caricaAlbero"
@@ -229,3 +266,61 @@ async function fermaAgente(sessionId: string): Promise<{ ok: true } | { ok: fals
         </div>
     </div>
 </template>
+
+<style scoped>
+.talos-codice-r4-schede {
+    flex: none;
+    gap: 0.1875rem;
+    padding: 0.375rem;
+    scroll-padding-inline: 0.375rem;
+}
+.talos-codice-r4-schede > .talos-codice-r4-scheda {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    min-width: max(48px, var(--talos-touch-target, 3rem));
+    min-height: max(48px, var(--talos-touch-target, 3rem));
+    padding: 0.4375rem;
+    border: 0;
+    border-radius: 0.75rem;
+    font-size: var(--text-xs);
+    line-height: 1.3;
+}
+.talos-codice-r4-scheda[aria-selected="true"] {
+    color: var(--talos-text);
+    font-weight: 650;
+}
+[role="tabpanel"]:focus-visible { outline: 2px solid var(--talos-ring); outline-offset: -2px; }
+.talos-codice-r4-sezione {
+    margin-inline: 0.75rem;
+    padding: 0.75rem;
+    border: 1px solid var(--talos-border);
+    border-radius: 0.875rem;
+    background: var(--talos-panel, var(--talos-window-bg));
+}
+.talos-codice-r4-sezione > h3 { flex-wrap: wrap; gap: 0.25rem 0.625rem; overflow-wrap: anywhere; }
+.talos-codice-r4-sezione .talos-codice-r4-nota { padding: 0.5rem 0 0; overflow-wrap: anywhere; }
+.talos-codice-r4-kv { align-items: baseline; padding-block: 0.375rem; line-height: 1.45; }
+.talos-codice-r4-kv + .talos-codice-r4-kv { border-top: 1px solid var(--talos-border); }
+.talos-codice-r4-kv > dd {
+    min-width: 0;
+    max-width: 60%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+}
+[data-file] > dd { font-family: var(--talos-font-mono); }
+.talos-codice-r4-nota-pc {
+    margin-inline: 0.75rem;
+    border-radius: var(--talos-radius-control);
+    background: var(--talos-panel-soft);
+    color: var(--talos-text);
+}
+@media (prefers-reduced-motion: reduce) {
+    .talos-codice-r4-schede { scroll-behavior: auto; }
+    .talos-codice-r4-scheda { transition: none; }
+}
+</style>

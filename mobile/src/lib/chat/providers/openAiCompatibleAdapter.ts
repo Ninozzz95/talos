@@ -16,9 +16,9 @@ import { talosTettoDaiCrediti } from '@/lib/chat/tettoDaiCrediti'
 import { talosPromptCacheKey } from '@/lib/chat/promptCache'
 import { talosModelSupportsToolCalling } from '@/lib/chat/modelToolCapabilities'
 import { talosToolsForOpenAiResponses } from '@/lib/tools/registry'
-import { talosReadOpenAiResponse, talosReadOpenAiResponsesEvent } from '@/lib/chat/providers/openAiResponses'
+import { talosReadOpenAiResponse, talosReadOpenAiResponsesEvent, type TalosOpenAiStreamFailure } from '@/lib/chat/providers/openAiResponses'
 import { talosCreaBozzeAttrezzi } from '@/lib/chat/providers/bozzeAttrezzi'
-import { adattaCorpoAlPiano, attesaDelLimiteDelPiano, erroreDelPiano, eventoFinaleDelFlusso } from '@/lib/chatgpt/richiesta'
+import { adattaCorpoAlPiano, attesaDelLimiteDelPiano, erroreDelPiano, eventoFinaleDelFlusso, STATO_PER_CODICE } from '@/lib/chatgpt/richiesta'
 import {
     TALOS_OPENAI_REASONING_NONE,
     talosHasReasoningConflict,
@@ -27,7 +27,7 @@ import {
 } from '@/lib/chat/providers/openAiReasoningTools'
 import { talosToolsForOpenAi } from '@/lib/tools/registry'
 import { createOpenAiToolCallAccumulator, parseOpenAiToolCalls } from '@/lib/tools/wire'
-import { talosCreateThinkSplitter, talosSplitFinalThink } from '@/lib/chat/thinkStream'
+import { talosCreateThinkSplitter, talosFuoriDalRecinto, talosRaccogliDalRecinto, talosSplitFinalThink } from '@/lib/chat/thinkStream'
 import { talosParseInlineToolCall } from '@/lib/chat/inlineToolCall'
 import { clampMobileEffort } from '@/lib/mobileEffort'
 
@@ -152,6 +152,54 @@ function errorePiano(operation: 'list_models' | 'complete', status: number | nul
     // Al limite d'uso chi sta sopra ASPETTA e rifà la stessa richiesta (`lib/chatgpt/attesaLimite.ts`): quanto, lo dice OpenAI
     // (`Retry-After`), o sono 30 minuti; `null` = oltre 24 ore, non si aspetta.
     return guasto.code === 'CHATGPT_LIMITE_DEL_PIANO' ? Object.assign(errore, { attesaMs: attesaDelLimiteDelPiano(headers ?? null) }) : errore
+}
+
+/**
+ * 0156 (judge 19/12/2026) — a refusal INSIDE the 200 stream on the OpenAI key: an API error with its code and message, the
+ * HTTP status the same refusal has outside the stream, and the wait the message declares. As Codex
+ * (`codex-api/src/sse/responses_error.rs:55` `parse_failed_response`, `:80` rate_limit_exceeded | slow_down, `:121` «try again in»).
+ */
+const STATO_DEL_RIFIUTO_DELLA_CHIAVE: Readonly<Record<string, number>> = Object.freeze({
+    rate_limit_exceeded: 429, slow_down: 429, insufficient_quota: 429, server_is_overloaded: 503, context_length_exceeded: 400,
+})
+
+export function talosAttesaDichiarataMs(messaggio: string | null): number | null {
+    const trovato = messaggio ? /try again in\s*(\d+(?:\.\d+)?)\s*(s|ms|seconds?)\b/iu.exec(messaggio) : null
+    if (!trovato) return null
+    const valore = Number(trovato[1])
+    return Math.round(trovato[2]!.toLowerCase() === 'ms' ? valore : valore * 1000)
+}
+
+function rifiutoNelFlussoDellaChiave(rifiuto: TalosOpenAiStreamFailure): TalosMobileProviderError {
+    const stato = rifiuto.code ? STATO_DEL_RIFIUTO_DELLA_CHIAVE[rifiuto.code] : undefined
+    const errore = new TalosMobileProviderError({
+        provider: 'openai', operation: 'complete', message: rifiuto.message ?? rifiuto.code ?? 'TALOS_PROVIDER_STREAM_FAILED',
+        ...(stato === undefined ? {} : { status: stato }), ...(rifiuto.code ? { code: rifiuto.code } : {}),
+    })
+    const attesa = stato === 429 ? talosAttesaDichiarataMs(rifiuto.message) : null
+    return attesa === null ? errore : Object.assign(errore, { attesaMs: attesa })
+}
+
+/**
+ * 0156 — on the plan a refusal inside the stream is the plan's error with its own name (usage limit → wait and retry upstream), even after
+ * some text: a cut reply is never passed off as whole. Same table as the desktop (`harness-ui/src/chatgpt-richiesta.mjs`,
+ * `eventoFinaleDelFlusso` + `STATO_PER_CODICE`). On the OpenAI key the refusal keeps its code, message and wait (judge 19/12/2026).
+ */
+function fermaSuRifiutoNelFlusso(piano: unknown, rifiuto: TalosOpenAiStreamFailure | null): void {
+    if (!rifiuto) return
+    if (!piano) throw rifiutoNelFlussoDellaChiave(rifiuto)
+    throw errorePiano('complete', (rifiuto.code ? STATO_PER_CODICE[rifiuto.code] : undefined) ?? null, { error: rifiuto })
+}
+
+/**
+ * Sul piano un rifiuto HTTP ha il suo nome (limite d'uso, piano non abilitato…): `talosStreamText` lo dice come «stream HTTP <stato>:
+ * <corpo>», e qui torna un errore del piano. Tutto il resto passa com'è.
+ */
+function rifiutoHttpDelPiano(guasto: unknown): unknown {
+    const http = guasto instanceof Error ? /^stream HTTP (\d{3})(?:: ([\s\S]*))?$/u.exec(guasto.message) : null
+    if (!http) return guasto
+    const dopo = (guasto as { retryAfter?: unknown }).retryAfter
+    return errorePiano('complete', Number(http[1]), http[2] ?? null, typeof dopo === 'string' ? { 'retry-after': dopo } : undefined)
 }
 
 const efforts = (livelli: unknown): string[] => (Array.isArray(livelli) ? livelli : [])
@@ -698,11 +746,10 @@ function createOpenAiCompatibleAdapter(config: OpenAiCompatibleConfig): TalosMob
             if (!parsed.success) throw malformedProviderResponse(config.provider, 'complete', { received: response.data, issues: parsed.error.issues })
             const choice = parsed.data.choices[0]!
             // D-F1-2: una chiamata scritta nel testo si legge, non si mostra.
-            const ripulito = talosSplitFinalThink(answerText(choice.message), null)
+            const ripulito = talosSplitFinalThink(talosFuoriDalRecinto(answerText(choice.message), new Set(input.tools?.map((tool) => tool.name))), null)
             const text = ripulito.text
-            const dalCampo = parseOpenAiToolCalls(choice.message)
-            const toolCalls = dalCampo
-            const scrittaComeTesto = dalCampo.length === 0 && chiamataNelTesto(ripulito.calls, input.tools)
+            const toolCalls = parseOpenAiToolCalls(choice.message)
+            const scrittaComeTesto = toolCalls.length === 0 && chiamataNelTesto(ripulito.calls, input.tools)
             // A tool-calling turn legitimately has NO text: refusing it as
             // malformed would break the loop before it started.
             //
@@ -744,6 +791,8 @@ function createOpenAiCompatibleAdapter(config: OpenAiCompatibleConfig): TalosMob
             if (config.provider === 'openai' || config.piano) {
                 const calls: Array<{ name: string, arguments: string, id: string }> = []
                 let usage: Record<string, number> | null = null
+                // 0156: a refusal inside the 200 stream (`error` / `response.failed`); the first one wins, they say the same.
+                let rifiuto: TalosOpenAiStreamFailure | null = null
                 // ⛔ Owner 20/10/2026: il nome dell'attrezzo appena arriva, e quanto crescono gli argomenti (`bozzeAttrezzi.ts`).
                 const bozze = talosCreaBozzeAttrezzi(handlers.onBozzeAttrezzi)
                 const stream = await talosStreamText({
@@ -761,18 +810,13 @@ function createOpenAiCompatibleAdapter(config: OpenAiCompatibleConfig): TalosMob
                         if (read.kind === 'tool-call') calls.push({ ...read.call })
                         if (read.kind === 'tool-draft') bozze.annota(read.index, read.name, read.chars)
                         if (read.kind === 'done') usage = read.usage
+                        if (read.kind === 'failed') rifiuto ??= read.error
                         return read.kind === 'text' ? read.delta : ''
                     },
                     onChunk: handlers.onChunk,
                     onReasoning: handlers.onReasoning,
-                }).catch((guasto: unknown) => {
-                    // Sul piano un rifiuto HTTP ha il suo nome (limite d'uso, piano non abilitato…): `talosStreamText` lo dice
-                    // come «stream HTTP <stato>: <corpo>», e qui torna un errore del piano. Tutto il resto passa com'è.
-                    const http = config.piano && guasto instanceof Error ? /^stream HTTP (\d{3})(?:: ([\s\S]*))?$/u.exec(guasto.message) : null
-                    const dopo = (guasto as { retryAfter?: unknown }).retryAfter
-                    if (http) throw errorePiano('complete', Number(http[1]), http[2] ?? null, typeof dopo === 'string' ? { 'retry-after': dopo } : undefined)
-                    throw guasto
-                })
+                }).catch((guasto: unknown) => { throw config.piano ? rifiutoHttpDelPiano(guasto) : guasto })
+                fermaSuRifiutoNelFlusso(config.piano, rifiuto)
                 if (!stream.text && calls.length === 0) {
                     throw malformedProviderResponse(config.provider, 'complete', {
                         received: { text: stream.text, calls: calls.length },
@@ -882,6 +926,7 @@ function createOpenAiCompatibleAdapter(config: OpenAiCompatibleConfig): TalosMob
                 onReasoning: handlers.onReasoning,
             }))
             accogli(separatore.flush())
+            testoPulito = talosRaccogliDalRecinto(testoPulito, blocchiDalTesto, input.tools)
             const calls = toolCalls.calls()
             const scrittaComeTesto = calls.length === 0 && chiamataNelTesto(blocchiDalTesto, input.tools)
             if (!testoPulito && calls.length === 0 && !scrittaComeTesto) throw malformedProviderResponse(config.provider, 'complete', { received: { text: stream.text, calls: calls.length }, note: 'stream ended with no text and no tool calls' })

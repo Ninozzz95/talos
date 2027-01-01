@@ -2,7 +2,7 @@
  * BASSO-01..02 — D1, trovato sul Pad il 28/10/2026 (vc325, modalità telefono ORIZZONTALE con la tastiera aperta: restano 148 px).
  * Il compositore aperto su due righe (108 px) saliva sotto la barra di stato, copriva i tondi in alto e i comandi della seconda riga
  * uscivano dal bordo. Sotto la regola che c'era già (`orientation: landscape` e `max-height: 180px`) il compositore aperto resta su
- * UNA riga: «+» · campo · scudo · chip · Libreria · microfono · invio. Il chip, se non ci sta, si accorcia coi puntini: non va a capo.
+ * UNA riga: «+» · campo · scudo · chip · Libreria · microfono · invio. Nel chip il nome va a capo senza spostare i comandi.
  * La media query non si valuta in jsdom: la guardia legge il sorgente, come CODE-COMPOSER-LANDSCAPE-IME-SAFE-01.
  */
 import { describe, expect, it } from 'vitest'
@@ -34,7 +34,7 @@ describe('BASSO il compositore aperto in uno schermo bassissimo', () => {
         expect(regola(b, '[data-testid="talos-mobile-composer"] .talos-composer-field-row.is-aperto')).toContain('display: flex;')
         const campo = regola(b, '[data-testid="talos-mobile-composer"] .is-aperto > .talos-calm-prompt')
         expect(campo).toContain('grid-area: auto;')
-        // il campo parte da metà riga e non scende sotto 7rem: è il NOME del modello che cede (coi puntini), non il campo — a 640 px il
+        // il campo parte da metà riga e non scende sotto 7rem: è il NOME del modello che va a capo, non il campo — a 640 px il
         // nome lungo lasciava al campo il segnaposto su due righe (banco, 28/10)
         expect(campo).toContain('flex: 1 1 45%;')
         expect(campo).toContain('min-width: 7rem;')
@@ -45,12 +45,14 @@ describe('BASSO il compositore aperto in uno schermo bassissimo', () => {
         expect(regola(b, '[data-testid="talos-mobile-composer"] .is-aperto > .talos-composer-alto')).toContain('flex-direction: row;')
     })
 
-    it('BASSO-02 il chip cede lo spazio coi puntini, mai a capo', () => {
+    it('BASSO-02 il nome va a capo dentro il chip e lascia spazio al campo', () => {
         const strumenti = regola(bloccoBasso(), '[data-testid="talos-mobile-composer"] .is-aperto > .talos-composer-tools')
         expect(strumenti).toContain('min-width: 0;')
         expect(strumenti).toContain('flex: 0 1 auto;')
-        // i puntini del nome e il chip che non va a capo sono le regole di sempre (PILL-RIGHE-01)
-        expect(css).toContain('.talos-composer-tools .talos-model-chip__nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }')
+        const nome = regola(css, '.talos-composer-tools .talos-model-chip__nome')
+        expect(nome).toContain('overflow-wrap: anywhere')
+        expect(nome).not.toContain('ellipsis')
+        expect(nome).not.toContain('nowrap')
         expect(css).toContain('.talos-composer-tools > .talos-model-chip { flex-wrap: nowrap; min-width: 0; }')
     })
 })

@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
     commitTalosDatabaseKey,
+    lockTalosDatabaseKey,
     mintTalosDatabaseKey,
     protectTalosDatabaseKey,
+    readTalosDatabaseKeyState,
+    resolveTalosDatabaseKey,
+    resolveTalosJournalKey,
     unlockTalosDatabaseKey,
 } from '@/services/databaseKey'
 
@@ -55,7 +59,7 @@ describe('il PIN scrive sempre il formato NUOVO', () => {
 
     it('⭐ protect scrive un record v2 con argon2id', async () => {
         const m = magazzino()
-        const chiave = mintTalosDatabaseKey()
+        const chiave = await mintTalosDatabaseKey(m.backend)
         await commitTalosDatabaseKey(chiave, m.backend)
         await protectTalosDatabaseKey(PIN, m.backend)
 
@@ -68,7 +72,7 @@ describe('il PIN scrive sempre il formato NUOVO', () => {
 
     it('⭐ e si riapre con lo stesso PIN', async () => {
         const m = magazzino()
-        const chiave = mintTalosDatabaseKey()
+        const chiave = await mintTalosDatabaseKey(m.backend)
         await commitTalosDatabaseKey(chiave, m.backend)
         await protectTalosDatabaseKey(PIN, m.backend)
         expect(await unlockTalosDatabaseKey(PIN, m.backend)).toBe(chiave)
@@ -76,7 +80,7 @@ describe('il PIN scrive sempre il formato NUOVO', () => {
 
     it('⛔ e non con un altro', async () => {
         const m = magazzino()
-        await commitTalosDatabaseKey(mintTalosDatabaseKey(), m.backend)
+        await commitTalosDatabaseKey(await mintTalosDatabaseKey(m.backend), m.backend)
         await protectTalosDatabaseKey(PIN, m.backend)
         await expect(unlockTalosDatabaseKey('000000', m.backend)).rejects.toThrow(/UNLOCK_FAILED/)
     })
@@ -85,7 +89,7 @@ describe('il PIN scrive sempre il formato NUOVO', () => {
 describe('⛔⛔ l\'intestazione è AUTENTICATA', () => {
     it('abbassare i parametri dichiarati rende il record inapribile', async () => {
         const m = magazzino()
-        await commitTalosDatabaseKey(mintTalosDatabaseKey(), m.backend)
+        await commitTalosDatabaseKey(await mintTalosDatabaseKey(m.backend), m.backend)
         await protectTalosDatabaseKey(PIN, m.backend)
 
         const record = JSON.parse(m.dati[WRAPPED_KEY]!) as { params: { memoryKiB: number } }
@@ -103,7 +107,7 @@ describe('⛔⛔ l\'intestazione è AUTENTICATA', () => {
 
     it('⛔ e parametri assurdi vengono rifiutati PRIMA di chiedere memoria', async () => {
         const m = magazzino()
-        await commitTalosDatabaseKey(mintTalosDatabaseKey(), m.backend)
+        await commitTalosDatabaseKey(await mintTalosDatabaseKey(m.backend), m.backend)
         await protectTalosDatabaseKey(PIN, m.backend)
 
         const record = JSON.parse(m.dati[WRAPPED_KEY]!) as { params: { memoryKiB: number } }
@@ -120,13 +124,13 @@ describe('⛔⛔ l\'intestazione è AUTENTICATA', () => {
 
 describe('⛔⛔⛔ chi ha già un PIN deve continuare a entrare', () => {
     it('un record v1 si apre ancora', async () => {
-        const chiave = mintTalosDatabaseKey()
+        const chiave = await mintTalosDatabaseKey(magazzino().backend)
         const m = magazzino({ [WRAPPED_KEY]: await scriviV1(chiave, PIN) })
         expect(await unlockTalosDatabaseKey(PIN, m.backend)).toBe(chiave)
     })
 
     it('⭐ e sale a v2 da solo, allo sblocco', async () => {
-        const chiave = mintTalosDatabaseKey()
+        const chiave = await mintTalosDatabaseKey(magazzino().backend)
         const m = magazzino({ [WRAPPED_KEY]: await scriviV1(chiave, PIN) })
         await unlockTalosDatabaseKey(PIN, m.backend)
 
@@ -138,7 +142,7 @@ describe('⛔⛔⛔ chi ha già un PIN deve continuare a entrare', () => {
     })
 
     it('⛔⛔ e se la migrazione FALLISCE lo sblocco riesce lo stesso', async () => {
-        const chiave = mintTalosDatabaseKey()
+        const chiave = await mintTalosDatabaseKey(magazzino().backend)
         const m = magazzino({ [WRAPPED_KEY]: await scriviV1(chiave, PIN) })
         m.backend.set = vi.fn(async () => { throw new Error('il magazzino e chiuso') })
 
@@ -151,7 +155,7 @@ describe('⛔⛔⛔ chi ha già un PIN deve continuare a entrare', () => {
     })
 
     it('⛔ un record v1 con iterazioni assurde non blocca l\'app', async () => {
-        const chiave = mintTalosDatabaseKey()
+        const chiave = await mintTalosDatabaseKey(magazzino().backend)
         const m = magazzino({ [WRAPPED_KEY]: await scriviV1(chiave, PIN) })
         const rotto = JSON.parse(m.dati[WRAPPED_KEY]!) as Record<string, unknown>
         rotto.iterations = 2_000_000_000
@@ -171,6 +175,53 @@ describe('⛔⛔⛔ chi ha già un PIN deve continuare a entrare', () => {
          * limite serve alla DISPONIBILITA, non alla riservatezza, e riportare
          * il valore dentro i limiti e esattamente la cosa che la protegge.
          */
+    })
+})
+
+describe('la chiave in attesa: apre il giornale finché l\'adozione non è finita, e poi sparisce', () => {
+    const ATTESA = 'talos.db.key.pending.v1'
+    beforeEach(() => lockTalosDatabaseKey())
+
+    it('è già nel deposito quando `mint` torna, e un secondo giro ritrova la STESSA', async () => {
+        const m = magazzino()
+        const chiave = await mintTalosDatabaseKey(m.backend)
+        expect(m.dati).toEqual({ [ATTESA]: chiave })
+        expect(await mintTalosDatabaseKey(m.backend)).toBe(chiave)
+        // Non è ancora la chiave del database, e apre il giornale anche in un processo nuovo.
+        expect(await readTalosDatabaseKeyState(m.backend)).toBe('absent')
+        expect(await resolveTalosJournalKey(m.backend)).toBe(chiave)
+        // Chi chiede la chiave vera riceve questa, non una seconda.
+        expect(await resolveTalosDatabaseKey(m.backend)).toBe(chiave)
+        expect(m.dati).toEqual({ [PLAIN_KEY]: chiave })
+    })
+
+    it('se un\'apertura l\'ha appena resa definitiva, `mint` la ritrova e non ne scrive un\'altra', async () => {
+        const m = magazzino()
+        const chiave = await mintTalosDatabaseKey(m.backend)
+        await commitTalosDatabaseKey(chiave, m.backend)
+        expect(await mintTalosDatabaseKey(m.backend)).toBe(chiave)
+        expect(m.dati).toEqual({ [PLAIN_KEY]: chiave })
+    })
+
+    it('se non si rilegge com\'è stata scritta ci si ferma prima di toccare il database', async () => {
+        const m = magazzino()
+        m.backend.set.mockImplementation(async () => {})
+        await expect(mintTalosDatabaseKey(m.backend)).rejects.toThrow('TALOS_DB_KEY_UNVERIFIED')
+    })
+
+    it('col PIN se ne va PRIMA che la chiave sia avvolta, e se resta il PIN non si mette', async () => {
+        const m = magazzino()
+        const chiave = await mintTalosDatabaseKey(m.backend)
+        m.backend.remove.mockRejectedValue(new Error('keystore'))
+        await commitTalosDatabaseKey(chiave, m.backend)
+        await expect(protectTalosDatabaseKey(PIN, m.backend)).rejects.toThrow('keystore')
+        expect(m.dati).toEqual({ [ATTESA]: chiave, [PLAIN_KEY]: chiave })
+    })
+
+    it('chi legge il giornale non conia niente: senza chiave lo dice', async () => {
+        const m = magazzino()
+        await expect(resolveTalosJournalKey(m.backend)).rejects.toThrow('TALOS_DB_JOURNAL_KEY_MISSING')
+        expect(m.dati).toEqual({})
     })
 })
 

@@ -108,9 +108,7 @@ function senzaCommenti(testo: string): string {
 }
 
 /** Chiavi con una parola d'assenza che nessuno mostra, lasciate con il motivo (regola 9). */
-const ASSENZE_LASCIATE: Record<string, string> = {
-    'common.unavailable': 'parola generica «Non disponibile», non promette nulla; i cataloghi sono condivisi con le altre corsie della 0.1.52',
-}
+const ASSENZE_LASCIATE: Record<string, string> = {}
 
 // ── Regola 5: eventi emessi da un tocco che nessuno ascolta ──────────────────────────────────────────────────────────
 /**
@@ -121,8 +119,10 @@ const ASSENZE_LASCIATE: Record<string, string> = {
  */
 const EVENTI_FACOLTATIVI: Record<string, string> = {
     'src/App.vue:TalosMobileSidebar:update:open': 'barra `fixed` del tablet: non si apre né si chiude',
+    'src/components/shell/TalosMobileRiprendi.vue:TalosMobileSpeedDial:started': 'serve al menu laterale per chiudersi; «Riprendi» è la pagina di base, la destinazione le si apre sopra e non c\'è nulla da chiudere',
     'src/components/chat/TalosMobileStreamingReply.vue:TalosMobileAttivitaDelTurno:apriFile': 'la risposta in volo non passa `apri-percorso`: nel riepilogo dei passi «Apri il file» non compare (compare a risposta salvata)',
     'src/components/chat/TalosMobileMessageList.vue:TalosMobileCompactionRow:annulla': 'la riga della compattazione NON riuscita non ha «Annulla» (`conAnnulla`); quella riuscita lo ascolta',
+    'src/components/chat/TalosMobileCodaDellaChat.vue:TalosMobileCodaDelGiro:annulla': 'nella chat l\'editor si chiude da solo: solo il Codice deve rilasciare la voce presa sul PC',
     'src/components/chat/TalosMobileModelEffortDrawer.vue:TalosMobileComposerModelPicker:openModelLab': 'DIFETTO APERTO: il secondo selettore (modello esecutore) mostra «Apri laboratorio» e nessuno lo ascolta',
     'src/components/chat/TalosMobileModelEffortDrawer.vue:TalosMobileComposerModelPicker:selectModelRoutingProfile': 'il selettore dell\'esecutore non riceve profili di instradamento: la lista è vuota',
     'src/screens/CodiceR4Screen.vue:TalosMobileComposer:reviewTools': '`tool-review-count` non passato: «Rivedi N azioni» non compare',
@@ -187,6 +187,10 @@ const CHIAVI_SENZA_LETTORI: Record<string, string> = {
     utility_model_mode: 'censimento #12: dato invisibile (le tendine sono già tolte); `stores/settings.ts` è condiviso con altre corsie della 0.1.52, si toglie in una riga sua',
     research_model_mode: 'censimento #12: come sopra',
     personal_rate: 'censimento #13: dato invisibile, la voce personale usa `voice.rate`; si toglie in una riga sua',
+    scelte_da_rifare: 'lo legge avvisaScelteDaRifare nel negozio: lo dice alla persona e poi lo spegne',
+    presentation_v2: 'segno di una migrazione già fatta: lo legge il negozio, non è una scelta',
+    provider_ready: 'segno della migrazione a «ricerca del fornitore» (31/12/2026): lo legge parseSearchPreferences nel negozio, non è una scelta',
+    type_defaults_v1: 'come sopra',
     ponte_sempre_acceso: 'censimento #14: lo stato vero vive nel plugin nativo; si toglie in una riga sua',
 }
 
@@ -338,7 +342,8 @@ describe('cancello: niente segnaposto, niente tasti scollegati (telefono)', () =
             if (m && !chiavi.has(m[1]!)) chiavi.set(m[1]!, indice + 1)
         })
         // Un commento che nomina la chiave non è un lettore.
-        const altri = TUTTI.filter((s) => s.file !== 'src/stores/settings.ts').map((s) => senzaCommenti(s.testo))
+        // Nemmeno il catalogo delle azioni: nomina OGNI chiave, e coprirebbe le impostazioni scollegate.
+        const altri = TUTTI.filter((s) => s.file !== 'src/stores/settings.ts' && s.file !== 'src/lib/tools/azioniTalos/catalogo.ts').map((s) => senzaCommenti(s.testo))
         const orfane = [...chiavi].filter(([chiave]) => !altri.some((testo) => new RegExp(`\\b${chiave}\\b`).test(testo)))
         expect(chiavi.size).toBeGreaterThan(20)
         expect(orfane.filter(([chiave]) => !(chiave in CHIAVI_SENZA_LETTORI)).map(([chiave, n]) => `src/stores/settings.ts:${n} ${chiave}`)).toEqual([])

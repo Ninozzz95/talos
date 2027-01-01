@@ -47,6 +47,8 @@ export interface TalosCodaVoce {
     creataAlle: string
     /** K3-C Accoda: `false` per una voce che la persona non ha scritto (nel Codice su r4: un risultato di un agente). Assente = sì. */
     modificabile?: boolean
+    /** Riga 316: `false` per la risposta in ritardo a una carta (Codice su r4), che si può solo inviare. Assente = sì. */
+    toglibile?: boolean
 }
 
 export interface TalosCodaStato {

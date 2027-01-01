@@ -311,14 +311,14 @@ export function talosNativeSpeechSynth(): TalosSpeechSynth | null {
     const primoCaricamento = aggiorna()
 
     /*
-     * ⛔ UNA sola frase alla volta, e il richiamo è quello dell'ULTIMA.
-     *
-     * L'evento `talosSpeechDone` non porta l'identità della frase, e non serve
-     * che lo faccia: il servizio annulla sempre prima di parlare, quindi in aria
-     * non ce n'è mai più di una. Tenere una mappa di richiami darebbe l'idea
-     * sbagliata che ne possano convivere due.
+     * ⛔ SPEECH-FINE-01 (owner 31/12/2026: «quando TALOS finisce di parlare, l'icona stop rimane aperta»).
+     * `talosSpeechDone` arriva UNA volta, quando la coda nativa è vuota, e non dice quale frase: chiude quindi TUTTE le
+     * frasi che il motore ha accettato. Qui si ricordava solo l'ultima, e una risposta letta frase per frase non
+     * finiva mai. Una frase entra nell'elenco solo quando il motore l'ha presa: una fine arrivata prima non è la sua.
      */
-    let finita: (() => void) | null = null
+    let accettate: (() => void)[] = []
+    /** Cresce a ogni «ferma»: ciò che era ancora in attesa da prima non si dice più e non risponde più. */
+    let giro = 0
     /**
      * ⛔ La CODA delle letture: garantisce che «applica la voce» e «parla»
      * restino nell'ordine giusto anche quando le frasi arrivano una dietro
@@ -335,9 +335,9 @@ export function talosNativeSpeechSynth(): TalosSpeechSynth | null {
     let fermateInVolo = 0
     void plugin.addListener('talosSpeechDone', () => {
         if (fermateInVolo > 0) return
-        const chiudi = finita
-        finita = null
-        chiudi?.()
+        const chiudi = accettate
+        accettate = []
+        for (const fine of chiudi) fine()
     })
 
     return {
@@ -353,7 +353,7 @@ export function talosNativeSpeechSynth(): TalosSpeechSynth | null {
             lang: v.locale,
         })),
         speak(utterance) {
-            finita = utterance.onend ?? null
+            const mio = giro
             /*
              * ⛔ La voce si applica PRIMA di ogni frase, non una volta all'avvio.
              * Il motore torna alla generica quando il servizio si riavvia — e si
@@ -389,6 +389,7 @@ export function talosNativeSpeechSynth(): TalosSpeechSynth | null {
                     // ravvicinati all'avvio aspettano lo stesso caricamento
                     // una volta sola, in ordine, invece di lanciarlo due volte.
                     if (elenco.length === 0) await primoCaricamento
+                    if (mio !== giro) return
                     const scelta = talosVoceDaUsare(elenco, {
                         // La lingua dell'interfaccia: è quella in cui TALOS
                         // sta parlando, e può divergere da quella del telefono.
@@ -431,6 +432,7 @@ export function talosNativeSpeechSynth(): TalosSpeechSynth | null {
                             }
                         }
                     }
+                    if (mio !== giro) return
                     const esito = await plugin.speak({
                         text: utterance.text,
                         rate: utterance.rate,
@@ -439,14 +441,15 @@ export function talosNativeSpeechSynth(): TalosSpeechSynth | null {
                         // con «flush» ogni frase nuova ammazza quella che suona.
                         queue: utterance.queue,
                     })
-                    if (esito?.spoken) return
-                    finita = null
-                    utterance.onerror?.(esito?.reason)
+                    if (mio !== giro) return
+                    if (!esito?.spoken) utterance.onerror?.(esito?.reason)
+                    else if (utterance.onend) accettate.push(utterance.onend)
                 })
-                .catch(() => { finita = null; utterance.onerror?.(undefined) })
+                .catch(() => { if (mio === giro) utterance.onerror?.(undefined) })
         },
         cancel() {
-            finita = null
+            accettate = []
+            giro += 1
             fermateInVolo += 1
             void plugin.stop().catch(() => undefined).finally(() => { fermateInVolo -= 1 })
         },

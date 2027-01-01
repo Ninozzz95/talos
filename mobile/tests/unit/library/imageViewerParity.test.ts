@@ -110,17 +110,18 @@ describe('the Library grid uses the width it is given', () => {
 
     it('lets the measured width decide the columns, not a breakpoint', () => {
         const source = read('src/screens/ContextScreen.vue')
-        const tracce = source.match(/repeat\(auto-fill,minmax\([^)]*clamp\(([\d.]+)rem,(\d+)%,([\d.]+)rem\)[^"]*\)/g) ?? []
+        const tracce = source.match(/repeat\(auto-fill,minmax\([^)]*clamp\([\d.]+(?:rem|px),\d+%,[\d.]+(?:rem|px)\)[^"]*\)/g) ?? []
         expect(tracce.length).toBeGreaterThan(0)
 
         // ⛔ E nessuna griglia della Libreria deve essere rimasta indietro con
         // un numero di colonne scritto a mano.
         expect(source).not.toMatch(/class="[^"]*grid-cols-2/)
 
-        const clamp = source.match(/clamp\(([\d.]+)rem,(\d+)%,([\d.]+)rem\)/)
+        const clamp = source.match(/clamp\(([\d.]+)(rem|px),\d+%,([\d.]+)(rem|px)\)/)
         expect(clamp).not.toBeNull()
-        const minimo = Number.parseFloat(clamp![1]!) * REM_PX
-        const massimo = Number.parseFloat(clamp![3]!) * REM_PX
+        const inPx = (valore: string, unita: string): number => Number.parseFloat(valore) * (unita === 'rem' ? REM_PX : 1)
+        const minimo = inPx(clamp![1]!, clamp![2]!)
+        const massimo = inPx(clamp![3]!, clamp![4]!)
 
         // Sul tablet entrano almeno TRE colonne: è la domanda dell'owner.
         expect(massimo * 3).toBeLessThanOrEqual(SOGLIA_TABLET_PX)

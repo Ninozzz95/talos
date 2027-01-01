@@ -106,7 +106,7 @@ describe('TalosMobileCodaDelGiro', () => {
         wrapper = mount(TalosCodiceR4Coda, {
             attachTo: document.body,
             global: { stubs: { teleport: true } },
-            props: { coda: { voci: [{ id: 'a', testo: 'ciao', immagini: 0 }], inPausa: true }, pausaPerChiusura: true, giroVivo: false, sessioneId: 's' },
+            props: { coda: { voci: [{ id: 'a', testo: 'ciao', immagini: 0 }], inPausa: true }, pausaPerChiusura: true, giroVivo: false, sessioneId: 's', richiesta: async () => null, alCompositore: () => undefined },
         })
         expect(wrapper.get('[data-testid="talos-queue-hint"]').text()).toContain('the app was closed')
         // and the Code screen hands it the reason its conversation knows (`useConversazioneR4`, `codaPausaPerChiusura`)

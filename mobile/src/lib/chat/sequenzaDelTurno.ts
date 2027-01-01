@@ -213,7 +213,9 @@ export function talosConGliEsiti(
 ): void {
     const confine = confini[giro]
     if (!confine) return
-    confini[giro] = { ...confine, attrezzi: confine.attrezzi.map((attrezzo, indice) => {
+    confini[giro] = { ...confine, attrezzi: confine.attrezzi.flatMap((attrezzo, indice) => {
+        // Torna a chiedere: la sua riga la porta il giro in cui parte davvero.
+        if (esiti[indice]?.rimandata) return []
         const argomenti = chiamate[indice]?.arguments
         const conArgomenti = argomenti ? { ...attrezzo, argomenti } : attrezzo
         const esito = esiti[indice]

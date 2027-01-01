@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
-import { ChevronLeft, ChevronRight, X } from '@lucide/vue'
+import { ChevronLeft, ChevronRight, FileText, FileWarning, X } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
 
 /**
@@ -106,17 +106,23 @@ const vaiA = (quale: number): void => {
 
 <template>
     <div
-        class="fixed inset-0 z-[80] flex flex-col bg-[var(--talos-background)]"
+        class="fixed inset-0 z-[80] flex flex-col bg-[var(--talos-background)] text-[var(--talos-text)]"
         role="dialog"
         aria-modal="true"
         :aria-label="props.nome"
         data-testid="talos-pdf-viewer"
     >
-        <header class="flex items-center gap-2 px-4 py-3">
-            <p class="min-w-0 flex-1 truncate text-sm text-[var(--talos-text)]">{{ props.nome }}</p>
+        <header class="flex shrink-0 items-center gap-3 border-b border-[var(--talos-border)] py-2 pr-2 pl-4 pt-[max(0.75rem,env(safe-area-inset-top))] md:px-6">
+            <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--talos-accent-soft)] text-[var(--talos-accent)]">
+                <FileText class="size-5" aria-hidden="true" />
+            </span>
+            <div class="min-w-0 flex-1">
+                <p class="max-h-[3.75em] overflow-y-auto [@media(max-height:400px)]:max-h-[2.5em] text-base font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]">{{ props.nome }}</p>
+                <p class="mt-0.5 text-xsm text-[var(--talos-muted)]">PDF</p>
+            </div>
             <button
                 type="button"
-                class="talos-pressable min-h-touch rounded-full px-3"
+                class="talos-pressable grid size-12 shrink-0 place-items-center rounded-full bg-[var(--talos-secondary)]"
                 :aria-label="t('common.close')"
                 data-testid="talos-pdf-viewer-close"
                 @click="emit('chiudi')"
@@ -125,7 +131,7 @@ const vaiA = (quale: number): void => {
             </button>
         </header>
 
-        <div class="flex min-h-0 flex-1 items-center justify-center overflow-auto px-3 py-2">
+        <div class="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-[linear-gradient(155deg,var(--talos-secondary),transparent)] p-[clamp(7px,2.1vmin,20px)] last:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
             <!--
                 ⛔⛔ PAGINA-CHE-NON-CI-STA-01 — c'era solo `max-w-full`.
 
@@ -145,7 +151,7 @@ const vaiA = (quale: number): void => {
                 v-if="immagine"
                 :src="immagine"
                 :alt="props.nome"
-                class="h-auto max-h-full w-auto max-w-full object-contain"
+                class="h-auto max-h-full w-auto max-w-full object-contain shadow-lg"
                 data-testid="talos-pdf-viewer-pagina"
             >
             <!--
@@ -155,12 +161,17 @@ const vaiA = (quale: number): void => {
             -->
             <p
                 v-else-if="motivo"
-                class="px-6 text-center text-sm text-[var(--talos-muted)]"
+                role="alert"
+                class="mx-auto my-auto max-w-[38ch] p-3 text-center text-sm text-[var(--talos-muted)]"
                 data-testid="talos-pdf-viewer-errore"
-            >{{ t('library.pdfNonSiApre') }}</p>
+            >
+                <FileWarning class="mx-auto mb-4 size-10 text-[var(--talos-danger)]" aria-hidden="true" />
+                {{ t('library.pdfNonSiApre') }}
+            </p>
             <p
                 v-else
-                class="text-sm text-[var(--talos-muted)]"
+                role="status"
+                class="mx-auto my-auto max-w-[38ch] p-3 text-center text-sm text-[var(--talos-muted)]"
                 data-testid="talos-pdf-viewer-attesa"
             >{{ t('common.loading') }}</p>
         </div>
@@ -172,12 +183,12 @@ const vaiA = (quale: number): void => {
         -->
         <footer
             v-if="pagine > 1"
-            class="flex items-center justify-center gap-4 px-4 py-3"
+            class="flex shrink-0 items-center justify-center gap-4 border-t border-[var(--talos-border)] bg-[var(--talos-panel)] px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:gap-6"
             data-testid="talos-pdf-viewer-pagine"
         >
             <button
                 type="button"
-                class="talos-pressable min-h-touch rounded-full px-3 disabled:opacity-40"
+                class="talos-pressable grid size-12 shrink-0 place-items-center rounded-full bg-[var(--talos-secondary)] disabled:opacity-40"
                 :disabled="pagina <= 0 || caricando"
                 :aria-label="t('library.pdfPrecedente')"
                 data-testid="talos-pdf-viewer-prima"
@@ -185,10 +196,18 @@ const vaiA = (quale: number): void => {
             >
                 <ChevronLeft class="size-5" aria-hidden="true" />
             </button>
-            <span class="text-sm text-[var(--talos-muted)]">{{ pagina + 1 }} / {{ pagine }}</span>
+            <div class="min-w-0 text-center text-sm font-medium tabular-nums [overflow-wrap:anywhere]">
+                <p role="status" aria-atomic="true">{{ t('library.pdfPageOf', { page: pagina + 1, pages: pagine }) }}</p>
+                <div aria-hidden="true" class="mt-1.5 h-[3px] overflow-hidden rounded-full bg-[var(--talos-border)]">
+                    <span
+                        class="block h-full rounded-full bg-[var(--talos-accent)]"
+                        :style="{ width: ((pagina + 1) / pagine * 100) + '%' }"
+                    />
+                </div>
+            </div>
             <button
                 type="button"
-                class="talos-pressable min-h-touch rounded-full px-3 disabled:opacity-40"
+                class="talos-pressable grid size-12 shrink-0 place-items-center rounded-full bg-[var(--talos-secondary)] disabled:opacity-40"
                 :disabled="pagina >= pagine - 1 || caricando"
                 :aria-label="t('library.pdfSuccessiva')"
                 data-testid="talos-pdf-viewer-dopo"

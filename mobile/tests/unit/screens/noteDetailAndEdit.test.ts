@@ -20,6 +20,7 @@ const nota: TalosLocalNote = {
 let notes: TalosLocalNote[] = []
 let route = { name: 'note-item', params: { id: 'n1' } as Record<string, string> }
 
+const list = vi.fn(async () => notes)
 const update = vi.fn(async (input: { id: string }) => ({ ...nota, ...input }))
 const create = vi.fn(async () => nota)
 const remove = vi.fn(async () => undefined)
@@ -28,7 +29,7 @@ const replace = vi.fn()
 
 vi.mock('@/stores/chatController', () => ({
     useChatController: () => ({
-        notes: { list: vi.fn(async () => notes), create, update, remove },
+        notes: { list, create, update, remove },
     }),
 }))
 
@@ -38,7 +39,7 @@ vi.mock('vue-router', () => ({
 }))
 
 vi.mock('@/i18n', () => ({
-    useTalosI18n: () => ({ t: (key: string) => key, locale: { value: 'it' } }),
+    useTalosI18n: () => ({ t: (key: string) => key, tTesto: (key: string) => key, locale: { value: 'it' } }),
 }))
 
 vi.mock('@/stores/notificationCentre', () => ({ talosNotify: vi.fn() }))
@@ -213,6 +214,19 @@ describe('U-11 the form in edit mode', () => {
         await editor()
 
         expect(replace).toHaveBeenCalledWith({ name: 'notes' })
+    })
+
+    it('row 319: a note that could not be read is never written over with an empty form', async () => {
+        list.mockRejectedValueOnce(new Error('disk unavailable'))
+        const wrapper = await editor()
+        expect(wrapper.text()).toContain('disk unavailable')
+
+        await wrapper.get('[data-testid="talos-note-title"]').setValue('Only a title')
+        await wrapper.get('[data-testid="talos-note-content"]').setValue('New text')
+        await wrapper.get('form').trigger('submit')
+        await flushPromises()
+        expect(update).not.toHaveBeenCalled()
+        expect(create).not.toHaveBeenCalled()
     })
 
     /** E in modo «nuova nota» resta esattamente quello che era: una creazione. */

@@ -1,0 +1,588 @@
+{
+  "origine": {
+    "commit": "1bc65e65b42e33beaec89c305cce2d10e14fdec0",
+    "percorso": "harness-ui/frontend/src/i18n/testi/errori.js",
+    "sha256": "0326ed048fb798ce7000247253b90665338141e4c91e1eb5451d8007dd3fe3bd",
+    "prefisso": [
+      "turno.modelloNonDisponibile.cosa",
+      "turno.modelloNonDisponibile.perche",
+      "turno.tuttiEsclusi.cosa",
+      "turno.tuttiEsclusi.perche",
+      "turno.restrizioneConto.cosa",
+      "turno.restrizioneConto.perche",
+      "turno.chiaveMancante.cosa",
+      "turno.chiaveMancante.perche",
+      "turno.motoreLocaleAssente.cosa",
+      "turno.motoreLocaleAssente.perche",
+      "turno.contestoPieno.cosa",
+      "turno.contestoPieno.perche",
+      "turno.rispostaVuotaDopoTentativi.cosa",
+      "turno.rispostaVuotaDopoTentativi.perche",
+      "turno.rispostaVuota.cosa",
+      "turno.rispostaVuota.perche",
+      "turno.giriEsauriti.cosa",
+      "turno.giriEsauriti.perche",
+      "turno.rispostaInterrotta.cosa",
+      "turno.rispostaInterrotta.perche",
+      "turno.credenzialeRifiutata.cosa",
+      "turno.credenzialeRifiutata.perche",
+      "turno.creditoInsufficiente.cosa",
+      "turno.creditoInsufficiente.perche",
+      "turno.limiteSpesaChiave.cosa",
+      "turno.limiteSpesaChiave.perche",
+      "turno.rete.cosa",
+      "turno.rete.perche",
+      "turno.quota.cosa",
+      "turno.quota.perche"
+    ]
+  },
+  "vociDelTelefono": {
+    "turno.chiaveMancante.perche": "The PC says «this computer»: here it is the device.",
+    "turno.motoreLocaleAssente.cosa": "The PC says «this server»: on the phone the core is inside the app, so it is the device.",
+    "turno.motoreLocaleAssente.perche": "The PC says «this computer» and «the server»: here they are the device and the app."
+  },
+  "it": {
+    "turno.limiteSpesaChiave.cosa": "Il limite di spesa della chiave è stato raggiunto.",
+    "turno.limiteSpesaChiave.perche": "Il servizio segnala il tetto di spesa configurato per questa chiave. TALOS non l’ha sospesa né sostituita.",
+    "turno.tuttiEsclusi.cosa": "Su OpenRouter non resta nessun fornitore per questo modello.",
+    "turno.tuttiEsclusi.perche": "Tutti i fornitori che lo servono sono nel tuo elenco degli esclusi, quindi OpenRouter non ha mandato la richiesta a nessuno. La chiave è a posto.",
+    "turno.restrizioneConto.cosa": "Il tuo account OpenRouter non consente questo modello.",
+    "turno.restrizioneConto.perche": "Una restrizione del tuo account OpenRouter blocca tutti i fornitori che lo servono, quindi OpenRouter non ha mandato la richiesta a nessuno. La chiave è a posto, e la regola non sta in TALOS.",
+    "turno.modelloNonDisponibile.cosa": "Il fornitore non offre più questo modello al tuo account.",
+    "turno.modelloNonDisponibile.perche": "Il modello è stato ritirato, o è riservato a chi lo usava già: il fornitore ha rifiutato la richiesta senza eseguirla.",
+    "turno.creditoInsufficiente.cosa": "Il credito disponibile non copre questa richiesta.",
+    "turno.creditoInsufficiente.perche": "Il servizio segnala un limite di credito. La risposta non fornisce un saldo verificato da mostrare.",
+    "turno.chiaveMancante.cosa": "Manca la chiave per {nome}.",
+    "turno.chiaveMancante.cosaSenzaNome": "Manca la chiave del fornitore scelto.",
+    "turno.chiaveMancante.perche": "Il modello scelto passa da un fornitore che vuole una chiave, e su questo dispositivo non ce n’è una collegata. La richiesta non è nemmeno partita: nessun consumo, nessuna attesa.",
+    "turno.motoreLocaleAssente.cosa": "Il motore dei modelli locali non c’è su questo dispositivo.",
+    "turno.motoreLocaleAssente.perche": "Il modello scelto gira su questo dispositivo, e l’app non ha trovato il motore che lo esegue. La richiesta non è partita: nessun fornitore chiamato, nessun consumo.",
+    "turno.contestoPieno.cosa": "La conversazione non entra nella finestra del modello.",
+    "turno.contestoPieno.perche": "Questo modello legge una quantità di testo limitata, e la sessione l'ha superata.",
+    "turno.contestoPieno.percheMisura": "Questo modello legge una quantità di testo limitata, e la sessione l'ha superata. Servivano {chiesti} token, la finestra ne tiene {finestra}.",
+    "turno.rispostaVuotaDopoTentativi.cosa": "Il modello ha risposto senza testo e senza strumenti, anche dopo che TALOS gli ha chiesto di continuare e ha riprovato.",
+    "turno.rispostaVuotaDopoTentativi.perche": "Il fornitore ha chiuso la risposta con il motivo «{motivo}».",
+    "turno.rispostaVuotaDopoTentativi.percheMalformata": "Il fornitore ha chiuso la risposta con il motivo «{motivo}». Succede quando il modello prova a scrivere in uno strumento qualcosa di molto grande, come un file intero.",
+    "turno.rispostaVuotaDopoTentativi.percheSenzaMotivo": "Il fornitore non ha detto il motivo.",
+    "turno.rispostaVuota.cosa": "Il modello ha chiuso il turno senza dire niente e senza chiamare nessuno strumento.",
+    "turno.rispostaVuota.perche": "Capita soprattutto con i modelli locali: la generazione finisce subito, per un modello di chat servito senza il suo formato di conversazione, per una finestra già piena, o per un campionamento che tronca al primo token.",
+    "turno.giriEsauriti.cosa": "L’invio ha usato tutte le richieste al modello che aveva, senza chiudere il compito.",
+    "turno.giriEsauriti.perche": "Ogni invio ha un tetto di richieste al modello: serve a non lasciare un agente a girare all’infinito.",
+    "turno.rispostaInterrotta.cosa": "La risposta del modello si è interrotta prima della fine.",
+    "turno.rispostaInterrotta.perche": "Il fornitore ha chiuso il flusso a metà. Il testo arrivato resta qui sopra.",
+    "turno.credenzialeRifiutata.cosa": "Il fornitore ha rifiutato la chiave.",
+    "turno.credenzialeRifiutata.perche": "La chiave salvata non è valida per questo fornitore, o è scaduta.",
+    "turno.rete.cosa": "Il collegamento con il modello si è interrotto.",
+    "turno.rete.perche": "Il messaggio ricevuto non permette di stabilire la causa o se il modello abbia elaborato la richiesta. Può dipendere dalla connessione, dal fornitore o dal runtime locale.",
+    "turno.quota.cosa": "Il fornitore ha rifiutato la richiesta per limiti di traffico o di credito.",
+    "turno.quota.perche": "Non è un errore del compito: è il conto o la soglia di chiamate al minuto."
+  },
+  "en": {
+    "turno.limiteSpesaChiave.cosa": "The key’s spending limit has been reached.",
+    "turno.limiteSpesaChiave.perche": "The service reports the spending cap set for this key. TALOS neither suspended nor replaced it.",
+    "turno.tuttiEsclusi.cosa": "OpenRouter has no provider left for this model.",
+    "turno.tuttiEsclusi.perche": "Every provider that serves it is in your excluded list, so OpenRouter did not send the request anywhere. Your key is fine.",
+    "turno.restrizioneConto.cosa": "Your OpenRouter account does not allow this model.",
+    "turno.restrizioneConto.perche": "A guardrail on your OpenRouter account blocks every provider that serves it, so OpenRouter did not send the request anywhere. Your key is fine, and the rule is not in TALOS.",
+    "turno.modelloNonDisponibile.cosa": "The provider no longer offers this model to your account.",
+    "turno.modelloNonDisponibile.perche": "The model was retired, or is kept for accounts that already used it: the provider refused the request without running it.",
+    "turno.creditoInsufficiente.cosa": "The available credit does not cover this request.",
+    "turno.creditoInsufficiente.perche": "The service reports a credit limit. The response gives no verified balance to show.",
+    "turno.chiaveMancante.cosa": "The key for {nome} is missing.",
+    "turno.chiaveMancante.cosaSenzaNome": "The key for the chosen provider is missing.",
+    "turno.chiaveMancante.perche": "The chosen model goes through a provider that needs a key, and there is none connected on this device. The request did not even leave: no usage, no waiting.",
+    "turno.motoreLocaleAssente.cosa": "The local models engine is not on this device.",
+    "turno.motoreLocaleAssente.perche": "The chosen model runs on this device, and the app did not find the engine that runs it. The request did not leave: no provider called, no usage.",
+    "turno.contestoPieno.cosa": "The conversation does not fit in the model’s window.",
+    "turno.contestoPieno.perche": "This model reads a limited amount of text, and the session exceeded it.",
+    "turno.contestoPieno.percheMisura": "This model reads a limited amount of text, and the session exceeded it. It needed {chiesti} tokens, the window holds {finestra}.",
+    "turno.rispostaVuotaDopoTentativi.cosa": "The model answered with no text and no tools, even after TALOS asked it to continue and tried again.",
+    "turno.rispostaVuotaDopoTentativi.perche": "The provider closed the response with the reason “{motivo}”.",
+    "turno.rispostaVuotaDopoTentativi.percheMalformata": "The provider closed the response with the reason “{motivo}”. It happens when the model tries to write something very large into a tool, such as a whole file.",
+    "turno.rispostaVuotaDopoTentativi.percheSenzaMotivo": "The provider did not give the reason.",
+    "turno.rispostaVuota.cosa": "The model ended the turn without saying anything and without calling any tool.",
+    "turno.rispostaVuota.perche": "It happens mostly with local models: generation ends right away, because of a chat model served without its conversation format, a window that is already full, or sampling that cuts off at the first token.",
+    "turno.giriEsauriti.cosa": "This message used up the model requests it had, without finishing the task.",
+    "turno.giriEsauriti.perche": "Every message has a cap on model requests: it exists so an agent is not left running forever.",
+    "turno.rispostaInterrotta.cosa": "The model’s response stopped before the end.",
+    "turno.rispostaInterrotta.perche": "The provider closed the stream halfway. The text that arrived stays above.",
+    "turno.credenzialeRifiutata.cosa": "The provider rejected the key.",
+    "turno.credenzialeRifiutata.perche": "The saved key is not valid for this provider, or it has expired.",
+    "turno.rete.cosa": "The connection with the model was interrupted.",
+    "turno.rete.perche": "The message received does not allow establishing the cause or whether the model processed the request. It may depend on the connection, the provider or the local runtime.",
+    "turno.quota.cosa": "The provider rejected the request because of traffic or credit limits.",
+    "turno.quota.perche": "It is not an error of the task: it is the account or the calls-per-minute threshold."
+  },
+  "origineRegole": {
+    "commit": "1bc65e65b42e33beaec89c305cce2d10e14fdec0",
+    "percorso": "harness-ui/frontend/src/components/errori.js",
+    "tabella": "REGOLE",
+    "sha256": "64a175b11d368f88a867c65a2918cbf0c7de2151d33c343b16e3f89ae96b28ec"
+  },
+  "regole": [
+    {
+      "id": "richiesta-troppo-grande",
+      "voce": "turno.troppoGrande",
+      "codici": [
+        "REQUEST_TOO_LARGE"
+      ],
+      "testi": []
+    },
+    {
+      "id": "credito-basso",
+      "voce": "turno.creditoBasso",
+      "codici": [
+        "PROVIDER_BUDGET_OCCUPIED"
+      ],
+      "testi": [
+        {
+          "sorgente": "OpenRouter credit is too low for this request|credito OpenRouter è troppo basso per questa richiesta",
+          "flag": "u"
+        }
+      ],
+      "insieme": true
+    },
+    {
+      "id": "budget-occupato",
+      "voce": "turno.budgetOccupato",
+      "codici": [
+        "PROVIDER_BUDGET_OCCUPIED"
+      ],
+      "testi": []
+    },
+    {
+      "id": "limite-spesa-chiave",
+      "voce": "turno.limiteSpesaChiave",
+      "codici": [
+        "PROVIDER_KEY_SPEND_LIMIT"
+      ],
+      "testi": []
+    },
+    {
+      "id": "richiesta-costosa",
+      "voce": "turno.richiestaCostosa",
+      "codici": [
+        "PROVIDER_REQUEST_BUDGET"
+      ],
+      "testi": []
+    },
+    {
+      "id": "credito-insufficiente",
+      "voce": "turno.creditoInsufficiente",
+      "codici": [
+        "PROVIDER_CREDIT_LIMIT"
+      ],
+      "testi": []
+    },
+    {
+      "id": "limite-spesa-sconosciuto",
+      "voce": "turno.limiteSpesaSconosciuto",
+      "codici": [
+        "PROVIDER_PAYMENT_REQUIRED"
+      ],
+      "testi": []
+    },
+    {
+      "id": "tutti-esclusi",
+      "voce": "turno.tuttiEsclusi",
+      "codici": [
+        "OPENROUTER_ALL_PROVIDERS_EXCLUDED"
+      ],
+      "testi": []
+    },
+    {
+      "id": "restrizione-conto",
+      "voce": "turno.restrizioneConto",
+      "codici": [
+        "OPENROUTER_GUARDRAIL_BLOCKED"
+      ],
+      "testi": []
+    },
+    {
+      "id": "modello-non-disponibile",
+      "voce": "turno.modelloNonDisponibile",
+      "codici": [
+        "PROVIDER_MODEL_UNAVAILABLE"
+      ],
+      "testi": []
+    },
+    {
+      "id": "piano-chatgpt",
+      "voce": "turno.pianoChatgpt",
+      "codici": [],
+      "testi": [],
+      "prefissi": [
+        "CHATGPT_"
+      ]
+    },
+    {
+      "id": "esito-fornitore-incerto",
+      "voce": "turno.esitoIncerto",
+      "codici": [
+        "PROVIDER_OUTCOME_UNKNOWN"
+      ],
+      "testi": []
+    },
+    {
+      "id": "esito-fornitore-incerto-esaurito",
+      "voce": "turno.esitoIncertoEsaurito",
+      "codici": [
+        "PROVIDER_OUTCOME_UNKNOWN_ESAURITO"
+      ],
+      "testi": []
+    },
+    {
+      "id": "chiave-fornitore-mancante",
+      "voce": "turno.chiaveMancante",
+      "codici": [],
+      "testi": [
+        {
+          "sorgente": "\\bPROVIDER_KEY_MISSING\\b",
+          "flag": ""
+        },
+        {
+          "sorgente": "Manca la chiave per\\b",
+          "flag": "i"
+        },
+        {
+          "sorgente": "\\bThe key for .+ is missing\\b",
+          "flag": "i"
+        }
+      ]
+    },
+    {
+      "id": "indirizzo-fornitore-da-scegliere",
+      "voce": "turno.indirizzoDaScegliere",
+      "codici": [
+        "PROVIDER_ENDPOINT_NOT_CHOSEN"
+      ],
+      "testi": [
+        {
+          "sorgente": "\\bPROVIDER_ENDPOINT_NOT_CHOSEN\\b",
+          "flag": ""
+        },
+        {
+          "sorgente": "\\bChoose where your .+ key goes\\b",
+          "flag": "i"
+        }
+      ]
+    },
+    {
+      "id": "motore-locale-assente",
+      "voce": "turno.motoreLocaleAssente",
+      "codici": [],
+      "testi": [
+        {
+          "sorgente": "\\bLOCAL_RUNTIME_NOT_CONFIGURED\\b",
+          "flag": ""
+        },
+        {
+          "sorgente": "motore locale non è configurato|local engine is not configured",
+          "flag": "i"
+        }
+      ]
+    },
+    {
+      "id": "contesto-sintesi-invalida",
+      "voce": "turno.contesto",
+      "codici": [],
+      "testi": [
+        {
+          "sorgente": "\\bCTX_SUMMARY_RESPONSE_INVALID\\b",
+          "flag": ""
+        },
+        {
+          "sorgente": "sintesi non dichiara testo e stato finale|risposta di sintesi non leggibile|summary does not declare text and final state|unreadable summary response",
+          "flag": "i"
+        }
+      ]
+    },
+    {
+      "id": "contesto-citazioni",
+      "voce": "turno.contesto",
+      "codici": [],
+      "testi": [
+        {
+          "sorgente": "\\bCTX_INVALID_SOURCE\\b",
+          "flag": ""
+        },
+        {
+          "sorgente": "citazione corrisponde agli originali|non riporta fonti verificabili",
+          "flag": "i"
+        }
+      ]
+    },
+    {
+      "id": "contesto-sintesi-troncata",
+      "voce": "turno.contesto",
+      "codici": [],
+      "testi": [
+        {
+          "sorgente": "\\bCTX_TRUNCATED_SUMMARY\\b",
+          "flag": ""
+        },
+        {
+          "sorgente": "sintesi non è stata completata|non ha lasciato spazio alla sintesi|left no room for the summary",
+          "flag": "i"
+        }
+      ]
+    },
+    {
+      "id": "contesto",
+      "voce": "turno.contesto",
+      "codici": [],
+      "testi": [
+        {
+          "sorgente": "\\bCTX_[A-Z0-9_]+",
+          "flag": ""
+        }
+      ]
+    },
+    {
+      "id": "finestra-da-scegliere",
+      "voce": "turno.finestraDaScegliere",
+      "codici": [
+        "LOCAL_WINDOW_ASK"
+      ],
+      "testi": [
+        {
+          "sorgente": "\bLOCAL_WINDOW_ASK\b",
+          "flag": "u"
+        }
+      ]
+    },
+    {
+      "id": "contesto-pieno",
+      "voce": "turno.contestoPieno",
+      "codici": [],
+      "testi": [
+        {
+          "sorgente": "exceed_context_size|exceeds the available context size|context (?:size|length) exceeded|context_length_exceeded|\\bLOCAL_CONTEXT_EXCEEDED\\b",
+          "flag": "i"
+        }
+      ]
+    },
+    {
+      "id": "architettura-sconosciuta",
+      "voce": "turno.architetturaSconosciuta",
+      "codici": [],
+      "testi": [
+        {
+          "sorgente": "\\bRUNTIME_ARCH_UNSUPPORTED\\b|non sa leggere:?|cannot read: a newer engine|unknown model architecture",
+          "flag": "i"
+        }
+      ]
+    },
+    {
+      "id": "modello-non-entra",
+      "voce": "turno.modelloNonEntra",
+      "codici": [],
+      "testi": [
+        {
+          "sorgente": "\\bRUNTIME_OUT_OF_MEMORY\\b|non entra nella memoria della scheda|does not fit in the graphics card memory",
+          "flag": "i"
+        }
+      ]
+    },
+    {
+      "id": "memoria-computer-piena",
+      "voce": "turno.memoriaComputerPiena",
+      "codici": [],
+      "testi": [
+        {
+          "sorgente": "paging file is too small|file di paging è troppo piccolo|(?:failed|unable) to allocate (?:a )?CPU(?:_\\w+)? buffer|cpu_buffer_type_alloc_buffer: failed to allocate|std::bad_alloc|Cannot allocate memory|ERROR_COMMITMENT_LIMIT",
+          "flag": "i"
+        }
+      ]
+    },
+    {
+      "id": "router-non-fermato",
+      "voce": "turno.routerNonFermato",
+      "codici": [
+        "RUNTIME_ROUTER_NOT_STOPPED"
+      ],
+      "testi": [
+        {
+          "sorgente": "\\bRUNTIME_ROUTER_NOT_STOPPED\\b|router does not answer and could not be stopped",
+          "flag": "u"
+        }
+      ]
+    },
+    {
+      "id": "runtime-non-pronto",
+      "voce": "turno.runtimeNonPronto",
+      "codici": [],
+      "testi": [
+        {
+          "sorgente": "llama-server non è diventato pronto|non è diventato pronto entro|did not become ready within|runtime non pronto|failed to load model",
+          "flag": "i"
+        }
+      ]
+    },
+    {
+      "id": "in-pausa",
+      "voce": "turno.inPausa",
+      "codici": [
+        "in-pausa"
+      ],
+      "testi": [
+        {
+          "sorgente": "paused on request|in pausa su richiesta",
+          "flag": "u"
+        }
+      ]
+    },
+    {
+      "id": "fermato-da-te",
+      "voce": "turno.fermato",
+      "codici": [],
+      "testi": [
+        {
+          "sorgente": "stopped on request|interrotto su richiesta|operation was aborted|AbortError|aborted by user|fermato dall'utente",
+          "flag": "i"
+        }
+      ]
+    },
+    {
+      "id": "tetto-uscita-esaurito",
+      "voce": "turno.tettoUscita",
+      "codici": [
+        "PROVIDER_OUTPUT_CAP_EXHAUSTED"
+      ],
+      "testi": []
+    },
+    {
+      "id": "rifiuto-cyber",
+      "voce": "turno.rifiuto.cyber",
+      "codici": [],
+      "testi": [
+        {
+          "sorgente": "treats this as cybersecurity work|lo considera lavoro di sicurezza informatica",
+          "flag": "u"
+        }
+      ]
+    },
+    {
+      "id": "rifiuto-del-modello",
+      "voce": "turno.rifiuto",
+      "codici": [
+        "rifiuto-del-modello"
+      ],
+      "testi": [
+        {
+          "sorgente": "refused to answer this conversation|rifiutato di rispondere a questa conversazione",
+          "flag": "u"
+        }
+      ]
+    },
+    {
+      "id": "risposta-vuota-dopo-tentativi",
+      "voce": "turno.rispostaVuotaDopoTentativi",
+      "codici": [
+        "PROVIDER_EMPTY_RESPONSE"
+      ],
+      "testi": [
+        {
+          "sorgente": "ha risposto senza testo né (?:strumenti|attrezzi)|answered with neither text nor tools",
+          "flag": "u"
+        }
+      ]
+    },
+    {
+      "id": "ripetizione-identica",
+      "voce": "turno.ripetizione",
+      "codici": [],
+      "testi": [
+        {
+          "sorgente": "(?:the model asked \\d+ times for the very same thing|il modello ha chiesto \\d+ volte la stessa identica cosa)",
+          "flag": "iu"
+        }
+      ]
+    },
+    {
+      "id": "risposta-vuota",
+      "voce": "turno.rispostaVuota",
+      "codici": [],
+      "testi": [
+        {
+          "sorgente": "flusso SSE senza contenuto|senza contenuto ne tool_calls|SSE stream with neither content nor tool_calls|empty (?:response|stream)|la generazione si (?:e|è) fermata senza risposta|generation stopped without an answer",
+          "flag": "i"
+        }
+      ]
+    },
+    {
+      "id": "giri-esauriti",
+      "voce": "turno.giriEsauriti",
+      "codici": [
+        "giri-esauriti"
+      ],
+      "testi": []
+    },
+    {
+      "id": "senza-canale-approvazione",
+      "voce": "turno.senzaCanaleApprovazione",
+      "codici": [],
+      "testi": [
+        {
+          "sorgente": "canale di approvazione|approvazione non disponibile|approval channel",
+          "flag": "i"
+        }
+      ]
+    },
+    {
+      "id": "risposta-interrotta",
+      "voce": "turno.rispostaInterrotta",
+      "codici": [],
+      "testi": [
+        {
+          "sorgente": "La risposta del fornitore si è interrotta|The provider response was cut off",
+          "flag": "u"
+        }
+      ]
+    },
+    {
+      "id": "credenziale-rifiutata",
+      "voce": "turno.credenzialeRifiutata",
+      "codici": [],
+      "testi": [
+        {
+          "sorgente": "Credenziale (?:rifiutata|non accettata) dal fornitore|Credential (?:rejected|not accepted) (?:by|from) the provider",
+          "flag": "u"
+        }
+      ]
+    },
+    {
+      "id": "fornitore-rifiuto",
+      "voce": "turno.fornitoreRifiuto",
+      "codici": [],
+      "testi": [
+        {
+          "sorgente": "Il fornitore non ha accettato la richiesta|The provider did not accept the request",
+          "flag": "u"
+        }
+      ]
+    },
+    {
+      "id": "rete",
+      "voce": "turno.rete",
+      "codici": [],
+      "testi": [
+        {
+          "sorgente": "ECONNREFUSED|ETIMEDOUT|fetch failed|network error|socket hang up|Connessione con il fornitore interrotta|Il fornitore non risponde|Il fornitore ha superato il tempo massimo|Connection with the provider interrupted|The provider is not responding|The provider exceeded the maximum time",
+          "flag": "iu"
+        }
+      ]
+    },
+    {
+      "id": "quota",
+      "voce": "turno.quota",
+      "codici": [],
+      "testi": [
+        {
+          "sorgente": "\\b429\\b|rate.?limit|quota|insufficient (?:credit|balance)|Troppo traffico presso il fornitore|Credito non disponibile presso il fornitore|Too much traffic at the provider|Credit not available at the provider",
+          "flag": "iu"
+        }
+      ]
+    }
+  ]
+}

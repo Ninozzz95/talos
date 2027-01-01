@@ -9,12 +9,11 @@ import { useTalosSheetTitle } from '@/lib/sheetTitle'
  * Perplexity all separated the document from the conversation, and only Claude
  * and Grok still answer with a long chat bubble.
  *
- * What leads the page is the BALANCE, not the source count. "12 supported, 3
- * partial, 1 contradicted" says whether the thing holds; "56 sources" says how
- * much was read, which is scale mistaken for support — and the research names
- * that as the single most copied mistake in the category.
+ * Keep the answer and its evidence together. On wide screens a separate
+ * column shows the balance and the work behind it. The source count alone
+ * says nothing about whether the claims hold.
  *
- * Below it the page splits in two, both registered surfaces so they inherit the
+ * Both views of evidence remain registered surfaces so they inherit the
  * one strip, the swipe and the remembered choice: what it claims, and what it
  * read. Each row leads further in, because the claim and the source are the two
  * places where our evidence work is actually visible.
@@ -31,6 +30,8 @@ import {
     talosResearchBucketIsIncomplete,
     talosResearchBucketOf,
 } from '@/lib/research/researchCard'
+import '@/components/talos/research/researchEvidence.css'
+import TalosResearchVerdict from '@/components/talos/research/TalosResearchVerdict.vue'
 import TalosResearchStatusPill from '@/components/talos/research/TalosResearchStatusPill.vue'
 import { talosResearchBucketOneKey } from '@/components/talos/research/researchPresentation'
 import {
@@ -43,7 +44,12 @@ import { talosResearchNarration, talosResearchStepTitle } from '@/lib/research/r
 import { talosPublishedOn } from '@/lib/publishedDate'
 import { useRoute, useRouter } from 'vue-router'
 import { TabsContent } from 'reka-ui'
-import { AlertTriangle, ChevronRight, Download, MessageSquare, Pause, Play, RotateCcw } from '@lucide/vue'
+import {
+    AlertTriangle, ArrowUp, Check, ChevronDown, ChevronRight, Circle, CircleCheck, CircleHelp,
+    Download, FileText, Globe, ListChecks,
+    LoaderCircle, MessageSquarePlus, Pause, Play, RotateCcw,
+} from '@lucide/vue'
+import { citationSource } from '@/lib/research/citationSource'
 import { useTalosI18n } from '@/i18n'
 import { Button } from '@/components/ui/button'
 import TalosMobileScreen from '@/components/shell/TalosMobileScreen.vue'
@@ -56,6 +62,7 @@ import { talosResearchSolidity, type TalosResearchStanding } from '@/lib/researc
 import { talosResearchVerifiedStanding } from '@/lib/research/researchVerification'
 import { talosResearchFidelity } from '@/lib/research/researchFidelity'
 import { talosResearchLedger } from '@/lib/research/researchLedger'
+import { talosResearchFailureText, talosResearchReason } from '@/lib/research/researchReason'
 import {
     talosResearchIndependentSources,
     talosResearchRegistrableHost,
@@ -449,42 +456,32 @@ function passoSalvato(id: string): boolean {
  * nothing with. Three of these codes are OUR OWN refusals with a remedy the
  * person can act on in seconds — no search source configured, the chosen model
  * could not hold the format, the author model is unreachable — so they are
- * spelled out. Anything else stays raw: inventing a friendly sentence for an
- * error nobody has read yet would hide the only clue there is.
+ * spelled out, and search and web refusals say what the chat says. See
+ * `talosResearchReason`.
+ *
+ * One line per distinct cause: five branches that died of the same thing are one
+ * problem. Distinct once TRANSLATED — two raw messages can be one sentence.
  */
-function reason(code: string): string {
-    if (code === 'TALOS_RESEARCH_NO_SEARCH_SOURCE') return t('research.noSearchSource')
-    /*
-     * Il prompt piu' lungo del contesto NON e' «non ha tenuto il formato».
-     *
-     * Misurato il 2026-08-04: con l'autore locale il passo falliva, e la frase
-     * qui sotto dava la colpa al formato mandando a cambiare modello — mentre
-     * il motore aveva rifiutato 11009 token in un contesto da 4096, e nessun
-     * modello piu' capace avrebbe cambiato niente. Il rimedio vero e' un'altra
-     * cosa, quindi e' un'altra frase.
-     */
-    if (code.startsWith('TALOS_LOCAL_PROMPT_TOO_LONG')) return t('research.promptTooLong')
-    if (code.startsWith('TALOS_RESEARCH_NO_CLAIMS')) {
-        // Il rifiuto porta con se' cosa e' arrivato: se c'e', si mostra, perche'
-        // «non ha risposto niente» e «ha risposto un'altra cosa» mandano a fare
-        // due cose diverse.
-        const detto = code.slice('TALOS_RESEARCH_NO_CLAIMS:'.length).trim()
-        return detto.length > 0
-            ? `${t('research.noClaims')} ${t('research.modelSaid', { detail: detto })}`
-            : t('research.noClaims')
-    }
-    if (code === 'TALOS_RESEARCH_AUTHOR_UNAVAILABLE') return t('research.authorUnavailable')
-    // Prefix, not equality: the storage layer's own message is appended, and it
-    // is the only clue about WHY the write failed.
-    if (code.startsWith('TALOS_RESEARCH_REPORT_NOT_SAVED')) return t('research.reportNotSaved')
-    return code
-}
-
-/** One line per distinct cause: five branches that died of the same thing are one problem. */
 const failureReasons = computed(() => [...new Set(failedSteps.value
     .map((step) => step.error)
-    .filter((code): code is string => typeof code === 'string' && code.length > 0))]
-    .map(reason))
+    .filter((code): code is string => typeof code === 'string' && code.length > 0)
+    .map((code) => talosResearchReason(code, t)))])
+
+/**
+ * How many lines failed, and what that did to the report — read off the report,
+ * not assumed. On the Pad (2026-12-28) every line had failed, nothing had been
+ * written, and this said «the report is partial».
+ *
+ * Neither claim is made while the run still works, nor when a report was filed
+ * but cannot be read back: `talos-research-incomplete` already says that one.
+ */
+const failedSummary = computed(() => {
+    const count = failedSteps.value.filter((step) => step.kind !== 'synthesise').length
+    if (count === 0) return report.value ? null : t('research.reportNotWritten')
+    if (report.value) return t(count === 1 ? 'research.branchesFailedOne' : 'research.branchesFailedMany', { count })
+    const gruppo = isRunning.value || reportUnreadable.value ? 'branchesFailedOnly' : 'branchesFailedNoReport'
+    return t(`research.${gruppo}.${count === 1 ? 'one' : 'many'}`, { count })
+})
 
 /**
  * ⛔⛔ SCHEDE-APERTE-01 — il dissenso e l'eccesso, SENZA un tocco.
@@ -611,6 +608,7 @@ const rechecking = ref(false)
  */
 const recheck = ref<TalosResearchRecheck | null>(null)
 const recheckStanding = computed(() => (recheck.value ? talosResearchRecheckStanding(recheck.value) : null))
+const followField = ref<HTMLInputElement | null>(null)
 const followQuestion = ref('')
 const followBusy = ref(false)
 const followAnswer = ref<TalosResearchReportRecord | null>(null)
@@ -624,7 +622,7 @@ async function resume(): Promise<void> {
     try {
         await controller.research.resume(runId.value)
     } catch (failure) {
-        error.value = failure instanceof Error ? failure.message : String(failure)
+        error.value = talosResearchFailureText(failure, t)
     } finally {
         busy.value = false
     }
@@ -644,7 +642,7 @@ async function pause(): Promise<void> {
     try {
         await controller.research.pause(runId.value)
     } catch (failure) {
-        error.value = failure instanceof Error ? failure.message : String(failure)
+        error.value = talosResearchFailureText(failure, t)
     } finally {
         busy.value = false
     }
@@ -659,7 +657,7 @@ async function runRecheck(): Promise<void> {
         // se no la riga in fondo resta a ieri sotto un numero di oggi.
         await caricaStoria()
     } catch (failure) {
-        error.value = failure instanceof Error ? failure.message : String(failure)
+        error.value = talosResearchFailureText(failure, t)
     } finally {
         rechecking.value = false
     }
@@ -681,7 +679,7 @@ async function openChat(): Promise<void> {
         await controller.research.openChat(runId.value)
         await router.push({ name: 'chat' })
     } catch (failure) {
-        error.value = failure instanceof Error ? failure.message : String(failure)
+        error.value = talosResearchFailureText(failure, t)
     } finally {
         openingChat.value = false
     }
@@ -700,6 +698,13 @@ async function openChat(): Promise<void> {
  * riordino.
  */
 const exportOpen = ref(false)
+const exportError = ref<string | null>(null)
+
+function openExport(): void {
+    exportError.value = null
+    exportOpen.value = true
+}
+
 const exportBusy = ref<string | null>(null)
 
 const EXPORT_CHOICES = [
@@ -734,6 +739,7 @@ async function exportAs(choice: string): Promise<void> {
     const fileId = await reportFileId()
     if (!fileId || !current.value) return
     exportBusy.value = choice
+    exportError.value = null
     error.value = null
     try {
         const estensione = SOLO_FONTI[choice]
@@ -753,6 +759,7 @@ async function exportAs(choice: string): Promise<void> {
         error.value = t('research.pdfFailed', {
             detail: failure instanceof Error ? failure.message : String(failure),
         })
+        exportError.value = error.value
     } finally {
         exportBusy.value = null
     }
@@ -770,11 +777,27 @@ async function askFollowUp(): Promise<void> {
         // included, and the two cannot disagree.
         followAnswer.value = fileId ? await controller.research.report(fileId) : null
     } catch (failure) {
-        error.value = failure instanceof Error ? failure.message : String(failure)
+        error.value = talosResearchFailureText(failure, t)
     } finally {
         followBusy.value = false
     }
 }
+
+// The stored number identifies a citation. Rows in the Sources tab already
+// use their own array positions and must never be converted a second time.
+function citationTitle(number: number): string {
+    const source = citationSource(report.value?.sources ?? [], number)?.source
+    return source?.title || source?.url || t('research.citationUnavailable')
+}
+
+const showReport = computed(() => Boolean(report.value && !statoIncompleto.value && !reportUnreadable.value))
+const distribution = computed(() => [
+    { verdict: 'yes', count: balance.value.supported },
+    { verdict: 'partial', count: balance.value.partial },
+    { verdict: 'contested', count: balance.value.contested ?? 0 },
+    { verdict: 'no', count: balance.value.unsupported },
+    { verdict: 'unchecked', count: balance.value.unchecked },
+].filter(item => item.count > 0))
 
 function openClaim(index: number): void {
     void router.push({ name: 'research-claim', params: { id: runId.value, index: String(index) } })
@@ -788,575 +811,496 @@ useTalosSheetTitle(() => heading.value)
 </script>
 
 <template>
-    <!-- The station name, not the question: inside the sheet this header hides
-         and the question becomes the body's own <h1>, so passing it here would
-         print the same title twice on the one surface that does show it. -->
-    <TalosMobileScreen :title="t('stations.deepResearchTitle')" data-testid="talos-research-report-screen">
-        <div class="flex flex-col gap-4">
-            <p v-if="loading" class="text-sm text-[var(--talos-muted)]">{{ t('research.loading') }}</p>
+    <TalosMobileScreen :title="t('stations.deepResearchTitle')" data-testid="talos-research-report-screen" edge-to-edge sheet-background>
+        <div class="research-report report-page">
+            <div class="report-scroll">
+                <article class="report-paper" :class="{ 'report-ready': showReport }">
+                    <p v-if="loading" role="status" class="report-sub">{{ t('research.loading') }}</p>
+                    <p v-else-if="missing" data-testid="talos-research-missing" class="report-box">{{ t('research.missing') }}</p>
+                    <template v-else>
+                        <header data-testid="talos-research-hero" class="report-hero">
+                            <div class="flex items-center justify-between gap-2">
+                                <p data-testid="talos-research-say" role="status" class="report-state">
+                                    <LoaderCircle v-if="isRunning" class="text-[var(--talos-accent)] animate-spin" aria-hidden="true" />
+                                    <CircleCheck v-else-if="showReport" aria-hidden="true" />
+                                    <Pause v-else-if="resting" aria-hidden="true" />
+                                    <AlertTriangle v-else aria-hidden="true" />
+                                    {{ t(say.key, say.params) }}
+                                </p>
+                                <Button
+                                    v-if="showReport"
+                                    variant="ghost"
+                                    data-testid="talos-research-export"
+                                    aria-haspopup="dialog"
+                                    :aria-label="t('research.reportExport')"
+                                    class="report-control"
+                                    @click="openExport"
+                                >
+                                    <Check v-if="exported" class="size-5" aria-hidden="true" />
+                                    <Download v-else class="size-5" aria-hidden="true" />
+                                    <span :class="{ 'sr-only': !exported }">{{ exported ? t('research.exported') : t('research.export') }}</span>
+                                </Button>
+                            </div>
+                            <h1 data-talos-sheet-title class="talos-title">{{ heading }}</h1>
+                            <p v-if="renamed" data-testid="talos-research-asked-question" class="text-[var(--talos-muted)]">
+                                {{ t('research.askedQuestion', { question: current?.question ?? '' }) }}
+                            </p>
+                            <p data-testid="talos-research-meta" class="report-sub flex flex-wrap items-baseline gap-x-2">
+                                <span v-if="showElapsed && elapsed" data-testid="talos-research-elapsed">
+                                    {{ ended ? t('research.endedAfter', { elapsed }) : t('research.runningSince', { elapsed }) }}
+                                </span>
+                                <!-- The separator is its own element so the flex gap
+                                     falls on BOTH sides of it. Glued to the text it
+                                     read «1 min 14 s  ·2 di 2 sezioni» on the tablet. -->
+                                <span v-if="showElapsed && outline.length" aria-hidden="true">·</span>
+                                <span v-if="outline.length">{{ t('research.sectionsDone', { done: sectionsDone, total: outline.length }) }}</span>
+                                <span v-if="fonti && (showElapsed || outline.length)" aria-hidden="true">·</span>
+                                <span v-if="fonti" data-testid="talos-research-meta-fonti">{{ t('research.metaFonti', { count: fonti }) }}</span>
+                                <span v-if="token && (showElapsed || outline.length || fonti)" aria-hidden="true">·</span>
+                                <span v-if="token" data-testid="talos-research-meta-token">{{ t('research.metaToken', { count: numero(token) }) }}</span>
+                            </p>
+                        </header>
 
-            <p v-else-if="missing" data-testid="talos-research-missing" class="rounded-xl border border-[var(--talos-border)] p-4 text-sm text-[var(--talos-muted)]">
-                {{ t('research.missing') }}
-            </p>
-
-            <template v-else>
-                <!--
-                    The question, first and large.
-
-                    Owner 2026-08-03: «non c'è un titolo hero». True — the
-                    question lived only in the sheet chrome, truncated, while
-                    the page opened on a status badge in monospaced capitals. A
-                    research IS a question being answered, so the question is
-                    this document's title and belongs where a title goes.
-                -->
-                <header data-testid="talos-research-hero" class="pt-4">
-                    <h1 data-talos-sheet-title class="talos-title text-xl font-semibold leading-7 text-[var(--talos-text)]">{{ heading }}</h1>
-                    <p v-if="renamed" data-testid="talos-research-asked-question" class="mt-1 text-2xs leading-5 text-[var(--talos-muted)]">
-                        {{ t('research.askedQuestion', { question: current?.question ?? '' }) }}
-                    </p>
-
-                    <!--
-                        What it is doing, in a sentence, named after the branch
-                        it is on. `role="status"` announces it without moving
-                        the focus — the visual research asks for exactly this
-                        and for nothing more theatrical.
-                    -->
-                    <p
-                        data-testid="talos-research-say"
-                        role="status"
-                        class="mt-3 text-sm leading-6 text-[var(--talos-text)]"
-                    >{{ t(say.key, say.params) }}</p>
-
-                    <p data-testid="talos-research-meta" class="mt-1 flex flex-wrap items-baseline gap-x-2 text-2xs leading-5 text-[var(--talos-muted)]">
-                        <span v-if="showElapsed && elapsed" data-testid="talos-research-elapsed">
-                            {{ ended ? t('research.endedAfter', { elapsed }) : t('research.runningSince', { elapsed }) }}
-                        </span>
-                        <!-- The separator is its own element so the flex gap
-                             falls on BOTH sides of it. Glued to the text it
-                             read «1 min 14 s  ·2 di 2 sezioni» on the tablet. -->
-                        <span v-if="showElapsed && outline.length" aria-hidden="true">·</span>
-                        <span v-if="outline.length">{{ t('research.sectionsDone', { done: sectionsDone, total: outline.length }) }}</span>
-                        <span v-if="fonti" aria-hidden="true">·</span>
-                        <span v-if="fonti" data-testid="talos-research-meta-fonti">{{ t('research.metaFonti', { count: fonti }) }}</span>
-                        <span v-if="token" aria-hidden="true">·</span>
-                        <span v-if="token" data-testid="talos-research-meta-token">{{ t('research.metaToken', { count: numero(token) }) }}</span>
-                    </p>
-
-                    <!-- One control, and only the one that applies. While it is
-                         draining towards a checkpoint neither does: the pause
-                         has been asked for and there is nothing left to press. -->
-                    <Button v-if="isRunning && !resting" data-testid="talos-research-pause" variant="outline" class="mt-3" :disabled="busy" @click="pause()">
-                        <Pause class="h-4 w-4" aria-hidden="true" />
-                        {{ t('research.actionPause') }}
-                    </Button>
-                    <Button v-else-if="!isRunning && !ended" data-testid="talos-research-resume" variant="outline" class="mt-3" :disabled="busy" @click="resume()">
-                        <Play class="h-4 w-4" aria-hidden="true" />
-                        {{ t('research.resume') }}
-                    </Button>
-                </header>
-
-                <!--
-                    What a report claims is worth less than whether the claims
-                    stood, and every competitor leads with the opposite: the
-                    number of sources, which is scale mistaken for support.
-                -->
-                <section v-if="report" data-testid="talos-research-balance" class="rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-4">
-                    <p class="flex items-baseline gap-2">
-                        <span class="text-3xl font-semibold tabular-nums text-[var(--talos-text)]">{{ solidity === null ? '—' : `${solidity}%` }}</span>
-                        <span class="text-xs text-[var(--talos-muted)]">{{ t('research.solidity') }}</span>
-                    </p>
-                    <!--
-                        ⛔ LA BARRA — la stessa cosa del conteggio, ma vista.
-
-                        «6 sostenute · 1 in parte · 1 contesa · 1 non verificata» va
-                        letto e sommato; la barra si guarda. ⛔ Ma non sostituisce le
-                        parole: il colore da solo non è un esito — chi non distingue
-                        i colori resterebbe senza informazione. Vive col conteggio,
-                        e la sua etichetta dice le stesse parole.
-                    -->
-                    <div
-                        v-if="balance.total"
-                        data-testid="talos-research-barra"
-                        class="mt-3 flex h-1.5 gap-px overflow-hidden rounded-full bg-[var(--talos-panel-soft)]"
-                        role="img"
-                        :aria-label="t('research.barraLegenda', {
-                            supported: balance.supported,
-                            partial: balance.partial,
-                            contested: balance.contested ?? 0,
-                            unsupported: balance.unsupported,
-                            unchecked: balance.unchecked,
-                        })"
-                    >
-                        <i v-if="balance.supported" class="block h-full bg-[var(--talos-accent)]" :style="{ flex: balance.supported }" />
-                        <i v-if="balance.partial" class="block h-full bg-[var(--talos-accent-soft)]" :style="{ flex: balance.partial }" />
-                        <i v-if="balance.contested" class="block h-full bg-[var(--talos-warning-border)]" :style="{ flex: balance.contested }" />
-                        <i v-if="balance.unsupported" class="block h-full bg-[var(--talos-danger-border)]" :style="{ flex: balance.unsupported }" />
-                        <i v-if="balance.unchecked" class="block h-full bg-[var(--talos-border-strong)]" :style="{ flex: balance.unchecked }" />
-                    </div>
-                    <p data-testid="talos-research-standing" class="mt-2 text-2xs leading-5 tabular-nums text-[var(--talos-muted)]">
-                        {{ t('research.standing', {
-                            supported: balance.supported,
-                            total: balance.total,
-                            partial: balance.partial,
-                            contested: balance.contested ?? 0,
-                            unsupported: balance.unsupported,
-                            unchecked: balance.unchecked,
-                        }) }}
-                    </p>
-                    <p class="mt-2 text-2xs leading-5 text-[var(--talos-muted)]">
-                        <template v-if="judge">{{ t('research.verifiedByLead') }} <span data-testid="talos-research-judge" class="break-all font-mono">{{ judge }}</span></template>
-                        <template v-else>{{ t('research.notVerified') }}</template>
-                    </p>
-
-                    <!--
-                        ⭐⭐ LA TENUTA NEL TEMPO — quanto vale oggi un rapporto di ieri.
-
-                        Compare solo quando esiste piu’ di un ricontrollo: una tappa
-                        sola non e’ una storia, e disegnarla come tale suggerirebbe
-                        un andamento dove c’e’ un punto.
-                    -->
-                    <div
-                        v-if="storia.length > 1"
-                        data-testid="talos-research-tenuta-nel-tempo"
-                        class="mt-3 border-t border-[var(--talos-border)] pt-3"
-                    >
-                        <p class="text-2xs font-medium text-[var(--talos-muted)]">{{ t('research.tenutaNelTempo') }}</p>
+                        <div v-if="failedSteps.length" data-testid="talos-research-failed-steps" class="flex items-start gap-2 rounded-xl border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] p-3 text-xs leading-5 text-[var(--talos-danger)]">
+                            <AlertTriangle class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                            <div class="min-w-0 flex-1">
+                                <p v-if="failedSummary">{{ failedSummary }}</p>
+                                <!-- The reason, kept from the station this page replaced:
+                                     a count you can do nothing with is not a diagnosis. -->
+                                <p
+                                    v-for="text in failureReasons"
+                                    :key="text"
+                                    data-testid="talos-research-step-error"
+                                    class="mt-1 break-words"
+                                >{{ text }}</p>
+                            </div>
+                        </div>
+                        <!-- ⛔ MB-1 — la pagina dice PERCHE' non c'e' un rapporto.
+                             Prima c'era una riga sola, «il rapporto non si riesce a
+                             rileggere», e copriva tre situazioni diverse: un file
+                             illeggibile, una corsa fermata da un permesso e una che al
+                             rapporto non e' mai arrivata. Sono tre riparazioni diverse,
+                             quindi sono tre frasi diverse — e quella che si puo'
+                             riprendere lo dice. -->
                         <div
-                            v-for="passo in storia"
-                            :key="passo.at"
-                            data-testid="talos-research-tappa"
-                            class="mt-2 flex items-baseline gap-2"
+                            v-if="statoIncompleto"
+                            data-testid="talos-research-incomplete"
+                            :data-completion="statoIncompleto"
+                            class="flex flex-col gap-2 rounded-xl border border-[var(--talos-warning-border)] bg-[var(--talos-warning-soft)] p-3"
                         >
-                            <span class="w-24 shrink-0 font-mono text-2xs tabular-nums text-[var(--talos-muted)]">{{ quandoTappa(passo.at) }}</span>
-                            <span class="min-w-0 flex-1 text-2xs leading-5 text-[var(--talos-muted)]">
-                                {{ passo.primo
-                                    ? t('research.tenutaPrima', { standing: passo.passagesStanding, total: passo.passagesStanding + passo.passagesLost })
-                                    : t('research.tenutaCambio', { changed: passo.changed, unreachable: passo.unreachable, lost: passo.passagesLost }) }}
-                            </span>
-                            <span class="shrink-0 font-mono text-2xs tabular-nums text-[var(--talos-text)]">{{ percento(passo.tenuta) }}</span>
-                            <span
-                                v-if="passo.delta !== null && Math.round(passo.delta * 100) !== 0"
-                                class="w-10 shrink-0 text-right font-mono text-2xs tabular-nums text-[var(--talos-muted)]"
-                            >{{ passo.delta > 0 ? '+' : '−' }}{{ Math.abs(Math.round(passo.delta * 100)) }}%</span>
+                            <TalosResearchStatusPill
+                                :bucket="statoIncompleto"
+                                :label="etichettaStatoIncompleto"
+                                test-id="talos-research-incomplete-status"
+                            />
+                            <p class="text-sm leading-6 text-[var(--talos-text)]">
+                                {{ t(`research.completion.${statoIncompleto}.what`) }}
+                            </p>
+                            <p v-if="puoRiprendere" data-testid="talos-research-incomplete-todo" class="text-sm font-medium leading-6 text-[var(--talos-warning)]">
+                                {{ t(`research.completion.${statoIncompleto}.do`) }}
+                            </p>
                         </div>
-                        <p class="mt-2 text-2xs leading-5 text-[var(--talos-muted)]">{{ t('research.tenutaSuiPassaggi') }}</p>
-                    </div>
 
-                    <!--
-                        ⛔⛔ QUANTO VALE la percentuale qui sopra.
-
-                        Un 100% su due affermazioni giudicate su dieci, con tre
-                        fonti che riprendono lo stesso comunicato, si legge oggi
-                        identico a un 100% solido. Queste quattro misure sono la
-                        differenza, e nessuno dei cinque concorrenti le mostra.
-
-                        ⛔ Senza giudice non esce un numero basso: esce la frase.
-                        Un 40% verrebbe letto come una misura, e sarebbe una
-                        misura di niente.
-                    -->
-                    <div v-if="fidelity" data-testid="talos-research-fedelta" class="mt-3 border-t border-[var(--talos-border)] pt-3">
-                        <p class="text-2xs font-medium text-[var(--talos-muted)]">{{ t('research.fedeltaTitolo') }}</p>
-                        <p v-if="!fidelity.verified" data-testid="talos-research-fedelta-assente" class="mt-2 text-2xs leading-5 text-[var(--talos-muted)]">
-                            {{ t('research.fedeltaNonVerificata') }}
+                        <p v-else-if="reportUnreadable" data-testid="talos-research-unreadable" class="rounded-xl border border-[var(--talos-border)] p-3 text-sm text-[var(--talos-muted)]">
+                            {{ t('research.reportUnreadable') }}
                         </p>
-                        <dl v-else class="mt-2 grid grid-cols-2 gap-x-4 gap-y-3">
-                            <div v-for="misura in misure" :key="misura.chiave" :data-testid="`talos-research-fedelta-${misura.chiave}`">
-                                <dt class="text-2xs leading-5 text-[var(--talos-muted)]">{{ misura.nome }}</dt>
-                                <dd class="text-base font-semibold tabular-nums text-[var(--talos-text)]">{{ misura.valore }}</dd>
-                                <dd class="text-2xs leading-4 text-[var(--talos-muted)]">{{ misura.spiega }}</dd>
+                        <section v-if="!report || isRunning" class="report-box">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <h2>{{ t('research.expectedSections') }}</h2>
+                                <!-- One control, and only the one that applies. While it is
+                                     draining towards a checkpoint neither does: the pause
+                                     has been asked for and there is nothing left to press. -->
+                                <Button v-if="isRunning && !resting" data-testid="talos-research-pause" variant="outline" class="report-control" :disabled="busy" @click="pause()">
+                                    <Pause class="h-4 w-4" aria-hidden="true" />
+                                    {{ t('research.actionPause') }}
+                                </Button>
+                                <Button v-else-if="!isRunning && !ended" data-testid="talos-research-resume" variant="outline" class="report-control" :disabled="busy" @click="resume()">
+                                    <Play class="h-4 w-4" aria-hidden="true" />
+                                    {{ t('research.resume') }}
+                                </Button>
                             </div>
-                        </dl>
-                        <p
-                            v-if="fidelity.measuredAt"
-                            data-testid="talos-research-fedelta-data"
-                            class="mt-3 text-2xs leading-5 text-[var(--talos-muted)]"
-                        >{{ t('research.fedeltaMisurataIl', { quando: fidelity.measuredAt.slice(0, 10) }) }}</p>
-                    </div>
-                </section>
-
-                <!--
-                    ⛔ Il registro: sommario sempre, passi a richiesta.
-                    Vedi la nota accanto a `registro` per il perché.
-                -->
-                <section v-if="registro.summary.total" data-testid="talos-research-registro" class="rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-4">
-                    <p class="text-2xs font-medium text-[var(--talos-muted)]">{{ t('research.registroTitolo') }}</p>
-                    <p data-testid="talos-research-registro-sommario" class="mt-1 text-2xs leading-5 tabular-nums text-[var(--talos-muted)]">
-                        {{ t('research.registroSommario', {
-                            total: registro.summary.total,
-                            search: registro.summary.search,
-                            read: registro.summary.read,
-                            verify: registro.summary.verify,
-                            worked: durataLavoro,
-                        }) }}
-                        <template v-if="registro.summary.failed">
-                            · {{ t('research.registroFalliti', { failed: registro.summary.failed }) }}
-                        </template>
-                        <template v-if="registro.summary.interrupted">
-                            · {{ t('research.registroInterrotti', { interrupted: registro.summary.interrupted }) }}
-                        </template>
-                    </p>
-                    <button
-                        type="button"
-                        data-testid="talos-research-registro-apri"
-                        class="talos-pressable mt-2 min-h-touch text-2xs text-[var(--talos-accent)]"
-                        :aria-expanded="registroAperto"
-                        @click="registroAperto = !registroAperto"
-                    >{{ registroAperto ? t('research.registroChiudi') : t('research.registroApri') }}</button>
-                    <ol v-if="registroAperto" data-testid="talos-research-registro-passi" class="mt-2 space-y-1">
-                        <li
-                            v-for="passo in registro.entries"
-                            :key="passo.id"
-                            class="flex items-baseline justify-between gap-3 border-t border-[var(--talos-border)] pt-1 text-2xs leading-5"
-                        >
-                            <span class="min-w-0 flex-1 text-[var(--talos-text)]">
-                                {{ nomePasso(passo.id, passo.kind) }}
-                                <span v-if="passo.attempts > 1" class="text-[var(--talos-muted)]">· {{ t('research.registroTentativi', { attempts: passo.attempts }) }}</span>
-                                <span v-if="passo.error" class="block break-words text-[var(--talos-danger)]">{{ passo.error }}</span>
-                            </span>
-                            <span class="shrink-0 tabular-nums text-[var(--talos-muted)]">
-                                {{ passo.duration ?? t('research.registroInCorso') }}
-                                <!-- Ha lasciato qualcosa, o ha solo girato: e' la
-                                     riga che nel 2026-08-03 chiuse una caccia di
-                                     ore, e resta anche senza la sua sezione. -->
-                                <template v-if="passoSalvato(passo.id)"> · {{ t('research.stepSaved') }}</template>
-                            </span>
-                        </li>
-                    </ol>
-                </section>
-
-                <div v-if="failedSteps.length" data-testid="talos-research-failed-steps" class="flex items-start gap-2 rounded-xl border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] p-3 text-xs leading-5 text-[var(--talos-danger)]">
-                    <AlertTriangle class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                    <div class="min-w-0 flex-1">
-                        <p>{{ t(failedSteps.length === 1 ? 'research.branchesFailedOne' : 'research.branchesFailedMany', { count: failedSteps.length }) }}</p>
-                        <!-- The reason, kept from the station this page replaced:
-                             a count you can do nothing with is not a diagnosis. -->
-                        <p
-                            v-for="text in failureReasons"
-                            :key="text"
-                            data-testid="talos-research-step-error"
-                            class="mt-1 break-words"
-                        >{{ text }}</p>
-                    </div>
-                </div>
-
-                <!--
-                    The document, before it exists: one section per approved
-                    branch, each saying where it is. This is the answer to the
-                    question the visual research found NOBODY answering — what to
-                    draw in the first half-second — and it costs nothing, because
-                    the plan was agreed before any money was spent.
-                -->
-                <section v-if="!report && outline.length" data-testid="talos-research-outline" class="flex flex-col gap-2">
-                    <h2 class="text-xs font-semibold text-[var(--talos-muted)]">{{ t('research.expectedSections') }}</h2>
-                    <div
-                        v-for="(entry, index) in outline"
-                        :key="entry.id"
-                        data-testid="talos-research-outline-section"
-                        class="rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-3"
-                    >
-                        <p class="flex items-baseline gap-2">
-                            <span class="text-2xs tabular-nums text-[var(--talos-muted)]">{{ index + 1 }}</span>
-                            <span class="min-w-0 flex-1 text-sm leading-5 text-[var(--talos-text)]">{{ entry.question }}</span>
-                        </p>
-                        <p
-                            data-testid="talos-research-outline-state"
-                            class="mt-1 text-2xs"
-                            :class="entry.state === 'failed' ? 'text-[var(--talos-danger)]' : 'text-[var(--talos-muted)]'"
-                        >{{ etichettaSezione(entry) }}</p>
-                    </div>
-                </section>
-
-                <!-- The one number that says what this product is for, promised
-                     before it can be shown. A page that reveals it only at the
-                     end teaches the reader to look for something else meanwhile. -->
-                <p v-if="!report" data-testid="talos-research-balance-empty" class="text-2xs leading-5 text-[var(--talos-muted)]">
-                    {{ t('research.balanceEmpty') }}
-                </p>
-
-                <!-- ⛔ MB-1 — la pagina dice PERCHE' non c'e' un rapporto.
-                     Prima c'era una riga sola, «il rapporto non si riesce a
-                     rileggere», e copriva tre situazioni diverse: un file
-                     illeggibile, una corsa fermata da un permesso e una che al
-                     rapporto non e' mai arrivata. Sono tre riparazioni diverse,
-                     quindi sono tre frasi diverse — e quella che si puo'
-                     riprendere lo dice. -->
-                <div
-                    v-if="statoIncompleto"
-                    data-testid="talos-research-incomplete"
-                    :data-completion="statoIncompleto"
-                    class="flex flex-col gap-2 rounded-xl border border-[var(--talos-warning-border)] bg-[var(--talos-warning-soft)] p-3"
-                >
-                    <TalosResearchStatusPill
-                        :bucket="statoIncompleto"
-                        :label="etichettaStatoIncompleto"
-                        test-id="talos-research-incomplete-status"
-                    />
-                    <p class="text-sm leading-6 text-[var(--talos-text)]">
-                        {{ t(`research.completion.${statoIncompleto}.what`) }}
-                    </p>
-                    <p v-if="puoRiprendere" data-testid="talos-research-incomplete-todo" class="text-sm font-medium leading-6 text-[var(--talos-warning)]">
-                        {{ t(`research.completion.${statoIncompleto}.do`) }}
-                    </p>
-                </div>
-
-                <p v-else-if="reportUnreadable" data-testid="talos-research-unreadable" class="rounded-xl border border-[var(--talos-border)] p-3 text-sm text-[var(--talos-muted)]">
-                    {{ t('research.reportUnreadable') }}
-                </p>
-
-                <template v-else-if="report">
-                    <p class="text-sm leading-6 text-[var(--talos-text)]">{{ report.summary }}</p>
-
-                    <TalosThemedTabs
-                        surface="research-report"
-                        :model-value="section"
-                        :aria-label="t('research.reportSections')"
-                        @update:model-value="chooseSection"
-                    >
-                        <TabsContent value="claims" data-research-section="claims" class="talos-motion-tab-panel flex flex-col gap-2 pt-3 outline-none">
-                            <button
-                                v-for="(claim, index) in report.claims"
-                                :key="index"
-                                type="button"
-                                data-testid="talos-research-claim"
-                                :data-claim-index="index"
-                                class="talos-pressable flex items-start gap-2 rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-3 text-left"
-                                @click="openClaim(index)"
-                            >
-                                <span class="min-w-0 flex-1">
-                                    <span class="block text-sm leading-5 text-[var(--talos-text)]">{{ claim.text }}</span>
-                                    <span class="mt-1 block text-2xs text-[var(--talos-muted)]">
-                                        {{ t(`research.support.${claim.checks.claimSupported}`) }}
-                                    </span>
-                                </span>
-                                <ChevronRight class="mt-0.5 size-4 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" />
-                            </button>
-                        </TabsContent>
-
-                        <TabsContent value="sources" data-research-section="sources" class="talos-motion-tab-panel flex flex-col gap-2 pt-3 outline-none">
-                            <button
-                                v-for="(source, index) in report.sources"
-                                :key="index"
-                                type="button"
-                                data-testid="talos-research-source"
-                                :data-source-index="index"
-                                class="talos-pressable flex items-start gap-2 rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-3 text-left"
-                                @click="openSource(index)"
-                            >
-                                <span class="min-w-0 flex-1">
-                                    <span class="block truncate text-sm text-[var(--talos-text)]">{{ source.title || source.url }}</span>
-                                    <span class="mt-1 block text-2xs text-[var(--talos-muted)]">
-                                        {{ source.publishedAt ? talosPublishedOn(source.publishedAt, locale) : t('research.noDate') }} ·
-                                        {{ source.obtained === 'snippet' ? t('research.onlySnippet') : t('research.pageRead') }}
-                                        <template v-if="dominio(source.url)"> · <span class="font-mono">{{ dominio(source.url) }}</span></template>
-                                    </span>
-                                    <!--
-                                        ⛔ Dire se questa fonte è una PROVA o una ECO.
-                                        Tre articoli che riprendono lo stesso comunicato
-                                        non sono tre conferme, e finché non lo si scrive
-                                        si leggono come tre.
-                                    -->
-                                    <span data-testid="talos-research-indipendenza" class="mt-0.5 block text-2xs leading-4 text-[var(--talos-muted)]">
-                                        {{ catenaDi(source.url) }}
-                                    </span>
-                                </span>
-                                <ChevronRight class="mt-0.5 size-4 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" />
-                            </button>
-                        </TabsContent>
-                    </TalosThemedTabs>
-
-                    <!--
-                        LE DUE SCHEDE APERTE - il dissenso e l’eccesso, senza un tocco.
-
-                        Nessun concorrente mostra il disaccordo fra le sue fonti: chi
-                        ne trova uno sceglie in silenzio la versione piu’ comoda.
-                        Tenerlo aperto e’ la ragione per cui il rapporto vale, e
-                        finche’ stava dietro un tocco lo vedeva solo chi sapeva gia’
-                        dov’era.
-                    -->
-                    <section
-                        v-if="contesa"
-                        data-testid="talos-research-contesa-aperta"
-                        class="rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-4"
-                    >
-                        <p class="text-xs font-semibold text-[var(--talos-muted)]">{{ t('research.contesaAperta') }}</p>
-                        <p class="mt-2 text-sm font-medium leading-6 text-[var(--talos-text)]">{{ contesa.claim.text }}</p>
-                        <p class="mt-1 text-2xs font-medium text-[var(--talos-text)]">{{ t('research.support.contested') }}</p>
-                        <p v-if="contesa.claim.checks.supportReason" class="mt-2 text-2xs leading-5 text-[var(--talos-muted)]">{{ contesa.claim.checks.supportReason }}</p>
-                        <p class="mt-2 text-2xs leading-5 text-[var(--talos-muted)]">{{ t('research.dissensoSpiega') }}</p>
-
-                        <div class="mt-3 grid gap-3 sm:grid-cols-2">
-                            <div class="rounded-lg border border-[var(--talos-border)] p-3">
-                                <p class="mb-1 text-2xs font-medium text-[var(--talos-muted)]">{{ t('research.dissensoAFavore') }}</p>
-                                <p class="text-sm leading-6 text-[var(--talos-text)]">
-                                    <template v-for="(pezzo, dove) in [evidenzia(contesa.claim.passage, contesa.claim.checks.quoteSpan)]" :key="dove">
-                                        {{ pezzo.before }}<mark v-if="pezzo.quote" class="rounded bg-[var(--talos-accent-soft)] px-0.5 text-[var(--talos-text)]">{{ pezzo.quote }}</mark>{{ pezzo.after }}
-                                    </template>
-                                </p>
-                                <p class="mt-2 break-words text-2xs leading-5 text-[var(--talos-muted)]">
-                                    {{ report.sources[contesa.claim.sourceIndex]?.title || report.sources[contesa.claim.sourceIndex]?.url }}
-                                </p>
+                            <div v-if="outline.length" class="report-bar" aria-hidden="true">
+                                <i v-for="line in outline" :key="line.id" class="flex-1 rounded-full"
+                                    :class="line.state === 'done' ? 'bg-[var(--talos-accent)]' : 'bg-[var(--talos-border)]'" />
                             </div>
+                        </section>
+                        <section v-if="!report && outline.length" data-testid="talos-research-outline">
                             <div
-                                v-for="(contro, i) in (contesa.claim.checks.opposing ?? [])"
-                                :key="contro.url + i"
-                                class="rounded-lg border border-[var(--talos-danger-border)] p-3"
+                                v-for="(entry, index) in outline"
+                                :key="entry.id"
+                                data-testid="talos-research-outline-section"
+                                class="report-entry items-start"
                             >
-                                <p class="mb-1 text-2xs font-medium text-[var(--talos-muted)]">{{ t('research.dissensoContro') }}</p>
-                                <p class="text-sm leading-6 text-[var(--talos-text)]">
-                                    <template v-for="(pezzo, dove) in [evidenzia(contro.passage, contro.span)]" :key="dove">
-                                        {{ pezzo.before }}<mark v-if="pezzo.quote" class="rounded bg-[var(--talos-accent-soft)] px-0.5 text-[var(--talos-text)]">{{ pezzo.quote }}</mark>{{ pezzo.after }}
-                                    </template>
-                                </p>
-                                <p class="mt-2 break-words text-2xs leading-5 text-[var(--talos-muted)]">{{ contro.title || contro.url }}</p>
+                                <CircleCheck v-if="entry.state === 'done'" class="mt-1 text-[var(--talos-accent)]" aria-hidden="true" />
+                                <LoaderCircle v-else-if="entry.state === 'running'" class="mt-1 text-[var(--talos-accent)] animate-spin" aria-hidden="true" />
+                                <AlertTriangle v-else-if="entry.state === 'failed'" class="mt-1 text-[var(--talos-danger)]" aria-hidden="true" />
+                                <Circle v-else class="mt-1 text-[var(--talos-muted)]" aria-hidden="true" />
+                                <div class="min-w-0 flex-1">
+                                    <p class="font-semibold"><span class="sr-only">{{ index + 1 }}. </span>{{ entry.question }}</p>
+                                    <p data-testid="talos-research-outline-state" class="mt-1 text-xsm"
+                                        :class="entry.state === 'failed' ? 'text-[var(--talos-danger)]' : 'text-[var(--talos-muted)]'"
+                                    >{{ etichettaSezione(entry) }}</p>
+                                </div>
+                            </div>
+                        </section>
+                        <p v-if="!report" data-testid="talos-research-balance-empty" class="report-sub">
+                            {{ t('research.balanceEmpty') }}
+                        </p>
+
+                        <div class="report-grid">
+                            <div v-if="showReport && report" class="report-column">
+                                <section v-if="report.summary" class="report-intro">
+                                    <h2>{{ t('research.reportSummary') }}</h2>
+                                    <p class="whitespace-pre-line">{{ report.summary }}</p>
+                                </section>
+
+                                <TalosThemedTabs
+                                    surface="research-report"
+                                    :model-value="section"
+                                    :aria-label="t('research.reportSections')"
+                                    @update:model-value="chooseSection"
+                                >
+                                    <TabsContent value="claims" data-research-section="claims" class="talos-motion-tab-panel">
+                                        <p v-if="!report.claims.length" class="report-sub py-4">{{ t('research.reportNoEntries') }}</p>
+                                        <button
+                                            v-for="(claim, index) in report.claims"
+                                            :key="index"
+                                            type="button"
+                                            data-testid="talos-research-claim"
+                                            :data-claim-index="index"
+                                            class="talos-pressable report-entry items-center"
+                                            @click="openClaim(index)"
+                                        >
+                                            <span class="min-w-0 flex-1">
+                                                <span>{{ claim.text }}</span>
+                                                <TalosResearchVerdict class="report-verdict" :support="claim.checks.claimSupported" />
+                                            </span>
+                                            <ChevronRight class="text-[var(--talos-muted)]" aria-hidden="true" />
+                                        </button>
+                                    </TabsContent>
+
+                                    <TabsContent value="sources" data-research-section="sources" class="talos-motion-tab-panel">
+                                        <p v-if="!report.sources.length" class="report-sub py-4">{{ t('research.reportNoEntries') }}</p>
+                                        <button
+                                            v-for="(source, index) in report.sources"
+                                            :key="index"
+                                            type="button"
+                                            data-testid="talos-research-source"
+                                            :data-source-index="index"
+                                            class="talos-pressable report-entry items-center"
+                                            @click="openSource(index)"
+                                        >
+                                            <component :is="source.url ? Globe : FileText" class="text-[var(--talos-muted)]" aria-hidden="true" />
+                                            <span class="min-w-0 flex-1">
+                                                <bdi class="block font-semibold">{{ source.title || source.url }}</bdi>
+                                                <span class="report-sub mt-1 block">
+                                                    <template v-if="dominio(source.url)"><bdi>{{ dominio(source.url) }}</bdi> · </template>
+                                                    {{ source.publishedAt ? talosPublishedOn(source.publishedAt, locale) : t('research.noDate') }}
+                                                </span>
+                                                <span class="report-sub block">
+                                                    {{ source.obtained === 'snippet' ? t('research.onlySnippet') : t('research.pageRead') }}
+                                                    · <span data-testid="talos-research-indipendenza">{{ catenaDi(source.url) }}</span>
+                                                </span>
+                                            </span>
+                                            <ChevronRight class="text-[var(--talos-muted)]" aria-hidden="true" />
+                                        </button>
+                                    </TabsContent>
+                                </TalosThemedTabs>
+
+                                <section v-if="contesa" data-testid="talos-research-contesa-aperta" class="report-box">
+                                    <h2>{{ t('research.reportDispute') }}</h2>
+                                    <p>{{ contesa.claim.text }}</p>
+                                    <p v-if="contesa.claim.checks.supportReason" class="report-sub">{{ contesa.claim.checks.supportReason }}</p>
+                                    <p class="report-sub">{{ t('research.dissensoSpiega') }}</p>
+                                    <div class="report-passages">
+                                        <blockquote>
+                                            <strong>{{ t('research.dissensoAFavore') }}</strong>
+                                            <p>
+                                                <template v-for="(pezzo, dove) in [evidenzia(contesa.claim.passage, contesa.claim.checks.quoteSpan)]" :key="dove">
+                                                    {{ pezzo.before }}<mark v-if="pezzo.quote">{{ pezzo.quote }}</mark>{{ pezzo.after }}
+                                                </template>
+                                            </p>
+                                            <bdi class="report-sub">{{ citationTitle(contesa.claim.sourceIndex) }}</bdi>
+                                        </blockquote>
+                                        <blockquote v-for="(contro, i) in (contesa.claim.checks.opposing ?? [])" :key="contro.url + i">
+                                            <strong>{{ t('research.dissensoContro') }}</strong>
+                                            <p>
+                                                <template v-for="(pezzo, dove) in [evidenzia(contro.passage, contro.span)]" :key="dove">
+                                                    {{ pezzo.before }}<mark v-if="pezzo.quote">{{ pezzo.quote }}</mark>{{ pezzo.after }}
+                                                </template>
+                                            </p>
+                                            <bdi class="report-sub">{{ contro.title || contro.url }}</bdi>
+                                        </blockquote>
+                                    </div>
+                                    <Button variant="ghost" data-testid="talos-research-contesa-apri" class="report-link" @click="openClaim(contesa.index)">
+                                        {{ t('research.apriLaffermazione') }}
+                                        <ChevronRight aria-hidden="true" />
+                                    </Button>
+                                </section>
+
+                                <section v-if="eccede" data-testid="talos-research-eccede" class="report-box">
+                                    <h2>{{ t('research.reportOverreach') }}</h2>
+                                    <p>{{ eccede.claim.text }}</p>
+                                    <blockquote>
+                                        <strong>{{ t('research.passageTitle') }}</strong>
+                                        <p>
+                                            <template v-for="(pezzo, dove) in [evidenzia(eccede.claim.passage, eccede.claim.checks.quoteSpan)]" :key="dove">
+                                                {{ pezzo.before }}<mark v-if="pezzo.quote">{{ pezzo.quote }}</mark>{{ pezzo.after }}
+                                            </template>
+                                        </p>
+                                        <bdi class="report-sub">{{ citationTitle(eccede.claim.sourceIndex) }}</bdi>
+                                    </blockquote>
+                                    <p class="report-sub">{{ eccede.claim.checks.supportReason }}</p>
+                                    <Button variant="ghost" data-testid="talos-research-eccede-apri" class="report-link" @click="openClaim(eccede.index)">
+                                        {{ t('research.apriLaffermazione') }}
+                                        <ChevronRight aria-hidden="true" />
+                                    </Button>
+                                </section>
+                            </div>
+
+                            <div class="report-column">
+                                <section v-if="report" data-testid="talos-research-balance" class="report-box">
+                                    <h2 class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                        <span class="text-3xl font-semibold tracking-tight tabular-nums">{{ solidity === null ? '—' : `${solidity}%` }}</span>
+                                        <span class="text-md">{{ t('research.reportStrength') }}</span>
+                                    </h2>
+                                    <div
+                                        v-if="balance.total"
+                                        data-testid="talos-research-barra"
+                                        class="report-bar"
+                                        role="img"
+                                        :aria-label="t('research.barraLegenda', {
+                                            supported: balance.supported,
+                                            partial: balance.partial,
+                                            contested: balance.contested ?? 0,
+                                            unsupported: balance.unsupported,
+                                            unchecked: balance.unchecked,
+                                        })"
+                                    >
+                                        <i v-for="item in distribution" :key="item.verdict" :data-verdict="item.verdict" :style="{ flex: item.count }" />
+                                    </div>
+                                    <div data-testid="talos-research-standing" :class="distribution.length ? 'report-legend' : 'report-sub'">
+                                        <span v-for="item in distribution" :key="item.verdict" :data-verdict="item.verdict" aria-hidden="true">
+                                            {{ t(`research.support.${item.verdict}`) }} <b>{{ item.count }}</b>
+                                        </span>
+                                        <span :class="{ 'sr-only': distribution.length }">
+                                            {{ t('research.standing', {
+                                                supported: balance.supported,
+                                                total: balance.total,
+                                                partial: balance.partial,
+                                                contested: balance.contested ?? 0,
+                                                unsupported: balance.unsupported,
+                                                unchecked: balance.unchecked,
+                                            }) }}
+                                        </span>
+                                    </div>
+                                    <p class="report-sub">
+                                        <template v-if="judge">{{ t('research.verifiedByLead') }} <bdi data-testid="talos-research-judge" class="font-mono">{{ judge }}</bdi></template>
+                                        <template v-else>{{ t('research.notVerified') }}</template>
+                                    </p>
+                                    <div v-if="fidelity" data-testid="talos-research-fedelta" class="mt-3 border-t border-[var(--talos-border)] pt-3">
+                                        <h2>{{ t('research.fedeltaTitolo') }}</h2>
+                                        <p v-if="!fidelity.verified" data-testid="talos-research-fedelta-assente" class="mt-2 text-xsm leading-5 text-[var(--talos-muted)]">
+                                            {{ t('research.fedeltaNonVerificata') }}
+                                        </p>
+                                        <dl v-else class="report-measures mt-3">
+                                            <div v-for="misura in misure" :key="misura.chiave" :data-testid="`talos-research-fedelta-${misura.chiave}`">
+                                                <dt class="text-xsm leading-5 text-[var(--talos-muted)]">{{ misura.nome }}</dt>
+                                                <dd class="text-base font-semibold tabular-nums text-[var(--talos-text)]">{{ misura.valore }}</dd>
+                                                <dd class="text-xsm leading-5 text-[var(--talos-muted)]">{{ misura.spiega }}</dd>
+                                            </div>
+                                        </dl>
+                                        <p
+                                            v-if="fidelity.measuredAt"
+                                            data-testid="talos-research-fedelta-data"
+                                            class="mt-3 text-xsm leading-5 text-[var(--talos-muted)]"
+                                        >{{ t('research.fedeltaMisurataIl', { quando: fidelity.measuredAt.slice(0, 10) }) }}</p>
+                                    </div>
+                                </section>
+
+                                <section v-if="registro.summary.total" data-testid="talos-research-registro" class="report-ledger">
+
+                                    <h2>
+                                        <button
+                                            type="button"
+                                            data-testid="talos-research-registro-apri"
+                                            class="talos-pressable flex min-h-12 w-full items-center gap-2 text-left"
+                                            :aria-expanded="registroAperto"
+                                            @click="registroAperto = !registroAperto"
+                                        >
+                                            <ListChecks class="size-5 shrink-0" aria-hidden="true" />
+                                            <span class="flex-1">{{ t('research.registroTitolo') }}</span>
+                                            <span class="sr-only">{{ registroAperto ? t('research.registroChiudi') : t('research.registroApri') }}</span>
+                                            <ChevronDown class="size-5 shrink-0" :class="{ 'rotate-180': registroAperto }" aria-hidden="true" />
+                                        </button>
+                                    </h2>
+                                    <p data-testid="talos-research-registro-sommario" class="mt-1 text-xsm leading-5 tabular-nums text-[var(--talos-muted)]">
+                                        {{ t('research.registroSommario', {
+                                            total: registro.summary.total,
+                                            search: registro.summary.search,
+                                            read: registro.summary.read,
+                                            verify: registro.summary.verify,
+                                            worked: durataLavoro,
+                                        }) }}
+                                        <template v-if="registro.summary.failed">
+                                            · {{ t('research.registroFalliti', { failed: registro.summary.failed }) }}
+                                        </template>
+                                        <template v-if="registro.summary.interrupted">
+                                            · {{ t('research.registroInterrotti', { interrupted: registro.summary.interrupted }) }}
+                                        </template>
+                                    </p>
+
+                                    <ol v-if="registroAperto" data-testid="talos-research-registro-passi" class="mt-2 space-y-1">
+                                        <li
+                                            v-for="passo in registro.entries"
+                                            :key="passo.id"
+                                            class="flex flex-wrap items-baseline justify-between gap-x-3 border-t border-[var(--talos-border)] pt-1 text-xsm leading-5"
+                                        >
+                                            <span class="min-w-0 flex-[1_1_10em] text-[var(--talos-text)]">
+                                                {{ nomePasso(passo.id, passo.kind) }}
+                                                <span v-if="passo.attempts > 1" class="text-[var(--talos-muted)]">· {{ t('research.registroTentativi', { attempts: passo.attempts }) }}</span>
+                                                <span v-if="passo.error" class="block break-words text-[var(--talos-danger)]">{{ talosResearchReason(passo.error, t) }}</span>
+                                            </span>
+                                            <span class="min-w-0 tabular-nums text-[var(--talos-muted)]">
+                                                {{ passo.duration ?? t('research.registroInCorso') }}
+                                                <!-- Ha lasciato qualcosa, o ha solo girato: e' la
+                                                     riga che nel 2026-08-03 chiuse una caccia di
+                                                     ore, e resta anche senza la sua sezione. -->
+                                                <template v-if="passoSalvato(passo.id)"> · {{ t('research.stepSaved') }}</template>
+                                            </span>
+                                        </li>
+                                    </ol>
+                                </section>
+
+                                <template v-if="showReport">
+                                    <section class="report-box">
+                                        <h2>{{ t('research.reportCheckTitle') }}</h2>
+                                        <div v-if="recheckStanding" data-testid="talos-research-recheck-result" role="status">
+                                            <dl class="report-results" aria-hidden="true">
+                                                <div><dt>{{ t('research.reportIntact') }}</dt><dd>{{ recheckStanding.intact }}</dd></div>
+                                                <div><dt>{{ t('research.reportChanged') }}</dt><dd>{{ recheckStanding.changed }}</dd></div>
+                                                <div><dt>{{ t('research.reportUnavailable') }}</dt><dd>{{ recheckStanding.unreachable }}</dd></div>
+                                            </dl>
+                                            <span class="sr-only">
+                                                {{ t('research.recheckLine', {
+                                                    total: recheckStanding.total,
+                                                    intact: recheckStanding.intact,
+                                                    changed: recheckStanding.changed,
+                                                    unreachable: recheckStanding.unreachable,
+                                                }) }}
+                                            </span>
+                                            <p class="report-sub mt-2">{{ t('research.recheckStillReadable') }}</p>
+                                        </div>
+                                        <p v-else class="report-sub">{{ t('research.reportCheckNote') }}</p>
+                                        <div
+                                            v-if="storia.length > 1"
+                                            data-testid="talos-research-tenuta-nel-tempo"
+                                            class="mt-3 border-t border-[var(--talos-border)] pt-3"
+                                        >
+                                            <p class="text-xsm font-medium text-[var(--talos-muted)]">{{ t('research.tenutaNelTempo') }}</p>
+                                            <div
+                                                v-for="passo in storia"
+                                                :key="passo.at"
+                                                data-testid="talos-research-tappa"
+                                                class="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1"
+                                            >
+                                                <span class="min-w-0 font-mono text-xsm tabular-nums text-[var(--talos-muted)]">{{ quandoTappa(passo.at) }}</span>
+                                                <span class="min-w-0 flex-[1_1_8em] text-xsm leading-5 text-[var(--talos-muted)]">
+                                                    {{ passo.primo
+                                                        ? t('research.tenutaPrima', { standing: passo.passagesStanding, total: passo.passagesStanding + passo.passagesLost })
+                                                        : t('research.tenutaCambio', { changed: passo.changed, unreachable: passo.unreachable, lost: passo.passagesLost }) }}
+                                                </span>
+                                                <span class="font-mono text-xsm tabular-nums text-[var(--talos-text)]">{{ percento(passo.tenuta) }}</span>
+                                                <span
+                                                    v-if="passo.delta !== null && Math.round(passo.delta * 100) !== 0"
+                                                    class="min-w-0 text-right font-mono text-xsm tabular-nums text-[var(--talos-muted)]"
+                                                >{{ passo.delta > 0 ? '+' : '−' }}{{ Math.abs(Math.round(passo.delta * 100)) }}%</span>
+                                            </div>
+                                            <p class="mt-2 text-xsm leading-5 text-[var(--talos-muted)]">{{ t('research.tenutaSuiPassaggi') }}</p>
+                                        </div>
+                                        <Button data-testid="talos-research-recheck" variant="outline" class="report-control" :disabled="rechecking" @click="runRecheck()">
+                                            <RotateCcw class="size-4" aria-hidden="true" />
+                                            {{ rechecking ? t('research.rechecking') : t('research.recheck') }}
+                                        </Button>
+                                    </section>
+
+                                    <section class="report-box">
+                                        <h2>{{ t('research.followUpTitle') }}</h2>
+                                        <p class="report-sub">{{ t('research.followUpNote') }}</p>
+                                        <div class="flex items-center gap-2">
+                                            <input
+                                                ref="followField"
+                                                v-model="followQuestion"
+                                                type="text"
+                                                data-testid="talos-research-followup"
+                                                :placeholder="t('research.reportQuestion')"
+                                                :aria-label="t('research.followUpTitle')"
+                                                class="min-h-12 min-w-0 flex-1 rounded-xl border border-[var(--talos-border)] bg-[var(--talos-background)] px-3 text-md"
+                                                @keyup.enter="askFollowUp()"
+                                            >
+                                            <Button data-testid="talos-research-followup-send" class="report-control report-primary disabled:opacity-100" :disabled="followBusy" @click="askFollowUp()">
+                                                <LoaderCircle v-if="followBusy" class="size-5 animate-spin" aria-hidden="true" />
+                                                <ArrowUp v-else class="size-5" aria-hidden="true" />
+                                                <span class="sr-only">{{ followBusy ? t('research.followUpAsking') : t('research.followUpSend') }}</span>
+                                            </Button>
+                                        </div>
+                                        <p v-if="followAnswer" data-testid="talos-research-followup-answer" role="status" class="border-t border-[var(--talos-border)] pt-3">
+                                            {{ followAnswer.summary }}
+                                            <TalosResearchVerdict v-for="(claim, at) in followAnswer.claims" :key="at" class="report-verdict" :support="claim.checks.claimSupported" />
+                                        </p>
+                                    </section>
+                                </template>
                             </div>
                         </div>
-
-                        <Button variant="ghost" class="mt-2" data-testid="talos-research-contesa-apri" @click="openClaim(contesa.index)">
-                            {{ t('research.apriLaffermazione') }}
-                            <ChevronRight class="h-4 w-4" aria-hidden="true" />
-                        </Button>
-                    </section>
-
-                    <!--
-                        L’affermazione che dice PIU’ di quanto la sua pagina sostenga.
-                        Non e’ un errore di fatto e non e’ una bugia: e’ il caso in cui
-                        il testo regge meta’ della frase, ed e’ il difetto piu’ comune
-                        di ogni rapporto scritto da un modello.
-                    -->
-                    <section
-                        v-if="eccede"
-                        data-testid="talos-research-eccede"
-                        class="rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-4"
-                    >
-                        <p class="text-xs font-semibold text-[var(--talos-muted)]">{{ t('research.eccedeTitolo') }}</p>
-                        <p class="mt-2 text-sm font-medium leading-6 text-[var(--talos-text)]">{{ eccede.claim.text }}</p>
-                        <p class="mt-1 text-2xs font-medium text-[var(--talos-muted)]">{{ t('research.support.partial') }}</p>
-                        <p class="mt-2 text-2xs leading-5 text-[var(--talos-muted)]">{{ eccede.claim.checks.supportReason }}</p>
-                        <p class="mt-3 rounded-lg border border-[var(--talos-border)] p-3 text-sm leading-6 text-[var(--talos-text)]">
-                            <template v-for="(pezzo, dove) in [evidenzia(eccede.claim.passage, eccede.claim.checks.quoteSpan)]" :key="dove">
-                                {{ pezzo.before }}<mark v-if="pezzo.quote" class="rounded bg-[var(--talos-accent-soft)] px-0.5 text-[var(--talos-text)]">{{ pezzo.quote }}</mark>{{ pezzo.after }}
-                            </template>
+                        <p v-if="error" :hidden="exportOpen" role="alert" data-testid="talos-research-report-error" class="report-error">
+                            {{ error }}
                         </p>
-                        <p class="mt-2 break-words text-2xs leading-5 text-[var(--talos-muted)]">
-                            {{ report.sources[eccede.claim.sourceIndex]?.title || report.sources[eccede.claim.sourceIndex]?.url }}
-                        </p>
-                        <Button variant="ghost" class="mt-2" data-testid="talos-research-eccede-apri" @click="openClaim(eccede.index)">
-                            {{ t('research.apriLaffermazione') }}
-                            <ChevronRight class="h-4 w-4" aria-hidden="true" />
-                        </Button>
-                    </section>
+                    </template>
+                </article>
+            </div>
 
-                    <div class="flex flex-wrap gap-2">
-                        <Button data-testid="talos-research-recheck" variant="outline" :disabled="rechecking" @click="runRecheck()">
-                            <RotateCcw class="h-4 w-4" aria-hidden="true" />
-                            {{ rechecking ? t('research.rechecking') : t('research.recheck') }}
-                        </Button>
-                        <Button data-testid="talos-research-export" variant="outline" @click="exportOpen = true">
-                            <Download class="h-4 w-4" aria-hidden="true" />
-                            {{ exported ? t('research.exported') : t('research.export') }}
-                        </Button>
-                        <!-- Leaves this page on purpose: a conversation does not
-                             belong inside a report. -->
-                        <Button data-testid="talos-research-open-chat" variant="outline" :disabled="openingChat" @click="openChat()">
-                            <MessageSquare class="h-4 w-4" aria-hidden="true" />
-                            {{ openingChat ? t('research.openingChat') : t('research.openChat') }}
-                        </Button>
-                    </div>
-
-                    <div v-if="recheckStanding" data-testid="talos-research-recheck-result" class="space-y-1 rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-3">
-                        <p class="font-mono text-2xs tabular-nums text-[var(--talos-muted)]">
-                            {{ t('research.recheckLine', {
-                                total: recheckStanding.total,
-                                intact: recheckStanding.intact,
-                                changed: recheckStanding.changed,
-                                unreachable: recheckStanding.unreachable,
-                            }) }}
-                        </p>
-                        <!-- The point of keeping the passages: a page that has
-                             gone can still be read here. -->
-                        <p class="text-2xs leading-5 text-[var(--talos-muted)]">{{ t('research.recheckStillReadable') }}</p>
-                    </div>
-
-                    <!-- Ask more of a research already paid for, answered from
-                         the passages on disk rather than from the web. -->
-                    <div class="space-y-2 rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-3">
-                        <label class="block">
-                            <span class="mb-2 block text-xs font-semibold text-[var(--talos-muted)]">{{ t('research.followUpTitle') }}</span>
-                            <input
-                                v-model="followQuestion"
-                                type="text"
-                                data-testid="talos-research-followup"
-                                :placeholder="t('research.followUpPlaceholder')"
-                                :aria-label="t('research.followUpTitle')"
-                                class="min-h-touch w-full rounded-lg border border-[var(--talos-border)] bg-[var(--talos-background)] px-3 text-sm text-[var(--talos-text)] outline-none"
-                                @keyup.enter="askFollowUp()"
-                            >
-                        </label>
-                        <Button data-testid="talos-research-followup-send" variant="outline" :disabled="followBusy" @click="askFollowUp()">
-                            {{ followBusy ? t('research.followUpAsking') : t('research.followUpSend') }}
-                        </Button>
-                        <p v-if="followAnswer" data-testid="talos-research-followup-answer" class="space-y-1 text-sm leading-6 text-[var(--talos-text)]">
-                            {{ followAnswer.summary }}
-                            <span v-for="(claim, at) in followAnswer.claims" :key="at" class="mt-1 block text-2xs text-[var(--talos-muted)]">
-                                {{ t(`research.support.${claim.checks.claimSupported}`) }}
-                            </span>
-                        </p>
-                        <!-- Said where the money is: the answer costs nothing
-                             new because it never leaves the passages on disk. -->
-                        <p class="text-2xs leading-5 text-[var(--talos-muted)]">{{ t('research.followUpNote') }}</p>
-                    </div>
-                </template>
-
-                <!--
-                    ⛔ Qui c'era la SECONDA «Come è stato costruito» (Pad,
-                    12/09/2026, foto RC13): un `<details>` chiuso in fondo alla
-                    pagina, con lo stesso identico titolo della sezione del
-                    registro che sta in alto coi numeri. Chiuso com'era, si
-                    leggeva come un titolo senza niente sotto — e due
-                    intestazioni identiche nella stessa pagina confondono la
-                    navigazione (W3C WAI «Headings», SC 2.4.6).
-
-                    Non è stato buttato: il nome leggibile del passo e il
-                    «salvato» — la riga che il 2026-08-03 chiuse una caccia di
-                    ore — sono ora dentro l'elenco del registro, che si apre
-                    dallo stesso posto dei numeri. Vedi `nomePasso` e
-                    `passoSalvato`.
-                -->
-
-                <p v-if="error" role="alert" data-testid="talos-research-report-error" class="rounded-xl border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] p-3 text-sm text-[var(--talos-danger)]">
-                    {{ error }}
-                </p>
-            </template>
+            <footer v-if="showReport && !loading && !missing" class="report-footer">
+                <Button data-testid="talos-research-followup-jump" variant="outline" class="report-control" @click="followField?.focus()">
+                    <CircleHelp class="size-5" aria-hidden="true" />
+                    {{ t('research.reportQuestion') }}
+                </Button>
+                <Button data-testid="talos-research-open-chat" class="report-control report-primary" :disabled="openingChat" @click="openChat()">
+                    <MessageSquarePlus class="size-5" aria-hidden="true" />
+                    {{ openingChat ? t('research.openingChat') : t('research.reportChat') }}
+                </Button>
+            </footer>
         </div>
 
-        <!-- Owner 2026-08-03: il popup che chiede il TONO. Quattro righe, ognuna
-             con una frase che dice a chi serve: un elenco di nomi senza il
-             «per chi» costringe ad aprirli tutti e tre per capire. -->
         <TalosMobileConfirmDialog
             v-if="exportOpen"
-            :title="t('research.pdfTitle')"
-            :description="t('research.pdfBody')"
+            :title="t('research.reportExport')"
+            :description="t('research.reportExportNote')"
             @close="exportOpen = false"
         >
-            <div class="flex flex-col gap-2">
-                <button
-                    v-for="choice in EXPORT_CHOICES"
-                    :key="choice.id"
-                    type="button"
-                    :data-testid="`talos-research-export-${choice.id}`"
-                    :disabled="exportBusy !== null"
-                    class="talos-pressable flex flex-col gap-0.5 rounded-xl border border-[var(--talos-border)] p-3 text-left disabled:opacity-60"
-                    :class="choice.id === 'md' ? 'border-dashed' : ''"
-                    @click="exportAs(choice.id)"
-                >
-                    <span class="text-sm font-medium text-[var(--talos-text)]">
-                        {{ exportBusy === choice.id ? t('research.pdfBuilding') : t(choice.label) }}
-                    </span>
-                    <span class="text-2xs leading-4 text-[var(--talos-muted)]">{{ t(choice.why) }}</span>
-                </button>
+            <div class="research-report report-exports">
+                <p v-if="exportError" role="alert" class="report-error">{{ exportError }}</p>
+                <template v-for="choice in EXPORT_CHOICES" :key="choice.id">
+                    <h3 v-if="choice.id === 'report' || choice.id === 'bibtex'" class="mt-3 text-sm font-semibold">
+                        {{ t(choice.id === 'report' ? 'research.reportFiles' : 'research.reportReferences') }}
+                    </h3>
+                    <button
+                        type="button"
+                        :data-testid="`talos-research-export-${choice.id}`"
+                        :disabled="exportBusy !== null"
+                        class="talos-pressable report-entry items-center disabled:opacity-60"
+                        @click="exportAs(choice.id)"
+                    >
+                        <span class="report-format">{{ choice.id === 'md' ? 'MD' : SOLO_FONTI[choice.id]?.toUpperCase() ?? 'PDF' }}</span>
+                        <span class="min-w-0 flex-1">
+                            <strong>{{ exportBusy === choice.id ? t('research.pdfBuilding') : t(choice.label) }}</strong>
+                            <span class="report-sub mt-1 block">{{ t(choice.why) }}</span>
+                        </span>
+                        <ChevronRight class="text-[var(--talos-muted)]" aria-hidden="true" />
+                    </button>
+                </template>
             </div>
             <template #footer>
-                <Button variant="ghost" :disabled="exportBusy !== null" @click="exportOpen = false">
+                <Button variant="ghost" class="research-report report-control" :disabled="exportBusy !== null" @click="exportOpen = false">
                     {{ t('common.cancel') }}
                 </Button>
             </template>

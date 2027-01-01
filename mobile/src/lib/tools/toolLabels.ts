@@ -103,6 +103,7 @@ export const TALOS_TOOL_LABELS: Record<string, string> = {
     local_model_inspect: 'Checking whether a model fits this phone',
     local_model_download: 'Downloading a model to this phone',
     local_models_status: 'Checking on a model download',
+    talos_action: 'Using TALOS itself',
     /*
      * ⛔⛔ `tool_details` NON è una capacità — ed è per questo che è arrivato
      * a schermo senza volto.
@@ -210,6 +211,7 @@ export const TALOS_TOOL_LABEL_KEYS: Record<string, string> = {
     local_model_inspect: attivita('localModelInspect'),
     local_model_download: attivita('localModelDownload'),
     local_models_status: attivita('localModelsStatus'),
+    talos_action: attivita('talosAction'),
     tool_details: attivita('toolDetails'),
     // D-0145-5 (Desktop 25/10): l'attrezzo di r4 che legge lo schema di un attrezzo tenuto da parte (`ponte-attrezzi.mjs`), come
     // `tool_details`: la stessa parola, mai il nome grezzo accanto a «Cerco lo strumento giusto»
@@ -510,6 +512,7 @@ export const TALOS_TOOL_ICONS: Record<string, TalosToolIconName> = {
     local_model_inspect: 'web',
     local_model_download: 'download',
     local_models_status: 'tool',
+    talos_action: 'tool',
     tool_details: 'tool',
     tool_describe: 'tool',
     tool_search: 'tool',

@@ -86,12 +86,12 @@ object TalosCodiceCustode {
     private fun titolare(id: String) = "codice:$id"
 
     /** Fa rete: mai sul filo principale (i metodi dei plugin Capacitor non ci girano). Torna `true` se il giro ora è custodito. */
-    fun segui(context: Context, id: String, titolo: String, testo: String): Boolean {
+    fun segui(context: Context, id: String, titolo: String, testo: String, rotta: String?): Boolean {
         val app = context.applicationContext
         val stati = statoServer(app)
         synchronized(this) {
             if (!registro.daSeguire(id, stati)) return false
-            if (!TalosRunService.acquisisci(app, titolare(id), titolo, testo)) return false
+            if (!TalosRunService.acquisisci(app, titolare(id), titolo, testo, rotta)) return false
             registro.aggiungi(id)
             if (filo == null) {
                 filo = Executors.newSingleThreadScheduledExecutor { compito ->

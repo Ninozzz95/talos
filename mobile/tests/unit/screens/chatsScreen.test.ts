@@ -153,6 +153,11 @@ describe('ChatsScreen (F3-T3)', () => {
         ])
         expect(rows[0].get('[data-testid="talos-chat-search-excerpt"]').text()).toBe('Partiamo da Catania.')
         await wrapper.get('[data-testid="talos-chats-archived-toggle"]').trigger('click')
+        const excerpts = wrapper.findAll('[data-testid="talos-chat-search-excerpt"]')
+        expect(excerpts).toHaveLength(3)
+        for (const excerpt of excerpts) expect(excerpt.classes()).toContain('line-clamp-3')
+        await wrapper.get('[data-testid="talos-chats-archived-toggle"]').trigger('click')
+        await wrapper.get('[data-testid="talos-chats-archived-toggle"]').trigger('click')
         expect(wrapper.get('[data-testid="talos-chats-archived-row"]').text()).toContain('Una sera a Catania.')
         await rows[0].get('[data-testid="talos-chats-open"]').trigger('click')
         expect(controller.selectSession).toHaveBeenCalledWith('s2')
@@ -551,7 +556,7 @@ describe('ChatsScreen — la grammatica delle stazioni (A3-84)', () => {
     }
 
     const titoli = (wrapper: ReturnType<typeof mountScreen>) =>
-        wrapper.findAll('[data-testid="talos-chats-row"] [data-testid="talos-chats-open"]').map((riga) => riga.findAll('span.truncate')[0]!.text())
+        wrapper.findAll('[data-testid="talos-chats-row-title"]').map((titolo) => titolo.text())
 
     async function apriOpzioni(wrapper: ReturnType<typeof mountScreen>) {
         await wrapper.get('[data-testid="talos-chats-options"]').trigger('click')
@@ -710,6 +715,33 @@ describe('ChatsScreen — la grammatica delle stazioni (A3-84)', () => {
         wrapper.unmount()
     })
 
+    it.each([false, true])('B10 · titolo e modello completi, menu della chat giusta (archiviata %s)', async (archiviata) => {
+        const controller = conSessioni()
+        const titolo = 'RendicontoSenzaSpazi'.repeat(6)
+        const modello = 'ModelloConNomeMoltoLungo'.repeat(4)
+        controller.chat.sessions[0]!.title = titolo
+        controller.chat.sessions[0]!.metadata = { archived: archiviata }
+        controller.profiles.value[0]!.display_name = modello
+        const wrapper = mountScreen()
+        await flushPromises()
+        if (archiviata) await wrapper.get('[data-testid="talos-chats-archived-toggle"]').trigger('click')
+        const riga = wrapper.get(archiviata ? '[data-testid="talos-chats-archived-row"]' : '[data-testid="talos-chats-row"]')
+        const nome = riga.get('[data-testid="talos-chats-row-title"]')
+        expect(nome.text()).toBe(titolo)
+        expect(nome.classes()).toContain('wrap-anywhere')
+        const nomeModello = riga.get('[data-testid="talos-chats-row-model"]')
+        expect(nomeModello.text()).toBe(modello)
+        // Un titolo arriva a 255 caratteri: al massimo due righe, il resto si legge nel menu della riga.
+        expect(nome.classes()).toContain('line-clamp-2')
+        expect(nomeModello.get('.wrap-anywhere').classes()).toContain('line-clamp-2')
+        expect(riga.find('.truncate').exists()).toBe(false)
+        await riga.get('[data-testid="talos-chats-menu-a"]').trigger('click')
+        await flushPromises()
+        expect(voce('talos-row-actions-title').textContent).toBe(titolo)
+        expect(voce(archiviata ? 'talos-chats-action-unarchive' : 'talos-chats-action-archive').querySelector('svg')).not.toBeNull()
+        wrapper.unmount()
+    })
+
     it('ELENCO-RIGA-02 «nuova risposta» sulla chat che ha risposto dopo l\'ultima apertura, e nel nome della riga', async () => {
         const { __talosNovitaPerLeProve, talosCaricaNovita } = await import('@/stores/chatNovita')
         __talosNovitaPerLeProve({ leggi: async () => JSON.stringify({ base: fa(30), viste: { a: fa(-1) } }), scrivi: async () => undefined })
@@ -860,6 +892,118 @@ describe('P4-bis — selezionare più chat e agire in blocco', () => {
     })
 })
 
+describe('P4-bis — si cancella solo ciò che si vede', () => {
+    /** Tre chat attive (s3 in pausa) e due archiviate; `deleteSession` toglie davvero la chat, salvo le ostinate. */
+    function conCinqueChat(ostinate: string[] = []) {
+        const controller = mockState.controller as ReturnType<typeof makeController>
+        const chat = (id: string, title: string, ora: string, archived = false) => ({ id, title, updated_at: `2026-07-23T${ora}:00:00.000Z`, metadata: archived ? { archived: true } : {} })
+        controller.chat.sessions.push(chat('s3', 'Pancake toppings', '07'), chat('v1', 'Old pancake', '06', true), chat('v2', 'Old notes', '05', true))
+        controller.chat.state.queues = { s3: { voci: [{}], inPausa: true } }
+        controller.deleteSession.mockImplementation(async (id: string) => {
+            if (ostinate.includes(id)) throw new Error('disco pieno')
+            controller.chat.sessions.splice(controller.chat.sessions.findIndex((session) => session.id === id), 1)
+        })
+        return controller
+    }
+    const barra = () => document.querySelector('[data-testid="talos-chats-selection-bar"]')
+    async function premi(id: string) {
+        const pulsante = document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+        if (!pulsante) throw new Error(`${id} non è a schermo`)
+        pulsante.click()
+        await flushPromises()
+    }
+    async function cerca(wrapper: ReturnType<typeof mountScreen>, testo: string) {
+        await wrapper.get('[data-testid="talos-chats-search"]').setValue(testo)
+        await flushPromises()
+    }
+    async function selezionaTutte() {
+        await premi('talos-chats-select-header')
+        await premi('talos-chats-select-all')
+    }
+    /** Preme «Elimina», legge quante ne promette l'avviso, preme la conferma e rende gli id cancellati davvero. */
+    async function eliminaEConferma(promesse: string): Promise<string[]> {
+        await premi('talos-chats-bulk-delete')
+        expect(document.body.textContent).toContain(`This permanently removes ${promesse}`)
+        await premi('talos-chats-bulk-delete-confirm')
+        const controller = mockState.controller as ReturnType<typeof makeController>
+        return controller.deleteSession.mock.calls.map(([id]) => id as string).sort()
+    }
+
+    it('SEL-10 la ricerca toglie dalla selezione le chat che nasconde: non si cancellano', async () => {
+        conCinqueChat()
+        const wrapper = mountScreen()
+        await selezionaTutte()
+        expect(barra()?.textContent).toContain('3 selected')
+        await cerca(wrapper, 'pancake')
+        expect(barra()?.textContent).toContain('2 selected')
+        expect(await eliminaEConferma('2 chats')).toEqual(['s1', 's3'])
+        wrapper.unmount()
+    })
+
+    it('SEL-11 una scheda di stato toglie dalla selezione le chat che nasconde', async () => {
+        conCinqueChat()
+        const wrapper = mountScreen()
+        await selezionaTutte()
+        await premi('talos-chats-filter-in-pausa')
+        expect(await eliminaEConferma('1 chat ')).toEqual(['s3'])
+        expect(barra()).toBeNull()
+        wrapper.unmount()
+    })
+
+    it('SEL-12 cercare prima di scegliere non chiude la selezione', async () => {
+        conCinqueChat()
+        const wrapper = mountScreen()
+        await premi('talos-chats-select-header')
+        await cerca(wrapper, 'pancake')
+        await premi('talos-chats-archived-toggle')
+        expect(barra()?.textContent).toContain('0 selected')
+        await premi('talos-chats-select-all')
+        expect(await eliminaEConferma('3 chats')).toEqual(['s1', 's3', 'v1'])
+        wrapper.unmount()
+    })
+
+    it('SEL-13 sezione archiviate chiusa: «Tutte» non le prende e non si cancellano', async () => {
+        conCinqueChat()
+        const wrapper = mountScreen()
+        await selezionaTutte()
+        expect(wrapper.get('[data-testid="talos-chats-select-all"]').text()).toBe('None')
+        expect(await eliminaEConferma('3 chats')).toEqual(['s1', 's2', 's3'])
+        expect(barra()).toBeNull()
+        wrapper.unmount()
+    })
+
+    it('SEL-14 sezione archiviate aperta: «Tutte» le comprende e si cancellano', async () => {
+        conCinqueChat()
+        const wrapper = mountScreen()
+        await premi('talos-chats-archived-toggle')
+        await selezionaTutte()
+        expect(await eliminaEConferma('5 chats')).toEqual(['s1', 's2', 's3', 'v1', 'v2'])
+        wrapper.unmount()
+    })
+
+    it('SEL-15 chiudere la sezione toglie le archiviate dalla selezione', async () => {
+        conCinqueChat()
+        const wrapper = mountScreen()
+        await premi('talos-chats-archived-toggle')
+        await selezionaTutte()
+        await premi('talos-chats-archived-toggle')
+        expect(await eliminaEConferma('3 chats')).toEqual(['s1', 's2', 's3'])
+        wrapper.unmount()
+    })
+
+    it('SEL-16 una chat resiste: le altre se ne vanno, lei resta selezionata e si dice quante', async () => {
+        const controller = conCinqueChat(['s2'])
+        const wrapper = mountScreen()
+        await selezionaTutte()
+        expect(await eliminaEConferma('3 chats')).toEqual(['s1', 's2', 's3'])
+        expect(controller.chat.sessions.map((session) => session.id)).toEqual(['s2', 'v1', 'v2'])
+        expect(wrapper.text()).toContain('1 chat could not be deleted')
+        expect(barra()?.textContent).toContain('1 chat selected')
+        expect(wrapper.get('[data-testid="talos-chats-row"] [data-testid="talos-chats-open"]').attributes('aria-pressed')).toBe('true')
+        wrapper.unmount()
+    })
+})
+
 describe('P4-bis — dalla prova sul Pad (02/10): barra fissa e parole della stazione Chat', () => {
     it('SEL-08 la barra della selezione resta incollata in alto mentre si scorre', async () => {
         const wrapper = mountScreen()
@@ -903,6 +1047,17 @@ describe('P4-bis — dalla prova sul Pad (02/10): barra fissa e parole della sta
         await tutte.trigger('click')
         await flushPromises()
         expect(wrapper.get('[data-testid="talos-chats-select-all"]').text()).toBe('None')
+        wrapper.unmount()
+    })
+
+    it('with the chats closed it says so, never «no chats»', async () => {
+        const { chat } = mockState.controller as ReturnType<typeof makeController>
+        chat.sessions.splice(0)
+        Object.assign(chat.state, { persistenceError: 'TALOS_CHAT_DB_KEY_MISSING: x' })
+        const wrapper = mountScreen()
+        await flushPromises()
+        expect(wrapper.text()).toContain('Your chats stay closed')
+        expect(wrapper.text()).not.toContain('TALOS_CHAT')
         wrapper.unmount()
     })
 })

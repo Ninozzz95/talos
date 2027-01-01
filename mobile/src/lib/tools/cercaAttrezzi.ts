@@ -64,6 +64,7 @@ const FAMIGLIE: ReadonlyArray<readonly [RegExp, string]> = [
     [/^generate_image$/, 'images'],
     [/^local_model/, 'models'],
     [/^tool_create$/, 'tools'],
+    [/^talos_/, 'talos'],
 ]
 
 export function talosFamigliaDi(nome: string): string {

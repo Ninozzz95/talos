@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch, type Component } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, useId, watch, type Component } from 'vue'
+import './settingsCenter.css'
 import { useTalosI18n } from '@/i18n'
 import TalosMobilePageHeader from '@/components/talos/ui/TalosMobilePageHeader.vue'
 import { Bot, BrainCircuit, ChevronRight, Download, Globe2, Languages, MessageSquareWarning, Palette, Scale, Search, Settings, Shield, ShieldCheck, Smartphone, DatabaseBackup, User, Volume2 } from '@lucide/vue'
@@ -74,6 +75,7 @@ const developmentMode = import.meta.env.DEV
 // Match the Calm phone breakpoint: one pane and one contextual Back through 860px.
 const sheetNav = useTalosSheetNav()
 const isMdLayout = useTalosMediaQuery('(min-width: 861px)')
+const groupPrefix = useId()
 const categoryRoot = ref<HTMLElement | null>(null)
 const detailRoot = ref<HTMLElement | null>(null)
 const mobileMotionPane = ref<'categories' | 'detail' | null>(null)
@@ -110,6 +112,7 @@ async function runMobilePaneMotion(pane: 'categories' | 'detail'): Promise<void>
             `[data-settings-tab="${activeTab.value}"]`,
         ) ?? null
     target?.focus({ preventScroll: true })
+    if (pane === 'categories') target?.scrollIntoView?.({ block: 'nearest' })
     if (isMdLayout.value) return
 
     const motionRoot = pane === 'detail' ? detailRoot.value : categoryRoot.value
@@ -144,8 +147,7 @@ watch([mobilePane, selectedTab, isMdLayout], ([pane, tab, md]) => {
 watch([mobilePane, activeTab], async ([pane]) => {
     if (pane !== 'detail') return
     await nextTick()
-    const scroller = detailRoot.value?.closest<HTMLElement>('.overflow-y-auto')
-    scroller?.scrollTo({ top: 0 })
+    if (detailRoot.value) detailRoot.value.scrollTop = 0
 })
 onBeforeUnmount(() => { sheetNav.clear() })
 
@@ -263,7 +265,7 @@ const segnalaAperta = ref(false)
                     :class="mobilePane === 'detail' ? 'settings-account-link settings-nav-row' : 'account-card'"
                     @click="selectRow(TALOS_MOBILE_SETTINGS_ACCOUNT_TAB)"
                 >
-                    <TalosAccountAvatar v-if="mobilePane === 'categories'" size="md" />
+                    <TalosAccountAvatar v-if="mobilePane === 'categories'" size="lg" />
                     <User v-else aria-hidden="true" />
                     <span class="settings-row-copy">
                         <strong>{{ mobilePane === 'categories' ? account.state.display_name || accountTab.label : accountTab.label }}</strong>
@@ -272,71 +274,73 @@ const segnalaAperta = ref(false)
                     <ChevronRight aria-hidden="true" />
                 </button>
 
-                <section v-for="group in resolvedGroups" :key="group.chiave" class="settings-group">
-                    <h3 data-testid="settings-group-heading">{{ group.label }}</h3>
-                    <div class="settings-group-list">
-                        <RouterLink
-                            v-if="group.chiave === 'Intelligence'"
-                            :to="{ name: 'settings-privilege' }"
-                            data-testid="settings-privilege-link"
-                            class="settings-row talos-pressable"
-                        >
-                            <Smartphone aria-hidden="true" />
-                            <span class="settings-row-copy">
-                                <strong>{{ t('privilege.pageTitle') }}</strong>
-                                <small v-if="mobilePane === 'categories'">{{ t('settingsCenter.phoneDescription') }}</small>
-                            </span>
-                            <ChevronRight aria-hidden="true" />
-                        </RouterLink>
-                        <template v-for="tab in group.tabs" :key="tab.id">
+                <div class="settings-groups">
+                    <section v-for="group in resolvedGroups" :key="group.chiave" class="settings-group"
+                        :aria-labelledby="groupPrefix + '-' + group.chiave">
+                        <h3 :id="groupPrefix + '-' + group.chiave" data-testid="settings-group-heading">{{ group.label }}</h3>
+                        <div class="settings-group-list">
                             <RouterLink
-                                v-if="tab.id === TALOS_MOBILE_SETTINGS_MODEL_LAB_TAB"
-                                :id="rowId(tab.id)"
-                                :to="{ name: 'settings-models' }"
-                                data-testid="settings-model-lab-link"
-                                :data-settings-route="tab.id"
+                                v-if="group.chiave === 'Intelligence'"
+                                :to="{ name: 'settings-privilege' }"
+                                data-testid="settings-privilege-link"
                                 class="settings-row talos-pressable"
                             >
-                                <component :is="ICONS[tab.id]" aria-hidden="true" />
+                                <Smartphone aria-hidden="true" />
                                 <span class="settings-row-copy">
-                                    <strong>{{ tab.label }}</strong>
-                                    <small v-if="mobilePane === 'categories'">{{ tab.description }}</small>
+                                    <strong>{{ t('privilege.pageTitle') }}</strong>
+                                    <small v-if="mobilePane === 'categories'">{{ t('settingsCenter.phoneDescription') }}</small>
                                 </span>
                                 <ChevronRight aria-hidden="true" />
                             </RouterLink>
-                            <button
-                                v-else
-                                type="button"
-                                :id="rowId(tab.id)"
-                                :aria-current="openTab === tab.id ? 'page' : undefined"
-                                :data-settings-tab="tab.id"
-                                :data-state="openTab === tab.id ? 'active' : 'inactive'"
-                                class="settings-row talos-pressable"
-                                @click="selectRow(tab.id)"
-                            >
-                                <component :is="ICONS[tab.id]" aria-hidden="true" />
-                                <span class="settings-row-copy">
-                                    <strong>{{ tab.label }}</strong>
-                                    <small v-if="mobilePane === 'categories'">{{ tab.description }}</small>
-                                </span>
-                                <ChevronRight aria-hidden="true" />
-                            </button>
-                        </template>
-                        <button
-                            v-if="group.chiave === 'Privacy'"
-                            type="button"
-                            data-testid="settings-system-report"
-                            class="settings-row talos-pressable"
-                            @click="segnalaAperta = true"
-                        >
-                            <MessageSquareWarning aria-hidden="true" />
-                            <span class="settings-row-copy">
-                                <strong>{{ t('settingsCenter.report.row') }}</strong>
-                            </span>
-                            <ChevronRight aria-hidden="true" />
-                        </button>
-                    </div>
-                </section>
+                            <template v-for="tab in group.tabs" :key="tab.id">
+                                <RouterLink
+                                    v-if="tab.id === TALOS_MOBILE_SETTINGS_MODEL_LAB_TAB"
+                                    :id="rowId(tab.id)"
+                                    :to="{ name: 'settings-models' }"
+                                    data-testid="settings-model-lab-link"
+                                    :data-settings-route="tab.id"
+                                    class="settings-row talos-pressable"
+                                >
+                                    <component :is="ICONS[tab.id]" aria-hidden="true" />
+                                    <span class="settings-row-copy">
+                                        <strong>{{ tab.label }}</strong>
+                                        <small v-if="mobilePane === 'categories'">{{ tab.description }}</small>
+                                    </span>
+                                    <ChevronRight aria-hidden="true" />
+                                </RouterLink>
+                                <button
+                                    v-else
+                                    type="button"
+                                    :id="rowId(tab.id)"
+                                    :aria-current="openTab === tab.id ? 'page' : undefined"
+                                    :data-settings-tab="tab.id"
+                                    :data-state="openTab === tab.id ? 'active' : 'inactive'"
+                                    class="settings-row talos-pressable"
+                                    @click="selectRow(tab.id)"
+                                >
+                                    <component :is="ICONS[tab.id]" aria-hidden="true" />
+                                    <span class="settings-row-copy">
+                                        <strong>{{ tab.label }}</strong>
+                                        <small v-if="mobilePane === 'categories'">{{ tab.description }}</small>
+                                    </span>
+                                    <ChevronRight aria-hidden="true" />
+                                </button>
+                            </template>
+                        </div>
+                    </section>
+                </div>
+                <button
+                    type="button"
+                    data-testid="settings-system-report"
+                    class="settings-row settings-report talos-pressable"
+                    @click="segnalaAperta = true"
+                >
+                    <MessageSquareWarning aria-hidden="true" />
+                    <span class="settings-row-copy">
+                        <strong>{{ t('settingsCenter.report.row') }}</strong>
+                    </span>
+                    <ChevronRight aria-hidden="true" />
+                </button>
             </div>
         </nav>
 
@@ -363,7 +367,7 @@ const segnalaAperta = ref(false)
             >
                 <header class="settings-detail-header">
                     <h2 class="talos-title">{{ tab.label }}</h2>
-                    <p class="panel-intro">{{ tab.description }}</p>
+                    <p v-if="tab.id !== 'language'" class="settings-panel-intro">{{ tab.description }}</p>
                 </header>
                 <TalosMobileSettingsBrowserPanel
                     v-if="tab.id === 'browser'"
@@ -379,78 +383,3 @@ const segnalaAperta = ref(false)
         <TalosMobileReportProblemSheet v-if="segnalaAperta" @close="segnalaAperta = false" />
     </div>
 </template>
-
-<style scoped>
-.settings-center {
-    height: 100%;
-    min-height: 0;
-    padding-top: var(--talos-space-page);
-}
-.settings-home { max-width: 49rem; margin-inline: auto; }
-.settings-menu { height: 100%; min-height: 0; }
-.settings-category-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--talos-space-section);
-    height: 100%;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding-bottom: var(--talos-space-page);
-}
-.settings-group h3 {
-    margin: 0 var(--talos-space-inline) var(--talos-space-inline);
-    font-size: var(--text-xs);
-    font-weight: 500;
-    color: var(--talos-muted);
-}
-.settings-group-list {
-    overflow: hidden;
-    border: 1px solid var(--talos-border);
-    border-radius: var(--talos-radius-card);
-}
-.settings-row {
-    display: flex;
-    align-items: center;
-    gap: var(--talos-space-inline);
-    width: 100%;
-    min-height: 4rem;
-    padding: var(--talos-space-inline) var(--talos-space-card);
-    text-align: left;
-    color: var(--talos-text);
-}
-.settings-row + .settings-row { border-top: 1px solid var(--talos-border); }
-.settings-row:hover, .settings-row[aria-current="page"] { background: var(--talos-active); }
-.settings-row:focus-visible { outline: 2px solid var(--talos-ring); outline-offset: -2px; }
-.settings-row > :deep(svg) { width: var(--talos-icon-size); height: var(--talos-icon-size); flex-shrink: 0; color: var(--talos-muted); }
-.settings-row-copy { flex: 1; min-width: 0; }
-.settings-row strong { display: block; font-size: var(--text-sm); font-weight: 500; }
-.settings-row small { display: block; margin-top: .25rem; font-size: var(--text-xs); line-height: 1.5; color: var(--talos-muted); }
-.account-card { border: 1px solid var(--talos-border); border-radius: var(--talos-radius-card); background: var(--talos-panel); }
-.settings-account-link { order: 1; }
-.settings-detail {
-    height: 100%;
-    min-width: 0;
-    max-width: 49rem;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding-bottom: var(--talos-space-page);
-}
-.settings-detail-header { margin-bottom: var(--talos-space-section); }
-.settings-detail h2 { display: none; font-size: calc(1.375rem * var(--talos-ui-scale, 1)); font-weight: 550; }
-.panel-intro { color: var(--talos-muted); font-size: var(--text-sm); line-height: 1.7; margin-top: var(--talos-space-inline); }
-@media (min-width: 768px) {
-    .settings-center { padding: var(--talos-space-page); }
-}
-@media (min-width: 861px) {
-    .settings-layout { display: grid; grid-template-columns: 16rem minmax(0, 1fr); gap: var(--talos-space-section); }
-    .settings-layout .settings-menu { border-right: 1px solid var(--talos-border); padding-right: var(--talos-space-page); }
-    .settings-layout .settings-group-list { border: 0; border-radius: 0; }
-    .settings-layout .settings-row { min-height: 2.75rem; border: 0; border-radius: var(--talos-radius-control); }
-    .settings-layout .settings-row > :deep(svg:last-child:not(:first-child)) { display: none; }
-    .settings-detail h2 { display: block; }
-}
-@media (min-width: 861px) and (max-width: 1150px) {
-    .settings-layout { grid-template-columns: 13rem minmax(0, 1fr); }
-}
-</style>

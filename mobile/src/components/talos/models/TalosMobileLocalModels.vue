@@ -1,16 +1,10 @@
 <script setup lang="ts">
 /**
- * Modelli locali e Hugging Face — il bozzetto approvato il 02/12/2026 (0.1.52, modo «Proposta»), seguito alla lettera.
- *
- * Due schede: «I miei modelli» (memoria e spazio liberi, il modello in uso, ciò che sta arrivando, ciò che è sul
- * telefono) e «Hugging Face» (ricerca sempre aperta, tre filtri, due tendine; sopra ciò che entra, in fondo e in grigio
- * ciò che non entra, col perché). I menu diventano fogli dal basso. Le tre cose segnate dal bozzetto sono tolte: il
- * popover dei download (ora un anello che porta qui), il selettore dell'autore e la pillola «Q4».
- *
- * Restano, presi dalla pagina di prima e non ridisegnati: rinomina e cancellazione con l'alias, l'importazione dal
- * telefono, la rilettura del disco quando un download finisce, lo scorrimento infinito con il suo guardiano.
+ * B18 · File presenti sul dispositivo e ricerca Hugging Face.
+ * In questo elenco la rimozione interessa soltanto il file selezionato.
  */
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue'
+import { ArrowRight, Cpu, HardDrive, Search } from '@lucide/vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useTalosI18n } from '@/i18n'
 import {
@@ -32,7 +26,9 @@ import {
     talosRetainModelTransferObserver,
 } from '@/stores/modelTransfers'
 import { talosDiscardModelTransfer } from '@/services/modelTransfer'
-import { talosLocalInstalledModels, talosLocalModelDelete, type TalosLocalModelFile } from '@/services/localEngine'
+import { talosEliminaModelloLocale } from '@/lib/models/eliminaModelloLocale'
+import { talosRinominaModelloLocale } from '@/lib/models/rinominaModelloLocale'
+import { talosLocalInstalledModels, type TalosLocalModelFile } from '@/services/localEngine'
 import { talosModelImportFailure, talosOnModelImportProgress, talosPickModelFromDevice } from '@/services/modelImport'
 import { writeTalosClipboardText } from '@/services/clipboard'
 import { useSettingsStore } from '@/stores/settings'
@@ -66,19 +62,33 @@ import {
     talosLmpPhaseText,
     type TalosLmpTransfer,
 } from '@/components/talos/models/lmpTransfer'
+import { useTalosModelMemory } from '@/components/talos/models/useTalosModelMemory'
+import { talosUseLocalModel } from '@/components/talos/models/usaModelloLocale'
+import type { TalosMobileModelProfileView } from '@/components/chat/mobileChatTypes'
 import './localModelsPage.css'
 
 const { t, locale } = useTalosI18n()
 const store = talosLocalModels
+const { judged, spareOpen } = useTalosModelMemory()
 const settings = useSettingsStore()
 const chat = useChatController()
 const router = useRouter()
 const fmt = (bytes: number) => talosFormatBytes(bytes, locale.value)
 
 /* ---------------- le schede ---------------- */
+const uid = useId()
 const tab = computed(() => store.browseTab === 'hub' ? 'hub' : 'mine')
 function goTab(next: 'mine' | 'hub'): void {
     talosSetBrowseTab(next === 'hub' ? 'hub' : 'installed')
+}
+
+function tabKey(event: KeyboardEvent): void {
+    const next = event.key === 'Home' ? 'mine' : event.key === 'End' ? 'hub'
+        : event.key === 'ArrowLeft' || event.key === 'ArrowRight' ? (tab.value === 'mine' ? 'hub' : 'mine') : null
+    if (!next) return
+    event.preventDefault()
+    goTab(next)
+    document.getElementById(uid + '-' + next)?.focus()
 }
 
 /* ---------------- memoria e spazio ---------------- */
@@ -97,6 +107,14 @@ const installedLoading = ref(true)
 const installedReadFailure = ref(false)
 /** Owner 2026-08-03 «quale ho appena scaricato»: il più recente in alto, o l'ordine salvato, quello che si ritrova riaprendo. */
 const installedRows = computed(() => talosSortInstalledModels(installed.value, settings.state.shell.models_sort))
+
+// Vue runs this before patching the list. Never move focus from another pane.
+const minePanel = ref<HTMLElement | null>(null)
+watch(installed, files => {
+    const row = document.activeElement?.closest<HTMLElement>('[data-model-path]')
+    if (!row || !minePanel.value?.contains(row) || files.some(file => file.path === row.dataset.modelPath)) return
+    document.getElementById(uid + '-mine')?.focus()
+})
 
 async function loadInstalled(): Promise<void> {
     installedLoading.value = true
@@ -119,7 +137,8 @@ function aliasOf(file: TalosLocalModelFile): string {
     return settings.state.shell.local_model_aliases?.[file.path] ?? ''
 }
 function displayName(file: TalosLocalModelFile): string {
-    return aliasOf(file) || talosReadableModelName(file.path || file.name).name
+    return aliasOf(file) || (file.conversational === false
+        ? t('models.local18Projector') : talosReadableModelName(file.path || file.name).name)
 }
 function quantOf(file: TalosLocalModelFile): string {
     return talosReadableModelName(file.name || file.path).quant ?? ''
@@ -129,20 +148,21 @@ function dateOf(at: number): string {
     return new Intl.DateTimeFormat(locale.value === 'it' ? 'it-IT' : 'en-US', { day: 'numeric', month: 'short' }).format(new Date(at))
 }
 function subline(file: TalosLocalModelFile): string {
-    return [quantOf(file), fmt(file.bytes), dateOf(file.modifiedAt), aliasOf(file) ? file.name : '']
+    return [quantOf(file), fmt(file.bytes), dateOf(file.modifiedAt)]
         .filter(Boolean).join(' · ')
 }
 function fitOf(file: TalosLocalModelFile) {
-    return talosMemoryFit(file.bytes, store.device)
+    return spareOpen(talosMemoryFit(file.bytes, judged.value), file.path)
 }
-function fitWord(tone: string): string {
-    return tone === 'ok' ? t('localModelsPage.fitOk')
+function fitWord(file: TalosLocalModelFile): string {
+    const { tone, needBytes } = fitOf(file)
+    return tone === 'ok' && needBytes !== null ? t('models.local18RamEstimate') + ' · ' + fmt(needBytes)
         : tone === 'tight' ? t('localModelsPage.fitTight')
             : tone === 'over' ? t('localModelsPage.fitOver') : ''
 }
 
 /* ---------------- il modello in uso ---------------- */
-type Profile = { id: string, provider?: string, model?: string }
+type Profile = TalosMobileModelProfileView
 function profileFor(file: TalosLocalModelFile): Profile | null {
     return (chat.profiles.value as readonly Profile[]).find((p) => p.provider === 'local' && p.model === file.path) ?? null
 }
@@ -164,11 +184,15 @@ async function useInChat(file: TalosLocalModelFile): Promise<void> {
     const profile = profileFor(file)
     if (!profile) return
     sheet.value = null
-    await chat.selectModel(profile.id)
+    const refusal = await talosUseLocalModel(chat, profile)
+    if (refusal) say(t(refusal))
 }
 
 /* ---------------- ciò che sta arrivando ---------------- */
 const transfers = computed(() => (store.transfer?.items ?? []) as readonly TalosLmpTransfer[])
+function indeterminate(item: TalosLmpTransfer): boolean {
+    return item.totalBytes <= 0 || talosLmpIndeterminate(item)
+}
 function transferTitle(item: TalosLmpTransfer): string {
     const file = item.modelName ?? item.paths[0] ?? ''
     const readable = talosReadableModelName(file)
@@ -219,21 +243,13 @@ function openRename(file: TalosLocalModelFile): void {
     sheet.value = { type: 'rename', file }
 }
 async function saveRename(file: TalosLocalModelFile): Promise<void> {
-    const chosen = renameValue.value.trim()
-    const aliases = { ...settings.state.shell.local_model_aliases }
-    // Vuoto vuol dire «rimetti il nome del file».
-    if (chosen.length === 0) delete aliases[file.path]
-    else aliases[file.path] = chosen
-    await settings.setShell({ local_model_aliases: aliases })
+    await talosRinominaModelloLocale(settings, file.path, renameValue.value)
     sheet.value = null
 }
 async function confirmDelete(file: TalosLocalModelFile): Promise<void> {
     sheet.value = null
     try {
-        await talosLocalModelDelete(file.path)
-        const aliases = { ...settings.state.shell.local_model_aliases }
-        delete aliases[file.path]
-        await settings.setShell({ local_model_aliases: aliases })
+        await talosEliminaModelloLocale(settings, file.path)
         await loadInstalled()
         talosAnnounceLocalCatalogueChange('deleted')
         say(t('localModelsPage.deleted', { s: fmt(file.bytes) }))
@@ -344,12 +360,12 @@ function resetFilters(): void {
 const results = computed(() => (store.results ?? []) as readonly TalosHuggingFaceModel[])
 const visible = computed(() => {
     const bands = talosPageWeightBands(weight.value) as readonly TalosWeightBandId[]
-    return talosApplyBrowseFilters([...results.value], activeFilters.value as TalosBrowseFilterId[], store.device ?? null)
+    return talosApplyBrowseFilters([...results.value], activeFilters.value as TalosBrowseFilterId[], judged.value)
         .filter((model) => bands.length === 0 || bands.some((band) => talosModelPassesWeightBand(model, band)))
 })
 // Lo stesso giudizio della pagina del modello: consigliato solo se una versione entra (Pad e revisore 09/12/2026).
 const byVerdict = (verdict: string) => computed(() =>
-    visible.value.filter((m) => talosBrowseRowJudgement(m, store.device).verdict === verdict))
+    visible.value.filter((m) => talosBrowseRowJudgement(m, judged.value).verdict === verdict))
 const fits = byVerdict('fits')
 const unsized = byVerdict('unsized')
 const outs = byVerdict('over')
@@ -364,7 +380,8 @@ function isInstalledRepo(id: string): boolean {
 function progressFor(id: string): number | 'failed' | null {
     const item = transfers.value.find((x) => x.repo === id)
     if (!item) return null
-    return item.phase === 'failed' ? 'failed' : talosLmpPercent(item)
+    if (item.phase === 'failed') return 'failed'
+    return item.totalBytes > 0 ? talosLmpPercent(item) : null
 }
 
 /* Scorrimento infinito: le tre cure misurate sul Pad il 06/08 restano tutte (prova `infiniteScrollRoot.test.ts`).
@@ -463,205 +480,224 @@ onUnmounted(() => {
 
 <template>
     <div class="lmp" data-testid="talos-models-local">
-        <div class="lmp-tabs" role="tablist" :aria-label="t('localModelsPage.tabsLabel')">
-            <button role="tab" type="button" data-testid="talos-lmp-tab-mine" :aria-selected="tab === 'mine'" @click="goTab('mine')">{{ t('localModelsPage.tabMine') }}</button>
-            <button role="tab" type="button" data-testid="talos-lmp-tab-hub" :aria-selected="tab === 'hub'" @click="goTab('hub')">{{ t('localModelsPage.tabHub') }}</button>
+        <div class="lmp-tabs" role="tablist" :aria-label="t('localModelsPage.tabsLabel')" @keydown="tabKey">
+            <button
+                :id="uid + '-mine'" role="tab" type="button" data-testid="talos-lmp-tab-mine"
+                :aria-selected="tab === 'mine'" :aria-controls="uid + '-panel'" :tabindex="tab === 'mine' ? 0 : -1"
+                @click="goTab('mine')"
+            ><HardDrive aria-hidden="true" />{{ t('localModelsPage.tabMine') }}</button>
+            <button
+                :id="uid + '-hub'" role="tab" type="button" data-testid="talos-lmp-tab-hub"
+                :aria-selected="tab === 'hub'" :aria-controls="uid + '-panel'" :tabindex="tab === 'hub' ? 0 : -1"
+                @click="goTab('hub')"
+            ><Search aria-hidden="true" />{{ t('localModelsPage.tabHub') }}</button>
         </div>
 
         <div class="lmp-dev lmp-num" data-testid="talos-lmp-dev">
-            <span><b>{{ ramFree === null ? '—' : fmt(ramFree) }}</b> {{ t('localModelsPage.ramFree') }}</span>
-            <span><b :class="{ 'lmp-bad': diskLow }">{{ diskFree === null ? '—' : fmt(diskFree) }}</b> {{ t('localModelsPage.diskFree') }}</span>
+            <div><Cpu aria-hidden="true" /><span><b>{{ ramFree === null ? '—' : fmt(ramFree) }}</b> {{ t('models.local18Ram') }}</span></div>
+            <div><HardDrive aria-hidden="true" /><span><b :class="{ 'lmp-bad': diskLow }">{{ diskFree === null ? '—' : fmt(diskFree) }}</b> {{ t('models.local18Disk') }}</span></div>
         </div>
 
-        <!-- ============ I miei modelli ============ -->
-        <template v-if="tab === 'mine'">
-            <div v-if="inUseFile" class="lmp-card lmp-inuse" data-testid="talos-lmp-inuse">
-                <div class="lmp-rb">
-                    <div class="lmp-small">{{ t('localModelsPage.inUse') }}</div>
-                    <div class="lmp-rn">{{ displayName(inUseFile) }}</div>
-                    <div style="margin-top:6px">
-                        <span v-if="inUseStatus === 'opening'" class="lmp-chip lmp-busy">{{ t('localModelsPage.opening') }}</span>
-                        <span v-else-if="inUseStatus === 'ready'" class="lmp-chip lmp-ok"><TalosLmpIcon name="check" />{{ t('localModelsPage.ready') }}</span>
-                        <span v-else-if="inUseStatus === 'failed'" class="lmp-chip lmp-bad">{{ t('localModelsPage.openFailedChip') }}</span>
-                        <span v-else class="lmp-chip">{{ t('localModelsPage.notLoaded') }}</span>
-                    </div>
-                </div>
-                <button type="button" class="lmp-btn lmp-sm" data-testid="talos-lmp-change" style="flex:none" @click="sheet = { type: 'picker' }">{{ t('localModelsPage.changeModel') }}</button>
-            </div>
-
-            <!-- Giudice v3091, punto 1: il download in corso sta in cima senza l'etichetta «In arrivo»; la riga basta da sola. -->
-            <section v-if="transfers.length" data-testid="talos-lmp-incoming" class="lmp-incoming">
-                <div class="lmp-list">
-                    <div v-for="item in transfers" :key="item.id" class="lmp-dlrow" data-testid="talos-lmp-dl-row">
-                        <div class="lmp-rb">
-                            <RouterLink v-if="repoTarget(item.repo, item.revision)" :to="repoTarget(item.repo, item.revision)!" class="lmp-dlname">{{ transferTitle(item) }}</RouterLink>
-                            <span v-else class="lmp-dlname">{{ transferTitle(item) }}</span>
-                            <div class="lmp-small" :class="{ 'lmp-bad': item.phase === 'failed' }" :role="item.phase === 'failed' ? 'alert' : 'status'">{{ talosLmpPhaseText(item, t, locale) }}</div>
-                            <div
-                                class="lmp-pbar"
-                                :class="{ 'lmp-ind': talosLmpIndeterminate(item), 'lmp-stop': item.phase === 'failed' }"
-                                role="progressbar"
-                                :aria-label="transferTitle(item)"
-                                v-bind="talosLmpIndeterminate(item) ? {} : { 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': talosLmpPercent(item) }"
-                            ><i :style="talosLmpIndeterminate(item) ? {} : { width: `${talosLmpPercent(item)}%` }" /></div>
-                            <div class="lmp-dlh lmp-small lmp-num"><span>{{ talosLmpOfTotal(item, t, locale) }}</span><span>{{ talosLmpEta(item, t) }}</span></div>
+        <div ref="minePanel" :id="uid + '-panel'" role="tabpanel" :aria-labelledby="uid + '-' + tab">
+            <!-- ============ I miei modelli ============ -->
+            <template v-if="tab === 'mine'">
+                <div v-if="inUseFile" class="lmp-card lmp-inuse" data-testid="talos-lmp-inuse">
+                    <div class="lmp-rb">
+                        <div class="lmp-small">{{ t('models.local18Selected') }}</div>
+                        <div class="lmp-rn">{{ displayName(inUseFile) }}</div>
+                        <div style="margin-top:6px">
+                            <span v-if="inUseStatus === 'opening'" class="lmp-chip lmp-busy">{{ t('localModelsPage.opening') }}</span>
+                            <span v-else-if="inUseStatus === 'ready'" class="lmp-chip lmp-ok"><TalosLmpIcon name="check" />{{ t('localModelsPage.ready') }}</span>
+                            <span v-else-if="inUseStatus === 'failed'" class="lmp-chip lmp-bad">{{ t('localModelsPage.openFailedChip') }}</span>
+                            <span v-else class="lmp-chip">{{ t('localModelsPage.notLoaded') }}</span>
                         </div>
-                        <template v-if="item.phase !== 'verifying' && item.phase !== 'pausing'">
-                            <button v-if="talosLmpCanPause(item)" type="button" class="lmp-icbtn" data-testid="talos-lmp-dl-pause" :aria-label="`${t('localModelsPage.pause')} ${transferTitle(item)}`" @click="pause(item)"><TalosLmpIcon name="pause" /></button>
-                            <button v-else-if="talosLmpCanResume(item)" type="button" class="lmp-icbtn" data-testid="talos-lmp-dl-resume" :aria-label="`${item.phase === 'failed' ? t('localModelsPage.retryDl') : t('localModelsPage.resume')} ${transferTitle(item)}`" @click="resume(item)"><TalosLmpIcon name="play" /></button>
-                            <button type="button" class="lmp-icbtn lmp-dan" data-testid="talos-lmp-dl-cancel" :aria-label="`${t('localModelsPage.cancel')} ${transferTitle(item)}`" @click="sheet = { type: 'cancel', item }"><TalosLmpIcon name="x" /></button>
-                        </template>
                     </div>
+                    <button type="button" class="lmp-btn lmp-sm" data-testid="talos-lmp-change" style="flex:none" @click="sheet = { type: 'picker' }">{{ t('localModelsPage.changeModel') }}</button>
                 </div>
-            </section>
 
-            <div v-if="installedReadFailure" class="lmp-msg lmp-err" role="alert">{{ t('localModels.installedReadError') }}</div>
-
-            <div v-if="!installedLoading && !installed.length && !importing && !installedReadFailure" class="lmp-card lmp-empty" data-testid="talos-lmp-empty">
-                <h4>{{ t('localModelsPage.emptyH') }}</h4>
-                <p>{{ t('localModelsPage.emptyP') }}</p>
-                <div class="lmp-btns lmp-col">
-                    <button type="button" class="lmp-btn lmp-pri lmp-full" data-testid="talos-lmp-find" @click="findModel">{{ t('localModelsPage.findModel') }}</button>
-                    <button type="button" data-testid="talos-models-import" class="lmp-btn lmp-full min-h-touch" @click="importFromDevice">{{ t('localModelsPage.importFile') }}</button>
-                </div>
-                <div v-if="importError" class="lmp-msg lmp-err" role="alert" style="text-align:left">{{ importError }}</div>
-            </div>
-
-            <template v-else-if="installed.length || importing">
-                <h3 class="lmp-sec">{{ t('localModelsPage.mine') }} <small>{{ installed.length === 1 ? t('localModelsPage.modelsOne') : t('localModelsPage.modelsMany', { n: installed.length }) }}</small></h3>
-                <div class="lmp-list">
-                    <div v-for="file in installedRows" :key="file.path" class="lmp-row" data-testid="talos-lmp-mine-row" :data-model-path="file.path">
-                        <div class="lmp-rb">
-                            <div class="lmp-rt">
-                                <span class="lmp-rn">{{ displayName(file) }}</span>
-                                <span v-if="file.path === inUsePath" class="lmp-chip lmp-acc">{{ t('localModelsPage.inUseNow') }}</span>
+                <!-- Giudice v3091, punto 1: il download in corso sta in cima senza l'etichetta «In arrivo»; la riga basta da sola. -->
+                <section v-if="transfers.length" data-testid="talos-lmp-incoming" class="lmp-incoming">
+                    <div class="lmp-list">
+                        <div v-for="item in transfers" :key="item.id" class="lmp-dlrow" data-testid="talos-lmp-dl-row">
+                            <div class="lmp-rb">
+                                <RouterLink v-if="repoTarget(item.repo, item.revision)" :to="repoTarget(item.repo, item.revision)!" class="lmp-dlname">{{ transferTitle(item) }}</RouterLink>
+                                <span v-else class="lmp-dlname">{{ transferTitle(item) }}</span>
+                                <div class="lmp-small" :class="{ 'lmp-bad': item.phase === 'failed' }" :role="item.phase === 'failed' ? 'alert' : 'status'">{{ talosLmpPhaseText(item, t, locale) }}</div>
+                                <div
+                                    class="lmp-pbar"
+                                    :class="{ 'lmp-ind': indeterminate(item), 'lmp-stop': item.phase === 'failed' }"
+                                    role="progressbar"
+                                    :aria-label="transferTitle(item)"
+                                    v-bind="indeterminate(item) ? {} : { 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': talosLmpPercent(item) }"
+                                ><i :style="indeterminate(item) ? {} : { width: `${talosLmpPercent(item)}%` }" /></div>
+                                <div class="lmp-dlh lmp-small lmp-num"><span>{{ item.totalBytes > 0 ? talosLmpOfTotal(item, t, locale) : fmt(item.haveBytes) }}</span><span v-if="item.totalBytes > 0">{{ talosLmpEta(item, t) }}</span></div>
                             </div>
-                            <div class="lmp-rs lmp-num">{{ subline(file) }}</div>
-                            <TalosModelFitBar :tone="fitOf(file).tone" :ratio="fitOf(file).ratio" :label="fitWord(fitOf(file).tone)" />
+                            <template v-if="item.phase !== 'verifying' && item.phase !== 'pausing'">
+                                <button v-if="talosLmpCanPause(item)" type="button" class="lmp-icbtn" data-testid="talos-lmp-dl-pause" :aria-label="`${t('localModelsPage.pause')} ${transferTitle(item)}`" @click="pause(item)"><TalosLmpIcon name="pause" /></button>
+                                <button v-else-if="talosLmpCanResume(item)" type="button" class="lmp-icbtn" data-testid="talos-lmp-dl-resume" :aria-label="`${item.phase === 'failed' ? t('localModelsPage.retryDl') : t('localModelsPage.resume')} ${transferTitle(item)}`" @click="resume(item)"><TalosLmpIcon name="play" /></button>
+                                <button type="button" class="lmp-icbtn lmp-dan" data-testid="talos-lmp-dl-cancel" :aria-label="`${t('localModelsPage.cancel')} ${transferTitle(item)}`" @click="sheet = { type: 'cancel', item }"><TalosLmpIcon name="x" /></button>
+                            </template>
+                        </div>
+                    </div>
+                </section>
+
+                <div v-if="installedReadFailure" class="lmp-msg lmp-err" role="alert">{{ t('localModels.installedReadError') }}</div>
+
+                <div v-if="!installedLoading && !installed.length && !importing && !installedReadFailure" class="lmp-card lmp-empty" data-testid="talos-lmp-empty">
+                    <HardDrive aria-hidden="true" />
+                    <h4>{{ t('localModelsPage.emptyH') }}</h4>
+                    <p>{{ t('localModelsPage.emptyP') }}</p>
+                    <div class="lmp-btns lmp-col">
+                        <button type="button" class="lmp-btn lmp-pri lmp-full" data-testid="talos-lmp-find" @click="findModel">{{ t('localModelsPage.findModel') }}</button>
+                        <button type="button" data-testid="talos-models-import" class="lmp-btn lmp-full min-h-touch" @click="importFromDevice">{{ t('localModelsPage.importFile') }}</button>
+                    </div>
+                    <div v-if="importError" class="lmp-msg lmp-err" role="alert" style="text-align:left">{{ importError }}</div>
+                </div>
+
+                <template v-else-if="installed.length || importing">
+                    <h3 class="lmp-sec">{{ t('localModelsPage.mine') }} <small>{{ installed.length === 1 ? t('localModelsPage.modelsOne') : t('localModelsPage.modelsMany', { n: installed.length }) }}</small></h3>
+                    <div class="lmp-list">
+                        <div v-for="file in installedRows" :key="file.path" class="lmp-row" data-testid="talos-lmp-mine-row" :data-model-path="file.path">
+                            <div class="lmp-rb">
+                                <div class="lmp-rt">
+                                    <span class="lmp-rn">{{ displayName(file) }}</span>
+                                    <span v-if="file.path === inUsePath" class="lmp-chip lmp-acc">{{ t('localModelsPage.inUseNow') }}</span>
+                                </div>
+                                <div class="lmp-rs lmp-num">{{ subline(file) }}</div>
+                                <div v-if="aliasOf(file) || file.conversational === false" class="lmp-filename lmp-mono">{{ file.name }}</div>
+                                <TalosModelFitBar v-if="file.conversational !== false && fitOf(file).ratio !== null" :tone="fitOf(file).tone" :ratio="fitOf(file).ratio" :label="fitWord(file)" />
+                                <button
+                                    v-if="file.path !== inUsePath && profileFor(file)"
+                                    type="button"
+                                    class="lmp-btn lmp-sm"
+                                    data-testid="talos-lmp-use"
+                                    style="margin-top:10px"
+                                    @click="useInChat(file)"
+                                ><TalosLmpIcon name="chat" />{{ t('localModelsPage.useInChat') }}</button>
+                            </div>
                             <button
-                                v-if="file.path !== inUsePath && profileFor(file)"
                                 type="button"
-                                class="lmp-btn lmp-sm"
-                                data-testid="talos-lmp-use"
-                                style="margin-top:10px"
-                                @click="useInChat(file)"
-                            ><TalosLmpIcon name="chat" />{{ t('localModelsPage.useInChat') }}</button>
+                                class="lmp-ib"
+                                data-testid="talos-lmp-actions"
+                                :aria-label="t('localModelsPage.actionsFor', { n: displayName(file) + ' · ' + file.name })"
+                                style="margin:-8px -8px 0 0"
+                                @click="sheet = { type: 'actions', file }"
+                            ><TalosLmpIcon name="more" /></button>
                         </div>
-                        <button
-                            type="button"
-                            class="lmp-ib"
-                            data-testid="talos-lmp-actions"
-                            :aria-label="t('localModelsPage.actionsFor', { n: displayName(file) })"
-                            style="margin:-8px -8px 0 0"
-                            @click="sheet = { type: 'actions', file }"
-                        ><TalosLmpIcon name="more" /></button>
-                    </div>
-                    <div v-if="importing" class="lmp-dlrow">
-                        <div class="lmp-rb">
-                            <div class="lmp-small" role="status">{{ t('localModelsPage.importing') }}</div>
-                            <div class="lmp-pbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="importPercent"><i :style="{ width: `${importPercent}%` }" /></div>
+                        <div v-if="importing" class="lmp-dlrow">
+                            <div class="lmp-rb">
+                                <div class="lmp-small" role="status">{{ t('localModelsPage.importing') }}</div>
+                                <div class="lmp-pbar" :class="{ 'lmp-ind': !importTotal }" role="progressbar"
+                                    :aria-label="t('localModelsPage.importing')" :aria-valuenow="importTotal ? importPercent : undefined">
+                                    <i :style="importTotal ? { width: importPercent + '%' } : {}" />
+                                </div>
+                            </div>
                         </div>
                     </div>
-                </div>
-                <p v-if="store.leftovers.totalBytes > 0" class="lmp-hint" data-testid="talos-models-leftovers">
-                    {{ t('localModelsPage.leftovers', { s: fmt(store.leftovers.totalBytes) }) }}
-                    <button type="button" class="lmp-linkb" data-testid="talos-models-reclaim" @click="reclaim">{{ t('localModelsPage.reclaim') }}</button>
-                </p>
-                <div class="lmp-import">
-                    <button type="button" data-testid="talos-models-import" class="lmp-btn lmp-full min-h-touch" :disabled="importing" @click="importFromDevice">{{ t('localModelsPage.importFile') }}</button>
-                    <p class="lmp-hint">{{ t('localModelsPage.importNote') }}</p>
-                    <div v-if="importError" class="lmp-msg lmp-err" role="alert">{{ importError }}</div>
-                </div>
-            </template>
-        </template>
-
-        <!-- ============ Hugging Face ============ -->
-        <template v-else>
-            <form class="lmp-search" role="search" @submit.prevent="search">
-                <TalosLmpIcon name="search" />
-                <input
-                    v-model="query"
-                    type="search"
-                    enterkeyhint="search"
-                    data-testid="talos-models-query"
-                    :placeholder="t('localModelsPage.searchPh')"
-                    :aria-label="t('localModelsPage.searchPh')"
-                >
-            </form>
-            <div class="lmp-chips" role="group" :aria-label="t('localModelsPage.filters')">
-                <button
-                    v-for="f in FILTERS"
-                    :key="f.id"
-                    type="button"
-                    class="lmp-fchip"
-                    :data-testid="`talos-lmp-filter-${f.id}`"
-                    :aria-pressed="activeFilters.includes(f.id)"
-                    @click="toggleFilter(f.id)"
-                ><TalosLmpIcon v-if="activeFilters.includes(f.id)" name="check" />{{ t(`localModelsPage.${f.key}`) }}</button>
-            </div>
-            <div class="lmp-selrow">
-                <select data-testid="talos-lmp-sort" :aria-label="t('localModelsPage.sortL')" :value="store.sort" @change="onSort">
-                    <option v-for="s in SORTS" :key="s.value" :value="s.value">{{ t(`localModelsPage.${s.key}`) }}</option>
-                </select>
-                <select data-testid="talos-lmp-weight" :aria-label="t('localModelsPage.weightL')" :value="weight" @change="onWeight">
-                    <option v-for="w in TALOS_PAGE_WEIGHTS" :key="w" :value="w">{{ t(`localModelsPage.${WEIGHT_KEYS[w]}`) }}</option>
-                </select>
-            </div>
-
-            <template v-if="store.searching && !results.length">
-                <!-- Giudice v3091, punto 2: la riga del bozzetto (`.hint` con role=status), non la carta d'attesa della Chat. -->
-                <p class="lmp-hint" role="status" data-testid="talos-models-searching">{{ t('localModelsPage.searching') }}</p>
-                <div class="lmp-list"><div v-for="n in 4" :key="n" class="lmp-skel" /></div>
-            </template>
-            <div v-else-if="store.searchFailure && !results.length" class="lmp-card lmp-empty" role="alert" data-testid="talos-lmp-net-error" style="margin-top:12px">
-                <h4>{{ t('localModelsPage.netErrH') }}</h4>
-                <p>{{ t('localModelsPage.netErrP') }}</p>
-                <button type="button" class="lmp-btn lmp-pri" data-testid="talos-lmp-net-retry" @click="search">{{ t('localModelsPage.retry') }}</button>
-            </div>
-            <div v-else-if="hasQuery && !results.length" class="lmp-card lmp-empty" data-testid="talos-lmp-no-results" style="margin-top:12px">
-                <h4>{{ t('localModelsPage.noRes', { q: store.query }) }}</h4>
-                <p>{{ t('localModelsPage.noResHint') }}</p>
-            </div>
-            <div v-else-if="results.length && !visible.length" class="lmp-card lmp-empty" data-testid="talos-lmp-filtered-empty" style="margin-top:12px">
-                <p>{{ t('localModelsPage.noResFilt') }}</p>
-                <button type="button" class="lmp-btn" data-testid="talos-models-filter-reset" @click="resetFilters">{{ t('localModelsPage.resetFilters') }}</button>
-            </div>
-            <template v-else-if="visible.length">
-                <template v-if="fits.length">
-                    <h3 class="lmp-sec" data-testid="talos-lmp-sec-fit">{{ fitHeading }} <small v-if="!hasQuery">{{ fits.length }}</small></h3>
-                    <div class="lmp-list" data-testid="talos-lmp-list-fit">
-                        <TalosMobileLocalModelRow
-                            v-for="model in fits"
-                            :key="model.id"
-                            :model="model"
-                            :device="store.device ?? null"
-                            :installed="isInstalledRepo(model.id)"
-                            :progress="progressFor(model.id)"
-                        />
-                    </div>
-                </template>
-                <template v-if="unsized.length">
-                    <h3 class="lmp-sec" data-testid="talos-lmp-sec-unsized">{{ t('localModelsPage.unsizedH') }} <small>{{ unsized.length }}</small></h3>
-                    <div class="lmp-list" data-testid="talos-lmp-list-unsized">
-                        <TalosMobileLocalModelRow v-for="model in unsized" :key="model.id" :model="model" :device="store.device ?? null" :installed="isInstalledRepo(model.id)" :progress="progressFor(model.id)" />
-                    </div>
-                </template>
-                <template v-if="outs.length">
-                    <h3 class="lmp-sec" data-testid="talos-lmp-sec-out">{{ t('localModelsPage.notFit') }} <small>{{ outs.length }}</small></h3>
-                    <div class="lmp-list" data-testid="talos-lmp-list-out">
-                        <TalosMobileLocalModelRow v-for="model in outs" :key="model.id" :model="model" :device="store.device ?? null" :installed="isInstalledRepo(model.id)" out />
-                    </div>
-                </template>
-                <template v-if="store.nextCursor">
-                    <div ref="sentinellaPagina" data-testid="talos-models-page-sentinel" aria-hidden="true" style="height:1px" />
-                    <p v-if="store.loadingMore" class="lmp-hint lmp-center" role="status">{{ t('localModels.loadingMore') }}</p>
-                    <p v-else-if="caricamentoAutomaticoEsausto || store.moreFailure" class="lmp-hint lmp-center">
-                        <button type="button" class="lmp-linkb" data-testid="talos-models-load-more" @click="loadMore">{{ store.moreFailure ? t('localModels.loadMoreFailed') : t('localModels.loadMore') }}</button>
+                    <p v-if="store.leftovers.totalBytes > 0" class="lmp-hint" data-testid="talos-models-leftovers">
+                        {{ t('localModelsPage.leftovers', { s: fmt(store.leftovers.totalBytes) }) }}
+                        <button type="button" class="lmp-linkb" data-testid="talos-models-reclaim" @click="reclaim">{{ t('localModelsPage.reclaim') }}</button>
                     </p>
+                    <div class="lmp-import">
+                        <button type="button" data-testid="talos-models-import" class="lmp-btn lmp-full min-h-touch" :disabled="importing" @click="importFromDevice">{{ t('localModelsPage.importFile') }}</button>
+                        <p class="lmp-hint">{{ t('localModelsPage.importNote') }}</p>
+                        <div v-if="importError" class="lmp-msg lmp-err" role="alert">{{ importError }}</div>
+                    </div>
                 </template>
-                <p v-else class="lmp-hint lmp-center" data-testid="talos-models-end-of-list" style="margin-top:14px">{{ t('localModelsPage.endList') }}</p>
             </template>
-        </template>
+
+            <!-- ============ Hugging Face ============ -->
+            <template v-else>
+                <form class="lmp-search" role="search" @submit.prevent="search">
+                    <TalosLmpIcon name="search" />
+                    <input
+                        v-model="query"
+                        type="search"
+                        enterkeyhint="search"
+                        data-testid="talos-models-query"
+                        :placeholder="t('models.local18Query')"
+                        :aria-label="t('models.local18Search')"
+                    >
+                    <button type="submit" class="lmp-ib" :aria-label="t('models.local18Search')" data-testid="talos-lmp-search">
+                        <ArrowRight aria-hidden="true" />
+                    </button>
+                </form>
+                <div class="lmp-chips" role="group" :aria-label="t('localModelsPage.filters')">
+                    <button
+                        v-for="f in FILTERS"
+                        :key="f.id"
+                        type="button"
+                        class="lmp-fchip"
+                        :data-testid="`talos-lmp-filter-${f.id}`"
+                        :aria-pressed="activeFilters.includes(f.id)"
+                        @click="toggleFilter(f.id)"
+                    ><TalosLmpIcon v-if="activeFilters.includes(f.id)" name="check" />{{ t(`localModelsPage.${f.key}`) }}</button>
+                </div>
+                <div class="lmp-selrow">
+                    <select data-testid="talos-lmp-sort" :aria-label="t('localModelsPage.sortL')" :value="store.sort" @change="onSort">
+                        <option v-for="s in SORTS" :key="s.value" :value="s.value">{{ t(`localModelsPage.${s.key}`) }}</option>
+                    </select>
+                    <select data-testid="talos-lmp-weight" :aria-label="t('localModelsPage.weightL')" :value="weight" @change="onWeight">
+                        <option v-for="w in TALOS_PAGE_WEIGHTS" :key="w" :value="w">{{ t(`localModelsPage.${WEIGHT_KEYS[w]}`) }}</option>
+                    </select>
+                </div>
+
+                <template v-if="store.searching && !results.length">
+                    <!-- Giudice v3091, punto 2: la riga del bozzetto (`.hint` con role=status), non la carta d'attesa della Chat. -->
+                    <p class="lmp-hint" role="status" data-testid="talos-models-searching">{{ t('localModelsPage.searching') }}</p>
+                    <div class="lmp-list"><div v-for="n in 4" :key="n" class="lmp-skel" /></div>
+                </template>
+                <div v-else-if="store.searchFailure && !results.length" class="lmp-card lmp-empty" role="alert" data-testid="talos-lmp-net-error" style="margin-top:12px">
+                    <h4>{{ t('localModelsPage.netErrH') }}</h4>
+                    <p>{{ t('localModelsPage.netErrP') }}</p>
+                    <button type="button" class="lmp-btn lmp-pri" data-testid="talos-lmp-net-retry" @click="search">{{ t('localModelsPage.retry') }}</button>
+                </div>
+                <div v-else-if="hasQuery && !results.length" class="lmp-card lmp-empty" data-testid="talos-lmp-no-results" style="margin-top:12px">
+                    <h4>{{ t('localModelsPage.noRes', { q: store.query }) }}</h4>
+                    <p>{{ t('localModelsPage.noResHint') }}</p>
+                </div>
+                <div v-else-if="results.length && !visible.length" class="lmp-card lmp-empty" data-testid="talos-lmp-filtered-empty" style="margin-top:12px">
+                    <p>{{ t('localModelsPage.noResFilt') }}</p>
+                    <button type="button" class="lmp-btn" data-testid="talos-models-filter-reset" @click="resetFilters">{{ t('localModelsPage.resetFilters') }}</button>
+                </div>
+                <template v-else-if="visible.length">
+                    <template v-if="fits.length">
+                        <h3 class="lmp-sec" data-testid="talos-lmp-sec-fit">{{ fitHeading }} <small v-if="!hasQuery">{{ fits.length }}</small></h3>
+                        <div class="lmp-list" data-testid="talos-lmp-list-fit">
+                            <TalosMobileLocalModelRow
+                                v-for="model in fits"
+                                :key="model.id"
+                                :model="model"
+                                :device="judged"
+                                :installed="isInstalledRepo(model.id)"
+                                :progress="progressFor(model.id)"
+                            />
+                        </div>
+                    </template>
+                    <template v-if="unsized.length">
+                        <h3 class="lmp-sec" data-testid="talos-lmp-sec-unsized">{{ t('localModelsPage.unsizedH') }} <small>{{ unsized.length }}</small></h3>
+                        <div class="lmp-list" data-testid="talos-lmp-list-unsized">
+                            <TalosMobileLocalModelRow v-for="model in unsized" :key="model.id" :model="model" :device="judged" :installed="isInstalledRepo(model.id)" :progress="progressFor(model.id)" />
+                        </div>
+                    </template>
+                    <template v-if="outs.length">
+                        <h3 class="lmp-sec" data-testid="talos-lmp-sec-out">{{ t('localModelsPage.notFit') }} <small>{{ outs.length }}</small></h3>
+                        <div class="lmp-list" data-testid="talos-lmp-list-out">
+                            <TalosMobileLocalModelRow v-for="model in outs" :key="model.id" :model="model" :device="judged" :installed="isInstalledRepo(model.id)" out />
+                        </div>
+                    </template>
+                    <template v-if="store.nextCursor">
+                        <div ref="sentinellaPagina" data-testid="talos-models-page-sentinel" aria-hidden="true" style="height:1px" />
+                        <p v-if="store.loadingMore" class="lmp-hint lmp-center" role="status">{{ t('localModels.loadingMore') }}</p>
+                        <p v-else-if="caricamentoAutomaticoEsausto || store.moreFailure" class="lmp-hint lmp-center">
+                            <button type="button" class="lmp-linkb" data-testid="talos-models-load-more" @click="loadMore">{{ store.moreFailure ? t('localModels.loadMoreFailed') : t('localModels.loadMore') }}</button>
+                        </p>
+                    </template>
+                    <p v-else class="lmp-hint lmp-center" data-testid="talos-models-end-of-list" style="margin-top:14px">{{ t('localModelsPage.endList') }}</p>
+                </template>
+            </template>
+
+        </div>
 
         <!-- ============ fogli ============ -->
         <TalosLmpSheet v-if="sheet" :label="sheetLabel(sheet)" @close="sheet = null">
@@ -677,10 +713,14 @@ onUnmounted(() => {
             </template>
             <template v-else-if="sheet.type === 'del'">
                 <h3>{{ t('localModelsPage.delQ', { n: displayName(sheet.file) }) }}</h3>
-                <p>{{ t('localModelsPage.delP', { s: fmt(sheet.file.bytes) }) }}<template v-if="sheet.file.path === inUsePath"> {{ t('localModelsPage.delInUse') }}</template></p>
+                <p class="lmp-mono" data-testid="talos-lmp-delete-file">{{ sheet.file.name }}</p>
+                <p>{{ t('models.local18DeleteOne') }}<template v-if="sheet.file.path === inUsePath"> {{ t('localModelsPage.delInUse') }}</template></p>
+                <div class="lmp-total" data-testid="talos-lmp-delete-total">
+                    <span>{{ t('models.local18Total') }}</span><strong>{{ fmt(sheet.file.bytes) }}</strong>
+                </div>
                 <div class="lmp-btns">
                     <button type="button" data-testid="talos-models-cancel-delete" class="lmp-btn min-h-touch" @click="sheet = null">{{ t('localModelsPage.cancel') }}</button>
-                    <button type="button" data-testid="talos-models-delete-confirm" class="lmp-btn lmp-dan lmp-fill min-h-touch" @click="confirmDelete(sheet.file)">{{ t('localModelsPage.delConfirm') }}</button>
+                    <button type="button" data-testid="talos-models-delete-confirm" class="lmp-btn lmp-dan lmp-fill min-h-touch" @click="confirmDelete(sheet.file)">{{ t('models.local18DeleteFile') }}</button>
                 </div>
             </template>
             <template v-else-if="sheet.type === 'rename'">
@@ -722,7 +762,7 @@ onUnmounted(() => {
                     <span class="lmp-rb">
                         <span class="lmp-rn">{{ displayName(file) }}</span>
                         <span class="lmp-rs lmp-num" style="display:block">{{ [quantOf(file), fmt(file.bytes)].filter(Boolean).join(' · ') }}</span>
-                        <TalosModelFitBar :tone="fitOf(file).tone" :ratio="fitOf(file).ratio" :label="fitWord(fitOf(file).tone)" />
+                        <TalosModelFitBar :tone="fitOf(file).tone" :ratio="fitOf(file).ratio" :label="fitWord(file)" />
                     </span>
                     <TalosLmpIcon v-if="file.path === inUsePath" name="check" />
                 </button>

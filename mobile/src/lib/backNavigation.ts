@@ -88,6 +88,8 @@ export interface TalosStationEntry {
     /** Dynamic segments of the exact route that was underneath the station. */
     readonly fromParams: Readonly<Record<string, string | string[]>>
     readonly viaSidebar: boolean
+    /** The entrance into `from` itself: the chain that Back walks down to the chat. */
+    readonly previous?: TalosStationEntry | null
 }
 
 /**
@@ -96,6 +98,11 @@ export interface TalosStationEntry {
  * The distinction is the whole point: the research list, a report, a claim and
  * a source are one place to the person, and treating the list-to-report move as
  * "entering a station" would make Back navigate the list to itself.
+ *
+ * Leaving with Back is not an entrance either. Recorded as one, the way out always named the station just left, and Back
+ * swung between the two for ever (pad, 2026-12-29). `undoing` is the entry Back is undoing: when it is still the current one
+ * and the move lands where it came from, the entry before it is taken up again. Anything else, a refused return included,
+ * is an entrance like the others.
  */
 export function talosStationEntryAfter(
     previous: TalosStationEntry | null,
@@ -104,14 +111,18 @@ export function talosStationEntryAfter(
         readonly from: string
         readonly fromParams?: Readonly<Record<string, string | string[]>>
         readonly viaSidebar: boolean
+        readonly undoing?: TalosStationEntry | null
     },
 ): TalosStationEntry | null {
     if (move.to === 'chat') return null
-    if (talosMobileStationOf(move.to) === talosMobileStationOf(move.from)) return previous
+    const station = talosMobileStationOf(move.to)
+    if (station === talosMobileStationOf(move.from)) return previous
+    if (previous && move.undoing === previous && station === talosMobileStationOf(previous.from)) return previous.previous ?? null
     return {
         from: move.from,
         fromParams: move.fromParams ?? {},
         viaSidebar: move.viaSidebar,
+        previous,
     }
 }
 
@@ -166,20 +177,13 @@ export function talosStationExit(entry: TalosStationEntry | null): {
  */
 export const TALOS_FINESTRA_USCITA_MS = 2_000
 
-export function talosUscitaConConferma(input: {
-    /** Adesso, in millisecondi. Passato da fuori: il tempo non si inventa qui. */
-    readonly ora: number
-    /** Quando e' stato chiesto l'ultimo indietro dalla radice, o null. */
-    readonly ultimaRichiesta: number | null
-    readonly finestraMs?: number
-}): 'avvisa' | 'esci' {
-    const finestra = input.finestraMs ?? TALOS_FINESTRA_USCITA_MS
-    if (input.ultimaRichiesta === null) return 'avvisa'
+/** Vero = si esce. `ora` arriva da fuori (il tempo non si inventa qui); `ultima` = l'ultimo indietro dalla radice, o null. */
+export function talosUscitaConConferma(ora: number, ultima: number | null): boolean {
     /*
      * ⛔ `<=` e non `<`: al millisecondo esatto della scadenza il secondo colpo
      * vale ancora. Un confine che rifiuta il caso limite trasforma una finestra
      * di due secondi in «due secondi meno un istante», e chi la manca non
      * capisce perche'.
      */
-    return input.ora - input.ultimaRichiesta <= finestra ? 'esci' : 'avvisa'
+    return ultima !== null && ora - ultima <= TALOS_FINESTRA_USCITA_MS
 }

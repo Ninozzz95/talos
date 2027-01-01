@@ -17,6 +17,7 @@ const ALTRA = '44444444-4444-4444-8444-444444444444'
 const stato = vi.hoisted(() => ({
     compatta: '' as string,
     richieste: [] as { metodo: string; percorso: string; corpo?: string }[],
+    pezzo: null as ((d: { id: string; testo: string }) => void) | null,
 }))
 vi.mock('vue-router', async () => {
     const { reactive } = await import('vue')
@@ -37,13 +38,17 @@ vi.mock('@/lib/harness/r4/clienteR4', () => ({
             }
             return { stato: 200, corpo: '{"ok":true,"data":{"ok":true}}' }
         },
-        apriFlusso: async () => undefined,
+        // come il PC: aperto il flusso, la storia finisce, e solo allora un giro sa se ci sono foto da chiedere
+        apriFlusso: async ({ id }) => { setTimeout(() => stato.pezzo?.({ id, testo: 'data: {"type":"CUSTOM","name":"talos.fine-rigiocata","value":{}}\n\n' })) },
         chiudiFlusso: async () => undefined,
         apriTerminale: async () => undefined,
         scriviTerminale: async () => undefined,
         ridimensionaTerminale: async () => undefined,
         chiudiTerminale: async () => undefined,
-        addListener: async () => ({ remove: async () => undefined }),
+        addListener: async (evento: string, a: unknown) => {
+            if (evento === 'r4Pezzo') stato.pezzo = a as typeof stato.pezzo
+            return { remove: async () => undefined }
+        },
     }),
 }))
 vi.mock('@/stores/settings', () => ({

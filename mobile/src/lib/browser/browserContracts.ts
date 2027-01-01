@@ -271,27 +271,18 @@ export function parseTalosMobileBrowserEvidenceEnvelope(value: unknown): TalosMo
 }
 
 export function parseTalosMobileBrowserPreferences(value: unknown): TalosMobileBrowserPreferences {
-    try {
-        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid')
-        const item = value as Record<string, unknown>
-        const expected = ['developer_untrusted_evidence', 'hmi_mode', 'presentation', 'schema_version', 'suggest_for_urls']
-        const actual = Object.keys(item).sort()
-        if (actual.length !== expected.length || actual.some((key, index) => key !== expected[index])) throw new Error('invalid')
-        if (item.schema_version !== 1
-            || !HMI_MODES.has(item.hmi_mode as TalosBrowserHmiMode)
-            || !PRESENTATIONS.has(item.presentation as TalosMobileBrowserPresentation)
-            || typeof item.suggest_for_urls !== 'boolean'
-            || typeof item.developer_untrusted_evidence !== 'boolean') {
-            throw new Error('invalid')
-        }
-        return {
-            schema_version: 1,
-            hmi_mode: item.hmi_mode as TalosBrowserHmiMode,
-            presentation: item.presentation as TalosMobileBrowserPresentation,
-            suggest_for_urls: item.suggest_for_urls,
-            developer_untrusted_evidence: item.developer_untrusted_evidence,
-        }
-    } catch {
-        return { ...TALOS_DEFAULT_MOBILE_BROWSER_PREFERENCES }
+    const serie = TALOS_DEFAULT_MOBILE_BROWSER_PREFERENCES
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return { ...serie }
+    const item = value as Record<string, unknown>
+    // Campo per campo: un campo nuovo o rovinato non allarga i permessi scelti. Un modo che non si legge vale il più prudente.
+    const hmi = item.hmi_mode as TalosBrowserHmiMode
+    const presentation = item.presentation as TalosMobileBrowserPresentation
+    const si = (campo: unknown, altrimenti: boolean) => typeof campo === 'boolean' ? campo : altrimenti
+    return {
+        schema_version: 1,
+        hmi_mode: HMI_MODES.has(hmi) ? hmi : 'read_only',
+        presentation: PRESENTATIONS.has(presentation) ? presentation : serie.presentation,
+        suggest_for_urls: si(item.suggest_for_urls, serie.suggest_for_urls),
+        developer_untrusted_evidence: si(item.developer_untrusted_evidence, serie.developer_untrusted_evidence),
     }
 }

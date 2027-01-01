@@ -138,6 +138,42 @@ describe('talosStoriaConLeChiamate', () => {
  * nota in coda a quel messaggio, solo in Automatica. Le note dei messaggi di prima NON restano: dopo un messaggio dettato in persiano e
  * uno scritto senza lingua nota, il modello leggeva ancora «l'ultimo è in persiano». Ogni messaggio porta la sua lingua, o nessuna.
  */
+describe('un allegato perduto non chiude la chat', () => {
+    const storia = [
+        { id: 'u1', role: 'user', content: 'guarda questa foto' },
+        { id: 'a1', role: 'assistant', content: 'Un gatto.' },
+        { id: 'u2', role: 'user', content: 'e questa?' },
+    ]
+    const foto = { type: 'text', text: 'la seconda foto' }
+    async function turni(rotto: string, codice: string) {
+        const { talosTurniDallaStoria } = await import('@/lib/chat/storiaConLeChiamate')
+        return talosTurniDallaStoria({
+            messaggi: storia,
+            conAllegati: new Set(['u1', 'u2']),
+            pezziDelMessaggio: async (id) => {
+                if (id === rotto) throw new Error(codice)
+                return [foto] as never
+            },
+        })
+    }
+    const PERDUTI = ['TALOS_VAULT_FILE_UNAVAILABLE', 'TALOS_ATTACHMENT_SIZE_MISMATCH', 'TALOS_ATTACHMENT_TEXT_UNAVAILABLE']
+
+    it.each(PERDUTI)('%s su un messaggio passato: si invia, e il modello sa che l\'allegato manca', async (codice) => {
+        const esito = await turni('u1', codice)
+        expect(esito[0]!.content).toMatch(/^guarda questa foto\n\n\[The attachments of this message can no longer be read/)
+        expect(esito[0]!.parts).toBeUndefined()
+        expect(esito[2]).toMatchObject({ content: 'e questa?', parts: [foto] })
+    })
+
+    it.each(PERDUTI)('%s sul messaggio che parte adesso: l\'invio si ferma e lo dice', async (codice) => {
+        await expect(turni('u2', codice)).rejects.toThrow(codice)
+    })
+
+    it.each(['TALOS_ATTACHMENT_AUTHORITY_INVALID', 'TALOS_DB_LOCKED'])('%s ferma l\'invio anche su un messaggio passato', async (codice) => {
+        await expect(turni('u1', codice)).rejects.toThrow(codice)
+    })
+})
+
 describe('STORIA-LINGUA la nota della lingua del messaggio nella storia', () => {
     const msg = (id: string, role: string, content: string, lingua?: string) => ({ id, role, content, ...(lingua ? { metadata: { lingua_del_messaggio: lingua } } : {}) })
     const storia = [

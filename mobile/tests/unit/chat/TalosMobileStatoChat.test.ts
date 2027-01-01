@@ -103,24 +103,21 @@ describe('TalosMobileStatoChat — l\'etichetta', () => {
         expect(etichetta.classes().join(' ')).not.toContain('danger')
     })
 
-    // (D) 23/10 sera, Desktop dopo la foto: nella barra stretta la parola lunga accorciava il titolo («Ciao, h…»). Sotto 360 px del
-    // contenitore dei Recenti la pastiglia tiene solo l'icona; la parola resta nel DOM per il lettore di schermo (stile
-    // solo-lettori, mai `display:none`) e NON va in un suggerimento al tocco: la riga ha già il suo tocco prolungato.
-    it('STATO-UI-08 nella barra stretta la pastiglia tiene solo l\'icona, e la parola resta per il lettore di schermo', async () => {
+    // (D) 23/10 sera, Desktop dopo la foto: nella barra stretta la parola lunga accorciava il titolo («Ciao, h…»).
+    // La parola NON va in un suggerimento al tocco: la riga ha già il suo tocco prolungato.
+    it('STATO-UI-08 nella barra lo stato sta sotto il titolo e non lo accorcia, con la parola sempre leggibile', async () => {
         const pastiglia = monta('fallita', 'pastiglia').get('[data-testid="talos-chat-status"]')
         expect(pastiglia.attributes('data-forma')).toBe('pastiglia')
         expect(pastiglia.attributes('title')).toBeUndefined()
         const parola = pastiglia.get('.talos-stato-parola')
         expect(parola.text()).toBe('da riprendere')
         expect(parola.attributes('aria-hidden')).toBeUndefined()
-        // la regola: container query sul contenitore dei Recenti, parola nascosta solo alla vista
+        // Dalla PR 56 (28/12) lo stato ha una riga sua sotto il titolo: non lo accorcia più, quindi la parola non si nasconde.
         const { readFileSync } = await import('node:fs')
         const { resolve } = await import('node:path')
         const sorgente = (file: string) => readFileSync(resolve(__dirname, '..', '..', '..', 'src', 'components', file), 'utf8')
-        const stato = sorgente('chat/TalosMobileStatoChat.vue')
-        expect(stato).toMatch(/@container talos-recenti \(max-width: 360px\)[^}]*\[data-forma="pastiglia"\] \.talos-stato-parola/)
-        expect(stato).not.toMatch(/\.talos-stato-parola\s*\{[^}]*display:\s*none/)
-        expect(sorgente('shell/TalosMobileSidebar.vue')).toMatch(/container:\s*talos-recenti\s*\/\s*inline-size/)
+        expect(sorgente('chat/TalosMobileStatoChat.vue')).not.toContain('talos-recenti')
+        expect(sorgente('shell/TalosMobileSidebar.vue')).toMatch(/class="recent-meta"[\s\S]{0,900}<TalosMobileStatoChat\s[^>]*forma="riga"/)
     })
 
     it('STATO-UI-05 «in corso» gira, e col movimento ridotto pulsa piano invece di fermarsi (CALMO, 29/10)', () => {

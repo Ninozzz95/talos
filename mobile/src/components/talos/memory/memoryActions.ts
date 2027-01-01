@@ -1,6 +1,6 @@
 import { BookMarked, Download, Pause, Play, SquarePen, Trash2 } from '@lucide/vue'
 import type { TalosRowAction } from '@/components/talos/ui/TalosRowActions.vue'
-import { talosMemoryStateOf } from '@/components/talos/memory/memoryShape'
+import { talosMemoryIsActive } from '@/components/talos/memory/memoryShape'
 
 /**
  * Le azioni di UNA memoria, uguali in Lista e in Schede.
@@ -52,7 +52,7 @@ export function talosMemoryRowActions(
     memory: { readonly status?: string | null; readonly kind?: string | null },
     labels: TalosMemoryActionLabels,
 ): TalosRowAction[] {
-    const attiva = talosMemoryStateOf(memory) === 'active'
+    const attiva = talosMemoryIsActive(memory)
     return [
         { id: 'open', label: labels.open, icon: BookMarked, testId: 'talos-memory-action-open' },
         { id: 'edit', label: labels.edit, icon: SquarePen, testId: 'talos-memory-action-edit' },

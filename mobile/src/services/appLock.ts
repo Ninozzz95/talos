@@ -1,6 +1,7 @@
 import { SecureStorage } from '@aparajita/capacitor-secure-storage'
 import { Capacitor } from '@capacitor/core'
 import { TalosUiError } from '@/i18n/uiErrors'
+import { talosBridgeCall } from '@/lib/talosBridge'
 import type { SecureKeyBackend } from '@/services/secureKeyStore'
 
 /**
@@ -13,11 +14,13 @@ import type { SecureKeyBackend } from '@/services/secureKeyStore'
  */
 const APP_LOCK_KEY = 'talos.applock.v1'
 const PBKDF2_ITERATIONS = 210_000
+const MAX_ITERATIONS = 1_000_000
 
+// Fenced like secureKeyStore: a keystore that never answers is an error after a while, not a boot that never ends.
 const defaultBackend: SecureKeyBackend = {
-    get: (key) => SecureStorage.get(key) as Promise<unknown>,
-    set: (key, value) => SecureStorage.set(key, value),
-    remove: (key) => SecureStorage.remove(key),
+    get: (key) => talosBridgeCall('TALOS_APP_LOCK_GET', () => SecureStorage.get(key) as Promise<unknown>),
+    set: (key, value) => talosBridgeCall('TALOS_APP_LOCK_SET', () => SecureStorage.set(key, value)),
+    remove: (key) => talosBridgeCall('TALOS_APP_LOCK_REMOVE', () => SecureStorage.remove(key)),
 }
 
 interface AppLockRecord {
@@ -59,6 +62,14 @@ export async function setupAppLockPin(
     pin: string,
     backend: SecureKeyBackend = defaultBackend,
 ): Promise<void> {
+    assertAppLockPin(pin)
+    await writeRecord(pin.trim(), backend)
+    // Setup enforces the minimum, so a fresh PIN is never weak.
+    await backend.set(WEAK_PIN_KEY, 'false')
+}
+
+/** Refuses a PIN that cannot be chosen, before anything is written. */
+export function assertAppLockPin(pin: string): void {
     const trimmed = pin.trim()
     // Debt S3 (security review): a 4-digit minimum is 10 000 unthrottled
     // candidates against a local verifier. Six digits, and no trivial sequence.
@@ -68,15 +79,16 @@ export async function setupAppLockPin(
     if (isTrivialPin(trimmed)) {
         throw new TalosUiError('TALOS_APP_LOCK_PIN_PREDICTABLE', 'lock.pinPredictable')
     }
+}
+
+async function writeRecord(pin: string, backend: SecureKeyBackend): Promise<void> {
     const salt = crypto.getRandomValues(new Uint8Array(16))
     const record: AppLockRecord = {
         salt: toBase64(salt),
-        hash: await derive(trimmed, salt, PBKDF2_ITERATIONS),
+        hash: await derive(pin, salt, PBKDF2_ITERATIONS),
         iterations: PBKDF2_ITERATIONS,
     }
     await backend.set(APP_LOCK_KEY, JSON.stringify(record))
-    // Setup enforces the minimum, so a fresh PIN is never weak.
-    await backend.set(WEAK_PIN_KEY, 'false')
 }
 
 function parseRecord(value: unknown): AppLockRecord | null {
@@ -84,13 +96,10 @@ function parseRecord(value: unknown): AppLockRecord | null {
     try {
         const parsed = JSON.parse(value) as Partial<AppLockRecord>
         if (typeof parsed.salt !== 'string' || typeof parsed.hash !== 'string') return null
-        return {
-            salt: parsed.salt,
-            hash: parsed.hash,
-            iterations: typeof parsed.iterations === 'number' && parsed.iterations > 0
-                ? parsed.iterations
-                : PBKDF2_ITERATIONS,
-        }
+        const { salt, hash, iterations = PBKDF2_ITERATIONS } = parsed
+        // A ruined record is no record: one that never matches, or asks for endless work, would refuse the right PIN for ever.
+        if (!fromBase64(salt).length || fromBase64(hash).length !== 32) return null
+        return iterations >= 1 && iterations <= MAX_ITERATIONS ? { salt, hash, iterations } : null
     } catch {
         return null
     }
@@ -104,21 +113,39 @@ const WEAK_PIN_KEY = 'talos.app_lock.weak_pin.v1'
 const THROTTLE_AFTER = 3
 const THROTTLE_STEP_MS = 15_000
 const THROTTLE_MAX_MS = 15 * 60_000
+/** One minute of wait. */
+const FAILURES_WHEN_UNKNOWN = 5
 
 interface AttemptRecord { failures: number; blockedUntil: number }
 
-function parseAttempts(raw: unknown): AttemptRecord {
-    // SF: the backend returns `unknown` — mirror parseRecord, do not assume.
-    if (typeof raw !== 'string' || raw === '') return { failures: 0, blockedUntil: 0 }
+/**
+ * The attempts on disk. When they are there and cannot be understood, nobody knows how many came before: this process
+ * starts from a wait instead of from zero, so ruining the record never buys free guesses, and the right PIN still opens.
+ */
+async function readAttempts(backend: SecureKeyBackend, now: number): Promise<AttemptRecord> {
+    // A deadline further away than the wait itself was written with the clock ahead: once the clock is right again it
+    // would start over at every look. It becomes one whole wait from now, one time, here and (below) on disk.
+    sessionBlockedUntil = Math.min(sessionBlockedUntil, now + backoffMs(sessionFailures))
     try {
-        const value = JSON.parse(raw) as Partial<AttemptRecord>
-        return {
-            failures: typeof value.failures === 'number' && value.failures >= 0 ? value.failures : 0,
-            blockedUntil: typeof value.blockedUntil === 'number' && value.blockedUntil > 0 ? value.blockedUntil : 0,
+        const raw = await backend.get(ATTEMPTS_KEY)
+        if (raw === null || raw === undefined) return { failures: 0, blockedUntil: 0 }
+        const { failures, blockedUntil } = JSON.parse(raw as string) as AttemptRecord
+        if (failures >= 0 && blockedUntil >= 0 && typeof failures === 'number' && typeof blockedUntil === 'number') {
+            if (blockedUntil <= now + backoffMs(Math.max(failures, sessionFailures))) return { failures, blockedUntil }
+            if (sessionFailures < failures) {
+                sessionFailures = failures
+                sessionBlockedUntil = now + backoffMs(failures)
+            }
+            const corrected = { failures, blockedUntil: sessionBlockedUntil }
+            await backend.set(ATTEMPTS_KEY, JSON.stringify(corrected)).catch(() => undefined) // held here all the same
+            return corrected
         }
-    } catch {
-        return { failures: 0, blockedUntil: 0 }
+    } catch { /* unreadable: the same wait as a ruined one */ }
+    if (sessionFailures < FAILURES_WHEN_UNKNOWN) {
+        sessionFailures = FAILURES_WHEN_UNKNOWN
+        sessionBlockedUntil = now + backoffMs(sessionFailures)
     }
+    return { failures: sessionFailures, blockedUntil: sessionBlockedUntil }
 }
 
 function backoffMs(failures: number): number {
@@ -135,10 +162,11 @@ function backoffMs(failures: number): number {
 //    the clock forward clears the deadline but never the count — the next
 //    failure re-arms an equal or longer wait instead of starting from zero.
 let sessionFailures = 0
+let sessionBlockedUntil = 0
 
 function effectiveRemaining(attempts: AttemptRecord, now: number): number {
     const failures = Math.max(attempts.failures, sessionFailures)
-    return Math.max(0, Math.min(attempts.blockedUntil - now, backoffMs(failures)))
+    return Math.max(0, Math.min(Math.max(attempts.blockedUntil, sessionBlockedUntil) - now, backoffMs(failures)))
 }
 
 /** Remaining lockout in ms (0 when unlocking is allowed). */
@@ -146,12 +174,28 @@ export async function appLockThrottleRemainingMs(
     backend: SecureKeyBackend = defaultBackend,
     now: () => number = Date.now,
 ): Promise<number> {
-    return effectiveRemaining(parseAttempts(await backend.get(ATTEMPTS_KEY)), now())
+    return effectiveRemaining(await readAttempts(backend, now()), now())
 }
 
 /** Test seam: the in-process failure count is module state by design. */
 export function __resetAppLockSessionThrottle(): void {
     sessionFailures = 0
+    sessionBlockedUntil = 0
+}
+
+/** What a read gives when the keystore refuses or does not answer: not a «no». */
+const UNREADABLE = Symbol('unreadable')
+function attempt<T>(read: Promise<T>): Promise<T | typeof UNREADABLE> {
+    return read.catch(() => UNREADABLE)
+}
+
+async function matchesRecord(pin: string, record: AppLockRecord): Promise<boolean> {
+    const candidate = await derive(pin.trim(), fromBase64(record.salt), record.iterations)
+    let diff = candidate.length ^ record.hash.length
+    for (let index = 0; index < candidate.length; index += 1) {
+        diff |= candidate.charCodeAt(index) ^ record.hash.charCodeAt(index)
+    }
+    return diff === 0
 }
 
 export async function verifyAppLockPin(
@@ -159,32 +203,44 @@ export async function verifyAppLockPin(
     backend: SecureKeyBackend = defaultBackend,
     now: () => number = Date.now,
 ): Promise<boolean> {
-    const record = parseRecord(await backend.get(APP_LOCK_KEY))
-    if (!record) return false
-    const attempts = parseAttempts(await backend.get(ATTEMPTS_KEY))
+    const saved = await attempt(backend.get(APP_LOCK_KEY))
+    const record = saved === UNREADABLE ? null : parseRecord(saved)
+    const attempts = await readAttempts(backend, now())
     if (effectiveRemaining(attempts, now()) > 0) return false
+    const matches = record !== null && await matchesRecord(pin, record).catch(() => false)
+    // The record is gone, cannot be read, or belongs to the PIN of before a change stopped halfway. The database key
+    // decides: a PIN that opens it is the PIN, under the same attempts. `null`: there is no such key.
+    const opened = matches ? null : await attempt(
+        (await import('@/services/databaseKey')).talosPinOpensDatabaseKey(pin, backend))
+    // Nothing to compare with, because the keystore did not answer: that says nothing about this PIN, and counts nothing.
+    if (!record && (opened === UNREADABLE || (opened === null && saved === UNREADABLE))) {
+        throw new Error('TALOS_APP_LOCK_UNREADABLE')
+    }
+    if (!record && opened === null) return false
     try {
-        const candidate = await derive(pin.trim(), fromBase64(record.salt), record.iterations)
-        if (candidate.length !== record.hash.length) return false
-        let diff = 0
-        for (let index = 0; index < candidate.length; index += 1) {
-            diff |= candidate.charCodeAt(index) ^ record.hash.charCodeAt(index)
+        const ok = matches || opened === true
+        // A change stopped halfway leaves the record of the old PIN beside the key of the new one: the old PIN is still
+        // the record's, but it must not wipe the attempts made at the new one. Asked only when there are some to wipe.
+        if (matches && Math.max(attempts.failures, sessionFailures) > 0) {
+            const opens = await attempt((await import('@/services/databaseKey')).talosPinOpensDatabaseKey(pin, backend))
+            if (opens === false || opens === UNREADABLE) return true
         }
-        const ok = diff === 0
         if (ok) {
-            sessionFailures = 0
-            await backend.set(ATTEMPTS_KEY, JSON.stringify({ failures: 0, blockedUntil: 0 }))
-            // SF-MAJOR: the 6-digit minimum only ever ran at setup, so every
-            // user who armed the lock earlier kept a 4-digit PIN with nothing
-            // ever telling them. Flag it at the one moment we know the length.
-            await backend.set(WEAK_PIN_KEY, pin.trim().length < 6 ? 'true' : 'false')
+            __resetAppLockSessionThrottle()
+            // The PIN is right: a failed note must not turn it into «wrong PIN».
+            try {
+                if (!matches) await writeRecord(pin.trim(), backend)
+                await backend.set(ATTEMPTS_KEY, JSON.stringify({ failures: 0, blockedUntil: 0 }))
+                // SF-MAJOR: the 6-digit minimum only ever ran at setup, so every
+                // user who armed the lock earlier kept a 4-digit PIN with nothing
+                // ever telling them. Flag it at the one moment we know the length.
+                await backend.set(WEAK_PIN_KEY, pin.trim().length < 6 ? 'true' : 'false')
+            } catch { /* written again at the next unlock */ }
         } else {
             const failures = Math.max(attempts.failures, sessionFailures) + 1
             sessionFailures = failures
-            await backend.set(ATTEMPTS_KEY, JSON.stringify({
-                failures,
-                blockedUntil: now() + backoffMs(failures),
-            }))
+            sessionBlockedUntil = now() + backoffMs(failures)
+            await backend.set(ATTEMPTS_KEY, JSON.stringify({ failures, blockedUntil: sessionBlockedUntil }))
         }
         return ok
     } catch {
@@ -220,10 +276,56 @@ export async function hasAppLockPin(backend: SecureKeyBackend = defaultBackend):
     return parseRecord(await backend.get(APP_LOCK_KEY)) !== null
 }
 
+/**
+ * What the keystore says about the PIN: `nessuno` (none), `presente` (it can be verified), `illeggibile` (error or
+ * time limit), `perso` (the lock is on, and neither the PIN nor a database key is left).
+ */
+export type TalosAppLockPinState = 'nessuno' | 'presente' | 'illeggibile' | 'perso'
+
+/**
+ * The one answer for the cold start, the return from the background and the fingerprint. It never throws, and only
+ * `nessuno` opens the app. The plugin answers `null` both for «no PIN» and for a lost key: the lock flag, kept
+ * outside the keystore, tells them apart.
+ */
+export async function talosAppLockPinState(
+    backend: SecureKeyBackend = defaultBackend,
+): Promise<TalosAppLockPinState> {
+    try {
+        const settings = (await import('@/stores/settings')).useSettingsStore()
+        // Only native has an encrypted database.
+        const databaseKey = Capacitor.isNativePlatform() ? await import('@/services/databaseKey') : null
+        const loaded = () => settings.impostazioniLette?.() !== false
+        // Together: a keystore that does not answer costs one time limit, not three.
+        const [wrapped, saved] = await Promise.all([
+            databaseKey ? attempt(databaseKey.talosWrappedDatabaseKeyExists(backend)) : false,
+            attempt(backend.get(APP_LOCK_KEY)),
+            loaded() ? null : settings.hydrate().catch(() => undefined),
+        ])
+        // Choices nobody could read count as a lock that is on.
+        const on = !loaded() || settings.state.security.app_lock_enabled
+        const record = saved === UNREADABLE ? null : parseRecord(saved)
+        // What is there asks for its PIN even when the flag never reached the disk; what cannot be read keeps closed
+        // only who has a lock: without one, a keystore that fails must not shut the app.
+        if (wrapped === true) return 'presente'
+        if (wrapped === UNREADABLE) return on || record ? 'illeggibile' : 'nessuno'
+        if (record) return 'presente'
+        if (!on) return 'nessuno'
+        if (saved === UNREADABLE) return 'illeggibile'
+        if (!databaseKey) return 'nessuno'
+        // Turning the lock off removes the record: a ruined one is not that. Nor is a key that does not open the chats.
+        if (typeof saved === 'string' || !await databaseKey.talosClearKeyOpensTheDatabase(backend)) return 'perso'
+        // The lock was being turned off and the app died before the flag: finish that.
+        if (loaded()) await settings.setSecurity({ app_lock_enabled: false, app_lock_biometric: false }).catch(() => undefined)
+        return 'nessuno'
+    } catch {
+        return 'illeggibile'
+    }
+}
+
 export async function clearAppLock(backend: SecureKeyBackend = defaultBackend): Promise<void> {
     await backend.remove(APP_LOCK_KEY)
     // The lockout must not outlive the lock it belongs to.
-    sessionFailures = 0
+    __resetAppLockSessionThrottle()
     await backend.remove(ATTEMPTS_KEY)
     await backend.remove(WEAK_PIN_KEY)
 }
@@ -246,6 +348,33 @@ export async function requestBiometricUnlock(reason: string): Promise<boolean> {
     try {
         const { BiometricAuth } = await import('@aparajita/capacitor-biometric-auth')
         await BiometricAuth.authenticate({ reason })
+        return true
+    } catch {
+        return false
+    }
+}
+
+/** Whether the device has its own lock (code, pattern or PIN); `null` when it did not answer. */
+export async function talosDeviceHasScreenLock(): Promise<boolean | null> {
+    if (!Capacitor.isNativePlatform()) return null
+    try {
+        const { BiometricAuth } = await import('@aparajita/capacitor-biometric-auth')
+        const result = await talosBridgeCall('TALOS_DEVICE_LOCK', () => BiometricAuth.checkBiometry())
+        return result.deviceIsSecure === true
+    } catch {
+        return null
+    }
+}
+
+/**
+ * The device's own unlock, for a PIN that cannot be read or is gone; true ONLY on a real success. It opens the screen
+ * for this once: it reads no key and writes neither the PIN nor the lock flag.
+ */
+export async function requestDeviceUnlock(title: string): Promise<boolean> {
+    if (await talosDeviceHasScreenLock() !== true) return false
+    try {
+        const { BiometricAuth } = await import('@aparajita/capacitor-biometric-auth')
+        await BiometricAuth.authenticate({ androidTitle: title, allowDeviceCredential: true })
         return true
     } catch {
         return false

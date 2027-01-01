@@ -219,6 +219,8 @@ vi.mock('@/repositories/productionChatRepositorySingleton', () => ({
 }))
 
 import HarnessSessionScreen from '@/screens/HarnessSessionScreen.vue'
+import { createTalosI18n } from '@/i18n'
+import { TALOS_IT_MESSAGES } from '@/i18n/locales/it'
 import {
     __resetTalosOverlayBackForTests,
     handleTalosOverlayBack,
@@ -335,6 +337,33 @@ describe('HarnessSessionScreen (28/8) — real sessions + a DRAFT state, shadow 
             await flushPromises()
             expect(ricordoMock.ricordaSessioneClassica, id).not.toHaveBeenCalled()
             altra.unmount()
+        }
+    })
+
+    it('the native labels inside the classic client (origin, read-only preview) follow a language change while the screen is open', async () => {
+        vi.spyOn(Capacitor, 'isPluginAvailable').mockReturnValue(true)
+        const { global } = await createTalosI18n()
+        global.setLocaleMessage('it', TALOS_IT_MESSAGES)
+        const prima = global.locale.value
+        try {
+            global.locale.value = 'en'
+            const w = mount(HarnessSessionScreen)
+            const host = w.get('[data-testid="talos-harness-session-host"]').element as HTMLElement
+            await resolveScriptLoad(host)
+            host.shadowRoot!.querySelector('.workspace-shell')!.innerHTML = '<button id="sessionTitleButton"><span id="sessionSubtitle">stub</span></button>'
+                + '<div data-view="browser"><div class="browser-bar"></div></div>'
+            const origine = () => host.shadowRoot!.querySelector('[data-codice-origine]')?.textContent
+            const anteprima = () => host.shadowRoot!.querySelector('[data-anteprima-lettura]')?.textContent
+            global.locale.value = 'it'
+            await flushPromises()
+            expect([origine(), anteprima()]).toEqual(['Questo dispositivo', 'Anteprima in sola lettura'])
+            global.locale.value = 'en'
+            await flushPromises()
+            expect([origine(), anteprima()]).toEqual(['This device', 'Read-only preview'])
+            expect(host.shadowRoot!.querySelectorAll('[data-codice-origine], [data-anteprima-lettura]')).toHaveLength(2)
+            expect(host.shadowRoot!.querySelector('#sessionSubtitle')?.textContent).toBe('stub')
+        } finally {
+            global.locale.value = prima
         }
     })
 
@@ -640,8 +669,8 @@ describe('HarnessSessionScreen (28/8) — real sessions + a DRAFT state, shadow 
         const composer = w.get('[data-testid="talos-mobile-composer"]')
         await composer.get('textarea').trigger('focus')
         // Solo il profilo OpenRouter è arrivato al composer — quello OpenAI
-        // (il kernel non lo può chiamare) non è mai stato offerto. Dal 28/10 la pillola dice il nome breve dall'id, come il desktop.
-        expect(composer.text()).toContain('glm-4.7-flash')
+        // (il kernel non lo può chiamare) non è mai stato offerto. La pillola usa il nome completo del catalogo.
+        expect(composer.get('[data-testid="talos-composer-model-chip"] .talos-model-chip__nome').text()).toBe('GLM 4.7 Flash')
         expect(composer.text()).not.toContain('gpt-5.6-sol')
     })
 

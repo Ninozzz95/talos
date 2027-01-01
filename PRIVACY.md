@@ -281,7 +281,7 @@ A local model sends none of this to a provider, unless it hands a task to a clou
   through the push distributor built into the app, which uses Google's push service (below).
 - **Your work stays on the phone:** chats, settings and models are in the app's own storage, and Android backup is turned off for it.
 - **The app goes online on its own in the cases below:** the update check and the price list in the table and, while the Code
-  workspace runs, the desktop rows listed after the table.
+  workspace runs, the desktop rows and the early connection described after the table.
 - **Everything else goes online because you chose it:** a cloud model, a web search or web page, a model download, voice input, the
   connection to your PC.
 
@@ -297,6 +297,10 @@ it. While it runs, these rows of the desktop table apply to the phone as well: *
 model named `author/model`), *Public model list* (off by default, with the same rules), and the `models.dev` list after you add a
 direct provider's key. What you do in the Code workspace (cloud models and agents, web search, web pages) may send what the desktop
 section describes for it.
+
+**Early connection to your provider.** When you send the first message of a new Code session with a cloud model whose key you
+added, the app opens the connection to that provider before the request is ready, with an empty `OPTIONS /` request. It carries no
+key and nothing you wrote, and goes out at most once every 30 seconds to the same provider address.
 
 ### What the app sends because you chose it
 
@@ -399,6 +403,32 @@ What a tool reads stays on the phone with a local model; with a cloud model it g
 - Your Library (saved files and the pages of saved search results) and the pairing with your PC (its id and name) are kept in the
   app's own storage too.
 - To delete everything, uninstall the app or clear its storage in Android settings.
+
+## TALOS for Android 0.1.56
+
+There was no public 0.1.55. The 0.1.54 section above also describes 0.1.56, except for what is listed here:
+
+- **The Code workspace runs on the core of TALOS Desktop 0.2.10.** The desktop rows that apply to the Code workspace are the ones
+  of the TALOS Desktop 0.2.10 section above.
+- **More forms of secrets are covered** on cards, in command logs, in problem reports and in the results of tools on the screen,
+  for example an `Authorization: Basic` header. The cover does not know every secret, and the model and the saved session still
+  receive and keep the real text of the results, as before.
+- **The card for a settings change** masks a value that looks like a secret.
+- **Your choice about photos counts everywhere.** With «never», a photo does not go to an outside model from the chat, the
+  assistant bar, a resend, a retry or a tool; with «ask», the app asks first and names who receives the photo. If the saved choices
+  cannot be read, they start again closed and the app says so.
+- **App lock.** If the saved PIN cannot be read, the app can be opened with the screen lock of the device. Android does that check;
+  the app only learns whether it succeeded.
+- **Web search.** When the model you use has a web search of its provider (OpenAI, a ChatGPT plan, Anthropic, and OpenRouter for
+  models whose provider offers one), the search text goes to that provider, in a separate request that does not carry the chat. The
+  app says who receives it the first time. DuckDuckGo receives the search text only for models without such a search, or when you
+  choose it in Settings; a search service of your own still gets it when you set one.
+- **External agents of your computer.** This needs TALOS 0.2.11 on your computer, the next version of the computer app: the phone
+  can then start a chat with Claude or Google Antigravity there. Your request goes from the phone to your computer, and from there
+  to Anthropic or Google under your own plan. The phone never signs in to them and cannot turn them on or off: only the computer
+  can.
+- **Problem reports** say when their text still holds the path of a folder, before you send them.
+- **No new Android permission** is declared by the app, and it contacts no new service on its own.
 
 ## TALOS for Android 0.1.53
 

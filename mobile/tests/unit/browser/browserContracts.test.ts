@@ -136,15 +136,20 @@ describe('parseTalosMobileBrowserPreferences', () => {
         expect(parsed).toEqual(TALOS_DEFAULT_MOBILE_BROWSER_PREFERENCES)
     })
 
-    it('falls back atomically when any value or key is invalid', () => {
+    it('legge campo per campo: un modo illeggibile vale sola lettura, uno valido resta anche accanto a un campo ignoto', () => {
+        const scelte = { schema_version: 1, presentation: 'system_browser', suggest_for_urls: false, developer_untrusted_evidence: true }
+        for (const hmi_mode of ['never_confirm', null, undefined, 7]) {
+            expect(parseTalosMobileBrowserPreferences({ ...scelte, hmi_mode })).toEqual({ ...scelte, hmi_mode: 'read_only' })
+        }
         expect(parseTalosMobileBrowserPreferences({
-            schema_version: 1,
-            hmi_mode: 'never_confirm',
-            presentation: 'isolated_webview',
-            suggest_for_urls: false,
-            developer_untrusted_evidence: true,
-        })).toEqual(TALOS_DEFAULT_MOBILE_BROWSER_PREFERENCES)
+            hmi_mode: 'read_only', schema_version: 2, presentation: 'cinema', suggest_for_urls: 'no', futuro: true,
+        })).toEqual({ ...TALOS_DEFAULT_MOBILE_BROWSER_PREFERENCES, hmi_mode: 'read_only' })
+        for (const niente of [undefined, null, 'testo', []]) {
+            expect(parseTalosMobileBrowserPreferences(niente)).toEqual(TALOS_DEFAULT_MOBILE_BROWSER_PREFERENCES)
+        }
+    })
 
+    it('un campo ignoto non sopravvive alla lettura', () => {
         expect(parseTalosMobileBrowserPreferences({
             ...TALOS_DEFAULT_MOBILE_BROWSER_PREFERENCES,
             worker_token: 'must-not-persist',

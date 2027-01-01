@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { Circle, CircleCheck } from '@lucide/vue'
 import {
     TALOS_LOCAL_BACKEND_KINDS,
     TALOS_DEFAULT_LOCAL_BACKEND_PREFERENCE,
@@ -10,42 +11,8 @@ import {
 } from '@/lib/models/localBackendChoice'
 import { useTalosI18n } from '@/i18n'
 
-/**
- * ⭐⭐⭐ DOVE GIRA IL MODELLO — e la scelta è di chi usa l'app.
- *
- * ## L'ordine, e perché fino a oggi non poteva essere eseguito
- *
- * Owner, 2026-09-10: *«LA SCELTA RESTA ALL'UTENTE, SCEGLIE SEMPRE LUI, CPU GPU
- * O HEXAGON, DI DEFAULT SCEGLIAMO QUELLO PIÙ VELOCE (DI SOLITO GPU)»*.
- *
- * Tutto il necessario esisteva già — la chiave, la forma, il lettore, la
- * decisione, perfino il confronto fra richiesto e in uso — tranne **chi
- * scrive**. Il file della preferenza lo dichiarava di sé: *«la sola metà che
- * LEGGE»*. Senza scrittore, il ramo manuale della decisione era **codice
- * morto**: nessun ingresso poteva raggiungerlo.
- *
- * ## ⛔ Perché una lista e non una pillola segmentata
- *
- * Una segmentata `CPU | GPU | Hexagon` è il modo ovvio di disegnare tre stati
- * esclusivi, ed è sbagliato **qui**: due voci su quattro possono essere
- * indisponibili e ognuna porta un **motivo** — «non in questa versione», «non
- * su questo telefono» — e una segmentata non ha dove metterlo. Diventerebbero
- * due segmenti grigi senza spiegazione, cioè esattamente il difetto che
- * abbiamo passato la giornata a togliere: uno stato che non dice perché.
- *
- * ## ⛔ SCELTO non è IN USO, e stanno separati
- *
- * La riga in fondo, sotto un divisore, dice cosa gira **adesso**. Non è una
- * quinta opzione e non si mescola con le altre: è un fatto sul presente, non
- * una scelta. È il differenziatore contro PocketPal, che mostra solo la scelta
- * — «backend selezionabile non equivale a backend realmente utilizzato».
- *
- * ## Un solo accento pieno
- *
- * L'ambra è spesa **una volta**, sul pallino della riga scelta. Il resto è
- * grigio e spazio, come vuole il tema Calm. Nessuno stile nuovo: `--talos-border`,
- * `--talos-panel`, `--talos-active`, `--talos-accent`, `text-2xs`, mono per i dati.
- */
+// Native inventory controls availability. A saved preference for the next
+// model and the backend actually in use are independent facts.
 const props = defineProps<{
     /** I dispositivi che il motore dichiara. Vuoto = non lo sappiamo ancora. */
     devices: ReadonlyArray<{ registry: string, name: string, canOffload: boolean }>
@@ -77,26 +44,17 @@ const { t } = useTalosI18n()
 const preferenza = ref<TalosLocalBackendPreference>(TALOS_DEFAULT_LOCAL_BACKEND_PREFERENCE)
 const salvataggioFallito = ref(false)
 
-/**
- * ⛔ Vero appena la persona tocca qualcosa — e serve a una gara vera.
- *
- * La lettura iniziale passa da un `import()` dinamico: fra il montaggio e la
- * sua risposta passano millisecondi in cui la scheda e' gia' a schermo e gia'
- * toccabile. Chi sceglie in quella finestra si vedeva la scelta **cancellata**
- * dalla lettura che arrivava dopo, con l'aria di non aver premuto.
- *
- * ⭐ Non l'avevo previsto: l'ha trovato `BK-05`, che verificava tutt'altro
- * (che tornare ad automatico non dimentichi la scelta manuale) e ha sbattuto
- * contro questa gara perche' nel test i due eventi capitano nello stesso
- * respiro. E' il motivo per cui il verso contrario si prova davvero.
- */
-const scelteDallaPersona = ref(false)
+// The initial read can finish after the first interaction. A late write must
+// not roll back a newer selection or announce the wrong action as failed.
+let scelta = 0
+let confermata = TALOS_DEFAULT_LOCAL_BACKEND_PREFERENCE
+let ultimaConferma = 0
 
 onMounted(async () => {
     const { talosStoredLocalBackendPreference } = await import('@/lib/models/localBackendPreferenceStore')
     const salvata = await talosStoredLocalBackendPreference()
-    // Chi e' arrivato prima vince, e chi e' arrivato prima e' la persona.
-    if (!scelteDallaPersona.value) preferenza.value = salvata
+    if (!ultimaConferma) confermata = salvata
+    if (!scelta || salvataggioFallito.value) preferenza.value = confermata
 })
 
 const opzioni = computed<readonly TalosLocalBackendOption[]>(
@@ -115,8 +73,8 @@ function opzioneDi(kind: TalosLocalBackendKind): TalosLocalBackendOption | undef
  * tipo stesso dell'opzione. ⇒ Si dice la cosa vera, che è **«qui non c'è»**,
  * senza inventare quale delle due.
  */
-function motivoDi(kind: TalosLocalBackendKind): string | null {
-    if (kind === 'auto' as TalosLocalBackendKind) return null
+function motivoDi(kind: 'auto' | TalosLocalBackendKind): string | null {
+    if (kind === 'auto') return t('models.hub18Auto')
     if (kind === 'hexagon' && npuBloccata.value) return t('localModels.backendNpuTerms')
     const opzione = opzioneDi(kind)
     if (opzione === undefined) return null
@@ -125,7 +83,10 @@ function motivoDi(kind: TalosLocalBackendKind): string | null {
             (device) => opzione.registries.includes(device.registry),
         )?.name
         // ⛔ «CPU … CPU» (Pad, 14/09): il nome del dispositivo si tace quando ripete quello della riga.
-        if (!nome || nome.trim().toLowerCase() === t(`localModels.backendName.${kind}`).trim().toLowerCase()) return null
+        if (!nome || nome.trim().toLowerCase() === t(`localModels.backendName.${kind}`).trim().toLowerCase()) {
+            if (kind === 'cpu') return t('models.hub18Cpu')
+            return kind === 'gpu' ? t('models.hub18Gpu') : t('models.hub18Hexagon')
+        }
         return nome
     }
     /*
@@ -154,7 +115,8 @@ async function scegli(valore: 'auto' | TalosLocalBackendKind): Promise<void> {
         emit('openNpuTerms')
         return
     }
-    scelteDallaPersona.value = true
+    const richiesta = ++scelta
+    salvataggioFallito.value = false
     const nuova: TalosLocalBackendPreference = valore === 'auto'
         // ⛔ `manual` NON si azzera tornando ad automatico: spegnere non è
         // dimenticare. Chi torna alla scelta manuale ritrova la sua.
@@ -162,7 +124,15 @@ async function scegli(valore: 'auto' | TalosLocalBackendKind): Promise<void> {
         : { mode: 'manual', manual: valore }
     preferenza.value = nuova
     const { talosSetLocalBackendPreference } = await import('@/lib/models/localBackendPreferenceStore')
-    salvataggioFallito.value = !(await talosSetLocalBackendPreference(nuova))
+    const salvata = await talosSetLocalBackendPreference(nuova)
+    if (salvata && richiesta > ultimaConferma) {
+        ultimaConferma = richiesta
+        confermata = nuova
+    }
+    if (richiesta === scelta && !salvata) {
+        preferenza.value = confermata
+        salvataggioFallito.value = true
+    }
 }
 
 /** Automatico più i tre motori, nell'ordine in cui la persona li incontra. */
@@ -173,24 +143,46 @@ const righe = computed<Array<{ valore: 'auto' | TalosLocalBackendKind, disponibi
         disponibile: opzioneDi(kind)?.available === true || (kind === 'hexagon' && npuBloccata.value),
     })),
 ])
+
+const ingresso = computed(() => righe.value.find(riga => riga.valore === scelto.value && riga.disponibile)?.valore ?? 'auto')
+
+function sposta(event: KeyboardEvent): void {
+    const group = event.currentTarget as HTMLElement
+    const buttons = Array.from(group.querySelectorAll<HTMLButtonElement>('[role="radio"]:enabled'))
+    const index = buttons.indexOf(event.target as HTMLButtonElement)
+    if (index < 0 || event.altKey || event.ctrlKey || event.metaKey) return
+    let next: number
+    switch (event.key) {
+        case 'ArrowRight':
+        case 'ArrowDown': next = (index + 1) % buttons.length; break
+        case 'ArrowLeft':
+        case 'ArrowUp': next = (index + buttons.length - 1) % buttons.length; break
+        case 'Home': next = 0; break
+        case 'End': next = buttons.length - 1; break
+        default: return
+    }
+    event.preventDefault()
+    if (next === index) return
+    buttons[next].focus()
+    buttons[next].click()
+}
 </script>
 
 <template>
-    <section
-        class="rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)]/70 p-3"
-        data-testid="talos-backend-choice"
-    >
-        <h3 class="text-sm font-semibold text-[var(--talos-text)]">
-            {{ t('localModels.backendChoiceTitle') }}
-        </h3>
-        <p class="mt-0.5 text-2xs leading-4 text-[var(--talos-muted)]">
-            {{ t('localModels.backendChoiceBody') }}
+    <div data-testid="talos-backend-choice" class="model-engine-choice">
+        <p v-if="inUse !== null" data-testid="talos-backend-in-use" role="status">
+            {{ inUseDevice
+                ? t('localModels.backendInUseOn', {
+                    backend: t(`localModels.backendName.${inUse}`),
+                    device: inUseDevice,
+                })
+                : t('localModels.backendInUse', { backend: t(`localModels.backendName.${inUse}`) }) }}
         </p>
-
+        <h3>{{ t('models.hub18Next') }}</h3>
         <div
-            class="mt-2"
             role="radiogroup"
             :aria-label="t('localModels.backendChoiceTitle')"
+            @keydown="sposta"
         >
             <button
                 v-for="riga in righe"
@@ -198,84 +190,21 @@ const righe = computed<Array<{ valore: 'auto' | TalosLocalBackendKind, disponibi
                 type="button"
                 role="radio"
                 :aria-checked="scelto === riga.valore"
+                :tabindex="ingresso === riga.valore ? 0 : -1"
                 :disabled="!riga.disponibile"
                 :data-testid="`talos-backend-choice-${riga.valore}`"
-                class="talos-pressable flex min-h-touch w-full items-center gap-2.5 rounded-xl px-2 text-left disabled:opacity-45"
-                :class="scelto === riga.valore ? 'bg-[var(--talos-active)]' : ''"
+                class="talos-pressable"
                 @click="scegli(riga.valore)"
             >
-                <!--
-                    ⛔ Il pallino è l'UNICA cosa ambrata di questa scheda. Un
-                    secondo accento qui — sul nome, sul bordo, sul badge «in
-                    uso» — farebbe leggere due cose come ugualmente importanti,
-                    e la scelta smetterebbe di essere evidente a colpo d'occhio.
-                -->
-                <!--
-                    ⛔⛔ AMBRA SOLO SE E' SCELTA **E** DISPONIBILE — trovato
-                    guardando lo schermo l'11/09, non da un test.
-                    Con un modello Q4_K_M la riga Hexagon diventa spenta e dice
-                    «non per questo formato», ma il pallino restava **ambra
-                    pieno** perche' era ancora la scelta salvata: una riga
-                    grigia con l'accento acceso dice due cose opposte nello
-                    stesso respiro, e a colpo d'occhio vince l'accento.
-
-                    ⛔ La scelta NON si dimentica — resta scritta, e torna
-                    appena si sceglie un modello che l'NPU sa mangiare
-                    ([[spegnere-non-e-dimenticare]]). Cambia solo cosa lo
-                    schermo DICHIARA adesso.
-                -->
-                <span
-                    aria-hidden="true"
-                    class="size-2 shrink-0 rounded-full"
-                    :class="scelto === riga.valore && riga.disponibile
-                        ? 'bg-[var(--talos-accent)]'
-                        : 'border border-[var(--talos-border-strong)]'"
-                />
-                <span class="min-w-0 flex-1 text-sm text-[var(--talos-text)]">
-                    {{ t(`localModels.backendName.${riga.valore}`) }}
+                <span>
+                    <strong>{{ t(`localModels.backendName.${riga.valore}`) }}</strong>
+                    <small>{{ motivoDi(riga.valore) }}</small>
                 </span>
-                <span
-                    v-if="motivoDi(riga.valore as TalosLocalBackendKind)"
-                    class="shrink-0 font-mono text-3xs text-[var(--talos-muted)]"
-                >{{ motivoDi(riga.valore as TalosLocalBackendKind) }}</span>
+                <CircleCheck v-if="scelto === riga.valore && riga.disponibile" aria-hidden="true" />
+                <Circle v-else aria-hidden="true" />
             </button>
         </div>
-
-        <!--
-            ⛔ SOTTO un divisore, e non fra le opzioni: «cosa gira adesso» è un
-            fatto sul presente, non una quinta scelta. Mescolarlo insegnerebbe
-            che scegliere e usare sono la stessa cosa — che è precisamente
-            l'errore di PocketPal.
-        -->
-        <p
-            v-if="inUse !== null"
-            data-testid="talos-backend-in-use"
-            class="mt-2 border-t border-[var(--talos-border)] pt-2 font-mono text-2xs text-[var(--talos-muted)]"
-        >
-            <!--
-                ⛔ Il pezzo del dispositivo si OMETTE quando non c'è, invece di
-                riempirlo con un trattino: «adesso gira su CPU · —» sembra un
-                dato mancante in una frase completa, mentre «adesso gira su CPU»
-                è una frase completa e vera.
-            -->
-            {{ inUseDevice
-                ? t('localModels.backendInUseOn', {
-                    backend: t(`localModels.backendName.${inUse}`),
-                    device: inUseDevice,
-                })
-                : t('localModels.backendInUse', {
-                    backend: t(`localModels.backendName.${inUse}`),
-                }) }}
-        </p>
-        <p
-            v-if="salvataggioFallito"
-            role="alert"
-            class="mt-1.5 text-2xs text-[var(--talos-danger)]"
-        >
-            {{ t('localModels.backendSaveFailed') }}
-        </p>
-        <p class="mt-1.5 text-2xs leading-4 text-[var(--talos-muted)]">
-            {{ t('localModels.backendNeedsReload') }}
-        </p>
-    </section>
+        <p v-if="salvataggioFallito" role="alert">{{ t('localModels.backendSaveFailed') }}</p>
+        <p>{{ t('localModels.backendChoiceBody') }}</p>
+    </div>
 </template>

@@ -51,6 +51,17 @@ export function talosOpenRouterCandidates(provider: string, modelId: string): st
     return [...new Set([bare, senzaData, conPunto])].map((id) => `${prefix}/${id}`)
 }
 
+/** Il prezzo di un modello nel listino, o `null`: la chat e il piano della ricerca guardano per la stessa strada. */
+export function talosModelPriceIn(
+    prices: ReadonlyMap<string, TalosModelPrice>,
+    provider: string,
+    modelId: string,
+): TalosModelPrice | null {
+    return talosOpenRouterCandidates(provider, modelId)
+        .map((id) => prices.get(id))
+        .find((found): found is TalosModelPrice => found !== undefined) ?? null
+}
+
 export function talosResolveRunCost(
     run: TalosRunRecord,
     priceList: { date: string, prices: ReadonlyMap<string, TalosModelPrice> } | null,
@@ -60,9 +71,7 @@ export function talosResolveRunCost(
         return { kind: 'real', usd: run.reportedCostUsd }
     }
     if (!priceList) return { kind: 'unknown' }
-    const price = talosOpenRouterCandidates(run.provider, run.model)
-        .map((id) => priceList.prices.get(id))
-        .find((found): found is TalosModelPrice => found !== undefined)
+    const price = talosModelPriceIn(priceList.prices, run.provider, run.model)
     const { input, output, cached } = run.tokens
     if (!price || input === null || output === null) return { kind: 'unknown' }
     /*

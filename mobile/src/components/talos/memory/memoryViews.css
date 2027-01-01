@@ -1,0 +1,382 @@
+/* Shared by the three lazy memory views. The host may be a phone or a tablet sheet. */
+.memory-station, .memory-detail, .memory-editor {
+    --memory-emphasis: color-mix(in srgb, var(--talos-accent) 40%, var(--talos-text));
+    --memory-warning: color-mix(in srgb, var(--talos-warning-bar) 36%, var(--talos-text));
+    --memory-dim: color-mix(in srgb, var(--talos-muted) 85%, var(--talos-text));
+    width: 100%;
+    max-width: 46rem;
+    margin-inline: auto;
+    color: var(--talos-text);
+    overflow-wrap: anywhere;
+    line-height: 1.45;
+    container-type: inline-size;
+}
+.memory-station, .memory-detail {
+    padding: 18px var(--talos-space-page) max(30px, env(safe-area-inset-bottom));
+}
+.memory-station {
+    display: flex;
+    flex-direction: column;
+    max-width: 76rem;
+    min-height: 100%;
+}
+.memory-station :is(button, input):focus-visible,
+.memory-detail button:focus-visible,
+.memory-editor :is(button, input, textarea):focus-visible {
+    outline: 2px solid var(--talos-ring);
+    outline-offset: -2px;
+}
+.memory-station h1, .memory-paper h1 {
+    font: 600 calc(1.75rem * var(--talos-ui-scale, 1))/1.16 var(--talos-font-display);
+    letter-spacing: -.033em;
+}
+.memory-brand {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font: 600 var(--text-xs)/1.1 var(--talos-font-mono);
+    letter-spacing: .15em;
+    color: var(--memory-emphasis);
+}
+.memory-brand .talos-short-logo { height: 24px; width: 24px; }
+.memory-station .memory-create {
+    flex-shrink: 0;
+    height: auto;
+    min-height: 48px;
+    min-width: 48px;
+    background: var(--talos-text);
+    color: var(--talos-background);
+    border-radius: 16px;
+    padding: 12px 16px;
+    white-space: normal;
+}
+.memory-station header .memory-create { padding: 12px; }
+.memory-create svg { width: 22px; height: 22px; }
+.memory-tools, .memory-search, .memory-density, .memory-filters, .memory-counts {
+    display: flex;
+    align-items: center;
+    color: var(--memory-dim);
+}
+.memory-tools { margin-top: 16px; flex-wrap: wrap; gap: 7px; }
+.memory-search, .memory-density { border-radius: 15px; background: var(--talos-panel); }
+.memory-search {
+    min-width: 0;
+    flex: 1 1 100px;
+    gap: 8px;
+    padding-left: 12px;
+    border: 1px solid transparent;
+}
+.memory-search:focus-within { border-color: var(--talos-ring); background: var(--talos-active); }
+.memory-search input {
+    min-width: 0;
+    flex: 1;
+    color: var(--talos-text);
+    font-size: var(--text-md);
+    min-height: 48px;
+    padding-right: 4px;
+}
+.memory-station .memory-search input:focus-visible { outline: none; }
+.memory-search input::-webkit-search-cancel-button { display: none; }
+.memory-search input::placeholder, .memory-field ::placeholder { color: var(--memory-dim); }
+.memory-search button, .memory-density button, .memory-tools .memory-options {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 13px;
+    padding: 0;
+    flex-shrink: 0;
+}
+.memory-density { padding: 2px; }
+.memory-density button { position: relative; }
+.memory-selection {
+    position: absolute;
+    inset: 0;
+    border: 1px solid var(--talos-border);
+    border-radius: inherit;
+    background: var(--talos-background);
+}
+.memory-density svg { position: relative; z-index: 1; }
+.memory-tools .memory-sorted, .memory-filters button[aria-checked="true"] small { background: var(--talos-active); }
+.memory-tools .memory-sorted, .memory-density button[aria-checked="true"], .memory-filters button[aria-checked="true"] {
+    color: var(--memory-emphasis);
+}
+.memory-filters {
+    position: relative;
+    gap: 18px;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--talos-border);
+    scrollbar-width: none;
+    margin-top: 8px;
+}
+.memory-filters button {
+    display: flex;
+    position: relative;
+    gap: 5px;
+    flex: none;
+    min-width: 48px;
+    min-height: 48px;
+    align-items: center;
+    font-size: var(--text-sm);
+    padding: 2px;
+}
+.memory-filters small {
+    font: 500 var(--text-xs)/1.4 var(--talos-font-mono);
+    padding: 1px 5px;
+    border-radius: 6px;
+    background: var(--talos-panel);
+}
+.memory-filters button[aria-checked="true"] { font-weight: 600; }
+.memory-underline { position: absolute; inset: auto 0 0; height: 2px; background: currentColor; }
+.memory-counts { justify-content: space-between; min-height: 44px; font-size: var(--text-xsm); gap: 10px; }
+.memory-loading { padding-block: 36px; text-align: center; color: var(--memory-dim); }
+
+/* Keep menu and open targets separate, with room for multi-line titles and scopes. */
+.memory-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(325px, 100%), 1fr)); gap: 16px; }
+.memory-row, .memory-card { position: relative; min-width: 0; }
+.memory-row { border-bottom: 1px solid var(--talos-border); }
+.memory-hit { width: 100%; text-align: start; font-weight: 400; line-height: 1.43; align-items: start; }
+.memory-row .memory-hit {
+    display: grid;
+    grid-template-columns: 42px minmax(0, 1fr);
+    gap: 8px 12px;
+    padding: 15px 0;
+    border-radius: 12px;
+}
+.memory-row .memory-emblem { grid-row: span 2; }
+.memory-copy { display: grid; min-width: 0; gap: 5px; }
+.memory-row strong { font-size: calc(1.0625rem * var(--talos-ui-scale, 1)); letter-spacing: -.015em; line-height: 1.35; padding-right: 48px; }
+.memory-preview {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    white-space: pre-line;
+    font-size: var(--text-md);
+    color: var(--memory-dim);
+}
+.memory-row .memory-preview { padding-right: 48px; }
+.memory-meta { font-size: calc(.84375rem * var(--talos-ui-scale, 1)); color: var(--memory-dim); }
+.memory-overflow { position: absolute; top: 4px; right: 0; color: var(--memory-dim); }
+.memory-emblem {
+    display: inline-flex;
+    width: 42px;
+    height: 42px;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    border-radius: 14px;
+    color: var(--memory-emphasis);
+    background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.memory-emblem svg { width: 21px; height: 21px; }
+[data-memory-kind="procedure"] .memory-emblem { color: color-mix(in srgb, #40b69c 42%, var(--talos-text)); }
+[data-memory-kind="preference"] .memory-emblem { color: color-mix(in srgb, #9994ed 45%, var(--talos-text)); }
+[data-memory-kind="policy_note"] .memory-emblem { color: color-mix(in srgb, #79b4ec 40%, var(--talos-text)); }
+[data-memory-kind="rejected"] .memory-emblem { color: var(--memory-warning); }
+.memory-state {
+    display: inline-flex;
+    gap: 5px;
+    min-width: 0;
+    justify-self: start;
+    align-items: center;
+    color: var(--memory-dim);
+    font-size: var(--text-xsm);
+    font-weight: 600;
+    line-height: 1.35;
+}
+.memory-state[data-memory-state="active"] { color: color-mix(in srgb, var(--talos-success-bar) 35%, var(--talos-text)); }
+.memory-state[data-memory-state="review"] { color: var(--memory-warning); }
+.memory-card {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--talos-border);
+    border-radius: 21px;
+    background: var(--talos-panel);
+}
+.memory-card .memory-hit {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 11px;
+    padding: 14px 16px 16px;
+    border-radius: inherit;
+}
+.memory-card-type {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding-right: 44px;
+    color: var(--memory-emphasis);
+    font-size: calc(.9rem * var(--talos-ui-scale, 1));
+    gap: 10px;
+    font-weight: 600;
+}
+.memory-card .memory-overflow { top: 10px; right: 6px; }
+.memory-card strong { font: 600 calc(1.35rem * var(--talos-ui-scale, 1))/1.22 var(--talos-font-display); letter-spacing: -.025em; }
+.memory-card .memory-preview {
+    -webkit-line-clamp: 4;
+    color: var(--talos-text);
+    margin-bottom: 5px;
+    line-height: 1.52;
+}
+.memory-card-footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-self: stretch;
+    margin-top: auto;
+    padding-top: 12px;
+    gap: 8px 12px;
+    border-top: 1px solid var(--talos-border);
+}
+
+/* Detail and editor share the same reading width and safe wrapping at larger text scales. */
+.memory-top, .memory-summary, .memory-use, .memory-bottom, .memory-scope, .memory-buttons, .memory-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+.memory-summary, .memory-bottom, .memory-scope, .memory-buttons { flex-wrap: wrap; }
+.memory-top { margin-bottom: 20px; }
+.memory-link {
+    min-height: 48px;
+    min-width: 48px;
+    justify-content: center;
+    border-radius: 12px;
+    color: var(--memory-emphasis);
+    font-size: var(--text-md);
+    padding-inline: 8px;
+}
+.memory-link svg, .memory-facts svg, .memory-privacy svg, .memory-warning svg, .memory-scope svg {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+}
+.memory-paper { display: flex; flex-direction: column; gap: 19px; }
+.memory-summary > div { flex: 1 1 105px; font-size: var(--text-md); font-weight: 600; }
+.memory-summary small { display: block; font-size: var(--text-xsm); color: var(--memory-dim); margin-top: 3px; font-weight: 400; }
+.memory-prose { white-space: pre-wrap; font-size: calc(1.0625rem * var(--talos-ui-scale, 1)); line-height: 1.62; }
+.memory-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+    gap: 18px;
+    padding-block: 16px;
+    border-block: 1px solid var(--talos-border);
+}
+.memory-facts dt { color: var(--memory-dim); font-size: var(--text-xsm); margin-bottom: 7px; }
+.memory-facts dd { font-size: var(--text-md); display: flex; gap: 7px; font-weight: 500; align-items: start; }
+.memory-facts svg { margin-top: 2px; color: var(--memory-emphasis); }
+.memory-use {
+    padding: 16px;
+    gap: 16px;
+    background: var(--talos-panel);
+    border: 1px solid var(--talos-border);
+    border-radius: 18px;
+}
+.memory-use p { margin-top: 6px; color: var(--memory-dim); font-size: var(--text-md); }
+.memory-use [role="switch"] { margin-inline: 3px; }
+.memory-bottom { margin-top: 11px; }
+.memory-delete { color: color-mix(in srgb, var(--talos-danger) 55%, var(--talos-text)); }
+.memory-privacy { margin-top: 18px; font-size: var(--text-xsm); color: var(--memory-dim); line-height: 1.5; display: flex; gap: 9px; }
+.memory-privacy svg, .memory-warning svg { margin-top: 2px; }
+.memory-confirm {
+    margin-top: 14px;
+    padding: 14px;
+    border: 1px solid var(--talos-danger-border);
+    border-radius: 18px;
+    background: var(--talos-panel);
+}
+.memory-confirm h2 { font-size: calc(1.0625rem * var(--talos-ui-scale, 1)); font-weight: 600; }
+.memory-confirm p { font-size: var(--text-md); line-height: 1.48; margin-block: 12px; }
+.memory-error, .memory-warning {
+    display: flex;
+    gap: 10px;
+    align-items: start;
+    font-size: var(--text-md);
+    padding: 12px 14px;
+    border: 1px solid var(--talos-border);
+    background: var(--talos-panel);
+    border-radius: 14px;
+    color: var(--memory-warning);
+}
+.memory-error {
+    color: var(--talos-danger);
+    background: var(--talos-danger-soft);
+    border-color: var(--talos-danger-border);
+    margin-block: 12px;
+    overflow-wrap: anywhere;
+}
+.memory-editor {
+    display: flex;
+    flex-direction: column;
+    padding-top: 20px;
+    gap: 18px;
+    min-height: 100%;
+    scroll-padding-bottom: 100px;
+}
+.memory-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 17px; }
+.memory-scope { font-size: var(--text-md); color: var(--memory-dim); }
+.memory-scope > span:first-of-type { margin-right: auto; }
+.memory-field { display: flex; flex-direction: column; gap: 8px; font-size: var(--text-md); font-weight: 600; }
+.memory-field :is(input, textarea, [role="combobox"]) {
+    width: 100%;
+    min-height: 50px;
+    border: 1px solid var(--talos-border);
+    border-radius: 14px;
+    padding: 12px 14px;
+    background: var(--talos-panel);
+    color: var(--talos-text);
+    font-weight: 400;
+    line-height: 1.45;
+    resize: none;
+    scroll-margin-bottom: 100px;
+}
+.memory-kind { position: relative; }
+.memory-kind > svg { position: absolute; left: 14px; top: 50%; translate: 0 -50%; width: 19px; height: 19px; pointer-events: none; color: var(--memory-emphasis); }
+.memory-kind [role="combobox"] { padding-left: 46px; }
+.memory-kind [role="combobox"] > span { display: block; overflow: visible; -webkit-line-clamp: unset; }
+.memory-field small { font-size: var(--text-xsm); color: var(--memory-dim); font-weight: 400; }
+.memory-editor .memory-buttons {
+    position: sticky;
+    bottom: 0;
+    background: var(--talos-background);
+    border-top: 1px solid var(--talos-border);
+    padding-block: 12px max(12px, env(safe-area-inset-bottom));
+    margin-top: auto;
+}
+.memory-buttons button { flex: 1 1 120px; min-height: 48px; height: auto; white-space: normal; padding: 10px; }
+.memory-editor .memory-buttons button:last-child { flex-grow: 1.45; }
+@container (max-width: 340px) {
+    .memory-tools { gap: 4px; }
+    .memory-search { gap: 4px; padding-left: 9px; }
+    .memory-search:has(button) > svg { display: none; }
+    .memory-row .memory-hit { column-gap: 9px; grid-template-columns: 36px minmax(0, 1fr); }
+    .memory-row .memory-emblem { width: 36px; height: 36px; border-radius: 11px; }
+    .memory-card-footer { align-items: start; flex-direction: column; }
+    .memory-use { padding: 12px; gap: 10px; }
+}
+@container (min-width: 520px) {
+    .memory-tools { gap: 12px; }
+    .memory-tools .memory-create { max-width: 42%; min-height: 52px; }
+    .memory-filters { gap: 25px; }
+    .memory-row .memory-hit {
+        grid-template-columns: 42px minmax(0, 1fr) minmax(128px, 21%);
+        align-items: center;
+        column-gap: 16px;
+        padding: 17px 10px;
+    }
+    .memory-row .memory-emblem { grid-row: auto; }
+    .memory-row .memory-overflow { top: 50%; translate: 0 -50%; }
+    .memory-row .memory-state { justify-self: end; margin-right: 42px; }
+    .memory-row strong, .memory-row .memory-preview { padding-right: 0; }
+}
+@media (max-height: 440px) {
+    .memory-editor .memory-buttons { position: static; }
+}
+@media (hover: hover) {
+    .memory-link:hover, .memory-row .memory-hit:hover, .memory-tools button:not(.memory-create):hover {
+        background: var(--talos-active);
+    }
+}

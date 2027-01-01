@@ -26,6 +26,7 @@
  */
 
 import { isTalosAgentToolId } from '@/lib/tools/toolControls'
+import { TALOS_VOCE_UN_PEZZO } from '@/lib/voice/unPezzo'
 
 /** Quanto testo si accetta di tenere in coda senza mai dirlo. */
 const CODA_MASSIMA = 4_000
@@ -54,6 +55,19 @@ function parolaPrimaDi(testo: string, punto: number): string {
     let i = punto - 1
     while (i >= 0 && /[\p{L}]/u.test(testo[i]!)) i--
     return testo.slice(i + 1, punto).toLowerCase()
+}
+
+/** Una frase lunghissima (codice, un elenco senza punti) si divide a uno spazio: il motore rifiuta i pezzi troppo lunghi. */
+function aPezzi(frase: string): string[] {
+    const pezzi: string[] = []
+    let resto = frase
+    while (resto.length > TALOS_VOCE_UN_PEZZO) {
+        const spazio = resto.lastIndexOf(' ', TALOS_VOCE_UN_PEZZO)
+        const taglio = spazio > 0 ? spazio : TALOS_VOCE_UN_PEZZO
+        pezzi.push(resto.slice(0, taglio))
+        resto = resto.slice(taglio).trim()
+    }
+    return resto ? [...pezzi, resto] : pezzi
 }
 
 export interface TalosFrasiPronte {
@@ -135,7 +149,9 @@ export function talosFrasiDaLeggere(
      * basso mangerebbe nomi di file, righe di codice e parole vere che la
      * persona ha chiesto di sentire.
      */
-    return { pronte: pronte.filter((frase) => !soloUnNomeDiTool(frase)), resto }
+    // Una riga di soli segni («---», «|--|») per il motore è vuota, e un vuoto fermava tutta la lettura.
+    const dicibile = (frase: string): boolean => /[\p{L}\p{N}]/u.test(frase) && !soloUnNomeDiTool(frase)
+    return { pronte: pronte.filter(dicibile).flatMap(aPezzi), resto }
 }
 
 /**

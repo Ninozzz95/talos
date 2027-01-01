@@ -83,7 +83,7 @@ describe('CONT — lo streaming dice com’è finita la risposta', () => {
     it('CONT-05 un nome solo per «fermata dalla lunghezza», qualunque sia il fornitore', () => {
         const fermata = (traccia as unknown as { talosFermataDallaLunghezza?: (r: unknown) => boolean }).talosFermataDallaLunghezza
         expect(typeof fermata).toBe('function')
-        for (const motivo of ['length', 'max_tokens', 'MAX_TOKENS']) expect(fermata!(motivo)).toBe(true)
+        for (const motivo of ['length', 'max_tokens', 'MAX_TOKENS', 'model_length']) expect(fermata!(motivo)).toBe(true)
         for (const motivo of ['stop', 'end_turn', 'STOP', 'tool_calls', 'tool_use', 'content_filter', null, undefined, '']) {
             expect(fermata!(motivo)).toBe(false)
         }

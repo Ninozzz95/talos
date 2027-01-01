@@ -14,16 +14,19 @@
  * like a technical form. So the question leads, and everything else is a
  * consequence of it.
  */
-import { computed, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, shallowRef, useId } from 'vue'
 import TalosMobilePageHeader from '@/components/talos/ui/TalosMobilePageHeader.vue'
 import { useRouter } from 'vue-router'
-import { Play, Plus, Trash2 } from '@lucide/vue'
+import { Info, ListChecks, Pencil, Play, Plus, RefreshCw, ShieldCheck, Trash2 } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
 import { Button } from '@/components/ui/button'
 import TalosMobileScreen from '@/components/shell/TalosMobileScreen.vue'
 import TalosThemedSelect, { type TalosThemedSelectItem } from '@/components/talos/ui/TalosThemedSelect.vue'
 import { useChatController } from '@/stores/chatController'
 import { useSettingsStore } from '@/stores/settings'
+import { talosModelPriceIn } from '@/lib/chat/runCost'
+import { talosResearchFailureText } from '@/lib/research/researchReason'
+import type { TalosPriceList } from '@/services/openRouterPriceList'
 import type { TalosResearchBranch, TalosResearchDepth } from '@/lib/research/researchRun'
 import {
     TALOS_RESEARCH_DEPTHS,
@@ -39,7 +42,7 @@ import {
 const controller = useChatController()
 const settings = useSettingsStore()
 const router = useRouter()
-const { t } = useTalosI18n()
+const { t, locale } = useTalosI18n()
 
 /**
  * R7 — the two models, picked by the person paying for them.
@@ -107,6 +110,7 @@ async function chooseAuthor(value: string): Promise<void> {
     await settings.setResearchModels({ author: value === '' ? null : value })
     if (value !== '' && settings.state.research_models.judge === value) {
         await settings.setResearchModels({ judge: null })
+        announcement.value = t('research.planJudgeReset')
     }
 }
 
@@ -121,36 +125,130 @@ const addition = ref('')
 const busy = ref(false)
 const error = ref<string | null>(null)
 
+const fieldPrefix = useId()
+const questionField = ref<HTMLTextAreaElement | null>(null)
+const outlineHeading = ref<HTMLElement | null>(null)
+const outline = ref<HTMLElement | null>(null)
+const additionField = ref<HTMLInputElement | null>(null)
+const missingQuestion = ref(false)
+const announcement = ref('')
+
+// Describe the displayed plan without changing how it is produced or submitted.
+const planQuestion = ref('')
+const plannedLocally = ref(false)
+const planWarning = computed(() => {
+    if (question.value.trim() !== planQuestion.value) return t('research.planChangedQuestion')
+    if (localAuthor.value !== plannedLocally.value) return t('research.planChangedAuthor')
+    return ''
+})
+
 const totals = computed(() => talosResearchPlanTotals(plan.value))
+/** Who writes the report: the model chosen for it, or the composer's when none was (`ricercaRapporto.ts`). */
+const writer = computed(() => {
+    const chosen = authorValue.value
+    if (chosen) {
+        // At the FIRST colon: a model id may carry its own («casa/modello:free»).
+        const cut = chosen.indexOf(':')
+        return { provider: chosen.slice(0, cut), model: chosen.slice(cut + 1) }
+    }
+    const provider = controller.selectedProfile.value?.provider
+    const model = controller.selectedProviderModel.value?.id
+    return provider && model ? { provider, model } : null
+})
+
 /**
- * No price is passed yet, and that is the honest state rather than a gap papered
- * over: OpenRouter publishes per-token rates we may read, the other providers
- * publish nothing machine-readable, and neither is wired here.
+ * The price list the chat already keeps for its run details — read, never
+ * downloaded: a plan must not make a network request of its own. No list, or a
+ * model that is not in it, means WE do not know the price; it says nothing
+ * about what the provider publishes. (CODA 128, Pad 2026-12-28)
  */
-const cost = computed(() => talosResearchPlanCost(totals.value, null))
+const priceList = shallowRef<TalosPriceList | null>(null)
+onMounted(async () => {
+    try {
+        const { talosDefaultPriceListPorts, talosSavedOpenRouterPriceList } = await import('@/services/openRouterPriceList')
+        priceList.value = await talosSavedOpenRouterPriceList((await talosDefaultPriceListPorts()).storage)
+    } catch {
+        priceList.value = null
+    }
+})
+
+const costText = computed(() => {
+    if (writer.value?.provider === 'local') return t('research.costLocal')
+    const list = priceList.value
+    const price = list && writer.value
+        ? talosModelPriceIn(list.prices, writer.value.provider, writer.value.model)
+        : null
+    const cost = talosResearchPlanCost(totals.value, price && {
+        currency: 'USD',
+        promptPerMillion: price.prompt * 1_000_000,
+        completionPerMillion: price.completion * 1_000_000,
+    })
+    if (!list || !cost.known) return t('research.costUnknown')
+    return t('research.costKnown', {
+        // Three significant digits: a quick plan often costs a fraction of a cent.
+        amount: new Intl.NumberFormat(locale.value, { style: 'currency', currency: cost.currency, maximumSignificantDigits: 3 }).format(cost.amount),
+        date: new Intl.DateTimeFormat(locale.value, { day: 'numeric', month: 'short' }).format(new Date(`${list.date}T12:00:00Z`)),
+    })
+})
 
 function propose(): void {
     if (question.value.trim().length === 0) return
     plan.value = talosResearchPlanFor(question.value, depth.value, localAuthor.value)
+    planQuestion.value = question.value.trim()
+    plannedLocally.value = localAuthor.value
+}
+
+async function preparePlan(): Promise<void> {
+    missingQuestion.value = !question.value.trim()
+    if (missingQuestion.value) {
+        questionField.value?.focus()
+        return
+    }
+    propose()
+    await nextTick()
+    outlineHeading.value?.focus()
+    outlineHeading.value?.scrollIntoView?.({ block: 'start' })
 }
 
 function chooseDepth(next: TalosResearchDepth): void {
     depth.value = next
-    if (plan.value.length > 0) propose()
+    if (plan.value.length > 0 && question.value.trim()) {
+        propose()
+        announcement.value = t('research.planDepthUpdated', { depth: t(`research.depth.${depth.value}`) })
+    }
 }
 
 function dropBranch(branchId: string): void {
     plan.value = talosResearchPlanWithout(plan.value, branchId)
 }
 
+async function dropAndFocus(branchId: string, index: number): Promise<void> {
+    dropBranch(branchId)
+    await nextTick()
+    if (!outline.value) {
+        questionField.value?.focus()
+        return
+    }
+    const fields = outline.value.querySelectorAll('textarea')
+    fields[Math.min(index, fields.length - 1)]?.focus()
+}
+
 function addBranch(): void {
     if (addition.value.trim().length === 0) return
     plan.value = talosResearchPlanWith(plan.value, addition.value, depth.value)
     addition.value = ''
+    additionField.value?.focus()
 }
 
 function reword(branchId: string, text: string): void {
-    plan.value = talosResearchPlanReworded(plan.value, branchId, text)
+    plan.value = talosResearchPlanReworded(plan.value, branchId, text.replace(/\s*[\r\n]+\s*/g, ' '))
+}
+
+/** Enter confirms the line, as in the one-line field it replaces; while an input method is composing, Enter is its own. */
+function confirmBranch(event: KeyboardEvent): void {
+    if (event.isComposing) return
+    event.preventDefault()
+    ;(event.target as HTMLTextAreaElement).blur()
 }
 
 /**
@@ -174,7 +272,7 @@ async function start(): Promise<void> {
         })
         await router.replace({ name: 'research-report', params: { id } })
     } catch (failure) {
-        error.value = failure instanceof Error ? failure.message : String(failure)
+        error.value = talosResearchFailureText(failure, t)
     } finally {
         busy.value = false
     }
@@ -182,180 +280,308 @@ async function start(): Promise<void> {
 </script>
 
 <template>
-    <TalosMobileScreen :title="t('research.newTitle')" data-testid="talos-research-new-screen">
-        <!-- ⛔ G1 (14/10/2026, owner «Titolo + un solo riquadro»): il titolo con l'intestazione delle stazioni, nella colonna
-             del modulo. Dentro il foglio TalosMobileScreen nasconde il suo e `data-talos-sheet-title` quello del foglio. -->
+    <TalosMobileScreen :title="t('research.newTitle')" data-testid="talos-research-new-screen" class="[&>div]:pb-0 [&>div]:scroll-pb-24">
         <TalosMobilePageHeader
-            class="mx-auto w-full max-w-[46rem] pb-[var(--talos-space-section)] pt-[var(--talos-space-section)]"
+            class="mx-auto w-full max-w-[1008px] py-4"
             :title="t('research.newTitle')"
         />
-        <div class="mx-auto flex w-full max-w-[46rem] flex-col gap-4 rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-panel)]/60 p-[var(--talos-space-page)]">
-            <p class="text-xs leading-5 text-[var(--talos-muted)]">{{ t('research.phaseNote') }}</p>
-
-            <label class="block">
-                <span class="mb-2 block text-sm font-medium text-[var(--talos-text)]">
-                    {{ t('research.questionLabel') }}
-                </span>
-                <textarea
-                    v-model="question"
-                    rows="3"
-                    data-testid="talos-research-question"
-                    :placeholder="t('research.questionPlaceholder')"
-                    :aria-label="t('research.questionPlaceholder')"
-                    class="w-full rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-3 text-sm text-[var(--talos-text)] outline-none placeholder:text-[var(--talos-muted)] focus:border-[var(--talos-accent)]"
-                />
-            </label>
-
-            <!--
-                One live action at a time, and it is always this one first.
-
-                Found by walking the tablet on 2026-08-03: with a question typed
-                and both models chosen, «Avvia» sat there in full accent colour
-                and DISABLED, because `canStart` wants a plan and the plan only
-                exists after «Pianifica». Nothing on the screen said so. Tapping
-                the obvious primary button and having nothing whatsoever happen
-                is, from the outside, indistinguishable from the app being
-                broken — and it is very probably part of what owner 2026-08-03
-                reported as «non riesco a fare partire una deep research».
-
-                So the accent moves rather than the explanation being added: a
-                dead control is worse than an absent one, and this screen's own
-                promise is «one decision per screen instead of all of them at
-                once».
-            -->
-            <Button
-                data-testid="talos-research-propose"
-                :variant="plan.length > 0 ? 'outline' : 'default'"
-                class="w-full"
-                @click="propose()"
-            >
-                {{ plan.length > 0 ? t('research.proposeAgain') : t('research.propose') }}
-            </Button>
-
-            <div data-testid="talos-research-models" class="space-y-2 rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-3">
-                <p class="text-sm font-medium text-[var(--talos-text)]">{{ t('research.modelsTitle') }}</p>
-
-                <div class="space-y-1">
-                    <span class="block text-xs text-[var(--talos-text)]">{{ t('research.authorLabel') }}</span>
-                    <TalosThemedSelect
-                        data-testid="talos-research-author"
-                        :model-value="authorValue ?? ''"
-                        :items="authorItems"
-                        :none-label="t('research.authorFollowsComposer')"
-                        :aria-label="t('research.authorLabel')"
-                        @update:model-value="chooseAuthor"
+        <div class="research-setup" :class="{ 'has-plan': plan.length > 0 }">
+            <div class="setup-fields">
+                <label class="setup-question">
+                    <span class="mb-3 block text-xl font-semibold leading-tight tracking-tight">{{ t('research.planQuestion') }}</span>
+                    <textarea
+                        ref="questionField"
+                        v-model="question"
+                        rows="3"
+                        data-testid="talos-research-question"
+                        :aria-invalid="missingQuestion && !question.trim()"
+                        :placeholder="t('research.planExample')"
+                        @input="missingQuestion = false"
                     />
-                </div>
+                    <span v-if="missingQuestion && !question.trim()" role="alert" class="mt-2 block text-sm text-[var(--talos-danger)]">
+                        {{ t('research.planMissingQuestion') }}
+                    </span>
+                </label>
 
-                <div class="space-y-1">
-                    <span class="block text-xs text-[var(--talos-text)]">{{ t('research.judgeLabel') }}</span>
-                    <TalosThemedSelect
-                        data-testid="talos-research-judge-choice"
-                        :model-value="judgeValue ?? ''"
-                        :items="judgeItems"
-                        :none-label="t('research.judgeAutomatic')"
-                        :aria-label="t('research.judgeLabel')"
-                        @update:model-value="chooseJudge"
-                    />
-                </div>
-
-                <p class="text-2xs leading-5 text-[var(--talos-muted)]">{{ t('research.modelsNote') }}</p>
-                <!-- Detto PRIMA di avviare, non dopo mezz'ora di attesa. Non e'
-                     un allarme: e' il patto: niente esce dal telefono, in
-                     cambio ci vuole tempo — con i numeri veri di questo piano. -->
-                <div v-if="localAuthor" data-testid="talos-research-local-author" class="rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-3">
-                    <p class="text-sm font-medium text-[var(--talos-text)]">{{ t('research.localAuthorTitle') }}</p>
-                    <p class="mt-1 text-2xs leading-5 text-[var(--talos-muted)]">
-                        {{ t('research.localAuthorBody', { depth: t(`research.depth.${depth}`), tokens: authorLoad.toLocaleString() }) }}
-                    </p>
-                    <p class="mt-1 text-2xs leading-5 text-[var(--talos-muted)]">{{ t('research.localAuthorAdvice') }}</p>
-                </div>
-
-                <p v-if="sameHouse" data-testid="talos-research-same-house" class="text-2xs leading-5 text-[var(--talos-warning)]">
-                    {{ t('research.sameHouse') }}
-                </p>
-            </div>
-
-            <!-- The three levels are defaults, not cages: whatever they open,
-                 the plan below stays editable. -->
-            <div class="flex flex-wrap gap-2">
-                <Button
-                    v-for="profile in Object.values(TALOS_RESEARCH_DEPTHS)"
-                    :key="profile.depth"
-                    :data-testid="`talos-research-depth-${profile.depth}`"
-                    :variant="depth === profile.depth ? 'default' : 'outline'"
-                    @click="chooseDepth(profile.depth)"
-                >
-                    {{ t(`research.depth.${profile.depth}`) }}
-                    <!-- Il numero e' quello che SUCCEDERA', non quello del
-                         listino. Con un autore sul dispositivo il piano si
-                         stringe, e una linguetta che continua a promettere 80
-                         fonti mentre il piano sotto ne fa 6 e' una
-                         contraddizione visibile nella stessa schermata. -->
-                    <span class="font-mono text-2xs opacity-70">{{ t('research.depthChip', { sources: sourcesFor(profile), minutes: profile.minutes }) }}</span>
-                </Button>
-            </div>
-
-            <div v-if="plan.length > 0" data-testid="talos-research-plan" class="space-y-2 rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-3">
-                <p class="text-sm font-medium text-[var(--talos-text)]">{{ t('research.planTitle') }}</p>
-
-                <div v-for="branch in plan" :key="branch.id" class="flex items-center gap-2">
-                    <input
-                        :value="branch.question"
-                        type="text"
-                        :aria-label="t('research.branchLabel')"
-                        class="min-h-touch flex-1 rounded-lg border border-[var(--talos-border)] bg-[var(--talos-background)] px-3 text-sm text-[var(--talos-text)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
-                        @change="reword(branch.id, ($event.target as HTMLInputElement).value)"
+                <fieldset class="min-w-0">
+                    <legend class="mb-2 w-full">
+                        <span class="flex flex-wrap items-baseline justify-between gap-1">
+                            <span class="text-base font-semibold">{{ t('research.depthLabel') }}</span>
+                            <span class="text-xs text-[var(--talos-muted)]">{{ t('research.initialEstimates') }}</span>
+                        </span>
+                    </legend>
+                    <label
+                        v-for="profile in Object.values(TALOS_RESEARCH_DEPTHS)"
+                        :key="profile.depth"
+                        class="depth-choice"
+                        :class="{ chosen: depth === profile.depth }"
                     >
-                    <span class="font-mono text-2xs text-[var(--talos-muted)]">{{ t('research.planPages', { count: branch.estimate.pages }) }}</span>
-                    <Button variant="ghost" :aria-label="t('research.removeBranch')" @click="dropBranch(branch.id)">
-                        <Trash2 class="h-4 w-4" aria-hidden="true" />
+                        <input
+                            type="radio"
+                            name="research-depth"
+                            :data-testid="`talos-research-depth-${profile.depth}`"
+                            :value="profile.depth"
+                            :checked="depth === profile.depth"
+                            @click="chooseDepth(profile.depth)"
+                        >
+                        <span>{{ t(`research.depth.${profile.depth}`) }}</span>
+                        <small class="text-xs tabular-nums text-[var(--talos-muted)]">
+                            {{ t('research.depthChip', { sources: sourcesFor(profile), minutes: profile.minutes }) }}
+                        </small>
+                    </label>
+                    <p v-if="plan.length" class="mt-2 text-sm leading-normal text-[var(--talos-muted)]">
+                        {{ t('research.depthReplacesPlan') }}
+                    </p>
+                </fieldset>
+
+                <section data-testid="talos-research-models" class="setup-models">
+                    <h2 class="text-base font-semibold">{{ t('research.planModels') }}</h2>
+                    <div class="model-choice">
+                        <Pencil class="size-5 text-[var(--talos-accent)]" aria-hidden="true" />
+                        <div class="min-w-0">
+                            <span class="block text-sm text-[var(--talos-muted)]">{{ t('research.authorLabel') }}</span>
+                            <TalosThemedSelect
+                                data-testid="talos-research-author"
+                                :model-value="authorValue ?? ''"
+                                :items="authorItems"
+                                :none-label="t('research.planAuthorDefault')"
+                                :aria-label="t('research.authorLabel')"
+                                @update:model-value="chooseAuthor"
+                            />
+                        </div>
+                    </div>
+                    <div class="model-choice">
+                        <ShieldCheck class="size-5 text-[var(--talos-accent)]" aria-hidden="true" />
+                        <div class="min-w-0">
+                            <span class="block text-sm text-[var(--talos-muted)]">{{ t('research.judgeLabel') }}</span>
+                            <TalosThemedSelect
+                                data-testid="talos-research-judge-choice"
+                                :model-value="judgeValue ?? ''"
+                                :items="judgeItems"
+                                :none-label="t('research.planJudgeDefault')"
+                                :aria-label="t('research.judgeLabel')"
+                                @update:model-value="chooseJudge"
+                            />
+                        </div>
+                    </div>
+                    <p class="text-sm leading-normal text-[var(--talos-muted)]">{{ t('research.planModelsHelp') }}</p>
+                    <p v-if="localAuthor" data-testid="talos-research-local-author" class="mt-3 rounded-xl bg-[var(--talos-accent-soft)] p-3 text-sm leading-normal">
+                        <strong class="mb-1 block">{{ t('research.planLocalTitle') }}</strong>
+                        {{ plan.length
+                            ? t('research.planLocalEstimate', { tokens: authorLoad.toLocaleString() })
+                            : t('research.planLocalInitial', { pages: sourcesFor(TALOS_RESEARCH_DEPTHS[depth]) }) }}
+                    </p>
+                    <p v-if="sameHouse" role="status" data-testid="talos-research-same-house" class="setup-note">
+                        {{ t('research.sameHouse') }}
+                    </p>
+                </section>
+            </div>
+
+            <section v-if="plan.length" ref="outline" data-testid="talos-research-plan" class="plan-outline">
+                <h2 ref="outlineHeading" tabindex="-1" class="text-xl font-semibold tracking-tight outline-none">
+                    {{ t('research.planHeading') }}
+                </h2>
+                <p class="font-medium leading-snug min-[740px]:hidden">{{ planQuestion }}</p>
+                <p v-if="planWarning" role="status" data-testid="talos-research-plan-warning" class="setup-note">
+                    {{ planWarning }}
+                </p>
+                <p v-else class="text-sm text-[var(--talos-muted)]">{{ t('research.planReview') }}</p>
+
+                <div v-for="(branch, index) in plan" :key="branch.id" class="plan-line">
+                    <label class="text-xs font-semibold text-[var(--talos-muted)]" :for="`${fieldPrefix}-${index}`">
+                        {{ t('research.planLine', { number: index + 1 }) }} · {{ t('research.planPages', { count: branch.estimate.pages }) }}
+                    </label>
+                    <textarea
+                        :id="`${fieldPrefix}-${index}`"
+                        :value="branch.question"
+                        rows="1"
+                        enterkeyhint="done"
+                        class="field-sizing-content"
+                        @keydown.enter="confirmBranch"
+                        @change="reword(branch.id, ($event.target as HTMLTextAreaElement).value)"
+                    />
+                    <Button
+                        variant="ghost"
+                        class="size-12 p-0 text-[var(--talos-muted)]"
+                        :aria-label="`${t('research.removeBranch')} ${index + 1}`"
+                        @click="dropAndFocus(branch.id, index)"
+                    >
+                        <Trash2 class="size-5" aria-hidden="true" />
                     </Button>
                 </div>
 
-                <div class="flex items-center gap-2">
+                <div class="plan-line">
                     <input
+                        ref="additionField"
                         v-model="addition"
                         type="text"
                         data-testid="talos-research-add"
-                        :placeholder="t('research.addBranch')"
+                        :placeholder="t('research.planAdd')"
                         :aria-label="t('research.addBranch')"
-                        class="min-h-touch flex-1 rounded-lg border border-dashed border-[var(--talos-border)] bg-transparent px-3 text-sm text-[var(--talos-text)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
                         @keyup.enter="addBranch()"
                     >
-                    <Button variant="ghost" :aria-label="t('research.addBranch')" @click="addBranch()">
-                        <Plus class="h-4 w-4" aria-hidden="true" />
+                    <Button variant="ghost" class="size-12 rounded-xl bg-[var(--talos-accent-soft)] p-0 text-[var(--talos-accent)]" :aria-label="t('research.addBranch')" @click="addBranch()">
+                        <Plus class="size-5" aria-hidden="true" />
                     </Button>
                 </div>
 
-                <p data-testid="talos-research-totals" class="font-mono text-2xs text-[var(--talos-muted)]">
-                    {{ t('research.totals', {
-                        branches: totals.branches,
-                        searches: totals.searches,
-                        pages: totals.pages,
-                        minutes: totals.minutes,
-                        tokens: totals.tokens,
-                    }) }}
-                </p>
-                <p data-testid="talos-research-cost" class="font-mono text-2xs text-[var(--talos-muted)]">
-                    <template v-if="cost.known">
-                        {{ t('research.costKnown', { amount: cost.amount.toFixed(2), currency: cost.currency }) }}
-                    </template>
-                    <template v-else>{{ t('research.costUnknown') }}</template>
-                </p>
-            </div>
+                <div role="status" class="space-y-2 border-t border-[var(--talos-border)] pt-3">
+                    <h3 class="text-base font-semibold">{{ t('research.planEstimate') }}</h3>
+                    <p data-testid="talos-research-totals" class="text-sm leading-normal tabular-nums">
+                        {{ t('research.totals', {
+                            branches: totals.branches,
+                            searches: totals.searches,
+                            pages: totals.pages,
+                            minutes: totals.minutes,
+                            tokens: totals.tokens,
+                        }) }}
+                    </p>
+                    <p data-testid="talos-research-cost" class="flex items-start gap-2 text-sm leading-normal text-[var(--talos-muted)]">
+                        <Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                        <span>{{ costText }}</span>
+                    </p>
+                </div>
+                <Button data-testid="talos-research-propose" variant="outline" class="h-auto min-h-12 w-full rounded-xl whitespace-normal" @click="preparePlan">
+                    <RefreshCw class="size-5" aria-hidden="true" />
+                    {{ t('research.proposeAgain') }}
+                </Button>
+            </section>
+            <p class="sr-only" role="status">{{ announcement }}</p>
+        </div>
 
-            <p v-if="error" role="alert" data-testid="talos-research-new-error" class="rounded-xl border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] p-3 text-sm text-[var(--talos-danger)]">
+        <footer class="plan-footer">
+            <p v-if="error" role="alert" data-testid="talos-research-new-error" class="max-h-[22dvh] flex-1 overflow-y-auto rounded-xl bg-[var(--talos-danger-soft)] p-3 text-sm wrap-anywhere text-[var(--talos-danger)]">
                 {{ error }}
             </p>
-
-            <!-- Only once there is something to start. Before that the plan
-                 button above carries the accent, so the screen never shows a
-                 primary action that does nothing when pressed. -->
-            <Button v-if="plan.length > 0" data-testid="talos-research-start" :disabled="busy" class="w-full" @click="start()">
-                <Play class="h-4 w-4" aria-hidden="true" />
-                {{ busy ? t('research.starting') : t('research.start') }}
+            <Button v-if="plan.length" data-testid="talos-research-start" :disabled="busy" class="plan-action" @click="start()">
+                <Play class="size-5" aria-hidden="true" />
+                {{ busy ? t('research.starting') : t('research.planStart') }}
             </Button>
-        </div>
+            <Button v-else data-testid="talos-research-propose" class="plan-action" @click="preparePlan">
+                <ListChecks class="size-5" aria-hidden="true" />
+                {{ t('research.propose') }}
+            </Button>
+        </footer>
     </TalosMobileScreen>
 </template>
+
+<style scoped>
+.research-setup, .setup-fields, .plan-outline {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 18px;
+}
+.research-setup {
+    max-width: 680px;
+    margin-inline: auto;
+    border-radius: 22px;
+    border: 1px solid var(--talos-border);
+    background: var(--talos-panel);
+    padding: clamp(14px, 4vw, 18px);
+    overflow-wrap: anywhere;
+}
+.research-setup :is(textarea, input[type="text"]) {
+    width: 100%;
+    min-width: 0;
+    min-height: 48px;
+    padding: 11px 12px;
+    display: block;
+    font-size: var(--text-base);
+    line-height: 1.4;
+    border: 1px solid var(--talos-border);
+    background: var(--talos-background);
+    border-radius: 12px;
+    resize: none;
+    caret-color: var(--talos-accent);
+    scroll-margin-block-start: 16px;
+}
+.research-setup textarea { field-sizing: content; min-height: 4.65em; }
+.research-setup .setup-question textarea { min-height: 5.9em; max-height: 12em; border-radius: 14px; padding: 13px; }
+.research-setup input[type="text"] { border-style: dashed; background: transparent; }
+.research-setup :is(textarea, input[type="text"]):focus-visible {
+    outline: 2px solid var(--talos-ring);
+    outline-offset: -1px;
+}
+.depth-choice {
+    display: flex;
+    flex-wrap: wrap;
+    min-height: 50px;
+    align-items: center;
+    gap: 3px 9px;
+    padding: 10px;
+    border-radius: 12px;
+    cursor: pointer;
+}
+.depth-choice input { width: 18px; height: 18px; accent-color: var(--talos-accent); }
+.depth-choice small { margin-inline-start: auto; }
+.depth-choice.chosen { background: var(--talos-accent-soft); font-weight: 600; }
+.depth-choice:focus-within { outline: 2px solid var(--talos-ring); outline-offset: -2px; }
+.setup-models, .plan-outline { border-top: 1px solid var(--talos-border); padding-top: 16px; }
+.model-choice { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; margin-block: 10px; }
+.model-choice :deep(button[role="combobox"]) {
+    background: transparent;
+    border-color: transparent;
+    font-size: var(--text-base);
+    font-weight: 600;
+    padding-inline: 0;
+}
+.model-choice :deep(button[role="combobox"] > span) { display: block; overflow: visible; -webkit-line-clamp: unset; }
+.setup-note { margin-top: 10px; background: var(--talos-warning-soft); padding: 12px; border-radius: 12px; font-size: var(--text-sm); }
+.plan-outline { gap: 12px; }
+.plan-outline h2 { scroll-margin-block-start: 16px; }
+.plan-line { display: grid; grid-template-columns: minmax(0, 1fr) 48px; gap: 6px; align-items: center; }
+.plan-line label { grid-column: 1 / -1; }
+.plan-footer {
+    display: flex;
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    max-width: 680px;
+    margin-inline: auto;
+    padding-block: 10px max(10px, env(safe-area-inset-bottom));
+    background: var(--talos-background);
+}
+.plan-action {
+    width: 100%;
+    min-height: 52px;
+    height: auto;
+    padding-block: 10px;
+    border-radius: 16px;
+    font-size: var(--text-base);
+    font-weight: 600;
+    white-space: normal;
+    background: var(--talos-text);
+    color: var(--talos-background);
+}
+@media (max-width: 425px) {
+    .depth-choice { display: grid; grid-template-columns: 18px minmax(0, 1fr); }
+    .depth-choice input { grid-row: 1 / 3; }
+    .depth-choice small { margin: 0; }
+}
+@media (min-width: 740px) {
+    .research-setup, .plan-footer { max-width: 1008px; }
+    .research-setup { padding: 24px; }
+    .has-plan, .research-setup:not(.has-plan) .setup-fields {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+        align-items: start;
+        gap: 24px;
+    }
+    .setup-question { grid-column: 1 / -1; }
+    .plan-outline, .research-setup:not(.has-plan) .setup-models {
+        border-top: 0;
+        border-left: 1px solid var(--talos-border);
+        padding: 0 0 0 24px;
+    }
+    .plan-footer { flex-direction: row; align-items: flex-end; justify-content: flex-end; }
+    .plan-action { width: min(48%, 420px); }
+}
+@media (max-height: 440px) {
+    .plan-footer { padding-block: 5px 7px; }
+    .plan-action { min-height: 48px; }
+}
+</style>

@@ -229,29 +229,41 @@ describe('parseTalosMobileSettings', () => {
 
     /**
      * R-03 (2026-09-04) — desktop parity: a store that has NEVER been
-     * touched defaults its search source to DuckDuckGo, so the model can
+     * touched defaults its search source to the search of the model's own
+     * provider (owner 31/12/2026; before, DuckDuckGo), so the model can
      * search before anyone opens Settings. One that HAS been touched — even
      * down to an explicit "off" — keeps null meaning off, never resurrected.
      */
-    it('DDG-DEFAULT-01 a fresh install (no file at all) defaults search.source to duckduckgo', () => {
+    it('DDG-DEFAULT-01 a fresh install (no file at all) defaults search.source to the model provider’s own', () => {
         expect(parseTalosMobileSettings(null).search).toEqual({
-            source: 'duckduckgo', endpoint: null, touched: false,
+            source: 'provider', endpoint: null, touched: false, provider_ready: true, provider_notices: [],
         })
-        expect(DEFAULT_SETTINGS_STATE.search.source).toBe('duckduckgo')
+        expect(DEFAULT_SETTINGS_STATE.search.source).toBe('provider')
+    })
+
+    it('PROVIDER-DEFAULT-01 a saved DuckDuckGo of before moves once; chosen again it stays, notices included', () => {
+        // The old default was re-read as a choice (`touched: true`): the two cannot be told apart.
+        for (const touched of [false, true]) {
+            const old = parseTalosMobileSettings(JSON.stringify({ search: { source: 'duckduckgo', endpoint: null, touched } }))
+            expect(old.search.source).toBe('provider')
+        }
+        const chosen = { source: 'duckduckgo', endpoint: null, touched: true, provider_ready: true, provider_notices: ['openai', 7] }
+        expect(parseTalosMobileSettings(JSON.stringify({ search: chosen })).search)
+            .toEqual({ ...chosen, provider_notices: ['openai'] })
     })
 
     it('DDG-DEFAULT-02 AL CONTRARIO: an install that already turned search off (touched, null) stays off', () => {
         const parsed = parseTalosMobileSettings(JSON.stringify({
             search: { source: null, endpoint: null, touched: true },
         }))
-        expect(parsed.search).toEqual({ source: null, endpoint: null, touched: true })
+        expect(parsed.search).toMatchObject({ source: null, endpoint: null, touched: true })
     })
 
     it('DDG-DEFAULT-03 choosing a real source is treated as touched even if the saved file never says so', () => {
         const parsed = parseTalosMobileSettings(JSON.stringify({
             search: { source: 'tavily', endpoint: null },
         }))
-        expect(parsed.search).toEqual({ source: 'tavily', endpoint: null, touched: true })
+        expect(parsed.search).toMatchObject({ source: 'tavily', endpoint: null, touched: true })
     })
 
     it('DDG-DEFAULT-04 an install that predates this field (search present, no touched key, source null) also gets the default', () => {
@@ -261,15 +273,20 @@ describe('parseTalosMobileSettings', () => {
         const parsed = parseTalosMobileSettings(JSON.stringify({
             search: { source: null, endpoint: null },
         }))
-        expect(parsed.search.source).toBe('duckduckgo')
+        expect(parsed.search.source).toBe('provider')
     })
 })
 describe('useSettingsStore', () => {
 
-    it('DDG-DEFAULT-05 a fresh store starts on duckduckgo, and turning it off STICKS across a save/reload round trip', async () => {
+    it('DDG-DEFAULT-05 a fresh store starts on the provider’s own search, and turning it off STICKS across a save/reload round trip', async () => {
         const store = useSettingsStore()
         // Fresh: nobody has opened Settings → Search yet.
+        expect(store.state.search.source).toBe('provider')
+
+        // DuckDuckGo chosen by hand sticks, also when something else is saved and the file is re-read.
+        await store.setSearchPreferences({ source: 'duckduckgo' })
         expect(store.state.search.source).toBe('duckduckgo')
+        expect(parseTalosMobileSettings(prefs.get(TALOS_MOBILE_SETTINGS_KEY)!).search.source).toBe('duckduckgo')
 
         // The exact bug this `touched` flag exists to prevent: `clearSource()`
         // (TalosMobileSearchSourcePanel.vue's "Turn web search off") feeds the
@@ -283,7 +300,7 @@ describe('useSettingsStore', () => {
         // AL CONTRARIO of the fresh-install case: reloading from what was
         // just persisted must not resurrect DuckDuckGo either.
         const reloaded = parseTalosMobileSettings(prefs.get(TALOS_MOBILE_SETTINGS_KEY)!)
-        expect(reloaded.search).toEqual({ source: null, endpoint: null, touched: true })
+        expect(reloaded.search).toMatchObject({ source: null, endpoint: null, touched: true })
     })
 
     it('DDG-DEFAULT-06 AL CONTRARIO: an existing key-bearing choice is never degraded by the new default', async () => {
@@ -367,7 +384,7 @@ describe('useSettingsStore', () => {
         try {
             const first = store.grantToolAuthorization('document_create', ['write'])
             const second = store.grantToolAuthorization('generate_image', ['write', 'outbound'])
-            await Promise.resolve()
+            await vi.waitFor(() => expect(callCount).toBe(1)) // prima della scrittura ora c'è la rilettura del disco
             expect(set).toHaveBeenCalledTimes(1)
 
             releaseFirst()
@@ -466,7 +483,7 @@ describe('useSettingsStore', () => {
         try {
             const first = store.setLibraryContextPolicy({ enabled: true }, 0)
             const second = store.setLibraryContextPolicy({ mode: 'ask_before_use_v1' }, 1)
-            await Promise.resolve()
+            await vi.waitFor(() => expect(callCount).toBe(1)) // prima della scrittura ora c'è la rilettura del disco
 
             expect(set).toHaveBeenCalledTimes(1)
             expect(store.state.shell.library_context_policy).toBeNull()
@@ -552,7 +569,7 @@ describe('useSettingsStore', () => {
         try {
             const first = store.setAgentToolEnabled('library_find', false)
             const second = store.setAgentToolEnabled('web_search', false)
-            await Promise.resolve()
+            await vi.waitFor(() => expect(callCount).toBe(1)) // prima della scrittura ora c'è la rilettura del disco
             const callsBeforeFirstSettlement = set.mock.calls.length
 
             releaseFirst()
@@ -625,6 +642,51 @@ describe('useSettingsStore', () => {
 
         expect(store.state.model_lab).toEqual(updated)
         expect(JSON.parse(prefs.get(TALOS_MOBILE_SETTINGS_KEY)!).model_lab).toEqual(updated)
+    })
+
+    it('keeps the good Model Lab rows beside an unknown provider, and writes the unknown ones back', async () => {
+        const manual = {
+            id: 'manual-openai-local', provider: 'openai', model: 'local-model', display_name: 'Local model',
+            input_modalities: ['text'], output_modalities: ['text'], supported_parameters: [],
+        }
+        const future = { ...manual, id: 'manual-future', provider: 'newco' }
+        const stored = JSON.stringify({ model_lab: {
+            schema_version: 1,
+            manual_models: [future, { ...manual, id: 'broken', secret: 'must-not-survive' }, manual],
+            model_overrides: { 'openai:local-model': { show_in_composer: false } },
+            provider_runtime: { newco: { timeout_seconds: 60 }, openai: { timeout_seconds: 45 } },
+            probe_results: {},
+        } })
+        prefs.set(TALOS_MOBILE_SETTINGS_KEY, stored)
+        const store = useSettingsStore()
+
+        await store.hydrate()
+        expect(store.state.model_lab.manual_models).toEqual([manual])
+        expect(store.state.model_lab.provider_runtime).toEqual({ openai: { timeout_seconds: 45 } })
+        // Reading alone never writes.
+        expect(prefs.get(TALOS_MOBILE_SETTINGS_KEY)).toBe(stored)
+
+        // Any other setting rewrites the whole document: this is where everything used to be lost.
+        await store.setAiDefaults({ vision_enabled: false })
+        await store.setModelLabPreferences({ ...store.state.model_lab, model_overrides: {} } as never)
+
+        const saved = prefs.get(TALOS_MOBILE_SETTINGS_KEY)!
+        expect(JSON.parse(saved).model_lab).toEqual({
+            schema_version: 1,
+            manual_models: [manual, future],
+            model_overrides: {},
+            provider_runtime: { openai: { timeout_seconds: 45 }, newco: { timeout_seconds: 60 } },
+            probe_results: {},
+        })
+        expect(saved).not.toContain('must-not-survive')
+
+        // A second start finds the same rows, and still uses only the ones it knows.
+        __resetSettingsStoreForTests()
+        const again = useSettingsStore()
+        await again.hydrate()
+        expect(again.state.model_lab.manual_models).toEqual([manual])
+        await again.setAiDefaults({ vision_enabled: true })
+        expect(JSON.parse(prefs.get(TALOS_MOBILE_SETTINGS_KEY)!).model_lab).toEqual(JSON.parse(saved).model_lab)
     })
 
     it('persists Browser policy as one validated value', async () => {
@@ -753,7 +815,7 @@ describe('useSettingsStore', () => {
         try {
             const first = store.setToolPermissions({ write: 'allow' })
             const second = store.setAgentToolEnabled('library_find', false)
-            await Promise.resolve()
+            await vi.waitFor(() => expect(callCount).toBe(1)) // prima della scrittura ora c'è la rilettura del disco
 
             releaseFirst()
             await Promise.all([first, second])

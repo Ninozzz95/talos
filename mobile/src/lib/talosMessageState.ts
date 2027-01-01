@@ -6,6 +6,8 @@ export interface TalosMobileControlledFault {
     layer: TalosMobileControlledFaultLayer
     code: string
     message: string
+    /** The server's own text, when a sentence of the app took its place (`fraseDelGiroR4`). */
+    dettaglio?: string
     nextAction: string | null
     retryable: boolean | null
     status: number | null
@@ -47,6 +49,7 @@ export function talosMobileControlledFault(
         layer: controlledLayer(rawLayer),
         code,
         message: errorMessage,
+        dettaglio: stringValue(error?.dettaglio) ?? undefined,
         nextAction: stringValue(error?.next_action),
         retryable: typeof error?.retryable === 'boolean' ? error.retryable : null,
         status: typeof error?.status === 'number' && Number.isFinite(error.status) ? error.status : null,

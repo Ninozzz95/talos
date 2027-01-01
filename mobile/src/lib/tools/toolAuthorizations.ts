@@ -89,6 +89,10 @@ export interface TalosToolAuthorizationRequestV1 {
      * «Usare «<file_name>» dall'altra chat?» con «Sì, solo per questa richiesta» e «No»; mai «sempre», mai piano.
      */
     readonly altra_chat?: { readonly file_id: string; readonly file_name: string }
+    /** ⛔ Owner 2026-12-29 17:46: il modello ha scritto l'azione nel testo. La scheda lo dice; mai «sempre», mai piano. */
+    readonly dal_testo?: true
+    /** ⛔ Il passo chiede ogni volta (`confermaOgniVoltaSe`): il sì vale solo qui, mai «sempre», mai piano. */
+    readonly passo_delicato?: true
     /** Sesta revisione privacy 0.1.54: ciò che la scheda nomina (file, nome nuovo, fornitore). Solo sul telefono. */
     readonly card_detail?: TalosToolCardDetail
 }

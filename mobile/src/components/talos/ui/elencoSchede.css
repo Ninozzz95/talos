@@ -1,0 +1,38 @@
+/* The tabs above a list (All, Files, ...): one look for Chats, Code and Library. */
+.talos-elenco-schede[role="radiogroup"] {
+    position: relative;
+    overscroll-behavior-x: contain;
+    border-bottom: 0;
+    gap: calc(var(--talos-space-inline) * .75);
+}
+.talos-elenco-schede [role="radio"] {
+    border-radius: 999px;
+    border: 1px solid var(--talos-border);
+    color: var(--talos-text);
+    font-size: var(--text-xsm);
+    /* L'inversione di testo e sfondo deve essere simultanea anche durante il cambio di scheda. */
+    transition-property: transform, opacity;
+}
+.talos-elenco-schede [role="radio"] small {
+    font-size: var(--text-xs);
+}
+.talos-elenco-schede [role="radio"][aria-checked="false"] small {
+    color: var(--talos-muted);
+}
+.talos-elenco-schede [role="radio"][aria-checked="true"] {
+    border-color: var(--talos-text);
+    background: var(--talos-text);
+    color: var(--talos-background);
+}
+.talos-elenco-schede [role="radio"]:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -5px;
+    /* The shared filter draws its own ring: one focus mark is enough. */
+    box-shadow: none;
+}
+.talos-elenco-schede [data-talos-indicator] {
+    bottom: .375rem;
+    left: 36%;
+    right: 36%;
+    background-color: currentColor;
+}

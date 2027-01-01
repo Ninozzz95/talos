@@ -5,6 +5,7 @@
     "percorso": "harness-ui/src/provider-registry.mjs",
     "sha256": "512d4b7755fd7e16219d3fb1318d44209dfb1de44775a87f7a10f59024f4f40c"
   },
+  "chatTurns": false,
   "fonti": [
     "esterno",
     "openai",

@@ -130,6 +130,39 @@ describe('B06 — Cerca in Talos', () => {
         if (id === 'chat:chat') expect(controller().sessionLifecycle.selectSession).toHaveBeenCalledWith('chat')
         expect(wrapper.emitted('close')).toEqual([[true]])
     })
+    it('B10 starts a new query at the top even if the first result is still selected', async () => {
+        await dialog()
+        const list = document.querySelector<HTMLElement>('[role="listbox"]')!
+        list.scrollTop = 132
+        await search('viaggio')
+        expect(list.scrollTop).toBe(0)
+    })
+
+    it('B10 keeps the natural height of multi-line results inside the scrolling list', async () => {
+        await dialog()
+        await search('viaggio')
+        expect(options()[0]!.classList.contains('shrink-0')).toBe(true)
+    })
+
+    it('highlights a matching title and clears the query without leaving the search field', async () => {
+        const wrapper = await dialog()
+        await search('viaggio')
+        expect(options()[0]!.querySelector('mark')?.textContent).toBe('Viaggio')
+        const sheet = document.querySelector('[data-testid="talos-global-search"]')!
+        const status = sheet.querySelector('[role="status"]')!
+        expect(status.classList.contains('sr-only')).toBe(false)
+        expect(status.textContent).toContain('2 risultati')
+        await search('Sicilia')
+        expect(status.textContent).toContain('1 risultato')
+        const clear = sheet.querySelector<HTMLButtonElement>('[data-testid="talos-global-search-clear"]')!
+        clear.focus()
+        clear.click()
+        await flushPromises()
+        expect(field().element.value).toBe('')
+        expect(document.activeElement).toBe(field().element)
+        expect(wrapper.emitted('close')).toBeUndefined()
+    })
+
     it('keeps DOM focus in the combobox, moves the active descendant and opens with Enter', async () => {
         const wrapper = await dialog()
         await search('viaggio')

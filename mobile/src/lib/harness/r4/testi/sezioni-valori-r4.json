@@ -1,0 +1,14 @@
+{
+  "origine": {
+    "commit": "f4370c0e65d288ccb19b345f31b93d2608946c03",
+    "percorso": "harness-ui/frontend/src/i18n/testi/sezioni.js",
+    "sha256": "a1ba5de6ae3f2f8cb70237d4b5423f31446289c18f5f1da93596a9912c57e956",
+    "prefisso": "searchSource.noSearch"
+  },
+  "it": {
+    "searchSource.noSearch": "Nessuna ricerca web"
+  },
+  "en": {
+    "searchSource.noSearch": "No web search"
+  }
+}

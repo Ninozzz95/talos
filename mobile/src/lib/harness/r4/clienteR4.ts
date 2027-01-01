@@ -4,7 +4,8 @@
  * `talos_token` messo dal nativo: la pagina il token non lo vede mai.
  */
 import { registerPlugin } from '@capacitor/core'
-import type { AnteprimaDalPc, StatoFileRemoto } from '@/lib/remoto/fileRemoti'
+import type { AnteprimaDalPc, FileScaricato, StatoFileRemoto } from '@/lib/remoto/fileRemoti'
+import { conR4 } from './usoR4'
 
 export interface TalosR4ClientePonte {
     /**
@@ -44,6 +45,8 @@ export interface TalosR4ClientePonte {
      * in locale il chip apre l'anteprima della scheda File.
      */
     anteprimaFile?(opzioni: { sessionId: string; nome: string }): Promise<AnteprimaDalPc>
+    /** ⛔ Owner 30/12 («salva e condividi»): solo dal ponte remoto nell'app, lo stesso file scaricato intero sul dispositivo. */
+    scaricaFile?(opzioni: { sessionId: string; nome: string; segnale?: AbortSignal; onStato?: (s: StatoFileRemoto) => void }): Promise<FileScaricato>
     /** A3: un'immagine scelta come file (`content://`), letta dal nativo fino a 5 MiB, perché la pagina quei byte non li legge. */
     immagineScelta?(opzioni: { uri: string }): Promise<{ tipo: string; base64: string }>
     addListener(
@@ -53,8 +56,28 @@ export interface TalosR4ClientePonte {
 }
 
 let ponte: TalosR4ClientePonte | null = null
+let inUso: TalosR4ClientePonte | null = null
 
-export function talosClienteR4(): TalosR4ClientePonte {
+/** The calls that need the engine: listening, or closing a stream or a terminal, does not. */
+const CHIEDONO_IL_MOTORE = new Set<string | symbol>([
+    'richiesta', 'apriFlusso', 'apriTerminale', 'scriviTerminale', 'ridimensionaTerminale', 'immagine', 'allegaFile',
+])
+
+/** Straight to the native side, without counting as a use: only for the rest itself (`riposoR4.ts`). */
+export function talosClienteR4Diretto(): TalosR4ClientePonte {
     ponte ??= registerPlugin<TalosR4ClientePonte>('TalosR4Cliente')
     return ponte
+}
+
+/** Every use of the engine of the phone passes from here: it counts, and it starts the engine again if it was resting (`usoR4.ts`). */
+export function talosClienteR4(): TalosR4ClientePonte {
+    inUso ??= new Proxy(talosClienteR4Diretto(), {
+        get(nativo, nome) {
+            const metodo = Reflect.get(nativo, nome) as unknown
+            if (typeof metodo !== 'function' || !CHIEDONO_IL_MOTORE.has(nome)) return metodo
+            return (opzioni: { metodo?: string }) => conR4(nome === 'apriFlusso' || opzioni.metodo === 'GET',
+                () => (metodo as (o: unknown) => Promise<unknown>).call(nativo, opzioni))
+        },
+    })
+    return inUso
 }

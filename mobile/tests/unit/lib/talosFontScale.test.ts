@@ -58,7 +58,20 @@ describe('talosFontScale', () => {
         // absolute: px, rem and pt all bypass --talos-ui-scale. `em` is
         // relative and therefore allowed.
         const ABSOLUTE_UTILITY = /text-\[[0-9.]+(px|rem|pt)\]/
-        const ABSOLUTE_DECLARATION = /font-size:\s*[0-9.]+(px|rem|pt)/
+        // Row 319: the first look at the value missed `font: 600 .75rem/1.1 …`
+        // and `clamp(1.45rem, …)`, so two stylesheets froze their text. Every
+        // `font` and `font-size` value is read whole now, and a length is only
+        // allowed next to the user's text size (the factor or a `--text-*` step,
+        // as in `max(16px, var(--text-base))`).
+        const setsAbsoluteSize = (source: string): boolean =>
+            [...source.matchAll(/(?<![\w-])font(?:-size)?:\s*([^;}"'`]+)/g)].some(([, value]) =>
+                !/--talos-ui-scale|var\(--text-/.test(value!) && /(?<![\w.-])(?:\d+\.?\d*|\.\d+)(?:px|rem|pt)\b/.test(value!))
+        for (const frozen of ['font-size: 15px', 'font-size: .875rem', 'font: 600 .75rem/1.1 x', 'font-size: clamp(1rem, 3vw, 2rem)']) {
+            expect(setsAbsoluteSize(frozen), frozen).toBe(true)
+        }
+        for (const scaled of ['font-size: .9em', 'font: 500 var(--text-xs)/1.4 x', 'font-size: max(16px, var(--text-base))','font-size: calc(.9rem * var(--talos-ui-scale, 1))']) {
+            expect(setsAbsoluteSize(scaled), scaled).toBe(false)
+        }
         // Tailwind ships 5xl..9xl too; every step must be redefined or the top
         // of the ramp freezes (the tablet empty-state wordmark did).
         const UNSCALED_TOKEN = new RegExp(String.raw`\btext-(5xl|6xl|7xl|8xl|9xl)\b`)
@@ -72,13 +85,11 @@ describe('talosFontScale', () => {
                 const source = readFileSync(path, 'utf-8')
                 // Vendored upstream (hash-pinned) may keep its arbitrary sizes:
                 // style.css redefines those emitted classes instead — asserted
-                // separately below. The boot logo paints before any preference
-                // is readable, so it is fixed on purpose.
-                const exempt = path.endsWith('TalosBootLogo.vue')
-                    || path.endsWith('style.css')
+                // separately below. The boot logo lives in index.html.
+                const exempt = path.endsWith('style.css')
                     || path.includes(`${sep}components${sep}ui${sep}`)
                 if (exempt) continue
-                if (ABSOLUTE_UTILITY.test(source) || ABSOLUTE_DECLARATION.test(source)) offenders.push(path)
+                if (ABSOLUTE_UTILITY.test(source) || setsAbsoluteSize(source)) offenders.push(path)
                 const unscaled = source.match(UNSCALED_TOKEN)
                 if (unscaled && !new RegExp(`--text-${unscaled[1]}: calc`).test(css)) offenders.push(path)
             }

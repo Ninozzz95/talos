@@ -19,6 +19,7 @@ import {
 import { talosToolActivityLabel, talosToolIconName } from '@/lib/tools/toolLabels'
 import { TALOS_TOOL_ICONS } from '@/lib/tools/toolIcons'
 import { talosParolaAttrezzo } from '@/lib/chat/parolaAttrezzo'
+import { talosFuoriDalRecinto } from '@/lib/chat/thinkStream'
 import { talosElapsedLabel } from '@/composables/useTalosElapsed'
 import { parolaDellEsitoR4, STATO_DELLA_RIGA_R4 } from '@/lib/harness/r4/paroleEsitoR4'
 import { corpoApribileR4 } from '@/lib/harness/r4/corpoApribileR4'
@@ -96,8 +97,15 @@ const segmenti = computed<TalosSegmentoDelTurno[]>(() => {
     if (props.salvata !== undefined) {
         return daSalvata.value ?? (props.testo ? [{ tipo: 'testo', testo: props.testo }] : [])
     }
-    return [...daPrima.value, ...segmentiVivi.value]
+    return [...daPrima.value, ...segmentiVivi.value].filter((pezzo, i, tutti) => !eraLaChiamataPartita(pezzo, tutti[i + 1]))
 })
+
+/** Il blocco di codice con la chiamata, già passato in streaming, sparisce quando lo strumento parte; il motore locale ne lascia il guscio. */
+function eraLaChiamataPartita(pezzo: TalosSegmentoDelTurno, dopo: TalosSegmentoDelTurno | undefined): boolean {
+    if (pezzo.tipo !== 'testo' || dopo?.tipo !== 'attrezzi') return false
+    return /^(?:`{3,}|~{3,})[^\n]*\n\s*<tool_call>\s*<\/tool_call>\s*[`~]{3,}$/.test(pezzo.testo.trim())
+        || talosFuoriDalRecinto(pezzo.testo, new Set(dopo.attrezzi.map((attrezzo) => attrezzo.name))) !== pezzo.testo
+}
 
 /** I segmenti del giro che sta arrivando (senza la parte già salvata, `prima`). */
 const segmentiVivi = computed<TalosSegmentoDelTurno[]>(() => {
@@ -208,7 +216,7 @@ function riassunto(righe: readonly TalosRigaDelBlocco[]): string {
     <template v-for="(blocco, indice) in blocchi" :key="`${indice}-${blocco.tipo}`">
         <TalosMobileReasoningBlock v-if="blocco.tipo === 'ragionamento'" :reasoning="blocco.testo" data-segmento="ragionamento" />
         <div v-else-if="blocco.tipo === 'testo'" class="assistant-text" data-segmento="testo">
-            <TalosMobileMessageContent :content="blocco.testo" line-breaks />
+            <TalosMobileMessageContent :content="blocco.testo" ruolo="passi" line-breaks />
         </div>
         <!-- Riepilogo: the step blocks are not drawn where they happened; ONE pill closes the turn, under the reply (below) -->
         <div

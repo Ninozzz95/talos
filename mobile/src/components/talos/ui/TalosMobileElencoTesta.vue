@@ -14,6 +14,7 @@ import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, toRef, wat
 import { Menu, MessageSquarePlus, Plus, Search, SlidersHorizontal } from '@lucide/vue'
 import { TALOS_SHEET_MENU_KEY } from '@/lib/sheetMenu'
 import { Button } from '@/components/ui/button'
+import './elencoSchede.css'
 import TalosMobilePageHeader from '@/components/talos/ui/TalosMobilePageHeader.vue'
 import { useTalosBassoDiLato } from '@/composables/useTalosBassoDiLato'
 import { useTalosSlidingIndicator } from '@/composables/useTalosSlidingIndicator'
@@ -62,15 +63,35 @@ const gruppoSchede = ref<HTMLElement | null>(null)
 useTalosSlidingIndicator(gruppoSchede, toRef(() => scheda.value))
 const onda = useTalosTouchWave()
 
-/** `ChatsScreen.vue:187-195`: le frecce scelgono la scheda vicina e le portano il fuoco */
+/** Il gruppo è il riferimento degli offset. Muovere solo questa striscia lascia al suo posto l'elenco nel foglio. */
+function schedaAttiva(): HTMLElement | null {
+    return gruppoSchede.value?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ?? null
+}
+
+function mostraScheda(): void {
+    const gruppo = gruppoSchede.value
+    const voce = schedaAttiva()
+    if (!gruppo || !voce || !gruppo.clientWidth) return
+    const inizio = voce.offsetLeft
+    const fine = inizio + voce.offsetWidth
+    if (inizio < gruppo.scrollLeft) gruppo.scrollLeft = inizio
+    else if (fine > gruppo.scrollLeft + gruppo.clientWidth) gruppo.scrollLeft = Math.min(inizio, fine - gruppo.clientWidth)
+}
+
+onMounted(mostraScheda)
+watch(scheda, mostraScheda, { flush: 'post' })
+
+/** Come in TalosThemedFilter, le frecce scelgono la vicina, Home e Fine le due estremità. */
 function frecciaSchede(event: KeyboardEvent): void {
+    const n = props.schede.length
+    if (!n) return
     const passo = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
-    if (passo === 0 || !props.schede.length) return
+    if (passo === 0 && event.key !== 'Home' && event.key !== 'End') return
     event.preventDefault()
     const indice = props.schede.findIndex((s) => s.id === scheda.value)
-    const prossimo = props.schede[(indice + passo + props.schede.length) % props.schede.length]!.id
-    scheda.value = prossimo
-    void nextTick(() => gruppoSchede.value?.querySelector<HTMLElement>(`[data-testid="${props.testIdPrefix}-filter-${prossimo}"]`)?.focus())
+    const prossimo = event.key === 'Home' ? 0 : event.key === 'End' ? n - 1 : (indice + passo + n) % n
+    scheda.value = props.schede[prossimo]!.id
+    void nextTick(() => schedaAttiva()?.focus({ preventScroll: true }))
 }
 
 /*
@@ -204,6 +225,8 @@ onBeforeUnmount(() => ospite?.ospita(idMenu, false))
                 v-model="testo"
                 :data-testid="`${testIdPrefix}-search`"
                 type="search"
+                enterkeyhint="search"
+                autocomplete="off"
                 :aria-label="cercaEtichetta"
                 :placeholder="cercaEtichetta"
                 class="min-h-touch w-full rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-panel)] pl-9 pr-3 text-sm text-[var(--talos-text)] outline-none placeholder:text-[var(--talos-muted)] focus:border-[var(--talos-accent)] focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
@@ -281,8 +304,8 @@ onBeforeUnmount(() => ospite?.ospita(idMenu, false))
         :aria-label="schedeEtichetta"
         :data-testid="`${testIdPrefix}-filters`"
         :class="diLato
-            ? 'flex min-h-touch min-w-0 flex-1 items-center gap-[var(--talos-space-inline)] overflow-x-auto [scrollbar-width:none]'
-            : [incassata ? 'mx-4' : 'mx-[var(--talos-space-page)]', 'mt-[var(--talos-space-card)] flex min-h-touch items-center gap-[var(--talos-space-inline)] overflow-x-auto border-b border-[var(--talos-border)] [scrollbar-width:none]']"
+            ? 'talos-elenco-schede flex min-h-touch min-w-0 flex-1 items-center gap-[var(--talos-space-inline)] overflow-x-auto [scrollbar-width:none]'
+            : [incassata ? 'mx-4' : 'mx-[var(--talos-space-page)]', 'talos-elenco-schede mt-[var(--talos-space-card)] flex min-h-touch items-center gap-[var(--talos-space-inline)] overflow-x-auto border-b border-[var(--talos-border)] [scrollbar-width:none]']"
         @keydown="frecciaSchede"
     >
         <button
@@ -312,27 +335,52 @@ onBeforeUnmount(() => ospite?.ospita(idMenu, false))
     </div>
     <div
         :class="diLato
-            ? 'flex min-h-touch shrink-0 items-center text-xs text-[var(--talos-muted)]'
+            ? 'flex min-h-touch min-w-0 max-w-1/2 shrink-0 items-center text-xs text-[var(--talos-muted)]'
             : ['flex min-h-touch items-center text-xs text-[var(--talos-muted)]', incassata ? 'px-5' : 'px-[var(--talos-space-page)]']"
     >
-        <span role="status" aria-live="polite" :data-testid="`${testIdPrefix}-count`">{{ conteggio }}</span>
+        <span role="status" aria-live="polite" :data-testid="`${testIdPrefix}-count`" :class="{ 'shrink-0 whitespace-nowrap': diLato }">{{ conteggio }}</span>
         <slot name="conteggio-fine" />
     </div>
     </div>
     </div>
 </template>
 
-<style>
+<style scoped>
+input[type="search"],
+button[aria-haspopup="dialog"] {
+    border-radius: var(--talos-radius-card);
+    background-color: var(--talos-panel);
+}
+/* Empty field only: Chromium keeps room for the clear button even while it is invisible, and in the 232px column that cut
+   «Search sessions» to «Search sessi». The phrase gets that room, and the end padding, back; typing restores both. */
+input[type="search"]:placeholder-shown {
+    padding-right: 0.25rem;
+}
+input[type="search"]:placeholder-shown::-webkit-search-cancel-button {
+    display: none;
+}
+button[aria-haspopup="dialog"][aria-expanded="true"] {
+    border-color: var(--talos-accent);
+    background-color: var(--talos-active);
+}
+
+[role="status"] {
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+}
+
 /*
  * UI-161: sideways the header sticks under the sheet bar (4rem: the `min-h-16` controls row of `TalosMobileToolSheet.vue`) and slides
  * up behind it. `visibility` moves with it: visible while sliding away, visible at once when coming back, and once hidden the header
  * takes no taps and no focus. Reduced motion: no slide, it simply disappears and reappears.
  * ⛔ A sticky offset counts from the scroller's PADDING edge, and the sheet body already pads `3.25rem + env(safe-area-inset-top)`
  * under the bar: only the 0.75rem left goes here. With `calc(4rem + env(...))` it stuck 64 px below its place, over the first row.
+ * The margin equals the offset: without it the header already sat 12 px down at rest, over the first band title of the list.
  */
 .talos-elenco-testa-di-lato {
     position: sticky;
     top: 0.75rem;
+    margin-top: 0.75rem;
     z-index: 10;
     background: var(--talos-window-bg, var(--talos-background));
     transition: transform 320ms var(--talos-motion-calm-ease), visibility 320ms;
@@ -344,6 +392,7 @@ onBeforeUnmount(() => ospite?.ospita(idMenu, false))
 /* Decision 253: with the round menu inside, the sheet keeps only the system bar band (its body pads it), so the header sits right under it. */
 .talos-elenco-testa-di-lato[data-menu-dentro="true"] {
     top: 0;
+    margin-top: 0;
 }
 .talos-elenco-testa-di-lato[data-menu-dentro="true"][data-nascosta="true"] {
     transform: translateY(calc(-100% - env(safe-area-inset-top, 0px)));

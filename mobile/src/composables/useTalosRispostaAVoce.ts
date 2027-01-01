@@ -35,13 +35,21 @@ export interface TalosRispostaAVoce {
     catturaInvio(): boolean
 }
 
+type Messaggio = { id: string; role: string; content?: string | null; metadata?: Record<string, unknown> }
+
+/** La persona ha interrotto la risposta: la metà salvata è `interrupted` e, a differenza di un guasto, non la segue un errore. */
+function fermataDallaPersona(messaggi: readonly Messaggio[]): boolean {
+    const ultima = messaggi.map((m) => m.role).lastIndexOf('assistant')
+    return messaggi[ultima]?.metadata?.interrupted === true && !messaggi.slice(ultima).some((m) => m.role === 'system')
+}
+
 export function useTalosRispostaAVoce(input: {
     /** Product surface recorded in the immutable native route. */
     source: Extract<TalosVoiceReadingSource, 'chat' | 'assistant'>
     /** Il testo che sta arrivando dal modello, o `null` quando è finito. */
     streaming: () => string | null
     /** I messaggi della chat, per posare il segnalino su quello vero. */
-    messaggi: () => readonly { id: string; role: string; content?: string | null }[]
+    messaggi: () => readonly Messaggio[]
     /** La lingua in cui TALOS sta parlando adesso. */
     interfaccia: () => string
 }): TalosRispostaAVoce {
@@ -72,20 +80,25 @@ export function useTalosRispostaAVoce(input: {
      */
     const ID_TURNO = 'voce:in-corso'
     let ultimoTesto = ''
+    /** La lettura di questo turno è cominciata: se poi non è più lei a leggere, qualcuno l'ha fermata e non si riapre. */
+    let aperta = false
 
     watch(input.streaming, (testo) => {
         if (!attesa.value) return
         if (testo) {
-            if (parla.speakingId.value !== ID_TURNO && !parla.apriLetturaDiVoce(ID_TURNO, input.source)) {
+            if (parla.speakingId.value !== ID_TURNO && (aperta || !parla.apriLetturaDiVoce(ID_TURNO, input.source))) {
                 // Qualcosa si sta già leggendo: chi l'ha chiesto viene prima.
                 attesa.value = false
                 return
             }
+            aperta = true
             ultimoTesto = testo
             void parla.seguiIlTesto(ID_TURNO, testo, false)
             return
         }
-        if (parla.speakingId.value === ID_TURNO) {
+        if (parla.speakingId.value === ID_TURNO && fermataDallaPersona(elenco())) {
+            void parla.stop('la persona ha interrotto la risposta')
+        } else if (parla.speakingId.value === ID_TURNO) {
             void parla.seguiIlTesto(ID_TURNO, ultimoTesto, true)
             const ultima = [...input.messaggi()].reverse().find((m) => m.role === 'assistant')
             if (ultima) {
@@ -108,7 +121,7 @@ export function useTalosRispostaAVoce(input: {
      * il messaggio dell'assistente esiste e ha del testo, lo si legge per intero. Se la lettura è già aperta sul testo in
      * arrivo, qui non si fa niente: la chiude lei.
      */
-    const elenco = (): readonly { id: string; role: string; content?: string | null }[] => {
+    const elenco = (): readonly Messaggio[] => {
         const messaggi = input.messaggi()
         return Array.isArray(messaggi) ? messaggi : []
     }
@@ -117,6 +130,7 @@ export function useTalosRispostaAVoce(input: {
         (id, prima) => {
             if (!attesa.value || !id || id === prima) return
             if (parla.speakingId.value === ID_TURNO) return
+            if (aperta) { attesa.value = false; return }
             const testo = (elenco().find((m) => m.id === id)?.content ?? '').trim()
             // Un messaggio ancora senza parole (sta usando un attrezzo) non è la risposta: si continua ad aspettare.
             if (!testo) return
@@ -140,6 +154,7 @@ export function useTalosRispostaAVoce(input: {
             const diVoce = provenienza.nataDiVoce()
             provenienza.azzera()
             attesa.value = diVoce
+            aperta = false
             return diVoce
         },
     }

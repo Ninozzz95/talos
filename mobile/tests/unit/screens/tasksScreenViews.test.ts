@@ -66,7 +66,7 @@ vi.mock('vue-router', () => ({
 }))
 
 vi.mock('@/i18n', () => ({
-    useTalosI18n: () => ({ t: (key: string) => key, locale: { value: 'it' } }),
+    useTalosI18n: () => ({ t: (key: string) => key, tTesto: (key: string) => key, locale: { value: 'it' } }),
 }))
 
 vi.mock('@/stores/notificationCentre', () => ({ talosNotify: vi.fn() }))
@@ -159,7 +159,10 @@ describe('i tre stati della stazione Attività', () => {
         rispondi = async () => { throw new Error('deposito chiuso') }
         const wrapper = await schermata()
         expect(wrapper.get('[data-testid="talos-tasks-error"]').text()).toContain('deposito chiuso')
-        expect(wrapper.find('[data-testid="talos-tasks-empty"]').exists()).toBe(true)
+        // Row 319: a list that was not read is not an empty list; the way out is
+        // the alert plus the button for a new task, which stays there.
+        expect(wrapper.find('[data-testid="talos-tasks-empty"]').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="talos-tasks-new"]').exists()).toBe(true)
     })
 })
 

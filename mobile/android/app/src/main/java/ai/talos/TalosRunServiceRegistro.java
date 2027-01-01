@@ -30,16 +30,17 @@ final class TalosRunServiceRegistro {
     /** Che cosa fa `onStartCommand` dopo aver provato `startForeground`. */
     enum Comando { RESTA, FERMATI, ATTENDI_ALTRO_AVVIO }
 
-    /** Chi tiene acceso il servizio, per nome; l'ultimo arrivato dà titolo e testo alla notifica. */
+    /** Chi tiene acceso il servizio, per nome; l'ultimo arrivato dà titolo, testo e pagina alla notifica. */
     private final LinkedHashMap<String, String[]> titolari = new LinkedHashMap<>();
     /** `startForegroundService` chiesti e non ancora arrivati al loro `onStartCommand`. */
     private int avviiInAttesa;
     /** Il servizio ha chiamato `startForeground` e nessuno lo ha fermato dopo. */
     private boolean inPrimoPiano;
 
-    Avvio acquisisci(String titolare, String title, String text) {
+    /** Riga 343: ogni titolare porta anche la SUA pagina, così il tocco apre sempre il lavoro di cui si legge il titolo. */
+    Avvio acquisisci(String titolare, String title, String text, String rotta) {
         titolari.remove(titolare);
-        titolari.put(titolare, new String[] { title, text });
+        titolari.put(titolare, new String[] { title, text, rotta });
         return inPrimoPiano ? Avvio.AGGIORNA_NOTIFICA : Avvio.AVVIA_SERVIZIO;
     }
 
@@ -53,9 +54,9 @@ final class TalosRunServiceRegistro {
         titolari.remove(titolare);
     }
 
-    boolean aggiorna(String titolare, String title, String text) {
+    boolean aggiorna(String titolare, String title, String text, String rotta) {
         if (!titolari.containsKey(titolare)) return false;
-        titolari.put(titolare, new String[] { title, text });
+        titolari.put(titolare, new String[] { title, text, rotta });
         return true;
     }
 

@@ -55,7 +55,7 @@ vi.mock('vue-router', () => ({
 }))
 
 vi.mock('@/i18n', () => ({
-    useTalosI18n: () => ({ t: (key: string) => key, locale: { value: 'it' } }),
+    useTalosI18n: () => ({ t: (key: string) => key, tTesto: (key: string) => key, locale: { value: 'it' } }),
 }))
 
 vi.mock('@/stores/notificationCentre', () => ({ talosNotify: vi.fn() }))
@@ -124,12 +124,15 @@ describe('lo stato in caricamento non è lo stato vuoto', () => {
     })
 
     /** Anche una lista che FALLISCE è una risposta: la pagina non resta muta. */
-    it('dopo un errore mostra l’errore E lo stato vuoto, non una pagina bianca', async () => {
+    it('dopo un errore mostra l’errore, senza dire che non c’è nessuna memoria', async () => {
         list.mockRejectedValueOnce(new Error('deposito chiuso'))
         const wrapper = await screen()
 
         expect(wrapper.get('[data-testid="talos-memory-error"]').text()).toBe('deposito chiuso')
-        expect(wrapper.find('[data-testid="talos-memory-empty"]').exists()).toBe(true)
+        // Row 319: a list that was not read is not an empty list. The page still
+        // speaks (the alert) and still lets the person write a new one.
+        expect(wrapper.find('[data-testid="talos-memory-empty"]').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="talos-memory-new"]').exists()).toBe(true)
     })
 })
 
@@ -229,9 +232,11 @@ describe('il badge di stato', () => {
         expect(wrapper.get('[data-testid="talos-memory-state-m1"]').attributes('data-memory-state')).toBe('active')
         expect(wrapper.get('[data-testid="talos-memory-state-m2"]').attributes('data-memory-state')).toBe('paused')
         expect(wrapper.get('[data-testid="talos-memory-state-m4"]').attributes('data-memory-state')).toBe('review')
-        // Il tipo `rejected` conta quanto lo stato: guardarne uno solo lascerebbe
-        // questa riga travestita da attiva.
-        expect(wrapper.get('[data-testid="talos-memory-state-m5"]').attributes('data-memory-state')).toBe('review')
+        // Row 319: the kind `rejected` keeps the row under «Da rivedere», while the
+        // badge says in words what is true today: this one is used in chats.
+        const inUso = wrapper.get('[data-testid="talos-memory-state-m5"]')
+        expect(inUso.attributes('data-memory-state')).toBe('active')
+        expect(inUso.text()).toBe('memory.chatEnabled')
     })
 })
 

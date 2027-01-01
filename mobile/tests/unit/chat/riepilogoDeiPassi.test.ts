@@ -277,6 +277,34 @@ describe('riepilogo dei passi: le righe', () => {
         expect(talosDurataDelPasso(-3)).toBe('0 s')
     })
 
+    it('RP-15 la riga chiusa dice perché: la ricerca rifiutata col suo stato, la pagina col motivo breve, in italiano e in inglese', () => {
+        const inglese = (chiave: string, valori: Record<string, unknown> = {}) =>
+            ((TALOS_EN_MESSAGES as unknown as Record<string, Record<string, string>>).riepilogo![chiave.split('.')[1]!] ?? chiave)
+                .replace(/\{(\w+)\}/g, (_tutto, nome: string) => String(valori[nome]))
+        const riga = (traduci: typeof t, a: Partial<TalosAttrezzoDelGiro>) => talosFraseDellaPillola(
+            talosPassiDelRiepilogo([attrezzo({ name: 'web_search', detail: 'altezza della torre', esito: 'errore', ...a })]), traduci, () => 'Web',
+        )
+        expect(riga(t, { codice: 'TALOS_SEARCH_BLOCKED:202' })).toMatchObject({ forte: 'Ricerca rifiutata dal motore (202)', resto: '', falliti: 0 })
+        expect(riga(inglese, { codice: 'TALOS_SEARCH_BLOCKED:202' }).forte).toBe('Search refused by the engine (202)')
+        expect(riga(t, { codice: 'TALOS_SEARCH_KEY_REJECTED' }).forte).toBe('Chiave di ricerca rifiutata dal motore')
+        const pagina = { name: 'naviga', detail: 'example.org', codice: 'TALOS_WEB_TIMEOUT' }
+        expect(riga(t, pagina).forte).toBe('Non riuscito: example.org (nessuna risposta in tempo)')
+        expect(riga(inglese, pagina).forte).toBe('Failed: example.org (no answer in time)')
+    })
+
+    it('RP-16 cinque rifiuti nello stesso turno: il motivo resta in testa, col conto dei non riusciti', () => {
+        const rifiuto = attrezzo({ name: 'web_search', detail: 'altezza della torre', esito: 'errore', codice: 'TALOS_SEARCH_BLOCKED:202' })
+        expect(talosFraseDellaPillola(talosPassiDelRiepilogo([rifiuto, rifiuto, rifiuto, rifiuto, rifiuto]), t, nessunaParola))
+            .toMatchObject({ forte: 'Ricerca rifiutata dal motore (202)', falliti: 5 })
+    })
+
+    it('RP-17 AL CONTRARIO: un codice che non è dei nostri non porta parole sue sulla riga', () => {
+        for (const codice of [undefined, 'TALOS_COSA_NUOVA', 'constructor', 'TALOS_SEARCH_BLOCKED: engine prose']) {
+            const [passo] = talosPassiDelRiepilogo([attrezzo({ name: 'web_search', detail: 'altezza della torre', esito: 'errore', ...(codice ? { codice } : {}) })])
+            expect(talosTitoloDelPasso(passo!, t, 'Web')).toBe('Non riuscito: Web')
+        }
+    })
+
     it('RP-14 dalle carte sotto la risposta solo i piani approvati, in ordine', () => {
         const piano = (status: string | null, text: string | null) => ({ metadata: { piano: { proposta: { text }, esito: status ? { status } : null } } })
         expect(talosPianiApprovati([

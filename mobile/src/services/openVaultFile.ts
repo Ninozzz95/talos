@@ -134,3 +134,40 @@ export async function openTalosVaultFileExternally(file: TalosOpenableFile): Pro
         },
     }
 }
+
+/**
+ * Owner 30/12/2026: shares a file of the computer already downloaded on this
+ * device. Its bytes never cross the page (up to 100 MB): the native side makes
+ * the copy with the real name, and a rename moves it to its own `talos-open/`
+ * folder, the one other apps may read and the next opening empties. Closing
+ * the share sheet is not an error. Packages and executables are refused first.
+ */
+export async function shareTalosRemoteFile(
+    file: { percorsoLocale: string, nome: string, mime: string, eseguibile: boolean },
+): Promise<'shared' | 'cancelled'> {
+    if (file.eseguibile || isTalosPackageFile({ displayName: file.nome, mediaType: file.mime })) {
+        throw Object.assign(new Error('Packages are only saved, never shared.'), { code: TALOS_PACKAGE_REFUSED })
+    }
+    const nativo = nativoFileRemoti()
+    if (!nativo) throw new Error('This file can be shared only from the Android app.')
+    await removePreviousCopies()
+    const { percorso } = await nativo.perSalvare({ percorsoLocale: file.percorsoLocale, nome: file.nome })
+    const from = `talos-export/${percorso.split('/').pop()}`
+    const path = `talos-open/${newTalosMobileId()}/${safeName(file.nome)}`
+    try {
+        await Filesystem.mkdir({ path: path.slice(0, path.lastIndexOf('/')), directory: Directory.Cache, recursive: true })
+        await Filesystem.rename({ from, to: path, directory: Directory.Cache, toDirectory: Directory.Cache })
+    } catch (error) {
+        await Filesystem.deleteFile({ path: from, directory: Directory.Cache }).catch(() => undefined)
+        throw error
+    }
+    const { uri } = await Filesystem.getUri({ path, directory: Directory.Cache })
+    try {
+        await Share.share({ title: file.nome, files: [uri] })
+        return 'shared'
+    } catch (error) {
+        // The plugin has no code for it: this is its fixed English message.
+        if (error instanceof Error && error.message === 'Share canceled') return 'cancelled'
+        throw error
+    }
+}

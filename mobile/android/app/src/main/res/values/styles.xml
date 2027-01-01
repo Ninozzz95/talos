@@ -16,15 +16,28 @@
     </style>
 
 
-    <!-- Owner 2026-07-24: logo-less static splash. The frame is a solid DayNight
-         colour (values/ light, values-night/ dark) that matches the default
-         system-mode theme, with a TRANSPARENT icon, so the themed in-app boot
-         animation reads as starting directly. A per-theme static frame is
-         impossible at cold start (Android shows it before app code runs). -->
+    <!-- Owner 2026-12-30 («c'è uno schermo grigio vuoto all'inizio», it replaces the
+         logo-less frame of 2026-07-24): the system frame shows the intro's FIRST
+         frame, same size and place as in index.html, so the animation starts from
+         it. DayNight colour and picture; when the app forces its own theme, Android
+         12+ remembers one of the two styles below for the NEXT start
+         (MainActivity.ricordaIlTemaDAvvio). Android keeps them by NAME: never
+         rename them. The pictures are drawn from index.html by
+         scripts/disegna-splash.mjs. -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@color/splashBackground</item>
         <item name="windowSplashScreenBackground">@color/splashBackground</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_icon_none</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_talos</item>
+    </style>
+    <style name="AppTheme.SplashChiaro" parent="AppTheme.NoActionBarLaunch">
+        <item name="android:background">@color/splashChiaro</item>
+        <item name="windowSplashScreenBackground">@color/splashChiaro</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_talos_chiaro</item>
+    </style>
+    <style name="AppTheme.SplashScuro" parent="AppTheme.NoActionBarLaunch">
+        <item name="android:background">@color/splashScuro</item>
+        <item name="windowSplashScreenBackground">@color/splashScuro</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_talos_scuro</item>
     </style>
 
     <!--

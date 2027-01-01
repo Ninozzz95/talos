@@ -26,7 +26,9 @@ import erroriKernel from './testi/errori-kernel-r4.json'
 // IMPOSTAZIONE-RIFIUTATA (Pad, 27/10/2026): i rifiuti di una sessione (SESSION_NOT_READY col motivo…), già estratti per la lista del
 // Codice: un cambio di modo durante un giro diceva «Session not ready for this action» in inglese con l'app in italiano
 import erroriSessioni from './testi/errori-sessioni-r4.json'
+import { fraseErroreEsternoR4, nomeAgenteEsternoR4 } from './agentiEsterniR4'
 import { testoApprovazioneR4 } from './approvazioniR4'
+import { chiaveTolta, chiaviTolteR4, inCodaR4 } from './chiaviTolteR4'
 import { fraseDelMotivoR4, fraseErroreR4 } from './fraseErroreR4'
 import { FONTI_R4, ID_APP_DEL_TELEFONO_R4 } from './fornitoriR4'
 
@@ -101,7 +103,8 @@ export function profiloDelModelloR4(
     const fonte = fornitoreDelModelloR4(modello)
     // ⛔ D-0145-4b (Desktop 26/10): il nome è il modello senza la fonte («z-ai/glm-4.7», non «openrouter:z-ai/glm-4.7»): la fonte la
     // dice già il gruppo; l'id intero resta in `model`, che è ciò che torna a r4
-    const nome = modello.startsWith(`${fonte}:`) ? modello.slice(`${fonte}:`.length) : modello
+    // righe 321 e 322: un agente sul computer ha il suo nome («Claude»), mai «abbonamento-claude»
+    const nome = nomeAgenteEsternoR4(modello) ?? (modello.startsWith(`${fonte}:`) ? modello.slice(`${fonte}:`.length) : modello)
     return {
         // la fonte come la legge r4 (`lmstudio`…): l'icona del fornitore ricade da sé su quella generica per un id che l'app non ha
         id: `r4:${modello}`, provider: fonte as TalosMobileProviderId, model: modello, display_name: nome, status: 'untested', has_secret: true,
@@ -190,6 +193,9 @@ function messaggioDelKernelNellaLingua(messaggio: string, lingua: string): strin
  * Dal pin 701c6c0d2 il desktop dice la chiave che manca con `fraseDelMotivo` (#44): sulla busta vera la frase è la stessa (MOT-R4-03).
  */
 export function messaggioErroreModelloR4(errore: { code: string; message: string; reason?: string; params?: Record<string, unknown>; explanation?: string }, lingua: string): string {
+    // righe 321 e 322: Claude e Antigravity sul computer; il PC manda «External agent stopped.» per quasi tutto, la frase la dà il codice
+    const esterno = fraseErroreEsternoR4(errore, lingua)
+    if (esterno) return esterno
     // ⛔ CHATGPT NEL CODICE: accanto, i codici del piano che r4 manda (`testi/errori-chatgpt-r4.json`)
     // ⛔ CODICE COL MOTORE LOCALE: e quelli della fonte `locale-ospite` e del motore dell'app (`testi/errori-locale-r4.json`)
     // ⛔ le frasi del kernel sul motore locale (Pad 22/10/2026, in inglese con l'app in italiano): le regole del desktop
@@ -243,10 +249,14 @@ interface FornitorePubblicoR4 {
 export async function sincronizzaFornitoreR4(
     cliente: TalosR4ClientePonte,
     fornitore: string,
-    { chiave, indirizzo }: { chiave: string | null; indirizzo: string | null },
-): Promise<void> {
+    /** `chiave` come funzione: la si legge dal portachiavi al momento della consegna, non prima (può essere tolta nel frattempo). */
+    { chiave, indirizzo }: { chiave: string | null | (() => Promise<string | null>); indirizzo: string | null },
+): Promise<boolean> { // `false`: il fornitore vuole una chiave e l'app non ne ha (più) una da consegnare
+    // prima di ogni altro uso: una chiave tolta dall'app a motore spento si toglie anche dall'archivio cifrato del motore
+    const segnataPrima = chiaveTolta(fornitore)
+    await chiaviTolteR4(cliente)
     // il piano ChatGPT non ha una chiave: il suo accesso passa da `spingiAccessoChatgptR4`; il motore dell'app da `spingiAccessoLocaleR4`
-    if (!FORNITORI_DEL_CODICE_R4.has(fornitore) || fornitore === 'chatgpt' || fornitore === 'local') return
+    if (!FORNITORI_DEL_CODICE_R4.has(fornitore) || fornitore === 'chatgpt' || fornitore === 'local') return true
     const chiama = async (metodo: 'GET' | 'POST', percorso: string, corpo?: unknown): Promise<string> => {
         const r = await cliente.richiesta({ metodo, percorso, ...(corpo === undefined ? {} : { corpo: JSON.stringify(corpo) }) })
         if (r.stato < 200 || r.stato >= 300) throw rifiuto(r.stato, r.corpo)
@@ -254,16 +264,23 @@ export async function sincronizzaFornitoreR4(
     }
     const elenco = JSON.parse(await chiama('GET', '/api/v1/providers')) as { data?: { items?: FornitorePubblicoR4[] } }
     const voce = elenco.data?.items?.find((i) => i.id === fornitore)
-    if (!voce) return
+    if (!voce) return true
     const base = `/api/v1/providers/${encodeURIComponent(fornitore)}`
-    if (voce.requiresKey !== false) {
-        if (chiave) await chiama('POST', `${base}/key`, { key: chiave })
+    let consegnata = true
+    // nella coda delle rimozioni, e la chiave si legge qui dentro: una tolta un attimo fa non torna nel motore dopo la sua rimozione
+    if (voce.requiresKey !== false) await inCodaR4(async () => {
+        const letta = typeof chiave === 'function' ? await chiave() : chiave
+        // una chiave già letta da chi chiama può essere quella appena tolta: col segno vale solo una lettura fresca
+        const daDare = chiaveTolta(fornitore) || (segnataPrima && typeof chiave !== 'function') ? null : letta
+        consegnata = Boolean(daDare)
+        if (daDare) await chiama('POST', `${base}/key`, { key: daDare })
         else if (voce.keyConfigured && voce.origineChiave === 'custodia') await chiama('POST', `${base}/key/remove`, {})
-    }
+    })
     if (voce.supportsEndpoint) {
         if (indirizzo && indirizzo !== voce.endpoint) await chiama('POST', `${base}/runtime`, { endpoint: indirizzo })
         else if (!indirizzo && voce.endpointConfigured) await chiama('POST', `${base}/runtime/reset`, {})
     }
+    return consegnata
 }
 
 /**
@@ -327,6 +344,8 @@ export async function dimenticaAccessoChatgptR4(acceso: () => Promise<boolean>, 
 export function nomeModelloUmanoR4(id: unknown, lingua = 'en'): string {
     if (typeof id !== 'string' || !id.trim()) return ''
     const grezzo = id.trim()
+    const agente = nomeAgenteEsternoR4(grezzo)
+    if (agente) return agente
     if (!/^(?:local|locale-ospite):/i.test(grezzo)) {
         const senzaFonte = grezzo.replace(/^[a-z][a-z0-9-]*:(?=.)/u, '')
         return senzaFonte.replace(/^~/u, '').split('/').pop() ?? ''

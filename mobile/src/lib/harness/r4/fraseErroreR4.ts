@@ -6,28 +6,21 @@
  *
  * È `testoErroreServer` del desktop (`components/errori.js:1206` @ r4 79ea996de), la parte `message`: le candidate sono le voci dei
  * MOTIVI del codice (il suo motivo per primo) e poi `<CODICE>.message`; vale la voce la cui versione INGLESE, coi parametri, è IDENTICA
- * al testo del server. Se nessuna coincide resta il testo del server; solo senza testo del server vale la frase del codice. Così la
- * frase generica non copre mai un motivo più preciso (test del desktop API-ERROR-LINGUA, «AL CONTRARIO»).
+ * al testo del server. Se nessuna coincide ma il motivo è noto vale la frase del motivo (un PC più nuovo cambia l'inglese, non il
+ * motivo); se no resta il testo del server, e solo senza testo vale la frase del codice. Così la frase generica non copre mai un
+ * motivo più preciso (test del desktop API-ERROR-LINGUA, «AL CONTRARIO»).
  *
  * Le tabelle sono i dizionari del desktop estratti da `testi-server-r4.mjs`, mai a mano.
  */
-import erroriModello from './testi/errori-modello-r4.json'
-import erroriChatgpt from './testi/errori-chatgpt-r4.json'
-import erroriLocale from './testi/errori-locale-r4.json'
-import erroriDelPc from './testi/errori-generici-r4.json'
-import erroriSessioni from './testi/errori-sessioni-r4.json'
-import erroriRemoti from './testi/errori-remoti-r4.json'
-import erroriMotivi from './testi/errori-motivi-r4.json'
-import erroriProcessi from './testi/errori-processi-r4.json'
-import erroriDomande from './testi/errori-domande-r4.json'
-import erroriFile from './testi/errori-file-r4.json'
-import erroriPiano from './testi/errori-piano-r4.json'
+import erroriDelPc from './testi/errori-r4.json'
 import erroriTurno from './testi/errori-turno-no-r4.json'
+import erroriRifiuti from './testi/errori-rifiuti-r4.json'
+import erroriInvio from './testi/errori-invio-r4.json'
+import erroriBrowser from './testi/errori-browser-r4.json'
 
 type Tabella = { it: Record<string, string>; en: Record<string, string> }
-/** L'ordine conta solo per una chiave ripetuta in due tabelle: vince la prima, le generiche (il piano) per ultime. */
-const TABELLE: readonly Tabella[] = [erroriModello, erroriChatgpt, erroriLocale, erroriDelPc, erroriSessioni, erroriRemoti, erroriMotivi,
-    erroriProcessi, erroriDomande, erroriFile, erroriPiano, erroriTurno] as Tabella[]
+/** ALL the reasons and `.message` of the PC (area `errori` and its three small sibling files), then the sentences of a refused turn (`turno.*`): no key is in two of them. */
+const TABELLE: readonly Tabella[] = [erroriDelPc, erroriTurno, erroriRifiuti, erroriInvio, erroriBrowser] as Tabella[]
 /** Le parti di un problema che non sono motivi (`SUFFISSI_DELLE_PARTI` del desktop). */
 const PARTI = new Set(['message', 'title', 'explanation', 'action'])
 
@@ -93,10 +86,19 @@ export function fraseErroreR4(errore: unknown, lingua: string): string {
     const delCodice = codice ? `${codice}.message` : null
     // nucleo 0.2.9: il modello si è fermato a metà risposta; la frase arriva in inglese e senza chiave (`talosHarness.mjs`, `rifiutataDopoIlTesto`)
     if (codice === 'rifiuto-del-modello' && server.includes('stopped and refused to continue')) return `${voce('turno.rifiuto.cosaParziale', lang)} ${voce('turno.rifiuto.percheParziale', lang)}`
+    // the native client answers with its own code when the engine of the device did not start (`harness.r4NotStarted` says it in the list)
+    if (server === 'TALOS_R4_SPENTO') return lang === 'it' ? 'Il motore del Codice su questo dispositivo non è partito. Riprova.' : 'The Code engine on this device did not start. Try again.'
+    // it did not answer: whatever the native client wrote (an address, a socket error), the words are those of `harness.r4Unreachable`
+    if (codice === 'TALOS_R4_IRRAGGIUNGIBILE' || server === 'TALOS_R4_IRRAGGIUNGIBILE') return lang === 'it' ? 'Il Codice non risponde ancora. Riprova fra poco.' : 'Code is not responding yet. Try again in a moment.'
     if (server) {
         const candidate = codice ? [...chiaviDeiMotivi(codice, motivo), `${codice}.message`] : []
         const chiave = candidate.find((k) => voce(k, 'en') !== undefined && interpola(voce(k, 'en') as string, params) === server)
-        return chiave ? interpola(voce(chiave, lang) ?? voce(chiave, 'en') as string, params) : server
+        if (chiave) return interpola(voce(chiave, lang) ?? voce(chiave, 'en') as string, params)
+        // the English of the PC has changed, its reason has not: the phrase of the reason, unless a hole would stay open in it
+        const nome = motivo.replace(/-/gu, '_')
+        const delMotivo = codice && nome && !PARTI.has(nome) ? voce(`${codice}.${nome}`, lang) ?? voce(`${codice}.${nome}`, 'en') : undefined
+        const detta = delMotivo === undefined ? '' : interpola(delMotivo, params)
+        return detta && !/\{[a-zA-Z0-9_]+\}/u.test(detta) ? detta : server
     }
     return delCodice && voce(delCodice, 'en') !== undefined ? interpola(voce(delCodice, lang) ?? voce(delCodice, 'en') as string, params) : ''
 }

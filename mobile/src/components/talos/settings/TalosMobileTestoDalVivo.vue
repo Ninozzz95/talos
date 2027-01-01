@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { Captions, Download, Trash2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import TalosThemedSwitch from '@/components/talos/ui/TalosThemedSwitch.vue'
 import { useTalosI18n } from '@/i18n'
@@ -49,7 +50,7 @@ const chiedeScarico = ref(false)
 const inCorso = computed(() => ['avvio', 'scarico', 'estrazione', 'verifica'].includes(progresso.value?.fase ?? ''))
 const percento = computed(() => {
     const p = progresso.value
-    return p?.fase === 'scarico' && p.totali > 0 ? Math.min(100, Math.floor((p.fatti / p.totali) * 100)) : 0
+    return p?.fase === 'scarico' && p.totali > 0 ? Math.min(100, Math.floor(100 * p.fatti / p.totali)) : 0
 })
 const mb = (byte: number) => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 0 }).format(Math.round(byte / 1e6))
 const scarico = computed(() => mb(TALOS_MODELLO_NEMOTRON.archivio.byte))
@@ -114,42 +115,67 @@ async function rimuovi(): Promise<void> {
     progresso.value = null
     await rileggi()
 }
+
+const removeButton = ref<InstanceType<typeof Button> | null>(null)
+const keepButton = ref<InstanceType<typeof Button> | null>(null)
+watch(chiedeConferma, (open) => {
+    const target = open ? keepButton.value : removeButton.value
+    target?.$el.focus()
+}, { flush: 'post' })
+
+const heading = ref<HTMLElement | null>(null)
+const declineButton = ref<InstanceType<typeof Button> | null>(null)
+watch(chiedeScarico, (open) => {
+    if (open) declineButton.value?.$el.focus()
+    else heading.value?.querySelector<HTMLElement>('[role="switch"]')?.focus()
+}, { flush: 'post' })
 </script>
 
 <template>
-    <div data-testid="talos-live-text" class="mt-4 border-t border-[var(--talos-border)] pt-3">
-        <div class="flex items-center justify-between gap-3">
-            <p class="text-sm font-semibold text-[var(--talos-text)]">{{ t('liveText.title') }}</p>
-            <TalosThemedSwitch
-                test-id="talos-live-text-switch" :aria-label="t('liveText.title')" :model-value="acceso" :disabled="inCorso"
-                @update:model-value="cambia"
-            />
-        </div>
-        <p class="mt-1 text-xs leading-5 text-[var(--talos-muted)]">{{ t('liveText.body') }}</p>
-        <p class="mt-1 text-xs leading-5 text-[var(--talos-muted)]">{{ t('liveText.cost', { size: scarico, disk: spazio }) }}</p>
+    <section data-testid="talos-live-text" class="voice-box">
+        <header ref="heading">
+            <Captions aria-hidden="true" /><h2>{{ t('liveText.title') }}</h2>
+            <TalosThemedSwitch test-id="talos-live-text-switch"
+                :aria-label="t('liveText.title')" :model-value="acceso" :disabled="inCorso" @update:model-value="cambia" />
+        </header>
+        <p>{{ t('voice.liveBody') }}</p>
+        <p class="voice-size">{{ t('voice.liveCost', { size: scarico, disk: spazio }) }}</p>
 
-        <p v-if="progresso?.fase === 'scarico'" data-testid="talos-live-text-progress" role="status" class="mt-2 text-xs text-[var(--talos-muted)]">
+        <p v-if="progresso?.fase === 'scarico'" data-testid="talos-live-text-progress" role="status">
             {{ t('liveText.progress', { percent: percento }) }}
         </p>
-        <p v-else-if="progresso?.fase === 'estrazione'" data-testid="talos-live-text-progress" role="status" class="mt-2 text-xs text-[var(--talos-muted)]">{{ t('liveText.extracting') }}</p>
-        <p v-else-if="progresso?.fase === 'verifica'" data-testid="talos-live-text-progress" role="status" class="mt-2 text-xs text-[var(--talos-muted)]">{{ t('liveText.verifying') }}</p>
-        <p v-else-if="errore" data-testid="talos-live-text-error" role="alert" class="mt-2 text-xs text-[var(--talos-danger)]">{{ errore }}</p>
+        <p v-else-if="progresso?.fase === 'estrazione'" data-testid="talos-live-text-progress" role="status">{{ t('liveText.extracting') }}</p>
+        <p v-else-if="progresso?.fase === 'verifica'" data-testid="talos-live-text-progress" role="status">{{ t('liveText.verifying') }}</p>
+        <p v-else-if="errore" data-testid="talos-live-text-error" role="alert">{{ errore }}</p>
+        <p v-else-if="pronto && !inCorso" data-testid="talos-live-text-status" class="voice-status" role="status">
+            {{ t(acceso ? 'voice.liveOn' : 'voice.installedOff') }}
+        </p>
+        <progress v-if="inCorso" max="100" :aria-label="t('liveText.title')"
+            :value="progresso?.fase === 'scarico' && progresso.totali > 0 ? percento : undefined" />
 
-        <div v-if="!pronto && chiedeScarico" data-testid="talos-live-text-download-confirm" class="mt-3 flex flex-col gap-[var(--talos-space-control)]">
-            <p class="text-sm text-[var(--talos-text)]">{{ t('liveText.downloadBody', { size: scarico, disk: spazio }) }}</p>
-            <Button data-testid="talos-live-text-download-yes" class="min-h-touch w-full" @click="scaricaSi">{{ t('liveText.downloadYes', { size: scarico }) }}</Button>
-            <Button data-testid="talos-live-text-download-no" variant="outline" class="min-h-touch w-full" @click="chiedeScarico = false">{{ t('liveText.downloadNo') }}</Button>
+        <div v-if="!pronto && chiedeScarico" data-testid="talos-live-text-download-confirm"
+            class="voice-confirm" @keydown.esc.stop="chiedeScarico = false">
+            <p>{{ t('liveText.downloadBody', { size: scarico, disk: spazio }) }}</p>
+            <Button type="button" data-testid="talos-live-text-download-yes" @click="scaricaSi">
+                <Download aria-hidden="true" />{{ t('liveText.downloadYes', { size: scarico }) }}
+            </Button>
+            <Button ref="declineButton" type="button" data-testid="talos-live-text-download-no" variant="outline" @click="chiedeScarico = false">
+                {{ t('liveText.downloadNo') }}
+            </Button>
         </div>
-        <template v-if="pronto && chiedeConferma">
-            <div data-testid="talos-live-text-confirm" class="mt-3 flex flex-col gap-[var(--talos-space-control)]">
-                <p class="text-sm text-[var(--talos-text)]">{{ t('liveText.removeBody', { size: spazio }) }}</p>
-                <Button data-testid="talos-live-text-remove-yes" variant="destructive" class="min-h-touch w-full" @click="rimuovi">{{ t('liveText.removeYes') }}</Button>
-                <Button data-testid="talos-live-text-remove-no" variant="outline" class="min-h-touch w-full" @click="chiedeConferma = false">{{ t('liveText.removeNo') }}</Button>
-            </div>
-        </template>
-        <Button
-            v-else-if="pronto" data-testid="talos-live-text-remove" variant="ghost"
-            class="talos-pressable mt-3 min-h-touch w-full justify-center text-[var(--talos-muted)]" @click="chiedeConferma = true"
-        >{{ t('liveText.remove') }}</Button>
-    </div>
+        <div v-if="pronto && chiedeConferma" data-testid="talos-live-text-confirm"
+            class="voice-confirm" @keydown.esc.stop="chiedeConferma = false">
+            <p>{{ t('liveText.removeBody', { size: spazio }) }}</p>
+            <Button type="button" data-testid="talos-live-text-remove-yes" variant="destructive" @click="rimuovi">
+                {{ t('liveText.removeYes') }}
+            </Button>
+            <Button ref="keepButton" type="button" data-testid="talos-live-text-remove-no" variant="outline" @click="chiedeConferma = false">
+                {{ t('liveText.removeNo') }}
+            </Button>
+        </div>
+        <Button v-else-if="pronto" ref="removeButton" type="button" data-testid="talos-live-text-remove" variant="ghost"
+            class="talos-pressable voice-action voice-remove" @click="chiedeConferma = true">
+            <Trash2 aria-hidden="true" />{{ t('liveText.remove') }}
+        </Button>
+    </section>
 </template>

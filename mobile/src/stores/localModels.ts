@@ -13,6 +13,7 @@ import {
 } from '@/lib/models/ggufSet'
 import { TALOS_GGUF_FIRST_READ_BYTES, talosReadGgufHeader } from '@/lib/models/gguf'
 import {
+    talosDeviceWithModelClosed,
     talosModelFit,
     talosResolvedKvCacheType,
     talosResourceLedger,
@@ -23,6 +24,7 @@ import {
 } from '@/lib/models/fit'
 import { TALOS_LOCAL_DEFAULT_CONTEXT_TOKENS } from '@/lib/models/localContextPolicy'
 import { talosMeasureDevice, type TalosMeasuredDevice } from '@/services/deviceCapacity'
+import { talosLocalEngineStatus, type TalosLocalEngineStatus } from '@/services/localEngine'
 import { clearProviderKey, getProviderKey, setProviderKey } from '@/services/secureKeyStore'
 import { talosCreateHubTransport } from '@/services/hubTransport'
 import { talosLoadModelCatalogue } from '@/services/modelCatalogue'
@@ -213,6 +215,8 @@ export interface TalosLocalModelsState {
         failure: string | null
     } | null
     device: TalosMeasuredDevice | null
+    /** The model the engine held while `device` was measured, or null. */
+    openModel: Pick<TalosLocalEngineStatus, 'shape' | 'contextTokens'> & { path: string } | null
     context: number
     /**
      * ⭐ Model Lab, Blocco 2. Come `context`: solo in memoria, mai persistito —
@@ -273,6 +277,7 @@ const state = reactive<TalosLocalModelsState>({
     moreFailure: null,
     repo: null,
     device: null,
+    openModel: null,
     context: TALOS_DEFAULT_LOCAL_CONTEXT,
     kvCacheType: 'auto',
     hasToken: false,
@@ -374,11 +379,14 @@ export async function talosRefreshHuggingFaceToken(): Promise<void> {
 
 export async function talosSetHuggingFaceToken(token: string): Promise<void> {
     await setProviderKey(TALOS_HUGGING_FACE_PROVIDER, token)
+    ;(await import('@/lib/harness/r4/chiaviTolteR4')).chiaveSalvataR4(TALOS_HUGGING_FACE_PROVIDER)
     await talosRefreshHuggingFaceToken()
 }
 
 export async function talosForgetHuggingFaceToken(): Promise<void> {
-    await clearProviderKey(TALOS_HUGGING_FACE_PROVIDER)
+    // the same token also serves the Hugging Face provider: the engine may hold its encrypted copy, which leaves with it
+    const { togliChiaveR4 } = await import('@/lib/harness/r4/chiaviTolteR4')
+    await togliChiaveR4(TALOS_HUGGING_FACE_PROVIDER, () => clearProviderKey(TALOS_HUGGING_FACE_PROVIDER))
     await talosRefreshHuggingFaceToken()
 }
 
@@ -401,7 +409,40 @@ function describe(failure: unknown): string {
  * is a fit answer about a different phone.
  */
 export async function talosRefreshDeviceCapacity(): Promise<void> {
-    state.device = await talosMeasureDevice()
+    const mine = ++capacityGeneration
+    // The engine says what it holds before AND after the measure: only a model open all along was in that number.
+    const before = await engineStatus()
+    const device = await talosMeasureDevice()
+    const after = before?.loadedPath ? await engineStatus() : null
+    if (mine < capacityApplied) return
+    capacityApplied = mine
+    state.device = device
+    state.openModel = after?.loadedPath && after.loadedPath === before?.loadedPath && after.contextTokens === before.contextTokens
+        ? { path: after.loadedPath, shape: after.shape, contextTokens: after.contextTokens }
+        : null
+}
+let capacityGeneration = 0
+let capacityApplied = 0
+
+/** The native engine answers in turn, after the opening or the reply in course: the page does not wait for that. */
+const ENGINE_STATUS_WAIT_MS = 1_500
+async function engineStatus(): Promise<TalosLocalEngineStatus | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+        return await Promise.race([
+            talosLocalEngineStatus(),
+            new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ENGINE_STATUS_WAIT_MS) }),
+        ])
+    } catch {
+        return null
+    } finally {
+        clearTimeout(timer)
+    }
+}
+
+/** The phone every verdict is given on: opening a model closes the one already open (`localAdapter.ts`). */
+function judgedDevice(): TalosMeasuredDevice | null {
+    return state.device && talosDeviceWithModelClosed(state.device, state.openModel?.shape, state.openModel?.contextTokens)
 }
 
 /**
@@ -454,7 +495,7 @@ export async function talosLoadLocalCatalogue(): Promise<void> {
         return
     }
 
-    const device = state.device
+    const device = judgedDevice()
     const ranked = device ? talosRecommendFromCatalogue(loaded.catalogue.entries, device) : []
 
     state.catalogue.state = 'ready'
@@ -645,7 +686,7 @@ export function talosCloseModelRepo(): void {
  */
 export async function talosExamineSet(key: string): Promise<void> {
     const repo = state.repo
-    const device = state.device
+    const device = judgedDevice()
     if (!repo) return
     // Identified rather than handed in. Everything this store exposes is
     // `readonly`, so a caller passing a set back would be passing a frozen
@@ -805,7 +846,7 @@ function talosEredita(
     set: TalosLocalModelSet,
     eredita: { forma: TalosModelShape, inizioDeiPesi: number, parameterCount: number | null },
 ): void {
-    const device = state.device
+    const device = judgedDevice()
     if (!device) return
     const pesi = set.totalBytes - eredita.inizioDeiPesi
     // Un file più piccolo dell'intestazione non è una versione: è un residuo.
@@ -881,7 +922,7 @@ function talosEredita(
  */
 function talosRicalcolaEsaminati(): void {
     const repo = state.repo
-    const device = state.device
+    const device = judgedDevice()
     if (!repo || !device) return
     for (const set of repo.sets) {
         if (set.examination.state !== 'read') continue

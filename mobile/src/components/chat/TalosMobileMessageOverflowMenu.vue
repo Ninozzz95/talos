@@ -168,17 +168,17 @@ function pickDelete(message: TalosMobileMessageView): void { open.value = false;
     align-items: center;
     gap: var(--talos-space-control, 0.75rem);
     width: 100%;
-    min-height: var(--talos-touch-target, 3rem);
+    min-height: max(54px, var(--talos-touch-target, 3rem));
     padding-inline: 0.75rem;
-    border-radius: var(--talos-radius-control);
+    border-radius: 14px;
     background: transparent;
     color: var(--talos-text);
     text-align: left;
-    font-size: var(--text-md);
+    font-size: var(--text-base);
 }
 .talos-message-sheet-row:disabled { opacity: 0.5; }
 .talos-message-sheet-row:focus-visible { outline: 2px solid var(--talos-ring); outline-offset: 2px; }
-.talos-message-sheet-icon { width: 1.125rem; height: 1.125rem; flex: none; color: var(--talos-accent); }
+.talos-message-sheet-icon { width: 1.2rem; height: 1.2rem; flex: none; color: var(--talos-accent); }
 /*
  * La coppia di pericolo, non il solo colore: talosContrast.ts garantisce --talos-danger
  * leggibile SOLO su --talos-danger-soft. Stessa scelta di TalosRowActions.vue.

@@ -67,6 +67,7 @@ class TalosR4AvvioTest {
         // cartella del pacchetto, che si sostituisce a ogni aggiornamento dell'APK. Tutto fuori, sotto lo stato.
         assertEquals(File(d.stato, "sessions-store").path, a["TALOS_HARNESS_UI_SESSIONS_DIR"])
         assertEquals(File(d.stato, "dati").path, a["TALOS_DESKTOP_DATA_DIR"])
+        assertEquals("the phone carries no desktop page: without this the newer server refuses to start", File(d.stato, "senza-pagina").path, a["TALOS_HARNESS_UI_PUBLIC_DIR"])
         assertTrue(a.filterKeys { it.endsWith("_DIR") }.values.none { it.startsWith(d.pacchetto.path) })
         assertEquals("/altrove", a["TALOS_HARNESS_UI_PROJECT_DIRS"])
         assertEquals("${attrezzi.path}:/system/bin", a["PATH"])

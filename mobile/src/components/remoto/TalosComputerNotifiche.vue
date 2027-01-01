@@ -7,7 +7,8 @@
  * Ciò che non si può fare lo dice: senza Google Play services non c'è ancora una strada (R-M5b, la connessione nostra, viene dopo),
  * senza il permesso di Android si apre la sua pagina, un accoppiamento di prima senza VAPID chiede di ricollegare il computer.
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, useId } from 'vue'
+import { Bell } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
 import { Button } from '@/components/ui/button'
 import TalosThemedSwitch from '@/components/talos/ui/TalosThemedSwitch.vue'
@@ -16,6 +17,7 @@ import { fraseErroreRemoto } from '@/lib/remoto/frasiRemoto'
 import { openTalosAppSettings } from '@/services/devicePermissions'
 
 const props = defineProps<{ pcId: string }>()
+const descrizione = useId()
 const { t, tTesto } = useTalosI18n()
 const remoti = useComputerRemoti()
 
@@ -95,14 +97,15 @@ async function prova(): Promise<void> {
 </script>
 
 <template>
-    <section v-if="remoti" data-testid="talos-computer-notifications" :aria-label="t('computer.notifications.label')">
-        <label class="flex min-h-touch items-center justify-between gap-[var(--talos-space-control)] py-2">
+    <section v-if="remoti" data-testid="talos-computer-notifications" :aria-busy="occupato" class="notifiche" :aria-label="t('computer.notifications.label')">
+        <label class="flex min-h-touch items-center justify-between gap-[var(--talos-space-control)]">
             <span class="min-w-0">
-                <span class="block text-sm text-[var(--talos-text)]">{{ t('computer.notifications.label') }}</span>
-                <span class="block max-w-[46ch] text-xs leading-[1.6] text-[var(--talos-muted)]">{{ t('computer.notifications.hint') }}</span>
+                <span class="block text-base font-semibold text-[var(--talos-text)]">{{ t('computer.notifications.label') }}</span>
+                <span :id="descrizione" class="mt-1 block max-w-[46ch] text-sm leading-[1.6] text-[var(--talos-muted)]">{{ t('computer.notifications.hint') }}</span>
             </span>
             <TalosThemedSwitch
                 :model-value="stato?.accese === true"
+                :aria-describedby="descrizione"
                 :aria-label="t('computer.notifications.label')"
                 :disabled="!stato || occupato || !disponibili || senzaChiave"
                 test-id="talos-computer-notifications-switch"
@@ -128,13 +131,14 @@ async function prova(): Promise<void> {
             type="button"
             variant="outline"
             data-testid="talos-computer-notifications-test"
-            class="talos-pressable mt-[var(--talos-space-inline)] min-h-touch"
+            class="talos-pressable min-h-touch w-full"
             :disabled="occupato"
             @click="prova()"
         >
+            <Bell class="size-5" aria-hidden="true" />
             {{ t('computer.notifications.test') }}
         </Button>
-        <p v-if="frase" data-testid="talos-computer-notifications-note" role="status" class="mt-[var(--talos-space-inline)] max-w-[46ch] text-sm leading-[1.7] text-[var(--talos-muted)]">
+        <p v-if="frase" data-testid="talos-computer-notifications-note" role="status" class="text-sm leading-relaxed text-[var(--talos-text)]">
             {{ frase }}
         </p>
         <Button
@@ -142,10 +146,24 @@ async function prova(): Promise<void> {
             type="button"
             variant="outline"
             data-testid="talos-computer-notifications-settings"
-            class="talos-pressable mt-[var(--talos-space-inline)] min-h-touch"
+            class="talos-pressable min-h-touch w-full"
             @click="openTalosAppSettings('notifications')"
         >
             {{ t('computer.notifications.openSettings') }}
         </Button>
     </section>
 </template>
+
+<style scoped>
+.notifiche {
+    display: flex;
+    flex-direction: column;
+    gap: var(--talos-space-control);
+    text-align: start;
+    overflow-wrap: anywhere;
+    padding: max(1rem, var(--talos-space-card));
+    background: var(--talos-panel);
+    border: 1px solid var(--talos-border);
+    border-radius: var(--talos-radius-card);
+}
+</style>

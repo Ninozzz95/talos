@@ -151,3 +151,125 @@ describe('TalosToolForgeImportSheet — import da file, non solo da campo text',
         expect(document.querySelector('[data-testid="talos-tool-forge-import-error"]')).toBeNull()
     })
 })
+
+describe('B19-FORGE-POWERS — che cosa può fare, detto prima del sì', () => {
+    const powers = () => document.querySelector('[data-testid="talos-tool-forge-import-powers"]')
+
+    it('dice permessi e siti veri del flusso, e che resta disabilitato, prima di «Aggiungi»', async () => {
+        const wrapper = await mountSheet()
+        const writer = {
+            ...VALID_MANIFEST,
+            network: { mode: 'allowlist', domains: ['api.example.com'] },
+            flow: {
+                entry: 'list', maxTransitions: 8, nodes: [
+                    { id: 'list', type: 'capability', capability: 'notes.list', input: {}, target: 'notes', next: 'make' },
+                    { id: 'make', type: 'capability', capability: 'notes.create', input: {}, target: 'made', next: 'ret' },
+                    { id: 'ret', type: 'return', value: 1 },
+                ],
+            },
+        }
+        await paste(JSON.stringify(writer))
+        expect(powers()).toBeNull()
+        button('talos-tool-forge-import-validate').click()
+        await flushPromises()
+
+        const said = powers()?.textContent ?? ''
+        expect(said).toContain('Read')
+        expect(said).toContain('Write')
+        expect(said).toContain('api.example.com')
+        expect(said).toContain('stays disabled until you enable it')
+        expect(installForgeTool).not.toHaveBeenCalled()
+        wrapper.unmount()
+    })
+
+    it('uno strumento senza permessi né siti lo dice, senza inventarne', async () => {
+        const wrapper = await mountSheet()
+        await paste(JSON.stringify(VALID_MANIFEST))
+        button('talos-tool-forge-import-validate').click()
+        await flushPromises()
+
+        const said = powers()?.textContent ?? ''
+        expect(said).toContain('touches nothing of yours')
+        expect(said).not.toContain('Permissions it uses')
+        expect(said).not.toContain('Sites it can contact')
+        wrapper.unmount()
+    })
+})
+
+describe('B19-FORGE-VERIFY', () => {
+    it('annuncia titolo, versione e verifica fuori dagli errori, senza anticipare l’aggiunta', async () => {
+        const wrapper = await mountSheet()
+        await paste(JSON.stringify(VALID_MANIFEST))
+        button('talos-tool-forge-import-validate').click()
+        await flushPromises()
+        const result = document.querySelector('[data-testid="talos-tool-forge-import-valid"]')!
+        expect(result.textContent).toContain('Validation passed')
+        expect(result.textContent).toContain('Add')
+        expect(result.textContent).toContain('Weather brief · v1')
+        expect(result.closest('[role="status"]')).not.toBeNull()
+        expect(result.closest('[role="alert"]')).toBeNull()
+        expect(installForgeTool).not.toHaveBeenCalled()
+        expect(wrapper.emitted('imported')).toBeUndefined()
+        await paste('{}')
+        expect(document.querySelector('[data-testid="talos-tool-forge-import-valid"]')).toBeNull()
+        wrapper.unmount()
+    })
+
+    it('durante il salvataggio blocca la modifica e il doppio tocco, poi permette di riprovare', async () => {
+        let fail!: (cause: Error) => void
+        installForgeTool.mockImplementationOnce(() => new Promise<void>((_, reject) => { fail = reject }))
+        const wrapper = await mountSheet()
+        await paste(JSON.stringify(VALID_MANIFEST))
+        button('talos-tool-forge-import-validate').click()
+        await flushPromises()
+        const add = button('talos-tool-forge-import-install')
+        add.click()
+        await flushPromises()
+        expect(textarea().disabled).toBe(true)
+        expect(add.textContent).toContain('Saving')
+        add.click()
+        expect(installForgeTool).toHaveBeenCalledTimes(1)
+        fail(new Error('SAVE_FAILED'))
+        await flushPromises()
+        expect(document.querySelector('[data-testid="talos-tool-forge-import-error"]')?.textContent).toContain('Could not save')
+        expect(document.querySelector('[data-testid="talos-tool-forge-import-valid"]')).toBeNull()
+        expect(wrapper.emitted('imported')).toBeUndefined()
+        expect(textarea().disabled).toBe(false)
+        add.click()
+        await flushPromises()
+        expect(wrapper.emitted('imported')).toEqual([['Weather brief']])
+        wrapper.unmount()
+    })
+
+    it('distingue un file illeggibile da testo non valido', async () => {
+        pickFiles.mockRejectedValueOnce(new Error('READ_FAILED'))
+        const wrapper = await mountSheet()
+        await paste('original')
+        button('talos-tool-forge-import-from-file').click()
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        expect(document.querySelector('[data-testid="talos-tool-forge-import-error"]')?.textContent).toContain('Could not read')
+        expect(textarea().value).toBe('original')
+        expect(button('talos-tool-forge-import-install').disabled).toBe(true)
+        wrapper.unmount()
+    })
+})
+
+describe('B19-FORGE-VERIFY · rifiuto del registro', () => {
+    it.each([
+        ['TALOS_FORGE_VERSION_NOT_NEWER', 'newer one is already installed'],
+        ['TALOS_FORGE_REGISTRY_FULL', 'installed tool limit'],
+    ])('rende comprensibile %s e mantiene il manifest', async (reason, message) => {
+        installForgeTool.mockRejectedValueOnce(new Error(reason))
+        const wrapper = await mountSheet()
+        await paste(JSON.stringify(VALID_MANIFEST))
+        button('talos-tool-forge-import-validate').click()
+        await flushPromises()
+        button('talos-tool-forge-import-install').click()
+        await flushPromises()
+        expect(document.querySelector('[data-testid="talos-tool-forge-import-error"]')?.textContent).toContain(message)
+        expect(textarea().value).toBe(JSON.stringify(VALID_MANIFEST))
+        expect(wrapper.emitted('imported')).toBeUndefined()
+        wrapper.unmount()
+    })
+})

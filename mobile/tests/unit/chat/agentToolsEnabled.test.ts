@@ -55,7 +55,7 @@ function setup(repository = createMemoryChatRepository()) {
     } as unknown as ChatControllerDeps
     const controller = createChatController(deps)
     controllers.push(controller)
-    return { controller, transport, repository }
+    return { controller, transport, repository, state }
 }
 const controllers: ReturnType<typeof createChatController>[] = []
 beforeEach(() => provider.complete.mockReset().mockResolvedValue({ text: 'Risposta diretta.', model: 'calm-test', finishReason: 'stop' }))
@@ -123,6 +123,25 @@ describe('Calm — Agente per sessione', () => {
         expect(provider.complete).toHaveBeenCalledTimes(1)
         expect(controller.pendingToolAuthorizations.value).toEqual([])
         expect(controller.toolAuthorizationPromptVisible.value).toBe(false)
+    })
+
+    // ⛔ Owner 29/12 17:46: sul modello locale l'azione letta dal testo chiede anche col permesso «consenti»; senza segno vale «testo».
+    it.each([
+        ['local', 'testo', 1], ['local', undefined, 1], ['local', 'motore', 0], ['openai', undefined, 0],
+    ] as const)('DALTESTO-14: %s con provenienza %s, permesso consenti: carte %i', async (id, provenienza, carte) => {
+        const { controller, state } = setup()
+        state.tools.write = 'allow'
+        await controller.init()
+        await controller.selectModel(`${id}:calm-test`)
+        provider.complete.mockResolvedValueOnce({ text: '', model: 'calm-test', finishReason: 'tool_calls', toolCalls: [{
+            id: 'c1', name: 'document_create', arguments: JSON.stringify({ title: 'Prova', format: 'txt', content: 'X' }),
+            ...(provenienza ? { provenienza } : {}),
+        }] })
+        await controller.send('Crea un documento di prova.')
+        const richieste = controller.pendingToolAuthorizations.value
+        expect(richieste).toHaveLength(carte)
+        expect(provider.complete.mock.calls.length > 1).toBe(carte === 0)
+        if (carte) expect(richieste[0]).toMatchObject({ tool: 'document_create', dal_testo: true, allow_persistent: false })
     })
 
     it('fotografa la scelta all’accettazione: cambiare sessione durante il turno non lo riaccende', async () => {

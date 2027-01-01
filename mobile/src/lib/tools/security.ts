@@ -218,6 +218,8 @@ export interface TalosToolChainState {
     privateDataSeen: boolean
     /** È già entrato contenuto non attendibile. */
     untrustedSeen: boolean
+    /** Il disco non ha risposto: i due segni sono la risposta prudente, non un fatto. Non si salva e non si approva sopra. */
+    unreadable?: true
 }
 
 export const TALOS_EMPTY_CHAIN: TalosToolChainState = Object.freeze({

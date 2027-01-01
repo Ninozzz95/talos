@@ -22,28 +22,38 @@ public class TalosRunServicePlugin extends Plugin {
      * ⛔ F4 (14/10/2026): il JavaScript è il titolare `web` del servizio (vedi `TalosRunService.TITOLARI`). I suoi custodi
      * li conta `longRunKeeper.ts`; qui `stop` rilascia solo il suo nome, così non spegne un giro del Codice che il nativo
      * sta ancora seguendo con l'app in secondo piano.
+     *
+     * Riga 343: un nome per ISTANZA, perché un'attività ricreata nasce prima che la vecchia sia distrutta e quella vecchia
+     * deve lasciare solo il suo.
      */
-    private static final String TITOLARE_WEB = "web";
+    private final String titolareWeb = "web:" + System.identityHashCode(this);
 
     @PluginMethod
     public void start(PluginCall call) {
-        final String title = call.getString("title", "TALOS is working");
+        final String title = call.getString("title", "TALOS");
         final String text = call.getString("text", "");
         // Reported, never thrown: the operation continues without the keeper, exactly as it did before this existed.
-        call.resolve(ok(TalosRunService.acquisisci(getContext(), TITOLARE_WEB, title, text)));
+        call.resolve(ok(TalosRunService.acquisisci(getContext(), titolareWeb, title, text, call.getString("route"))));
     }
 
     @PluginMethod
     public void update(PluginCall call) {
-        final String title = call.getString("title", "TALOS is working");
+        final String title = call.getString("title", "TALOS");
         final String text = call.getString("text", "");
-        call.resolve(ok(TalosRunService.aggiorna(getContext(), TITOLARE_WEB, title, text)));
+        call.resolve(ok(TalosRunService.aggiorna(getContext(), titolareWeb, title, text, call.getString("route"))));
     }
 
     @PluginMethod
     public void stop(PluginCall call) {
-        TalosRunService.rilascia(getContext(), TITOLARE_WEB);
+        TalosRunService.rilascia(getContext(), titolareWeb);
         call.resolve(ok(true));
+    }
+
+    /** ⛔ Riga 343: distrutta l'attività muore il JavaScript, e nessuno chiamava più `stop`: la notifica restava per ore. */
+    @Override
+    protected void handleOnDestroy() {
+        TalosRunService.rilascia(getContext(), titolareWeb);
+        super.handleOnDestroy();
     }
 
     private JSObject ok(boolean value) {

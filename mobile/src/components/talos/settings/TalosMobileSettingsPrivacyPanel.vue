@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { useTalosI18n } from '@/i18n'
-import { CircleAlert, CircleCheck, CircleDashed, ShieldCheck } from '@lucide/vue'
+import { CircleAlert, CircleCheck, CircleDashed, Cpu, Info, ShieldCheck, SlidersHorizontal } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import TalosThemedSelect from '@/components/talos/ui/TalosThemedSelect.vue'
 import {
@@ -251,6 +251,7 @@ async function setContentPreference(key: typeof contentPreferences[number], valu
 // campo non deve far cadere l'intera pagina — la riga tace col suo stato di
 // partenza vero, non con un errore.
 const localEngineProbeConsent = computed(() => settings.state.local_engine_probe?.consent ?? 'unset')
+const consequenceId = useId() + '-probe-consequence'
 const localEngineProbeRunning = ref(false)
 const localEngineProbeResult = ref<TalosLocalBackendQualification | null>(null)
 /**
@@ -314,15 +315,15 @@ async function runLocalEngineProbeFromSettings(): Promise<void> {
 </script>
 
 <template>
-    <section data-testid="talos-settings-privacy" class="flex flex-col gap-3">
-        <p class="flex items-start gap-2 text-xs leading-5 text-[var(--talos-muted)]">
+    <section data-testid="talos-settings-privacy" class="privacy-panels flex flex-col gap-3">
+        <p class="flex items-start gap-2 text-xsm leading-normal text-[var(--talos-muted)]">
             <ShieldCheck class="mt-0.5 size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
             {{ t('privacyPermissions.intro') }}
         </p>
 
-        <section v-if="!onboarding" data-testid="privacy-content-preferences" class="rounded-2xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-3">
-            <h3 class="text-sm font-semibold">{{ t('privacyPermissions.contentTitle') }}</h3>
-            <label v-for="key in contentPreferences" :key="key" class="mt-3 block">
+        <section v-if="!onboarding" data-testid="privacy-content-preferences" :aria-busy="contentSaving" class="privacy-panel">
+            <h3 class="privacy-title"><SlidersHorizontal aria-hidden="true" />{{ t('privacyPermissions.contentTitle') }}</h3>
+            <label v-for="key in contentPreferences" :key="key" class="mt-3 block border-t border-[var(--talos-border)] pt-3">
                 <span class="block text-xs font-medium">{{ t(`privacyPermissions.content.${key}.label`) }}</span>
                 <TalosThemedSelect
                     :data-testid="`privacy-${key}`"
@@ -333,21 +334,23 @@ async function runLocalEngineProbeFromSettings(): Promise<void> {
                     :disabled="contentSaving"
                     @update:model-value="setContentPreference(key, $event)"
                 />
-                <span class="mt-1 block text-xs leading-5 text-[var(--talos-muted)]">{{ t(`privacyPermissions.content.${key}.body`) }}</span>
+                <span class="mt-1 block text-xsm leading-normal text-[var(--talos-muted)]">{{ t(`privacyPermissions.content.${key}.body`) }}</span>
             </label>
             <p v-if="contentSaveError" data-testid="privacy-content-save-error" role="alert" class="mt-2 text-xs text-[var(--talos-danger)]">{{ t('privacyPermissions.contentSaveFailed') }}</p>
             <RouterLink :to="{ name: 'settings-privilege' }" data-testid="privacy-phone-control" class="talos-pressable mt-3 flex min-h-touch items-center text-sm text-[var(--talos-accent)]">{{ t('privilege.pageTitle') }}</RouterLink>
         </section>
 
+        <h3 v-if="!onboarding" class="mt-1 text-md font-semibold">{{ t('b20Accesso.deviceAccess') }}</h3>
         <div
             v-for="row in rows"
             :key="row.id"
             :data-permission-row="row.id"
-            class="rounded-2xl border border-[var(--talos-border)] bg-[var(--talos-panel)]/70 p-3"
+            :aria-busy="busy === row.id"
+            class="privacy-panel"
             role="group"
             :aria-label="etichettaDellaRiga(row) ? `${rowTitle(row)}, ${etichettaDellaRiga(row)}` : rowTitle(row)"
         >
-            <div class="flex items-center gap-2">
+            <div class="privacy-top">
                 <CircleCheck
                     v-if="stateOf(row) === 'granted' || row.kind === 'install'"
                     class="size-4 shrink-0 text-[var(--talos-success,#3f9d6b)]"
@@ -359,18 +362,19 @@ async function runLocalEngineProbeFromSettings(): Promise<void> {
                     aria-hidden="true"
                 />
                 <CircleDashed v-else class="size-4 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" />
-                <span class="text-sm font-semibold text-[var(--talos-text)]">{{ rowTitle(row) }}</span>
+                <span class="flex-1 basis-28 text-md font-semibold text-[var(--talos-text)]">{{ rowTitle(row) }}</span>
                 <!-- The state is TEXT, not colour alone: a badge nobody can read
                      is not a state, and a screen reader gets it from the group's
                      own label. -->
                 <span
                     v-if="etichettaDellaRiga(row)"
-                    class="ml-auto text-2xs uppercase tracking-wide text-[var(--talos-muted)]"
+                    class="privacy-tag"
+                    :data-state="stateOf(row)"
                     :aria-live="stateOf(row) ? 'polite' : undefined"
                 >{{ etichettaDellaRiga(row) }}</span>
             </div>
 
-            <p class="mt-1.5 text-xs leading-5 text-[var(--talos-muted)]">{{ rowPurpose(row) }}</p>
+            <p class="mt-1.5 text-xsm leading-normal text-[var(--talos-muted)]">{{ rowPurpose(row) }}</p>
 
             <!-- Past a permanent denial the system dialog never opens again, so
                  the only honest button is the one that goes to the setting — with
@@ -428,71 +432,57 @@ async function runLocalEngineProbeFromSettings(): Promise<void> {
             </template>
         </div>
 
-        <!--
-            §1-bis: il sondaggio GPU della 0.1.17.
-
-            NON è una riga della macchina a stati sopra — niente scheda
-            android, un suo consenso a tre. Stessa lingua visiva delle altre
-            righe apposta: chi guarda questa pagina deve leggerla come «una
-            in più», non come un elemento estraneo infilato in fondo.
-        -->
         <div
             data-permission-row="local-engine-probe"
-            class="rounded-2xl border border-[var(--talos-border)] bg-[var(--talos-panel)]/70 p-3"
+            class="privacy-panel"
             role="group"
-            :aria-label="`${t('privacyPermissions.localEngineProbe.title')}, ${t(`privacyPermissions.localEngineProbe.states.${localEngineProbeConsent}`)}`"
+            :aria-label="`${t('b20Accesso.probe')}, ${t(`b20Accesso.${localEngineProbeConsent}`)}`"
         >
-            <div class="flex items-center gap-2">
-                <CircleCheck
-                    v-if="localEngineProbeConsent === 'granted'"
-                    class="size-4 shrink-0 text-[var(--talos-success,#3f9d6b)]"
-                    aria-hidden="true"
-                />
-                <CircleDashed v-else class="size-4 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" />
-                <span class="text-sm font-semibold text-[var(--talos-text)]">{{ t('privacyPermissions.localEngineProbe.title') }}</span>
-                <span
-                    class="ml-auto text-2xs uppercase tracking-wide text-[var(--talos-muted)]"
-                    aria-live="polite"
-                >{{ t(`privacyPermissions.localEngineProbe.states.${localEngineProbeConsent}`) }}</span>
+            <div class="privacy-top">
+                <h3 class="privacy-title flex-1 basis-32">
+                    <Cpu aria-hidden="true" />{{ t('b20Accesso.probe') }}
+                </h3>
+                <span class="privacy-tag" :data-state="localEngineProbeConsent" aria-live="polite">
+                    {{ t(`b20Accesso.${localEngineProbeConsent}`) }}
+                </span>
             </div>
-
-            <p class="mt-1.5 text-xs leading-5 text-[var(--talos-muted)]">{{ t('privacyPermissions.localEngineProbe.purpose') }}</p>
-            <!-- §1-bis: «non mostrare più» non è un no mascherato, e lo dice
-                 QUI — non nel badge di stato, che a larghezza telefono andava
-                 a capo sopra il titolo (misurato sul Pad il 21/8). -->
+            <p class="mt-2 text-xsm leading-normal text-[var(--talos-muted)]">{{ t('b20Accesso.purpose') }}</p>
+            <p v-if="localEngineProbeConsent !== 'granted'" :id="consequenceId" class="probe-notice">
+                <Info class="mt-0.5 size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
+                <span>{{ t('b20Accesso.consequence') }}</span>
+            </p>
             <p
-                v-if="localEngineProbeConsent === 'declined'"
-                class="mt-1 text-xs leading-5 text-[var(--talos-muted)]"
-            >{{ t('privacyPermissions.localEngineProbe.declinedNote') }}</p>
-
-            <!-- L'esito dell'ULTIMA corsa in questa sessione — mai «fatto» e
-                 basta, vedi §1-bis: «la scheda deve mostrare stato e comando». -->
-            <p
-                v-if="localEngineProbeNoModel"
+                v-if="localEngineProbeNoModel && !localEngineProbeRunning"
                 data-testid="talos-local-engine-probe-no-model"
-                class="mt-2 text-2xs leading-4 text-[var(--talos-muted)]"
-            >{{ t('privacyPermissions.localEngineProbe.noModel') }}</p>
-            <template v-else-if="localEngineProbeResult && localEngineProbeMessage">
-                <p
-                    data-testid="talos-local-engine-probe-result"
-                    class="mt-2 text-2xs leading-4 text-[var(--talos-muted)]"
-                >{{ localEngineProbeMessage }}</p>
-                <p
-                    v-if="localEngineProbeResult.ran
-                        && (localEngineProbeResult.probedCpu || localEngineProbeResult.probedGpu
-                            || localEngineProbeResult.probedNpu)
-                        && (localEngineProbeResult.cpuInconclusive
-                            || localEngineProbeResult.gpuInconclusive
-                            || localEngineProbeResult.npuInconclusive)"
-                    class="mt-1 text-2xs leading-4 text-[var(--talos-muted)]"
-                >{{ t('privacyPermissions.localEngineProbe.resultInconclusive') }}</p>
-            </template>
-
+                role="status"
+                class="probe-notice"
+            >{{ t('b20Accesso.noModel') }}</p>
+            <p
+                v-else-if="localEngineProbeResult && localEngineProbeMessage"
+                data-testid="talos-local-engine-probe-result"
+                role="status"
+                class="probe-notice"
+            >
+                <span v-if="!localEngineProbeResult.ran">
+                    {{ t('b20Accesso.notRun') }} {{ localEngineProbeMessage }}
+                </span>
+                <span v-else-if="!localEngineProbeResult.probedCpu && !localEngineProbeResult.probedGpu && !localEngineProbeResult.probedNpu">
+                    {{ t('b20Accesso.noMeasure') }}
+                    {{ localEngineProbeConsent === 'granted' ? t('b20Accesso.recorded') : '' }}
+                </span>
+                <span v-else>
+                    {{ localEngineProbeMessage }}
+                    <template v-if="localEngineProbeResult.cpuInconclusive || localEngineProbeResult.gpuInconclusive || localEngineProbeResult.npuInconclusive">
+                        {{ t('b20Accesso.unstable') }}
+                    </template>
+                </span>
+            </p>
             <Button
                 type="button"
-                variant="outline"
                 data-testid="talos-local-engine-probe-run"
-                class="mt-2 min-h-touch w-full rounded-xl text-sm"
+                class="mt-3 min-h-touch w-full rounded-xl text-sm"
+                :aria-describedby="localEngineProbeConsent !== 'granted' ? consequenceId : undefined"
+                :aria-busy="localEngineProbeRunning"
                 :disabled="localEngineProbeRunning"
                 @click="runLocalEngineProbeFromSettings"
             >{{ localEngineProbeRunning
@@ -501,3 +491,53 @@ async function runLocalEngineProbeFromSettings(): Promise<void> {
         </div>
     </section>
 </template>
+
+<style scoped>
+.privacy-panels {
+    color: var(--talos-text);
+    overflow-wrap: anywhere;
+}
+.privacy-panel {
+    border: 1px solid var(--talos-border);
+    border-radius: 18px;
+    background: var(--talos-panel);
+    padding: 16px;
+    min-width: 0;
+}
+.privacy-top, .privacy-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.privacy-top { flex-wrap: wrap; }
+.privacy-title { font-size: var(--text-md); font-weight: 600; }
+.privacy-title svg { width: 18px; height: 18px; color: var(--talos-accent); flex: none; }
+.privacy-tag {
+    border-radius: 14px;
+    padding: 4px 9px;
+    color: var(--talos-text);
+    background: var(--talos-active);
+    font-size: var(--text-xs);
+    font-weight: 550;
+    max-width: 100%;
+}
+.privacy-tag[data-state="granted"] { background: color-mix(in srgb, var(--talos-success, #3f9d6b) 14%, transparent); }
+.privacy-tag:is([data-state="denied"], [data-state="declined"]) { background: color-mix(in srgb, var(--talos-danger) 12%, transparent); }
+.privacy-panel > button {
+    height: auto;
+    white-space: normal;
+    line-height: 1.4;
+    padding-block: 10px;
+}
+.probe-notice {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 12px;
+    border-radius: 12px;
+    font-size: var(--text-xsm);
+    line-height: 1.46;
+    background: var(--talos-active);
+}
+</style>

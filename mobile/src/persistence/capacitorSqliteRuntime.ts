@@ -61,11 +61,17 @@ export interface CapacitorSqliteRuntimeOptions {
     platform: TalosSqlitePlatform
     gateway: TalosCapacitorSqliteGateway
     /** Debt S1: the key comes from the PIN-wrapped store, never invented here. */
-    secret: () => Promise<TalosDatabaseSecret>
+    secret: (databaseExists: () => Promise<boolean>) => Promise<TalosDatabaseSecret>
+    /** The key that opens the migration journal, and never mints one. When absent, the database key opens it. */
+    journalKey?: () => Promise<string>
     /** Debt S1: the migration payload survives a process kill on disk. */
     persistMigration: (payload: string) => Promise<void>
     readMigration: () => Promise<string | null>
     clearMigration: () => Promise<void>
+    /** Renames a journal that can be neither imported nor thrown away. */
+    setAsideMigration?: () => Promise<void>
+    /** The bar is a second window over the same file: it never resumes a migration. */
+    isBar?: () => boolean
     prepareWebStore: () => Promise<void> | void
 }
 
@@ -122,15 +128,22 @@ function createDefaultGateway(): TalosCapacitorSqliteGateway {
     }
 }
 
-import { cifraGiornale, decifraGiornale, giornaleECifrato } from '@/persistence/giornaleMigrazione'
+import { cifraGiornale } from '@/persistence/giornaleMigrazione'
+import { leggiGiornale, mettiDaParteIlGiornale, MIGRATION_FILE } from '@/persistence/giornaleSuDisco'
+import { importaGiornale, riprendiLaMigrazione } from '@/persistence/ripresaMigrazione'
+import { apriRimettendoIlNumero } from '@/persistence/scalinoInterrotto'
 
-const MIGRATION_FILE = 'talos-db-migration.json'
-
-async function managedDatabaseSecret(): Promise<TalosDatabaseSecret> {
+export async function managedDatabaseSecret(databaseExists: () => Promise<boolean>): Promise<TalosDatabaseSecret> {
     const { resolveTalosDatabaseKey, readTalosDatabaseKeyState } = await import('@/services/databaseKey')
-    const before = await readTalosDatabaseKeyState()
-    const secret = await resolveTalosDatabaseKey()
-    return { secret, fresh: before === 'absent' }
+    try {
+        const before = await readTalosDatabaseKeyState()
+        const secret = await resolveTalosDatabaseKey(undefined, databaseExists)
+        return { secret, fresh: before === 'absent' }
+    } catch (cause) {
+        if (cause instanceof Error && cause.message.startsWith('TALOS_')) throw cause
+        // The chats show this error: the raw one of the keystore stops here.
+        throw new Error('TALOS_DB_KEY_UNREADABLE: the device could not read the database key.')
+    }
 }
 
 type TalosJeepSqliteLoader = Pick<typeof import('jeep-sqlite/loader'), 'defineCustomElements'>
@@ -149,6 +162,7 @@ export function createCapacitorSqliteRuntime(
         platform: Capacitor.getPlatform() === 'web' ? 'web' : 'native',
         gateway: createDefaultGateway(),
         secret: managedDatabaseSecret,
+        journalKey: async () => (await import('@/services/databaseKey')).resolveTalosJournalKey(),
         /**
          * ⛔⛔⛔ SI SCRIVE DI FIANCO, SI RILEGGE, E SOLO ALLORA SI RINOMINA.
          *
@@ -204,35 +218,10 @@ export function createCapacitorSqliteRuntime(
                 directory: Directory.Data, toDirectory: Directory.Data,
             })
         },
-        /**
-         * ⛔ NIENTE RITENTATIVI QUI DENTRO, ed è una conclusione, non una svista.
-         *
-         * Per un giorno intero questa lettura è sembrata il difetto: partiva a
-         * 172 ms e tornava a 10.048 ms, tagliata di netto dal recinto da dieci
-         * secondi del ponte. Ci ho scritto sopra un giro di richiami che
-         * bussava finché il Filesystem non rispondeva, e funzionava.
-         *
-         * Non era sua la colpa. Capacitor esegue i metodi di **tutti** i plugin
-         * su un thread solo, e il ponte ADB lo teneva occupato per dieci
-         * secondi a ogni avvio: questa lettura stava semplicemente in coda
-         * dietro di lui (la storia intera sta su `TalosFilaPonte`).
-         *
-         * Tolto il tappo vero, misurato sul telefono dell'owner: **12 ms**, con
-         * la chiamata secca. Il giro di richiami è stato rimosso — un rimedio al
-         * sintomo che sopravvive alla sua causa non è una difesa, è un posto
-         * dove il prossimo blocco si nasconde invece di farsi vedere.
-         */
-        readMigration: async () => {
-            try {
-                const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem')
-                const file = await Filesystem.readFile({
-                    path: MIGRATION_FILE, directory: Directory.Data, encoding: Encoding.UTF8,
-                })
-                return typeof file.data === 'string' && file.data.length > 0 ? file.data : null
-            } catch {
-                return null
-            }
-        },
+        readMigration: leggiGiornale,
+        setAsideMigration: mettiDaParteIlGiornale,
+        // Set by `lib/barra/avvia.ts` before anything is mounted.
+        isBar: () => document.documentElement.dataset.talosBarra === '1',
         clearMigration: async () => {
             const { Filesystem, Directory } = await import('@capacitor/filesystem')
             /*
@@ -253,44 +242,6 @@ export function createCapacitorSqliteRuntime(
     let connection: TalosSqlConnection | null = null
     let connecting: Promise<TalosSqlConnection> | null = null
 
-    /**
-     * CR-CAND-01. Upstream gives two pieces of evidence and we now use both:
-     * `isJsonValid` before touching anything, and the applied-change count
-     * afterwards. `importFromJson` runs as three separate SQL transactions, so
-     * resolving is not the same as succeeding.
-     *
-     * A negative count is the plugin's documented error sentinel. An absent
-     * count is not treated as failure: refusing on missing evidence would lock
-     * a user out of a database that is perfectly fine, and locking someone out
-     * of their own chats is its own kind of data loss.
-     */
-    async function applyMigrationPayload(payload: string): Promise<void> {
-        if (!await options.gateway.isJsonValid(payload)) {
-            throw new Error('the exported payload is not a database the plugin will accept')
-        }
-        const applied = await options.gateway.importFromJson(payload)
-        if (applied.changes < 0) {
-            throw new Error(`the import reported ${applied.changes} applied changes`)
-        }
-    }
-
-    /**
-     * A pending migration is data that exists ONLY in that file. Either it goes
-     * back into the database or the boot stops here — there is no third branch
-     * where we carry on with an empty store and hope someone notices.
-     */
-    async function resumeMigration(payload: string): Promise<void> {
-        try {
-            await applyMigrationPayload(payload)
-        } catch (error) {
-            throw new Error(
-                `TALOS_DB_MIGRATION_PENDING: your data is safe in the migration file but could not be restored (${String(error)}). `
-                + 'TALOS will not open a new database over it. Retrying re-reads the same file, so the attempt is safe to repeat.',
-            )
-        }
-        await options.clearMigration()
-    }
-
     async function establish(): Promise<TalosSqlConnection> {
         if (options.platform === 'web') {
             await options.prepareWebStore()
@@ -298,10 +249,10 @@ export function createCapacitorSqliteRuntime(
         } else if (!await options.gateway.isSecretStored()) {
             // Debt S1: ask FIRST. A protected-and-locked key rejects here, which
             // is the whole point - no connection exists until the PIN is given.
-            const { secret, fresh } = await options.secret()
-            // A freshly minted key over an existing database would open an
-            // unreadable file and look like data loss. That case is a hard stop.
-            if (fresh && await options.gateway.isDatabase(TALOS_CHAT_DATABASE_NAME)) {
+            const databaseExists = () => options.gateway.isDatabase(TALOS_CHAT_DATABASE_NAME)
+            const { secret, fresh } = await options.secret(databaseExists)
+            // A new key over an existing database: a hard stop. The provider asks before creating one.
+            if (fresh && await databaseExists()) {
                 throw new Error('TALOS_CHAT_DB_KEY_MISSING: the encrypted chat database key is unavailable.')
             }
             await options.gateway.setEncryptionSecret(secret)
@@ -317,43 +268,23 @@ export function createCapacitorSqliteRuntime(
         //
         // A pending migration is now a hard stop. While one exists, no
         // replacement database may be created under any circumstances.
-        if (options.platform === 'native') {
-            const pending = await options.readMigration()
-            if (pending) {
-                /*
-                 * ⛔⛔ La chiave si chiede SOLO se il giornale e cifrato.
-                 *
-                 * Risolverla a ogni avvio potrebbe far comparire la richiesta del
-                 * PIN dove oggi non compare, e un giornale in sospeso e raro.
-                 * Quando c'e ed e cifrato, invece, la persona deve comunque
-                 * sbloccare: il database che sta per tornare dentro e protetto
-                 * dalla stessa chiave.
-                 *
-                 * ⛔ E un giornale VECCHIO in chiaro passa di qui INTATTO. Chi
-                 * aggiorna TALOS con una migrazione a meta ha il database gia
-                 * distrutto: non saperlo leggere sarebbe la perdita di tutte le
-                 * sue chat durante un aggiornamento fatto per proteggerle.
-                 */
-                const chiaro = giornaleECifrato(pending)
-                    ? await decifraGiornale(pending, (await options.secret()).secret)
-                    : pending
-                await resumeMigration(chiaro)
-            }
-        }
+        if (options.platform === 'native') await riprendiLaMigrazione(options)
 
         await options.gateway.addUpgradeStatement(TALOS_CHAT_DATABASE_NAME, TALOS_CHAT_DATABASE_UPGRADES)
         const consistent = await options.gateway.checkConnectionsConsistency()
         const exists = consistent && await options.gateway.isConnection(TALOS_CHAT_DATABASE_NAME, false)
-        const db = exists
+        const crea = () => options.gateway.createConnection(
+            TALOS_CHAT_DATABASE_NAME,
+            options.platform === 'native',
+            options.platform === 'native' ? 'secret' : 'no-encryption',
+            TALOS_CHAT_DATABASE_VERSION,
+            false,
+        )
+        let db = exists
             ? await options.gateway.retrieveConnection(TALOS_CHAT_DATABASE_NAME, false)
-            : await options.gateway.createConnection(
-                TALOS_CHAT_DATABASE_NAME,
-                options.platform === 'native',
-                options.platform === 'native' ? 'secret' : 'no-encryption',
-                TALOS_CHAT_DATABASE_VERSION,
-                false,
-            )
-        if (!await db.isOpen()) await db.open()
+            : await crea()
+        if (options.platform === 'native') db = await apriRimettendoIlNumero(options.gateway, db, crea)
+        else if (!await db.isOpen()) await db.open()
         await db.execute('PRAGMA foreign_keys = ON;')
         connection = db
         return db
@@ -412,6 +343,10 @@ export function createCapacitorSqliteRuntime(
                 await options.gateway.setEncryptionSecret(secret)
                 return
             }
+            // An earlier journal still waiting may be the only copy of those chats: never write over it.
+            if (await options.readMigration()) {
+                throw new Error('TALOS_DB_ADOPT_FAILED: an earlier migration is still waiting to be restored, so nothing was changed.')
+            }
             let payload: string
             try {
                 const exported = await options.gateway.exportToJson(TALOS_CHAT_DATABASE_NAME)
@@ -457,7 +392,7 @@ export function createCapacitorSqliteRuntime(
                 }
                 await options.gateway.clearEncryptionSecret()
                 await options.gateway.setEncryptionSecret(secret)
-                await applyMigrationPayload(payload)
+                await importaGiornale(options.gateway, payload)
             } catch (error) {
                 throw new Error(`TALOS_DB_ADOPT_FAILED: ${String(error)} — your data is safe in the migration file and will be restored on the next launch.`)
             }

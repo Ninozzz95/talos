@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { TALOS_PROVIDER_STATE } from './chatFixtures'
+import { TALOS_PROVIDER_IMMERSIVE_STATE, TALOS_PROVIDER_STATE } from './chatFixtures'
 
 /**
  * The provider is configured ONCE for the whole suite (provider.setup.ts) and
@@ -94,7 +94,7 @@ test('entering incognito leaves you in incognito, and stays there', async ({ pag
     await chooseFromChatMenu(page, 'New chat')
     await expect(page.getByTestId('talos-empty-brand')).toBeVisible()
 
-    await chooseFromChatMenu(page, 'Incognito mode')
+    await chooseFromChatMenu(page, 'Temporary chat')
     await expect(page.getByTestId('talos-temporary-chat-badge')).toBeVisible()
 
     // The blank chat is cleaned up: one conversation left in the history, and
@@ -124,7 +124,7 @@ test('the chat menu stops offering incognito once the conversation has started',
     // On a chat with nothing in it, both doors are there.
     await expect(page.getByTestId('talos-make-temporary')).toBeVisible()
     await page.getByRole('button', { name: 'Chat options' }).click()
-    await expect(page.getByRole('menuitem', { name: 'Incognito mode', exact: true })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Temporary chat', exact: true })).toBeVisible()
     await page.keyboard.press('Escape')
 
     await sendMessage(page, 'Una conversazione che voglio tenere')
@@ -132,7 +132,7 @@ test('the chat menu stops offering incognito once the conversation has started',
     // Now neither is, and the rest of the menu is untouched.
     await expect(page.getByTestId('talos-make-temporary')).toHaveCount(0)
     await page.getByRole('button', { name: 'Chat options' }).click()
-    await expect(page.getByRole('menuitem', { name: 'Incognito mode', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('menuitem', { name: 'Temporary chat', exact: true })).toHaveCount(0)
     await expect(page.getByRole('menuitem', { name: 'New chat', exact: true })).toBeVisible()
     await expect(page.getByRole('menuitem', { name: 'Delete chat', exact: true })).toBeVisible()
 })
@@ -170,7 +170,7 @@ test('leaving incognito takes the incognito chat with it', async ({ page }) => {
     // Incognito is reachable only from a chat with nothing in it, so that is
     // where this starts — the same route the owner's thumb now has.
     await chooseFromChatMenu(page, 'New chat')
-    await chooseFromChatMenu(page, 'Incognito mode')
+    await chooseFromChatMenu(page, 'Temporary chat')
     await expect(page.getByTestId('talos-temporary-chat-badge')).toBeVisible()
     await sendMessage(page, 'Qualcosa di privato')
 
@@ -179,7 +179,7 @@ test('leaving incognito takes the incognito chat with it', async ({ page }) => {
 
     // …and it asks first, because leaving destroys what is in it. Owner
     // 2026-07-31 watched that happen with no warning and reported it as a bug.
-    await expect(page.getByText('Leave incognito mode?', { exact: true })).toBeVisible()
+    await expect(page.getByText('Leave temporary chat?', { exact: true })).toBeVisible()
     // Still in it while the question stands: the private message is on screen.
     await expect(page.getByText('Qualcosa di privato', { exact: true })).toBeVisible()
     await page.getByTestId('talos-leave-incognito-confirm').click()
@@ -194,4 +194,94 @@ test('leaving incognito takes the incognito chat with it', async ({ page }) => {
     // it is not in the history either (owner 2026-07-31).
     await historySettlesAt(page, 1)
     await expect(page.getByText('Qualcosa di privato', { exact: true })).toHaveCount(0)
+})
+
+test('a draft alone is protected from the sidebar’s New chat action', async ({ page }) => {
+    await mockProvider(page)
+    await page.goto('/')
+    await page.getByTestId('talos-make-temporary').click()
+    await expect(page.getByTestId('talos-temporary-welcome')).toBeVisible()
+    const composer = page.getByLabel('Message TALOS')
+    const draft = 'Una bozza ancora da inviare'
+    await composer.fill(draft)
+    await page.locator(MENU).click()
+    await page.getByTestId('talos-speed-dial-trigger').click()
+    const create = page.getByTestId('talos-speed-dial-chat')
+    await create.click()
+    const dialog = page.getByTestId('talos-temporary-exit')
+    await expect(dialog).toContainText('You’ll lose your unsent draft.')
+    await page.getByTestId('talos-temporary-stay').click()
+    await expect(create).toBeFocused()
+    await expect(composer).toHaveValue(draft)
+    await create.click()
+    await page.getByTestId('talos-leave-incognito-confirm').click()
+    await expect(page.getByTestId('talos-make-temporary')).toBeVisible()
+    await expect(composer).toHaveValue('')
+})
+
+for (const path of ['Recents', 'Search'] as const) {
+    test(path + ' preserves a temporary conversation until the destination is confirmed', async ({ page }) => {
+        await mockProvider(page)
+        await page.goto('/')
+        const saved = 'Preventivo lampada'
+        await sendMessage(page, saved)
+        await chooseFromChatMenu(page, 'New chat')
+        await page.getByTestId('talos-make-temporary').click()
+        await expect(page.getByTestId('talos-temporary-welcome')).toBeVisible()
+        await sendMessage(page, 'Messaggio temporaneo')
+        await page.locator(MENU).click()
+
+        const search = path === 'Search'
+        const query = page.getByRole('combobox')
+        if (search) {
+            await page.locator(SIDEBAR + ' .nav-search').click()
+            await query.fill('lampada')
+        }
+        const target = search
+            ? page.getByRole('option').filter({ hasText: /lampada/i }).first()
+            : page.getByTestId('talos-sidebar-recents').locator('[data-chat-id] .recent-row').first()
+        await target.click()
+        const dialog = page.getByTestId('talos-temporary-exit')
+        await expect(dialog).toContainText('You won’t be able to reopen these messages')
+        await page.getByTestId('talos-temporary-stay').click()
+        await expect(target).toBeVisible()
+        if (search) await expect(query).toHaveValue('lampada')
+        await expect(page.getByText('Messaggio temporaneo', { exact: true })).toBeVisible()
+        await target.click()
+        await page.getByTestId('talos-leave-incognito-confirm').click()
+        await expect(page.locator(SIDEBAR)).not.toBeVisible()
+        await expect(page.getByTestId('talos-mobile-message-list').getByText(saved, { exact: true })).toBeVisible()
+        await expect(page.getByText('Messaggio temporaneo', { exact: true })).toHaveCount(0)
+    })
+}
+
+test.describe('immersive composer with touch', () => {
+    test.use({
+        storageState: TALOS_PROVIDER_IMMERSIVE_STATE,
+        hasTouch: true,
+        isMobile: true,
+        locale: 'it-IT',
+        viewport: { width: 360, height: 760 },
+        contextOptions: { reducedMotion: 'reduce' },
+    })
+
+    test('a single tap on the temporary notice opens details with the composer focused', async ({ page }) => {
+        await mockProvider(page)
+        await page.goto('/')
+        await page.getByTestId('talos-prompt-more').waitFor()
+        await page.getByTestId('talos-make-temporary').tap()
+        await expect(page.getByTestId('talos-temporary-welcome')).toBeVisible()
+        const composer = page.getByTestId('talos-composer-position').getByRole('textbox')
+        await composer.fill('Un testo temporaneo')
+        await page.getByTestId('talos-composer-action').tap()
+        await expect(page.getByText('Understood.', { exact: true }).first()).toBeVisible()
+        await composer.focus()
+        await expect(composer).toBeFocused()
+        await page.getByTestId('talos-temporary-chat-notice').tap()
+        const info = page.getByTestId('talos-temporary-info')
+        await expect(info).toBeVisible()
+        await page.keyboard.press('Escape')
+        await expect(info).not.toBeVisible()
+        await expect(page.getByText('Un testo temporaneo', { exact: true })).toBeVisible()
+    })
 })

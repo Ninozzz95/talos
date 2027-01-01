@@ -103,6 +103,8 @@ export const TALOS_AGENT_TOOL_CONTROLS = Object.freeze([
     { id: 'tasks_complete', group: 'personal', actions: ['write'] },
     { id: 'tasks_update', group: 'personal', actions: ['write'] },
     { id: 'tasks_delete', group: 'personal', actions: ['write'] },
+    // Le azioni dell'app TALOS: cercare e aprire legge, il resto scrive (`azioniDellaChiamata`).
+    { id: 'talos_action', group: 'personal', actions: ['read', 'write'] },
     // Esce dal dispositivo E porta dentro testo di altri: due terzi della trifecta in un tool solo.
     { id: 'web_search', group: 'web', actions: ['outbound','write'], richiede: 'motoreDiRicerca' },
     { id: 'naviga', group: 'web', actions: ['outbound','write'], richiede: 'motoreDiRicerca' },

@@ -24,7 +24,13 @@ describe('search sources', () => {
         // needs neither a key nor an endpoint, so it works with nothing
         // configured, in parity with the desktop's own R-03 port.
         expect(TALOS_SEARCH_SOURCES.map((source) => source.id))
-            .toEqual(['tavily', 'brave', 'searxng', 'custom', 'duckduckgo'])
+            .toEqual(['provider', 'tavily', 'brave', 'searxng', 'custom', 'duckduckgo'])
+    })
+
+    it('the provider’s own search (owner 31/12) needs no setup, and is never an empty result from this door', () => {
+        const provider = talosSearchSourceById('provider')
+        expect([provider.needsKey, provider.needsEndpoint]).toEqual([false, false])
+        expect(() => buildTalosSearchRequest(provider, { query: 'x', maxResults: 5 }, {})).toThrow('TALOS_SEARCH_PROVIDER_FAILED')
     })
 
     it('Tavily authenticates with a bearer token and posts the query', () => {

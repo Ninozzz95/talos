@@ -19,6 +19,16 @@ function message(metadata: Record<string, unknown> = {}): TalosMobileMessageView
 }
 
 describe('TalosMobileStatusMessage', () => {
+    /** Riga 156: the sentence replaces the server's text, and the server's text stays readable, small, under it. */
+    it('shows the original text under the sentence that replaced it, and nothing when there is none', () => {
+        const errore = { layer: 'system', code: 'internal-error', message: 'Il collegamento con il modello si è interrotto.' }
+        const monta = (chat_error: Record<string, unknown>) => mount(TalosMobileStatusMessage, { props: { message: message({ chat_error }) } })
+        const con = monta({ ...errore, dettaglio: 'fetch failed' })
+        expect(con.get('[data-testid="talos-mobile-fault-message"]').text()).toBe(errore.message)
+        expect(con.get('[data-testid="talos-mobile-fault-detail"]').text()).toBe('fetch failed')
+        expect(monta(errore).find('[data-testid="talos-mobile-fault-detail"]').exists()).toBe(false)
+    })
+
     it('renders an actionable controlled fault from persisted metadata', () => {
         const wrapper = mount(TalosMobileStatusMessage, {
             props: {

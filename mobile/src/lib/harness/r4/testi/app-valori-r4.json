@@ -1,0 +1,57 @@
+{
+  "origine": {
+    "commit": "f4370c0e65d288ccb19b345f31b93d2608946c03",
+    "percorso": "harness-ui/frontend/src/i18n/testi/app.js",
+    "sha256": "1c3a778cf24b0d3047f9dafcf9f09fa98655723a80da52e9b51256cb1a37ff40",
+    "prefisso": [
+      "settings.facts.yes",
+      "settings.facts.no",
+      "modelPicker.effort.",
+      "sheets.permissions.where."
+    ]
+  },
+  "it": {
+    "settings.facts.notSet": "Non impostato",
+    "settings.facts.yes": "Sì",
+    "settings.facts.no": "No",
+    "settings.facts.none": "Nessuna",
+    "settings.facts.noSessionDefaults": "nessuna aperta: valgono i valori predefiniti",
+    "settings.facts.noSessionOpen": "nessuna sessione aperta",
+    "modelPicker.effort.off": "Off",
+    "modelPicker.effort.minimal": "Minimo",
+    "modelPicker.effort.low": "Basso",
+    "modelPicker.effort.medium": "Medio",
+    "modelPicker.effort.high": "Alto",
+    "modelPicker.effort.xhigh": "Molto alto",
+    "modelPicker.effort.max": "Max",
+    "sheets.permissions.where.autoNote": "Come prima",
+    "sheets.permissions.where.autoDesc": "Sceglie da sé, e può cambiare da un comando all’altro.",
+    "sheets.permissions.where.wslName": "Linux (WSL2)",
+    "sheets.permissions.where.wslNote": "Consigliato",
+    "sheets.permissions.where.wslDesc": "Sempre in Linux. Se WSL non c’è, il comando lo dice invece di ripiegare.",
+    "sheets.permissions.where.windowsName": "Windows",
+    "sheets.permissions.where.windowsDesc": "Sempre sul sistema di casa, con i percorsi C: che vedi in Esplora file."
+  },
+  "en": {
+    "settings.facts.notSet": "Not set",
+    "settings.facts.yes": "Yes",
+    "settings.facts.no": "No",
+    "settings.facts.none": "None",
+    "settings.facts.noSessionDefaults": "none open: the defaults apply",
+    "settings.facts.noSessionOpen": "no session open",
+    "modelPicker.effort.off": "Off",
+    "modelPicker.effort.minimal": "Minimal",
+    "modelPicker.effort.low": "Low",
+    "modelPicker.effort.medium": "Medium",
+    "modelPicker.effort.high": "High",
+    "modelPicker.effort.xhigh": "Extra high",
+    "modelPicker.effort.max": "Max",
+    "sheets.permissions.where.autoNote": "As before",
+    "sheets.permissions.where.autoDesc": "It chooses by itself, and can change from one command to the next.",
+    "sheets.permissions.where.wslName": "Linux (WSL2)",
+    "sheets.permissions.where.wslNote": "Recommended",
+    "sheets.permissions.where.wslDesc": "Always in Linux. If WSL is not there, the command says so instead of falling back.",
+    "sheets.permissions.where.windowsName": "Windows",
+    "sheets.permissions.where.windowsDesc": "Always on the home system, with the C: paths you see in File Explorer."
+  }
+}

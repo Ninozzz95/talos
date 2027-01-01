@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createTalosI18n } from '@/i18n'
 import { TALOS_IT_MESSAGES } from '@/i18n/locales/it'
-import { TALOS_MOBILE_PROVIDERS, talosMobileProviderLabel } from '@/lib/mobileProviders'
+import { TALOS_MOBILE_PROVIDERS, talosMobileModelRefusal, talosMobileProviderLabel } from '@/lib/mobileProviders'
 import TalosMobileProviderIcon from '@/components/models/TalosMobileProviderIcon.vue'
 import TalosMobileComposerModelPicker from '@/components/chat/TalosMobileComposerModelPicker.vue'
 import type { TalosMobileModelProfileView } from '@/components/chat/mobileChatTypes'
@@ -25,6 +25,38 @@ const dalPc: TalosMobileModelProfileView = {
     id: 'pc:local:qwen3-4b', provider: 'computer' as TalosMobileModelProfileView['provider'], model: 'local:qwen3-4b', display_name: 'Qwen3 4B',
     status: 'untested', has_secret: true, effort_levels: [], supports_thinking: false, show_in_composer: true, capabilities: null, probe_ok: null,
 }
+
+describe('gli agenti sul computer (righe 321 e 322)', () => {
+    const agente = (id: string, nome: string, motivo?: string): TalosMobileModelProfileView => ({
+        ...dalPc, id: `pc:esterno:${id}`, provider: 'esterno' as TalosMobileModelProfileView['provider'], model: `esterno:${id}`, display_name: nome,
+        ...(motivo ? { status: 'disabled' as const, unavailable_key: motivo } : {}),
+    })
+    it('AGE-UI-01 il gruppo «Agenti sul computer»: chi si può si sceglie, chi no dice perché; una frase, nessun interruttore', async () => {
+        await lingua('it')
+        const claude = agente('abbonamento-claude', 'Claude')
+        const w = mount(TalosMobileComposerModelPicker, { props: { modelProfiles: [dalPc, claude, agente('antigravity', 'Antigravity', 'chat.computerAgentOff')], selectedModelProfileId: claude.id } })
+        expect(w.get('[data-testid="talos-model-group-esterno"]').text()).toContain('Agenti sul computer')
+        expect(w.get('[data-testid="talos-model-agents-hint"]').text()).toBe('Si accendono e si spengono solo dal computer.')
+        const [primo, secondo] = w.findAll('[data-talos-mobile-model-option]').filter((o) => /Claude|Antigravity/u.test(o.text()))
+        expect([primo!.text().includes('Claude'), primo!.attributes('disabled')]).toEqual([true, undefined])
+        expect(secondo!.text()).toContain('Spento sul computer')
+        expect(secondo!.attributes('disabled')).toBeDefined()
+        expect(w.text()).not.toMatch(/abbonamento-claude|esterno:/u)
+        expect(w.find('[role="switch"]').exists()).toBe(false)
+        // AL CONTRARIO: senza agenti (computer vecchio) né gruppo né frase
+        const vecchio = mount(TalosMobileComposerModelPicker, { props: { modelProfiles: [dalPc], selectedModelProfileId: dalPc.id } })
+        expect(vecchio.find('[data-testid="talos-model-group-esterno"]').exists()).toBe(false)
+        expect(vecchio.find('[data-testid="talos-model-agents-hint"]').exists()).toBe(false)
+    })
+    it('AGE-UI-02 l\'icona è quella del computer, col nome del gruppo; il rifiuto dice il motivo', async () => {
+        await lingua('en')
+        const w = mount(TalosMobileProviderIcon, { props: { provider: 'esterno' } })
+        expect(w.find('[data-provider-computer]').exists()).toBe(true)
+        expect(w.attributes('aria-label')).toBe('Agents on the computer')
+        expect(talosMobileModelRefusal(agente('antigravity', 'Antigravity', 'chat.computerAgentSignIn'))).toBe('chat.computerAgentSignIn')
+        expect(talosMobileModelRefusal(agente('antigravity', 'Antigravity'))).toBeNull()
+    })
+})
 
 describe('il fornitore `computer` (anomalia 3 di Marco)', () => {
     it('MARCO3-01 il nome: «On the computer» / «Sul computer»; uno sconosciuto passa per la lingua dell\'app', async () => {

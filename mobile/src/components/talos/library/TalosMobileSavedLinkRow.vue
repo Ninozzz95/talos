@@ -16,6 +16,7 @@
  * comment there makes this a multi-root component, and a fragment has no
  * attributes of its own — which is exactly how LINK-PARITY-01 caught it.)
  */
+import { useId } from 'vue'
 import { ExternalLink, Globe } from '@lucide/vue'
 import TalosRowActions, { type TalosRowAction } from '@/components/talos/ui/TalosRowActions.vue'
 import type { TalosSavedLinkRow } from '@/lib/vaultLibrary'
@@ -48,6 +49,7 @@ withDefaults(defineProps<{
     actionsLabel: '',
 })
 
+const descriptionId = useId()
 const emit = defineEmits<{
     openCopy: []
     openBrowser: []
@@ -59,35 +61,32 @@ const emit = defineEmits<{
     <div
         role="listitem"
         data-talos-saved-link-row
-        class="flex min-w-0 items-center gap-1 rounded-2xl border border-[var(--talos-border)] bg-[var(--talos-panel)] pr-1"
+        class="flex min-w-0 items-center border-b border-[var(--talos-border)] py-[11px] min-[501px]:py-[13px] [&_button[aria-haspopup=menu]_svg]:rotate-90 gap-2"
     >
         <button
             type="button"
             :data-testid="copyTestId"
-            class="talos-pressable flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-2xl px-3 text-left"
+            class="talos-pressable flex min-h-12 min-w-0 flex-1 items-center rounded-[13px] text-left gap-3 max-[370px]:gap-[9px] min-[850px]:gap-[17px] focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
+            :aria-describedby="descriptionId"
             :aria-label="$t('library.openSavedCopyOf', { title: row.title })"
             @click="emit('openCopy')"
         >
-            <img
-                v-if="faviconUrl"
-                data-testid="talos-library-link-favicon"
-                :src="faviconUrl"
-                alt=""
-                class="size-4 shrink-0 rounded-sm object-contain"
-            >
-            <Globe v-else class="size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
-            <span class="min-w-0 flex-1">
-                <span class="line-clamp-2 text-sm font-medium text-[var(--talos-text)]">{{ row.title }}</span>
-                <span class="mt-0.5 flex min-w-0 items-center gap-1.5 text-2xs text-[var(--talos-muted)]">
-                    <span class="truncate">{{ row.host }}</span>
-                    <template v-if="savedAtLabel">
-                        <span aria-hidden="true">·</span>
-                        <span class="shrink-0">{{ savedAtLabel }}</span>
-                    </template>
-                    <template v-if="originLabel">
-                        <span aria-hidden="true">·</span>
-                        <span class="truncate">{{ originLabel }}</span>
-                    </template>
+            <span class="link-art flex size-[52px] shrink-0 items-center justify-center overflow-hidden rounded-[13px] max-[370px]:size-12 min-[850px]:h-[58px] min-[850px]:w-[62px]">
+                <img
+                    v-if="faviconUrl"
+                    data-testid="talos-library-link-favicon"
+                    :src="faviconUrl"
+                    alt=""
+                    class="size-6 rounded-sm object-contain"
+                >
+                <Globe v-else class="size-6" aria-hidden="true" />
+            </span>
+            <span class="flex-1 grid min-h-12 w-full min-w-0 content-center gap-1 text-left [overflow-wrap:anywhere] min-[850px]:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] min-[850px]:items-center min-[850px]:gap-x-5">
+                <span class="line-clamp-2 text-sm font-semibold leading-[1.3] tracking-[-0.016em] text-[var(--talos-text)]">{{ row.title }}</span>
+                <span :id="descriptionId" class="min-w-0 text-xs leading-[1.35] text-[var(--talos-muted)]">
+                    {{ row.host }}
+                    <template v-if="savedAtLabel"><span aria-hidden="true"> · </span>{{ savedAtLabel }}</template>
+                    <template v-if="originLabel"><span aria-hidden="true"> · </span>{{ originLabel }}</template>
                 </span>
             </span>
         </button>
@@ -102,7 +101,7 @@ const emit = defineEmits<{
             v-else
             type="button"
             :data-testid="browserTestId"
-            class="talos-pressable flex min-h-12 min-w-12 shrink-0 items-center justify-center rounded-full text-[var(--talos-text)]"
+            class="talos-pressable flex min-h-12 min-w-12 shrink-0 items-center justify-center rounded-full text-[var(--talos-text)] focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
             :aria-label="$t('library.openHostInBrowser', { host: row.host })"
             @click="emit('openBrowser')"
         >
@@ -110,3 +109,10 @@ const emit = defineEmits<{
         </button>
     </div>
 </template>
+
+<style scoped>
+.link-art {
+    color: #504688;
+    background: linear-gradient(148deg, #fff3, transparent 58%, #24180611), #dcd8f0;
+}
+</style>

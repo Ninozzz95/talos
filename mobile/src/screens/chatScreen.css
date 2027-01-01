@@ -1,0 +1,120 @@
+/* Stili di ChatScreen.vue (Mobile B11): caricati da lì con `<style scoped src>`, quindi valgono solo per quella schermata. */
+.chat-home, .setup-card, .temporary-note, .temporary-details {
+    --tone: color-mix(in srgb, var(--talos-accent) 54%, var(--talos-text));
+    --hint: color-mix(in srgb, var(--talos-muted) 68%, var(--talos-text));
+    --wash: color-mix(in srgb, var(--talos-accent) 10%, transparent);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.chat-home { padding: clamp(10px, 3dvh, 30px) clamp(12px, 4vw, 24px) 4px; }
+.chat-home:has(.talos-prompt-chips) > :first-child { margin-block-start: auto; }
+.chat-home .talos-short-logo-hero { width: clamp(58px, 10dvh, 82px); height: auto; aspect-ratio: 1; }
+.chat-home .talos-short-logo-mark { filter: drop-shadow(0 0 1rem var(--wash)); }
+.chat-home[data-composer-expanded="false"] .talos-welcome-title {
+    margin-top: 12px;
+    font-size: calc(clamp(1.45rem, 3.2vw + .95rem, 2.15rem) * var(--talos-ui-scale, 1));
+    font-weight: 600;
+    letter-spacing: -.035em;
+    text-wrap: balance;
+}
+.temporary-summary { color: var(--hint); max-width: 36ch; margin: .55rem 0 0; font-size: calc(.94rem * var(--talos-ui-scale, 1)); line-height: 1.48; text-wrap: pretty; }
+.temporary-badge, .mode-switch, .checking-profiles, .temporary-note {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    gap: .45rem;
+    color: var(--tone);
+    font-size: calc(.88rem * var(--talos-ui-scale, 1));
+    font-weight: 550;
+    line-height: 1.35;
+}
+.temporary-badge, .mode-switch { border-radius: 2rem; padding: 8px 14px; }
+.temporary-badge { background: var(--wash); margin-bottom: 12px; }
+.mode-switch { margin-block-start: 10px; }
+[data-temporary="true"] .mode-switch { color: var(--talos-text); border: 1px solid var(--talos-border); margin-block-start: 18px; }
+.temporary-note {
+    width: 100%;
+    padding: 6px 12px;
+    border-radius: 14px;
+    margin-bottom: 6px;
+    background: var(--talos-background);
+    color: var(--hint);
+    font-size: calc(.81rem * var(--talos-ui-scale, 1));
+    text-align: start;
+}
+.temporary-note svg { color: var(--tone); }
+.temporary-details { display: grid; gap: 1rem; line-height: 1.5; }
+.setup-card {
+    display: grid;
+    width: min(100%, 27rem);
+    margin-block-start: 14px;
+    text-align: start;
+    color: var(--talos-text);
+    background: var(--talos-card, var(--talos-background));
+    border: 1px solid var(--talos-border);
+    border-radius: 20px;
+    padding: 4px 10px 10px;
+}
+.setup-card header, .setup-step { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.setup-card header { padding-inline-start: 10px; }
+.setup-card h2 { font-size: calc(1rem * var(--talos-ui-scale, 1)); font-weight: 600; line-height: 1.3; }
+.setup-card button { min-width: 48px; min-height: 48px; border-radius: 14px; }
+.setup-card header button { flex: none; display: grid; place-items: center; color: var(--hint); }
+.setup-step { padding: 10px; font-size: calc(.93rem * var(--talos-ui-scale, 1)); text-align: start; line-height: 1.35; }
+.setup-step svg { width: 19px; height: 19px; flex: none; color: var(--tone); }
+.setup-step span { flex: 1; }
+.setup-step[aria-current="step"] { background: var(--wash); font-weight: 600; }
+.checking-profiles { color: var(--hint); }
+.storage-failure {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    width: 100%;
+    margin: 0 0 6px;
+}
+.storage-failure > div { max-height: clamp(3rem, 15dvh, 6rem); }
+.storage-failure > svg { color: var(--talos-danger); }
+.storage-failure p { line-height: 1.35; color: var(--hint); font-size: calc(.875rem * var(--talos-ui-scale, 1)); }
+.chat-home .talos-resume-section { max-width: 31rem; margin-block-start: 16px; }
+.chat-home .talos-resume-head { margin: 0; border-bottom: 1px solid var(--talos-border); }
+.chat-home .talos-resume-head h2, .chat-home .talos-resume-all { font-size: calc(.89rem * var(--talos-ui-scale, 1)); }
+.chat-home .talos-resume-all { min-height: 48px; color: var(--tone); white-space: normal; }
+.chat-home .talos-resume-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.chat-home .talos-resume-card { min-height: 48px; gap: 8px; padding: 9px 5px; background: transparent; border: 0; }
+.chat-home .talos-resume-icon { width: 22px; height: 22px; background: transparent; color: var(--tone); }
+.chat-home .talos-resume-icon + span { display: flex; align-items: center; flex: 1; gap: 5px 10px; flex-wrap: wrap; }
+.chat-home .talos-resume-card strong { display: block; min-width: 0; flex: 1 1 9rem; text-align: start; }
+.chat-home .talos-resume-card small { margin: 0; color: var(--hint); }
+.chat-home .talos-prompt-chips {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(min-content, 1fr));
+    gap: 7px;
+    width: min(100%, 35rem);
+    padding-block-start: 18px;
+    margin-block-start: auto;
+}
+.chat-home .talos-prompt-chip {
+    min-height: 48px;
+    min-width: 0;
+    color: var(--talos-text);
+    background: color-mix(in srgb, var(--talos-text) 3%, transparent);
+    padding: 9px clamp(8px, 2.6vw, 13px);
+    border-radius: 16px;
+    font-size: calc(.85rem * var(--talos-ui-scale, 1));
+    line-height: 1.3;
+    text-align: start;
+    white-space: normal;
+    /* Not the inherited `anywhere`: that one counts single letters as the narrowest width and splits words («presentazio/ne»). */
+    overflow-wrap: break-word;
+}
+.chat-home .talos-prompt-chip svg { flex: none; color: var(--tone); }
+.chat-home :is(.mode-switch,.talos-prompt-chip,.talos-resume-card):is(:hover,:focus-visible) { background: var(--wash); }
+@media (max-width: 350px), (max-height: 450px) {
+    .chat-home .talos-prompt-chip { gap: 6px; }
+    .chat-home .talos-short-logo-hero { width: 48px; }
+    .chat-home .talos-welcome-title { margin-top: 6px; }
+    .temporary-badge, .mode-switch, .setup-card { margin-block: 4px; }
+    .temporary-summary { font-size: calc(.89rem * var(--talos-ui-scale, 1)); margin-top: 6px; }
+}

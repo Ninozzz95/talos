@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { TALOS_PROVIDER_IMMERSIVE_STATE, TALOS_PROVIDER_STATE } from './chatFixtures'
+import { reopenFromResume, TALOS_PROVIDER_IMMERSIVE_STATE, TALOS_PROVIDER_STATE } from './chatFixtures'
 import { geminiCompletionFulfill } from './completionMock'
 import { closeToolSheet } from './toolSheet'
 
@@ -156,25 +156,6 @@ test.describe('#22 rename/delete on the immersive shell', () => {
     })
 
     test('Memory station: create, inject as untrusted context, disclose, manage', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
         const providerBodies: string[] = []
         await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
             const request = route.request()
@@ -249,11 +230,14 @@ test.describe('#22 rename/delete on the immersive shell', () => {
         await page.reload()
         await expect(page.locator('article[data-message-kind="user"]')).toHaveCount(2)
         await expect(page.locator('[data-testid="talos-used-memories"]')).toHaveCount(1)
+        await reopenFromResume(page, 'Che piano abbiamo?')
+        await expect(page.locator('[data-testid="talos-used-memories"]')).toBeVisible()
 
         // Disable the memory: the next send must NOT inject it.
         await page.locator(MENU).click()
         await page.locator(SIDEBAR).getByRole('button', { name: 'Open Memory' }).click()
-        await page.getByLabel('Disable memory Preferenza tono').click()
+        await page.getByLabel('Actions for Preferenza tono').click()
+        await page.getByTestId('talos-row-actions-menu').getByRole('menuitem', { name: 'Pause' }).click()
         await expect(page.locator('[data-memory-status="disabled"]')).toHaveCount(1)
         await closeToolSheet(page)
         await composer.fill('Domanda senza memoria')
@@ -262,6 +246,8 @@ test.describe('#22 rename/delete on the immersive shell', () => {
         const thirdBody = providerBodies.find((body) => body.includes('Domanda senza memoria'))
         expect(thirdBody).toBeDefined()
         expect(thirdBody).not.toContain('TALOS_MEMORY_CONTEXT')
+        // Not under another wrapper either: the paused text itself must stay on the device.
+        expect(thirdBody).not.toContain('Rispondi sempre in italiano conciso.')
         await expect(page.locator('[data-testid="talos-used-memories"]')).toHaveCount(1)
     })
 
@@ -294,10 +280,14 @@ test.describe('#22 rename/delete on the immersive shell', () => {
         ).replace(/\r\n?/g, '\n')).toBe(expectedMarkdown)
         await expect(page.locator('[data-testid="talos-export-share"]')).toBeEnabled()
 
+        await sheet.getByTestId('talos-export-change-format').click()
+        await expect(sheet.getByTestId('talos-export-formats')).toBeVisible()
         await sheet.getByLabel('Export JSON evidence pack').click()
         await expect(preview).toContainText('talos_session_export')
         await expect(preview).toContainText('markdown_transcript')
 
+        await sheet.getByTestId('talos-export-change-format').click()
+        await expect(sheet.getByTestId('talos-export-formats')).toBeVisible()
         await sheet.getByLabel('Export Benchmark scenario').click()
         await expect(preview).toContainText('talos_session_benchmark_scenario')
     })
@@ -328,6 +318,7 @@ test.describe('#22 rename/delete on the immersive shell', () => {
         await expect(reasoning).toBeHidden()
 
         await page.reload()
+        await reopenFromResume(page, 'Verifica il reasoning persistito')
         await expect(page.getByText(E2E_REASONING_ANSWER, { exact: true })).toBeVisible()
         const reloadedRow = page.locator('article[data-message-kind="assistant"]').last()
             .getByTestId('talos-reasoning-toggle')
@@ -350,25 +341,6 @@ test.describe('#22 rename/delete on the immersive shell', () => {
     })
 
     test('#23/F5.1 hold-dropdown archives a chat and restores it from Archived', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
         await mockProvider(page)
         await page.goto('/')
 
@@ -461,25 +433,6 @@ test.describe('#22 rename/delete on the immersive shell', () => {
 })
 
 test('font size and chat message size remain independent in both directions and after reload', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
     await mockProvider(page)
     await page.goto('/')
 
@@ -508,6 +461,8 @@ test('font size and chat message size remain independent in both directions and 
             await page.locator(`${SIDEBAR} [aria-label="Open Settings"]`).click()
         }
         await expect(sheet).toBeVisible()
+        // After a reload the sheet comes back on Appearance itself and the category list is hidden.
+        if (await page.getByText('Chat message size', { exact: true }).isVisible()) return
         /*
          * ⛔ Si porta la voce SOTTO GLI OCCHI prima di toccarla.
          *

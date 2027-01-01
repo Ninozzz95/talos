@@ -78,3 +78,52 @@ describe('i blocchi <tool_call> buttati si raccolgono in `calls`', () => {
         expect(talosSplitFinalThink('niente', null).calls).toBeUndefined()
     })
 })
+
+/*
+ * Pad, 28/12/2026, gemma-4-E2B-it: dopo lo Stop restava scritto in chat
+ * `<|tool_call>call:tool_search{query:<|"|>Impostazioni Bluetooth<|"|>}<tool_call|>`, con la riga dello strumento sotto.
+ */
+describe('la chiamata di Gemma 4 non arriva a schermo', () => {
+    const CHIAMATA = '<|tool_call>call:tool_search{query:<|"|>Impostazioni Bluetooth<|"|>}<tool_call|>'
+    /** Il testo mostrato, pezzo per pezzo; senza `fine` è uno Stop che interrompe lo stream. */
+    const scorri = (pezzi: readonly string[], fine = true): string[] => {
+        const s = talosCreateThinkSplitter()
+        const visti = pezzi.map((pezzo) => s.push(pezzo).text)
+        return fine ? [...visti, s.flush().text] : visti
+    }
+
+    it('GEMMA-01 il blocco sparisce, il testo prima e dopo resta intero', () => {
+        expect(talosSplitFinalThink(`Cerco. ${CHIAMATA} Fatto.`, null)).toEqual({ text: 'Cerco.  Fatto.', reasoning: '' })
+        expect(talosSplitFinalThink(`A${CHIAMATA}B${CHIAMATA}C`, null).text).toBe('ABC')
+    })
+
+    it('GEMMA-02 spezzato in ogni punto, e un carattere alla volta, non passa neanche a pezzi', () => {
+        const intero = `Cerco. ${CHIAMATA} Fatto.`
+        for (let i = 0; i <= intero.length; i += 1) {
+            expect(scorri([intero.slice(0, i), intero.slice(i)]).join(''), `taglio ${i}`).toBe('Cerco.  Fatto.')
+        }
+        expect(scorri([...intero]).join('')).toBe('Cerco.  Fatto.')
+    })
+
+    it('GEMMA-03 lo Stop in ogni punto della chiamata lascia solo il testo di prima', () => {
+        // `<` e `<|` da soli restano testo a fine risposta: sono anche segni normali.
+        for (let i = 3; i <= CHIAMATA.length; i += 1) {
+            expect(scorri(['Cerco. ', ...CHIAMATA.slice(0, i)]).join(''), `fine a ${i}`).toBe('Cerco. ')
+        }
+        for (let i = 1; i <= CHIAMATA.length; i += 1) {
+            expect(scorri(['Cerco. ', ...CHIAMATA.slice(0, i)], false).join(''), `interrotto a ${i}`).toBe('Cerco. ')
+        }
+        expect(scorri(['x <|']).join('')).toBe('x <|')
+    })
+
+    it('GEMMA-04 chi spiega i segni si legge: fra apici rovesci e in un blocco di codice', () => {
+        const spiegazione = 'Gemma apre con `<|tool_call>` e chiude con `<tool_call|>`.\n```\n<|tool_call>\n<tool_call|>\n```\nTutto qui.'
+        expect(talosSplitFinalThink(spiegazione, null).text).toBe(spiegazione)
+        expect(scorri([...spiegazione]).join('')).toBe(spiegazione)
+    })
+
+    it('GEMMA-05 il blocco non entra fra le chiamate raccolte: il riconoscimento resta del parser nativo', () => {
+        expect(talosSplitFinalThink(CHIAMATA, null).calls).toBeUndefined()
+        expect(talosSplitFinalThink(`${CHIAMATA}<tool_call>{"name":"x"}</tool_call>`, null).calls).toEqual(['{"name":"x"}'])
+    })
+})

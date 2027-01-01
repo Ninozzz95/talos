@@ -179,7 +179,9 @@ export const HOST_CONOSCIUTI = Object.freeze([
     // phone 0.1.54, license texts copied verbatim into npmLicenses.json: the author pages of @noble/ciphers and @noble/hashes
     // (paulmillr.com) and of image-size (netroy.in), and the Python-2.0 license of argparse (hdl.handle.net, www.cnri.reston.va.us,
     // www.cwi.nl, www.opensource.org).
-    'hdl.handle.net', 'netroy.in', 'paulmillr.com', 'www.cnri.reston.va.us', 'www.cwi.nl', 'www.opensource.org'] },
+    'hdl.handle.net', 'netroy.in', 'paulmillr.com', 'www.cnri.reston.va.us', 'www.cwi.nl', 'www.opensource.org',
+    // phone 0.1.56, androidLicenses.json: the home page of the two UnifiedPush libraries, from their pom files.
+    'unifiedpush.org'] },
   { privacy: false, perche: 'Not in PRIVACY: an identifier, not an address TALOS opens: XML namespaces (schemas.android.com, schemas.microsoft.com in cli/src/automations/windows-task.ts:18, www.w3.org in SVG files) and the IPTC term written into file metadata (mobile/src/lib/files/provenance.ts:61).', host: [
     'cv.iptc.org', 'schemas.android.com', 'schemas.microsoft.com', 'www.w3.org'] },
   { privacy: false, perche: 'Not in PRIVACY: text only: the brand-guide source of a provider logo (frontend/src/assets/loghi-fornitori/provenienza.json:36), a link in an error message of the bundled xterm library (frontend/src/assets/xterm), and the name of the user guide shipped inside the app (src/kernel/aiuto-talos.mjs:223, talos-code.com/docs).', host: [

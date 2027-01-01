@@ -185,6 +185,26 @@ function scegli(azione: TalosToolAction, stato: TalosToolPermission): void {
     applica({ ...ultimo.value, [azione]: stato })
 }
 
+function muoviOpzione(event: KeyboardEvent, index: number): void {
+    if (props.busy || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    const buttons = (event.currentTarget as HTMLButtonElement).parentElement
+        ?.querySelectorAll<HTMLButtonElement>('[role="radio"]')
+    if (!buttons?.length) return
+    let next: number
+    switch (event.key) {
+        case 'ArrowLeft':
+        case 'ArrowUp': next = (index + buttons.length - 1) % buttons.length; break
+        case 'ArrowRight':
+        case 'ArrowDown': next = (index + 1) % buttons.length; break
+        case 'Home': next = 0; break
+        case 'End': next = buttons.length - 1; break
+        default: return
+    }
+    event.preventDefault()
+    buttons[next]?.focus()
+    buttons[next]?.click()
+}
+
 function scegliTutto(stato: TalosToolPermission): void {
     /*
      * ⛔ Solo i poteri GOVERNATI. Applicare lo stato anche a un potere che
@@ -229,6 +249,8 @@ function tuttoSu(stato: TalosToolPermission): boolean {
             </div>
         </div>
 
+        <slot name="consequence" />
+
         <ul class="flex flex-col gap-3">
             <li
                 v-for="azione in azioniGovernate"
@@ -260,18 +282,20 @@ function tuttoSu(stato: TalosToolPermission): boolean {
                     class="flex flex-wrap gap-2"
                 >
                     <button
-                        v-for="stato in STATI"
+                        v-for="(stato, index) in STATI"
                         :key="`${azione}-${stato}`"
                         type="button"
                         role="radio"
                         :data-testid="`talos-tool-permission-${azione}-${stato}`"
                         :aria-checked="permissions[azione] === stato"
+                        :tabindex="permissions[azione] === stato ? 0 : -1"
                         :disabled="props.busy"
                         class="talos-pressable min-h-touch rounded-full border px-3 text-xs disabled:opacity-50"
                         :class="permissions[azione] === stato
                             ? 'border-[var(--talos-accent)] bg-[var(--talos-active)] font-semibold text-[var(--talos-text)]'
                             : 'border-[var(--talos-border)] text-[var(--talos-muted)]'"
                         @click="scegli(azione, stato)"
+                        @keydown="muoviOpzione($event, index)"
                     >
                         {{ t(`toolPermissions.state.${stato}`) }}
                     </button>

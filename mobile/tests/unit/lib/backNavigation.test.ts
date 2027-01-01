@@ -6,6 +6,7 @@ import {
     talosStationEntryAfter,
     talosStationExit,
     type TalosBackState,
+    type TalosStationEntry,
 } from '@/lib/backNavigation'
 
 // Owner 2026-07-24: the sidebar is the MAIN MENU — stations/Settings are opened
@@ -150,6 +151,114 @@ describe('leaving a station the way you came into it', () => {
     })
 })
 
+/**
+ * The pad, 2026-12-29: Research open, Models opened from the fixed rail, then Back. Models, Settings, Research, Settings,
+ * Research... for ever: going back was recorded as a new entrance, so the way out always named the station just left.
+ */
+describe('Back always runs out at the chat', () => {
+    type Where = { name: string, params?: Record<string, string> }
+
+    /** What App.vue does with the pure functions, without the router. */
+    function walk(start: string) {
+        let here: Where = { name: start }
+        let entry: TalosStationEntry | null = null
+        const move = (to: Where, viaSidebar: boolean, undoing: TalosStationEntry | null) => {
+            entry = talosStationEntryAfter(entry, {
+                to: to.name, from: here.name, fromParams: here.params ?? {}, viaSidebar, undoing,
+            })
+            here = to
+        }
+        return {
+            open: (name: string, params?: Record<string, string>) => move({ name, params }, true, null),
+            back: () => {
+                const exit = talosStationExit(entry)
+                move({ name: exit.route, params: exit.params as Record<string, string> }, false, entry)
+                return exit.route
+            },
+            entry: () => entry,
+        }
+    }
+
+    function backs(w: ReturnType<typeof walk>, limit = 20): string[] {
+        const seen: string[] = []
+        while (seen.length < limit && seen.at(-1) !== 'chat') seen.push(w.back())
+        return seen
+    }
+
+    it('two stations: Settings, then Research, then the chat', () => {
+        const w = walk('chat')
+        w.open('research')
+        w.open('settings')
+        expect(backs(w)).toEqual(['research', 'chat'])
+        expect(w.entry()).toBeNull()
+    })
+
+    it('three stations in a row come back in order, each on its own page', () => {
+        const w = walk('chat')
+        w.open('harness-session', { id: 'a' })
+        w.open('research')
+        w.open('notes')
+        w.open('settings')
+        expect(backs(w)).toEqual(['notes', 'research', 'harness-session', 'chat'])
+    })
+
+    it('keeps the params and the door of the entrance it resumes', () => {
+        const first = talosStationEntryAfter(null, { to: 'research-report', from: 'harness-session', fromParams: { id: 'a' }, viaSidebar: true })
+        const second = talosStationEntryAfter(first, { to: 'settings', from: 'research-report', fromParams: { id: 'r1' }, viaSidebar: false })
+        const back = talosStationEntryAfter(second, { to: 'research-report', from: 'settings', viaSidebar: false, undoing: second })
+        expect(talosStationExit(back)).toEqual({ route: 'harness-session', params: { id: 'a' }, sidebar: true })
+    })
+
+    it('the same place visited twice is undone twice, and still ends', () => {
+        const w = walk('chat')
+        w.open('research')
+        w.open('settings')
+        w.open('research')
+        w.open('settings')
+        expect(backs(w)).toEqual(['research', 'settings', 'research', 'chat'])
+    })
+
+    it('a station opened halfway back joins what is left of the way', () => {
+        const w = walk('chat')
+        w.open('research')
+        w.open('settings')
+        expect(w.back()).toBe('research')
+        w.open('notes')
+        expect(backs(w)).toEqual(['research', 'chat'])
+    })
+
+    it('a cold start inside a station still ends at the chat', () => {
+        const w = walk('research')
+        w.open('settings')
+        expect(backs(w)).toEqual(['research', 'chat'])
+    })
+
+    it('whatever the walk, as many presses as moves are enough', () => {
+        const names = ['research', 'settings', 'notes', 'tasks', 'memory', 'settings-models', 'research-report']
+        for (let seed = 1; seed <= 200; seed++) {
+            const w = walk('chat')
+            let x = seed
+            for (let i = 0; i < 12; i++) {
+                x = (x * 1103515245 + 12345) % 2147483648
+                if ((x >> 16) % 4 === 0) w.back()
+                else w.open(names[(x >> 8) % names.length]!)
+            }
+            expect(backs(w, 13).at(-1), `seed ${seed}`).toBe('chat')
+        }
+    })
+
+    it('a refused return leaves no mark on the next move', () => {
+        const door = talosStationEntryAfter(null, { to: 'research', from: 'chat', viaSidebar: true })
+        const second = talosStationEntryAfter(door, { to: 'settings', from: 'research', viaSidebar: true })
+        // Back was refused, then the person opened Notes: a real entrance, on top of the one never undone.
+        const third = talosStationEntryAfter(second, { to: 'notes', from: 'settings', viaSidebar: true, undoing: second })
+        expect(talosStationExit(third).route).toBe('settings')
+        // A mark left by an entrance already undone counts for nothing.
+        const again = talosStationEntryAfter(door, { to: 'settings', from: 'research', viaSidebar: true, undoing: second })
+        expect(talosStationExit(again).route).toBe('research')
+    })
+})
+
 describe('uscire dall app vuole DUE colpi', () => {
     /*
      * ⛔ Il difetto, misurato sul Pad il 2026-08-09: dalla chat appena aperta
@@ -159,11 +268,11 @@ describe('uscire dall app vuole DUE colpi', () => {
      * Owner: toast in basso, finestra di 2 secondi.
      */
     it('il PRIMO colpo avvisa e basta', () => {
-        expect(talosUscitaConConferma({ ora: 10_000, ultimaRichiesta: null })).toBe('avvisa')
+        expect(talosUscitaConConferma(10_000, null)).toBe(false)
     })
 
     it('il SECONDO colpo dentro la finestra esce', () => {
-        expect(talosUscitaConConferma({ ora: 11_000, ultimaRichiesta: 10_000 })).toBe('esci')
+        expect(talosUscitaConConferma(11_000, 10_000)).toBe(true)
     })
 
     /*
@@ -178,12 +287,12 @@ describe('uscire dall app vuole DUE colpi', () => {
      * limite e' «due secondi meno un istante», e chi la manca non capisce.
      */
     it('passata la finestra si ricomincia da capo', () => {
-        expect(talosUscitaConConferma({ ora: 10_000 + TALOS_FINESTRA_USCITA_MS + 1, ultimaRichiesta: 10_000 }))
-            .toBe('avvisa')
+        expect(talosUscitaConConferma(10_000 + TALOS_FINESTRA_USCITA_MS + 1, 10_000))
+            .toBe(false)
     })
 
     it('al millisecondo esatto della scadenza il colpo vale ancora', () => {
-        expect(talosUscitaConConferma({ ora: 10_000 + TALOS_FINESTRA_USCITA_MS, ultimaRichiesta: 10_000 }))
-            .toBe('esci')
+        expect(talosUscitaConConferma(10_000 + TALOS_FINESTRA_USCITA_MS, 10_000))
+            .toBe(true)
     })
 })

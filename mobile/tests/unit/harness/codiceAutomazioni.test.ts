@@ -2,6 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { pulisciTimerDelBundle } from './timerDelBundle'
+
+pulisciTimerDelBundle()
 
 /**
  * ⭐ Le Automazioni del Codice dicono il vero (24/09/2026, ledger `.claude/codice-italiano/`).

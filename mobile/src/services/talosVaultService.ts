@@ -11,6 +11,7 @@ import type {
 import { talosLogDeviceIssue } from '@/lib/talosDeviceLog'
 import type { TalosAttachmentFileStore } from '@/services/attachmentFileStore'
 import type { TalosPickedFile } from '@/services/nativeFilePicker'
+import { copiaForseInCorso, segnaRipresaFallita, statoDelFile, testoSenzaFile } from '@/services/talosVaultCoerenza'
 
 /**
  * ⭐⭐ SE QUESTA RIGA PROMETTE UN FILE SU DISCO.
@@ -183,6 +184,8 @@ function base64FromBytes(bytes: Uint8Array): string {
 export function createTalosVaultService(options: TalosVaultServiceOptions): TalosVaultService {
     const idFactory = options.idFactory ?? (() => crypto.randomUUID())
     const now = options.now ?? (() => new Date().toISOString())
+    /** Le righe di QUESTO avvio: `pending` qui vuol dire «copia in corso», non «copia interrotta». */
+    const nateQui = new Set<string>()
 
     async function createGrant(fileId: string): Promise<TalosLocalFileAuthorityGrant> {
         const file = await options.repository.getVaultFile(fileId)
@@ -250,6 +253,7 @@ export function createTalosVaultService(options: TalosVaultServiceOptions): Talo
         provenance: TalosProvenanceInput = {},
     ): Promise<TalosVaultTrayItem> {
         const fileId = idFactory()
+        nateQui.add(fileId)
         await options.repository.createVaultFile({
             id: fileId,
             display_name: pickedFile.name,
@@ -445,7 +449,7 @@ export function createTalosVaultService(options: TalosVaultServiceOptions): Talo
                     throw new Error('TALOS_ATTACHMENT_AUTHORITY_INVALID')
                 }
                 const file = await options.repository.getVaultFile(binding.vault_file_id)
-                if (!file || file.status !== 'available' || !file.sha256) {
+                if (!file || (file.status !== 'available' && !testoSenzaFile(file)) || !file.sha256) {
                     throw new Error('TALOS_VAULT_FILE_UNAVAILABLE')
                 }
                 if (['image/png', 'image/jpeg', 'image/webp'].includes(file.media_type)) {
@@ -499,15 +503,19 @@ export function createTalosVaultService(options: TalosVaultServiceOptions): Talo
             const file = await options.repository.getVaultFile(fileId)
             if (!file) throw new Error('TALOS_VAULT_FILE_NOT_FOUND')
             await options.repository.deleteVaultFile(fileId)
-            if (file.private_uri) await options.fileStore.deletePrivate(file.private_uri)
+            if (!file.private_uri) return
+            const { talosTogliProvvisori } = await import('@/services/ripristinoInterrotto')
+            await talosTogliProvvisori(options.fileStore, file.private_uri)
+            await options.fileStore.deletePrivate(file.private_uri)
         },
         async reconcilePending() {
             // Round 3: the boot path must not pull every document body — pending
             // rows are found from summaries, and only they are re-analysed.
             const pending = (await options.repository.listVaultFileSummaries())
-                .filter((file) => file.status === 'pending')
+                .filter((file) => file.status === 'pending' && !nateQui.has(file.id))
             for (const file of pending) {
                 try {
+                    if (!file.private_uri && await copiaForseInCorso(options.fileStore, file)) continue
                     if (!file.private_uri) throw new Error('TALOS_ATTACHMENT_PRIVATE_COPY_MISSING')
                     const bytes = await options.fileStore.readPrivate(file.private_uri)
                     const analysis = await options.analysisClient.analyze({
@@ -542,11 +550,7 @@ export function createTalosVaultService(options: TalosVaultServiceOptions): Talo
                         },
                     })
                 } catch (error) {
-                    try {
-                        await failPendingFile(file.id, file.private_uri, error)
-                    } catch {
-                        // Continue reconciling independent pending files.
-                    }
+                    await segnaRipresaFallita(options.repository, options.fileStore, file, failureCode(error))
                 }
             }
 
@@ -575,22 +579,18 @@ export function createTalosVaultService(options: TalosVaultServiceOptions): Talo
             const promesse = (await options.repository.listVaultFileSummaries())
                 .filter(talosRigaPrometteUnFile)
             for (const file of promesse) {
-                let cè = true
-                try {
-                    cè = await options.fileStore.existsPrivate(file.private_uri)
-                } catch {
-                    /*
-                     * ⛔ Se non si riesce nemmeno a CHIEDERE, non si accusa.
-                     * Un errore del deposito non è la prova che il file manchi,
-                     * e marcare su un dubbio è come sono nati i ventidue falsi.
-                     */
-                    continue
-                }
-                if (cè) continue
+                /*
+                 * ⛔ Se non si riesce nemmeno a CHIEDERE, non si accusa. Un
+                 * errore del deposito non è la prova che il file manchi, e
+                 * marcare su un dubbio è come sono nati i ventidue falsi.
+                 */
+                const stato = await statoDelFile(options.fileStore, file, sha256Hex).catch(() => 'sano' as const)
+                if (stato === 'sano') continue
                 try {
                     await options.repository.updateVaultFile(file.id, {
                         status: 'failed',
-                        private_uri: '',
+                        // Un file corto resta agganciato alla riga: togliendo la riga si toglie anche lui.
+                        ...(stato === 'assente' ? { private_uri: '' } : {}),
                         failure_code: 'TALOS_VAULT_FILE_MISSING',
                     })
                 } catch {

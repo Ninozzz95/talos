@@ -202,7 +202,7 @@ describe('TalosMobileComposer', () => {
             expect(control.classes()).toContain('min-w-touch')
             expect(control.attributes('data-mobile-icon-only')).toBe('true')
         }
-        expect(view.get('[data-testid="talos-composer-model-chip"]').text()).toContain('deepseek-chat') // PILLOLA-01: nome breve
+        expect(view.get('[data-testid="talos-composer-model-chip"]').text()).toContain('DeepSeek Chat')
         await view.get('[data-testid="talos-composer-plus"]').trigger('click')
         await vi.dynamicImportSettled()
         await flushPromises()

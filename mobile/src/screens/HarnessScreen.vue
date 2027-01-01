@@ -55,7 +55,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useTalosI18n } from '@/i18n'
-import { AlertTriangle, Check, ChevronDown, CircleDashed, Clock, Laptop, Loader2, MessageSquarePlus, RefreshCw, RotateCcw, X } from '@lucide/vue'
+import { AlertTriangle, Check, ChevronDown, CircleDashed, Clock, Laptop, Loader2, MessageSquarePlus, Pin, RefreshCw, RotateCcw, Smartphone, X } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import TalosMobileScreen from '@/components/shell/TalosMobileScreen.vue'
 import TalosMobileConfirmDialog from '@/components/shell/TalosMobileConfirmDialog.vue'
@@ -291,7 +291,7 @@ const righeTutte = computed<TalosRigaElenco[]>(() => (filtroVisibile.value
  * ⛔ UI-111 «Liste coerenti» (mockup v2.1 approvato dall'owner il 29/10 sera; ledger `LEDGER-LISTE-COERENTI-MOBILE-2026-10-29.md`,
  * voce 5): la pagina nella grammatica delle Chat. Schede = gli stati veri (`elencoSessioniCodice.ts`, con la precedenza di
  * `statusBadge()` qui sotto), ricerca su titolo e cartella, «Dove» e «Ordina» nel foglio «Opzioni». Nella colonna del tablet la testa
- * non c'è: scheda e ricerca restano quelle di partenza e l'elenco è quello di prima.
+ * è incassata e lascia aperto il dettaglio durante la ricerca e i cambi di filtro.
  */
 const { isTablet } = useTalosTabletLayout()
 const scheda = ref<string>('tutte')
@@ -336,6 +336,13 @@ function impostaGruppo(id: string, valore: string): void {
     // come nel mockup: cambiando posto si riparte da «Tutte»
     scheda.value = 'tutte'
 }
+function azzeraFiltri(): void {
+    testo.value = ''
+    scheda.value = 'tutte'
+    ordine.value = 'recenti'
+    if (doveAcceso.value) scegliDove('tutte')
+}
+
 const conteggio = computed(() => `${righeMostrate.value.length} ${t('computer.sessionsCount', { count: righeMostrate.value.length })}`)
 
 /**
@@ -373,16 +380,14 @@ const progettoRecenteDelPc = computed(() => righeDeiPc.value.find((r) => r.pcId 
  * aspettare una persona — sono due fatti diversi), "in corso" vince su
  * "interrotta" (una sessione che sta ripartendo non è più interrotta),
  * "interrotta" vince su "errore" (un crash è un tipo di interruzione,
- * non il contrario). `successo`/`ignoto` restano `idle`: la riga dice
- * quello che ha sempre detto (l'ora relativa) — su una lista stretta
- * quanto quella mobile, un'etichetta "Conclusa" ripetuta su ogni riga
- * normale sarebbe rumore, non informazione (adattamento dichiarato,
- * non un buco: il DATO sotto è lo stesso di desktop, cambia solo cosa
- * si sceglie di mostrare quando non c'è niente di eccezionale da dire).
+ * non il contrario). B12 mostra l’ora accanto al titolo e distingue il
+ * completamento confermato dallo stato ancora sconosciuto.
  */
 interface TalosHarnessRowBadge { kind: 'running' | 'interrupted' | 'waiting-approval' | 'error' | 'idle', label: string }
 
-function statusBadge(session: TalosRigaElenco, bucket: string): TalosHarnessRowBadge {
+const iconeStato = { running: Loader2, interrupted: CircleDashed, 'waiting-approval': Clock, error: RotateCcw, idle: Check }
+
+function statusBadge(session: TalosRigaElenco): TalosHarnessRowBadge {
     const stato = statoServer(session)
     // tavola 3: una sessione del PC è una sessione di r4, con le regole di r4
     const r4 = suR4.value || Boolean(session.pcId)
@@ -406,7 +411,8 @@ function statusBadge(session: TalosRigaElenco, bucket: string): TalosHarnessRowB
     const agenti = agentiDi(session)
     if (r4 && agenti > 0) return { kind: 'running', label: testoFermaTuttoR4('elenco.agenti', locale.value, agenti) }
     // ⛔ D-0145-6(b): l'ora di una sessione del PC sull'orologio del dispositivo, come dentro la conversazione
-    return { kind: 'idle', label: quandoInFascia(bucket, oraSulDispositivo(session.updated_at, scartoDelPc(session.pcId))) }
+    // Una lettura incompleta del server classico non prova che il lavoro sia finito.
+    return { kind: 'idle', label: stato?.conclusa ? t('research.bucketOne.done') : '' }
 }
 
 onMounted(refresh)
@@ -528,6 +534,7 @@ function dettaglioErrore(error: unknown): string {
     const frase = fraseRifiutoSessioneR4(error, locale.value)
     if (frase) return frase
     if (error instanceof Error && error.message === 'TALOS_R4_IRRAGGIUNGIBILE') return t('harness.r4Unreachable')
+    if (error instanceof Error && error.message === 'TALOS_R4_SPENTO') return t('harness.r4NotStarted')
     // ⛔ D-0145-2/3 (Pad 25/10): il 401 dell'r4 del dispositivo vuol dire che un'altra app TALOS (la copia affiancata) tiene la sua
     // porta; e un rifiuto con un codice senza frase non passa mai il suo inglese (la regola di D-F3-1)
     if (error instanceof RifiutoSessioneR4 && error.code === 'AUTH_REQUIRED') return t('harness.r4OtherCopy')
@@ -766,6 +773,11 @@ function openDelete(session: TalosRigaElenco): void {
     deleteTarget.value = session
 }
 
+/** Riga 319, 1b: la bozza del Codice se ne va con la sua sessione. */
+function dimenticaLaBozza({ id, pcId }: TalosRigaElenco): void {
+    void import('@/composables/useBozzaCodiceR4').then((m) => m.dimenticaBozzaCodice(id, pcId ?? null)).catch(() => undefined)
+}
+
 async function confirmDelete(): Promise<void> {
     const target = deleteTarget.value
     if (!target || actionBusy.value) return
@@ -776,6 +788,7 @@ async function confirmDelete(): Promise<void> {
     try {
         if (target.pcId && remoti) {
             await remoti.eliminaSessione(target.pcId, target.id)
+            dimenticaLaBozza(target)
             if (mio()) deleteTarget.value = null
             actionError.value = null
             await leggiPc()
@@ -783,6 +796,7 @@ async function confirmDelete(): Promise<void> {
         }
         if (suR4.value) {
             await eliminaSessioneR4(talosClienteR4(), target.id)
+            dimenticaLaBozza(target)
             annuncia({ id: target.id, eliminata: true })
         } else await deleteCodiceSession(target.id)
         if (mio()) deleteTarget.value = null
@@ -793,7 +807,7 @@ async function confirmDelete(): Promise<void> {
         const pcId = target.pcId
         if (pcId && remoti && serveIlConsenso(error, {
             pcId,
-            rifai: async () => { await remoti.eliminaSessione(pcId, target.id); await leggiPc() },
+            rifai: async () => { await remoti.eliminaSessione(pcId, target.id); dimenticaLaBozza(target); await leggiPc() },
             fallito: (e) => tTesto('harness.deleteFailed', { detail: dettaglioErrore(e) }),
         })) {
             deleteTarget.value = null
@@ -811,16 +825,28 @@ async function confirmDelete(): Promise<void> {
         <!-- ⛔ E3 (LISTA-DOPPIA-01): sul tablet, mentre si apre l'ultima sessione, la pagina intera aspetta e ha un segno solo -->
         <TalosAttesaCarta v-if="aperturaInCorso" testid="talos-harness-loading" :testo="t('harness.loadingSessions')" />
         <template v-else>
-        <!-- ⛔ UI-111: la testa delle sezioni a elenco, uguale alle Chat (`ChatsScreen.vue:794-946`). Nella colonna no: il pannello ha
-             la sua intestazione, come le Chat (`ChatsScreen.vue:794`). E3 (F1): nemmeno a tutta pagina sulla rotta `harness` del tablet. -->
+        <!-- Il tablet ha già il titolo del pannello. Ricerca e schede restano nella colonna. -->
+        <button
+            v-if="embedded"
+            type="button"
+            data-testid="talos-harness-new"
+            :aria-label="etichettaNuovaAria"
+            class="talos-pressable flex min-h-touch w-full shrink-0 items-center gap-2 rounded-xl bg-[var(--talos-accent,var(--primary))] px-3 text-sm text-[var(--talos-accent-contrast,var(--primary-foreground))]"
+            @click="newSession"
+        >
+            <MessageSquarePlus class="size-4 shrink-0" aria-hidden="true" />
+            <!-- D-MOCK-9: col nome del PC il testo va al più su due righe -->
+            <span data-testid="talos-harness-new-label" class="line-clamp-2 min-w-0 text-left">{{ etichettaNuova }}</span>
+        </button>
         <TalosMobileElencoTesta
-            v-if="!embedded && !paginaSulTablet"
+            v-if="!paginaSulTablet"
+            :incassata="embedded"
             v-model:testo="testo"
             v-model:scheda="scheda"
             test-id-prefix="talos-harness"
             :titolo="t('navigation.harness')"
             :frase="t('harness.subtitle')"
-            :nuova-etichetta="etichettaNuovaAria"
+            :nuova-etichetta="embedded ? '' : etichettaNuovaAria"
             :nuova-breve="etichettaNuova"
             :cerca-etichetta="t('harness.search')"
             :opzioni-etichetta="opzioniAccese > 0 ? t('harness.optionsActive', { count: opzioniAccese }) : t('harness.options')"
@@ -828,56 +854,40 @@ async function confirmDelete(): Promise<void> {
             :opzioni-aperte="opzioniAperte"
             :schede-etichetta="t('harness.filterLabel')"
             :schede="schede"
-            :conteggio="conteggio"
+            :conteggio="embedded && filtroVisibile ? '' : conteggio"
             :tablet="isTablet"
             :nuova-con-nome="dove !== 'tutte' && dove !== 'qui'"
             @nuova="newSession"
             @opzioni="opzioniAperte = true"
-        />
+        >
+            <template v-if="filtroVisibile" #conteggio-fine>
+                <span v-if="embedded" data-testid="talos-codice-dove-count" role="status" aria-live="polite">{{ conteggio }}</span>
+                <button
+                    type="button"
+                    data-testid="talos-codice-dove"
+                    :aria-controls="embedded ? 'talos-codice-dove-scelta' : undefined"
+                    :aria-haspopup="embedded ? undefined : 'dialog'"
+                    :aria-expanded="embedded ? sceltaAperta : opzioniAperte"
+                    class="talos-pressable ml-auto flex min-h-touch min-w-0 items-center gap-1.5 rounded-xl pl-2 text-sm focus-visible:outline-2 focus-visible:outline-[var(--talos-ring)]"
+                    @click="embedded ? (sceltaAperta = !sceltaAperta) : (opzioniAperte = true)"
+                >
+                    <span class="text-[var(--talos-muted)]">{{ t('harness.where.label') }}</span>
+                    <span class="truncate font-medium text-[var(--talos-text)]">{{ etichettaDove }}</span>
+                    <ChevronDown class="size-4 shrink-0" aria-hidden="true" />
+                </button>
+            </template>
+        </TalosMobileElencoTesta>
         <div class="flex flex-col gap-4" :class="{ 'px-[var(--talos-space-page)]': !embedded, 'pt-[var(--talos-space-section)]': paginaSulTablet }">
-            <button
-                v-if="embedded"
-                type="button"
-                data-testid="talos-harness-new"
-                :aria-label="t('harness.newSessionAria')"
-                class="talos-pressable flex min-h-touch shrink-0 items-center gap-2 rounded-xl bg-[var(--talos-accent,var(--primary))] px-3 text-sm text-[var(--talos-accent-contrast,var(--primary-foreground))]"
-                @click="newSession"
-            >
-                <MessageSquarePlus class="size-4 shrink-0" aria-hidden="true" />
-                <!-- D-MOCK-9: col nome del PC il testo va al più su due righe -->
-                <span data-testid="talos-harness-new-label" class="line-clamp-2 min-w-0 text-left">{{ etichettaNuova }}</span>
-            </button>
-
-            <!-- tavola 3: «Dove». Sul telefono un pulsante che apre la scelta; dove c'è posto, le voci in fila.
-                 ⛔ UI-111: nella pagina «Dove» sta nel foglio «Opzioni»; nella colonna del tablet, che non ha la testa, resta qui:
-                 senza, sul tablet non si sceglierebbe più il posto (domanda aperta all'owner nel ledger, «Niente perso»). -->
-            <div v-if="filtroVisibile && embedded" class="@container/dove px-1">
-                <div class="flex items-center justify-between gap-3">
-                    <button
-                        type="button"
-                        data-testid="talos-codice-dove"
-                        aria-controls="talos-codice-dove-scelta"
-                        :aria-expanded="sceltaAperta ? 'true' : 'false'"
-                        class="talos-pressable flex min-h-touch min-w-0 items-center gap-1.5 rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-panel)] px-3 text-sm @[34rem]/dove:hidden"
-                        @click="sceltaAperta = !sceltaAperta"
-                    >
-                        <span class="text-[var(--talos-muted)]">{{ t('harness.where.label') }}</span>
-                        <span class="truncate font-medium text-[var(--talos-text)]">{{ etichettaDove }}</span>
-                        <ChevronDown class="size-4 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" />
-                    </button>
-                    <span data-testid="talos-codice-dove-count" class="shrink-0 text-xs text-[var(--talos-muted)] @[34rem]/dove:hidden">
-                        {{ righeMostrate.length }} {{ t('computer.sessionsCount', { count: righeMostrate.length }) }}
-                    </span>
-                </div>
+            <div v-if="filtroVisibile && embedded" class="contents">
                 <!-- un clic (o Invio) sceglie e chiude; le frecce scelgono e lasciano aperto (`TalosThemedFilter`) -->
                 <TalosThemedFilter
                     id="talos-codice-dove-scelta"
                     :model-value="dove"
                     :options="opzioniDove"
                     :group-label="t('harness.where.group')"
-                    :group-class="`${sceltaAperta ? 'flex' : 'hidden'} mt-1.5 flex-col gap-1 @[34rem]/dove:mt-0 @[34rem]/dove:flex @[34rem]/dove:flex-row @[34rem]/dove:flex-wrap`"
+                    :group-class="`${sceltaAperta ? 'flex' : 'hidden'} flex-col gap-1 px-1`"
                     :option-class="(scelta) => `talos-pressable min-h-touch rounded-[var(--talos-radius-control)] border px-3 text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--talos-ring)] ${scelta ? 'border-[var(--talos-accent)] bg-[color-mix(in_srgb,var(--talos-accent)_14%,var(--talos-panel))] font-medium text-[var(--talos-text)]' : 'border-[var(--talos-border)] bg-[var(--talos-panel)] text-[var(--talos-muted)]'}`"
-                    @update:model-value="scegliDove"
+                    @update:model-value="impostaGruppo('dove', $event)"
                     @click="sceltaAperta = false"
                 />
                 <!-- D-MOCK-3 (dal Pad, vc175): con più PC che non rispondono una riga sola, non una per PC -->
@@ -917,7 +927,12 @@ async function confirmDelete(): Promise<void> {
                     </Button>
                 </div>
             </div>
-            <p v-if="erroreElenco" role="alert" data-testid="talos-harness-list-error" class="px-1 text-xs leading-5 text-[var(--talos-danger,#dc5b5b)]">{{ erroreElenco }}</p>
+            <div v-if="erroreElenco" data-testid="talos-harness-list-error" class="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] px-3 py-2 text-sm">
+                <p role="alert" class="min-w-0 flex-1 basis-36 wrap-anywhere text-[var(--talos-text)]">{{ erroreElenco }}</p>
+                <Button type="button" variant="outline" data-testid="talos-harness-list-retry" class="min-h-touch" :disabled="loading" @click="refresh()">
+                    <RefreshCw class="size-4" aria-hidden="true" />{{ t('common.retry') }}
+                </Button>
+            </div>
 
             <!-- ⛔ E3 (F1): l'apertura dell'ultima sessione è stata rifiutata. La riga d'errore della Libreria (`ContextScreen.vue:1354-1358`),
                  con «Riprova» che rifà la stessa apertura -->
@@ -932,9 +947,12 @@ async function confirmDelete(): Promise<void> {
             </p>
 
             <!-- UI-111: due assenze, due frasi (come le Chat): l'elenco vuoto, e una scheda, una ricerca o «Dove» che non lasciano niente -->
-            <p v-if="!loading && !righeMostrate.length && !erroreElenco && !aperturaFallita" data-testid="talos-harness-empty" class="px-1 text-sm text-[var(--talos-muted)]" :class="{ 'py-4': !embedded }">
-                {{ filtrando ? t('harness.noMatches') : t('harness.emptyBody') }}
-            </p>
+            <div v-if="!loading && !righeMostrate.length && !erroreElenco && !aperturaFallita" data-testid="talos-harness-empty" class="mx-auto flex max-w-[38ch] flex-col items-center gap-3 px-1 py-6 text-center text-sm leading-relaxed text-[var(--talos-muted)]">
+                <p role="status">{{ filtrando ? t('harness.noMatches') : t('harness.emptyBody') }}</p>
+                <Button v-if="filtrando && !paginaSulTablet" type="button" variant="outline" class="min-h-touch" data-testid="talos-harness-clear-filters" @click="azzeraFiltri">
+                    {{ t('harness.clearFilters') }}
+                </Button>
+            </div>
             <!-- owner 29/10 sera (mockup «Caricamenti vivi» v6, D2/D3): l'elenco che si legge vuoto non resta muto, ha la carta della
                  Chat. ⛔ Nella colonna del tablet (`embedded`) il velo coprirebbe anche la sessione aperta accanto: lì la riga piccola in
                  cima, con la rotella arancione e i secondi (owner 29/10 notte, «Sì, la riga piccola in cima»; regola del 27/10) -->
@@ -952,17 +970,17 @@ async function confirmDelete(): Promise<void> {
             <!-- ⛔ E3 (F1): a tutta pagina sulla rotta `harness` del tablet l'elenco non si disegna mai: sta nella colonna -->
             <div v-if="!paginaSulTablet">
             <div v-for="gruppo in fasce" :key="gruppo.monthKey ?? gruppo.bucket">
-                <!-- UI-111: la fascia del giorno con la classe delle Chat (`ChatsScreen.vue:1070-1073`) -->
-                <p data-testid="talos-harness-fascia" class="px-2 pb-1 pt-3 text-2xs font-semibold uppercase tracking-wide text-[var(--talos-muted)] landscape:pb-0.5 landscape:pt-1.5">
+                <h3 data-testid="talos-harness-fascia" class="flex items-center gap-1.5 px-2 pb-1 pt-3 text-xs font-semibold text-[var(--talos-muted)] landscape:pb-0.5 landscape:pt-1.5">
+                    <Pin v-if="gruppo.bucket === 'pinned'" class="size-3.5" aria-hidden="true" />
                     {{ titoloFascia(gruppo) }}
-                </p>
-                <div role="list" class="flex flex-col gap-0.5">
+                </h3>
+                <div role="list" :aria-label="titoloFascia(gruppo)" class="flex flex-col divide-y divide-[var(--talos-border)]/35">
                     <div
                         v-for="session in gruppo.items"
                         :key="`${session.pcId ?? 'qui'}:${session.id}`"
                         role="listitem"
-                        class="flex min-w-0 items-center gap-3 rounded-xl px-1 py-1"
-                        :class="{ 'bg-[var(--talos-active)]': isCurrentSession(session) }"
+                        class="talos-codice-riga flex min-w-0 items-start gap-1 rounded-xl px-1 hover:bg-[var(--talos-panel)]"
+                        :class="{ 'talos-codice-corrente bg-[var(--talos-active)]': isCurrentSession(session) }"
                     >
                         <!-- owner 16/10: niente casella con la provetta (uguale per tutte, non diceva niente): titolo e stato, come le chat -->
                         <button
@@ -971,56 +989,43 @@ async function confirmDelete(): Promise<void> {
                             :data-harness-session-id="session.id"
                             :data-harness-active="isCurrentSession(session) ? 'true' : undefined"
                             :aria-current="isCurrentSession(session) ? 'page' : undefined"
-                            class="talos-pressable block min-h-12 min-w-0 flex-1 text-left"
+                            class="talos-pressable block min-h-14 min-w-0 flex-1 rounded-xl px-2 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--talos-ring)]"
                             @click="openSession(session)"
                         >
-                            <span class="line-clamp-2 text-sm font-medium text-[var(--talos-text)]">{{ session.title }}</span>
+                            <span class="talos-codice-titolo flex min-w-0 items-baseline gap-2">
+                                <span class="line-clamp-2 min-w-0 flex-1 wrap-anywhere text-base font-semibold leading-snug tracking-tight text-[var(--talos-text)]">{{ session.title }}</span>
+                                <time :datetime="session.updated_at" class="shrink-0 text-xs tabular-nums text-[var(--talos-muted)]">{{ quandoInFascia(gruppo.bucket, oraSulDispositivo(session.updated_at, scartoDelPc(session.pcId))) }}</time>
+                            </span>
                             <span
                                 data-testid="talos-harness-row-status"
-                                :data-harness-status="statusBadge(session, gruppo.bucket).kind"
-                                class="mt-0.5 flex items-center gap-1.5 text-xs"
-                                :class="{
-                                    // 23/10 sera (Desktop): l'interrotta è quieta come in Chat e sul desktop, non un allarme rosso
-                                    // owner 23/10 sera: «da riprendere» chiede qualcosa alla persona, non è un allarme (tono d'attenzione)
-                                    'font-medium text-[var(--talos-warning)]': statusBadge(session, gruppo.bucket).kind === 'error',
-                                    'font-semibold text-[var(--talos-accent)]': statusBadge(session, gruppo.bucket).kind === 'waiting-approval',
-                                    'text-[var(--talos-muted)]': !['error', 'waiting-approval'].includes(statusBadge(session, gruppo.bucket).kind),
-                                }"
+                                :data-harness-status="statusBadge(session).kind"
+                                class="mt-1 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs leading-snug text-[var(--talos-muted)]"
                             >
-                                <!-- tavola 3: in «Tutte» la sessione del PC porta il suo nome -->
-                                <span
-                                    v-if="session.pcId && dove === 'tutte'"
-                                    data-testid="talos-harness-row-pc"
-                                    class="flex min-w-0 max-w-[45%] items-center gap-1 font-normal text-[var(--talos-muted)]"
-                                ><Laptop class="size-3 shrink-0" aria-hidden="true" /><span class="truncate">{{ nomeDelPc(session.pcId) }}</span> ·</span>
-                                <Loader2
-                                    v-if="statusBadge(session, gruppo.bucket).kind === 'running'"
-                                    class="size-3 shrink-0 animate-spin text-[var(--talos-accent)]"
-                                    :aria-label="t('harness.statusRunningAria')"
-                                />
-                                <Clock
-                                    v-else-if="statusBadge(session, gruppo.bucket).kind === 'waiting-approval'"
-                                    class="size-3 shrink-0"
-                                    aria-hidden="true"
-                                />
-                                <CircleDashed
-                                    v-else-if="statusBadge(session, gruppo.bucket).kind === 'interrupted'"
-                                    class="size-3 shrink-0"
-                                    aria-hidden="true"
-                                />
-                                <RotateCcw
-                                    v-else-if="statusBadge(session, gruppo.bucket).kind === 'error'"
-                                    class="size-3 shrink-0"
-                                    aria-hidden="true"
-                                />
-                                <!-- Pad 24/10, foto 157: l'etichetta non si restringe e non va a capo; si tronca la cartella -->
-                                <span data-testid="talos-harness-row-status-label" class="shrink-0 whitespace-nowrap">{{ statusBadge(session, gruppo.bucket).label }}</span>
-                                <span v-if="session.progetto" data-testid="talos-harness-row-folder" class="min-w-0 truncate font-normal text-[var(--talos-muted)]">· {{ session.progetto }}</span>
+                                <span v-if="statusBadge(session).label" class="talos-codice-stato inline-flex min-w-0 items-center gap-1">
+                                    <component
+                                        :is="iconeStato[statusBadge(session).kind]"
+                                        class="size-3.5 shrink-0"
+                                        :class="{ 'animate-spin': statusBadge(session).kind === 'running' }"
+                                        aria-hidden="true"
+                                    />
+                                    <span data-testid="talos-harness-row-status-label" class="shrink-0 whitespace-nowrap">{{ statusBadge(session).label }}</span>
+                                </span>
+                                <span v-if="dove === 'tutte'" class="inline-flex min-w-0 max-w-full items-center gap-1 wrap-anywhere">
+                                    <template v-if="session.pcId">
+                                        <Laptop class="size-3.5 shrink-0" aria-hidden="true" />
+                                        <span data-testid="talos-harness-row-pc">{{ nomeDelPc(session.pcId) }}</span>
+                                    </template>
+                                    <template v-else>
+                                        <Smartphone class="size-3.5 shrink-0" aria-hidden="true" />
+                                        <span data-testid="talos-harness-row-local">{{ t('models.deviceCapacityTitle') }}</span>
+                                    </template>
+                                </span>
+                                <span v-if="session.progetto" data-testid="talos-harness-row-folder" class="min-w-0 truncate font-mono">{{ session.progetto }}</span>
                             </span>
                             <span
                                 v-if="statoServer(session)?.ultimoMessaggio"
                                 data-testid="talos-harness-row-preview"
-                                class="mt-0.5 line-clamp-2 text-xs text-[var(--talos-muted)]"
+                                class="mt-1 block truncate text-sm leading-relaxed text-[var(--talos-muted)]"
                             >{{ statoServer(session)!.ultimoMessaggio }}</span>
                         </button>
                         <div class="flex shrink-0 items-center">
@@ -1041,7 +1046,7 @@ async function confirmDelete(): Promise<void> {
         <!-- ⛔ UI-111: la pillola galleggiante «Nuova sessione» se n'è andata: sul telefono il «+» sta accanto al titolo, come nelle Chat
              (owner 25/09 per le chat; mockup v2.1 per il Codice). «Dove» e «Ordina» nel foglio «Opzioni» delle stazioni. -->
         <TalosMobileStationOptionsSheet
-            v-if="opzioniAperte && !embedded"
+            v-if="opzioniAperte"
             :title="t('harness.options')"
             test-id-prefix="talos-codice"
             :sort-label="t('harness.sortLabel')"
@@ -1108,3 +1113,25 @@ async function confirmDelete(): Promise<void> {
         </TalosMobileConfirmDialog>
     </component>
 </template>
+
+<style scoped>
+.talos-codice-riga {
+    container: codice-riga / inline-size;
+}
+.talos-codice-corrente {
+    box-shadow: inset 3px 0 var(--talos-accent);
+}
+:is([data-harness-status="running"], [data-harness-status="waiting-approval"]) .talos-codice-stato {
+    color: var(--talos-accent);
+    font-weight: 600;
+}
+[data-harness-status="error"] .talos-codice-stato {
+    color: var(--talos-warning);
+    font-weight: 500;
+}
+@container codice-riga (max-width: 16rem) {
+    .talos-codice-titolo {
+        display: block;
+    }
+}
+</style>

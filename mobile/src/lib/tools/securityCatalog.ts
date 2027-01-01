@@ -52,6 +52,8 @@ export const TALOS_TOOL_SECURITY: Readonly<Record<TalosAgentToolId, TalosToolSec
     tasks_complete: { risk: 'R1', reversibility: 'reversible', readsPrivateData: true, readsUntrustedContent: false, canTransmit: false },
     tasks_update: { risk: 'R1', reversibility: 'reversible', readsPrivateData: true, readsUntrustedContent: false, canTransmit: false },
     tasks_delete: { risk: 'R2', reversibility: 'irreversible', readsPrivateData: true, readsUntrustedContent: false, canTransmit: false },
+    // Irreversibile perché fra le sue azioni ci sono delle eliminazioni; quelle chiedono ogni volta (`confermaOgniVoltaSe`).
+    talos_action: { risk: 'R2', reversibility: 'irreversible', readsPrivateData: true, readsUntrustedContent: false, canTransmit: false },
     /*
      * ⛔⛔⛔ L'UNICA ECCEZIONE DICHIARATA, e ha un nome perché non si eredita.
      *
@@ -74,7 +76,9 @@ export const TALOS_TOOL_SECURITY: Readonly<Record<TalosAgentToolId, TalosToolSec
      * voci di Libreria che si cancellano — ma è una scrittura.
      */
     web_search: { risk: 'R2', reversibility: 'reversible', readsPrivateData: false, readsUntrustedContent: true, canTransmit: true, sempreConsentibile: true },
-    naviga: { risk: 'R2', reversibility: 'reversible', readsPrivateData: false, readsUntrustedContent: true, canTransmit: true },
+    // Owner 2026-12-31, on a page read that asked every time after an attachment and a search: «Non deve succedere questa cosa». Same
+    // exception, same trade-off: it saves a copy in the Library (that can be deleted), and the address goes out without a question.
+    naviga: { risk: 'R2', reversibility: 'reversible', readsPrivateData: false, readsUntrustedContent: true, canTransmit: true, sempreConsentibile: true },
     document_create: { risk: 'R1', reversibility: 'reversible', readsPrivateData: true, readsUntrustedContent: false, canTransmit: false },
     // ⛔ Owner 2026-08-27: canTransmit resta false per un motivo VERO, non
     // per omissione — l'HTML gira in TalosArtifactActivity con

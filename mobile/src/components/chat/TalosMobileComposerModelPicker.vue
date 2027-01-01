@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useTalosI18n } from '@/i18n'
-import { Check, Cpu, Loader2, RefreshCw, WandSparkles } from '@lucide/vue'
+import { Check, ChevronDown, Cpu, Loader2, RefreshCw, Search, SearchX, WandSparkles, X } from '@lucide/vue'
 import TalosMobileProviderIcon from '@/components/models/TalosMobileProviderIcon.vue'
 import TalosMobileProviderTabs from '@/components/chat/TalosMobileProviderTabs.vue'
 // D-0147-UI-2: pigra come la pastiglia del piano: chi non usa il piano non carica il suo servizio
 const TalosMobileChatgptRigaPiano = defineAsyncComponent(() => import('@/components/chat/TalosMobileChatgptRigaPiano.vue'))
-import { ChevronDown, Search } from '@lucide/vue'
 import {
     groupTalosModelsByProvider,
     talosModelGroupsOpenByDefault,
@@ -65,15 +64,14 @@ const props = withDefaults(defineProps<{
      */
     pianoChatgpt?: 'attivo' | 'limite' | null
     /**
-     * ⛔ PICK-SCROLL-01 (Pad, 27/10/2026, dito vero): dentro un foglio lo scorrimento è UNO, quello del foglio. Col suo
-     * `overscroll-contain` l'elenco tratteneva il dito anche quando i modelli ci stavano tutti, e il foglio non scorreva più.
-     * Fuori da un foglio (la barra) l'elenco scorre da sé, come prima.
+     * Un solo scorrimento nel foglio. Il catalogo a schede ospita anche l'esecutore nei risultati.
+     * Un elenco senza schede dentro al foglio lascia lo scorrimento al contenitore.
      */
     dentroAlFoglio?: boolean
     /**
      * ⭐ Owner 27/10/2026 (mockup del compositore approvato): «organizzare più provider con Tab pill a scorrimento». Nel foglio
-     * «Modello e ragionamento» i fornitori sono schede (TalosMobileProviderTabs) e l'elenco mostra solo quella attiva; cercando, le
-     * schede spariscono e si cerca in tutti. Fuori (la barra) i gruppi restano quelli di oggi.
+     * «Modello e ragionamento» durante la ricerca nessuna scheda è attiva. Le pillole restano disponibili
+     * con il conteggio completo. Fuori (la barra) restano i gruppi.
      */
     schede?: boolean
 }>(), {
@@ -101,6 +99,10 @@ const emit = defineEmits<{
 }>()
 
 const { t, locale } = useTalosI18n()
+const idEsecutore = `talos-mobile-model-picker-models-${useId()}`
+const idTitolo = computed(() => props.modelsSectionLabel ? idEsecutore : 'talos-mobile-model-picker-models')
+const cardCompatte = computed(() => props.schede || props.dentroAlFoglio)
+const catalogoNelFoglio = computed(() => props.schede && props.dentroAlFoglio)
 const listbox = ref<HTMLElement | null>(null)
 const visibleProfiles = computed(() => props.modelProfiles.filter((profile) => profile.show_in_composer))
 
@@ -110,11 +112,13 @@ const visibleProfiles = computed(() => props.modelProfiles.filter((profile) => p
  * becomes a scroll, and the model you want is never the one on screen.
  */
 const modelQuery = ref('')
+const campo = ref<HTMLInputElement | null>(null)
+const risultati = ref<HTMLElement | null>(null)
 const searching = computed(() => modelQuery.value.trim() !== '')
-const modelGroups = computed(() => groupTalosModelsByProvider(
-    visibleProfiles.value,
-    modelQuery.value,
-))
+const catalogo = computed(() => groupTalosModelsByProvider(visibleProfiles.value, ''))
+const modelGroups = computed(() => searching.value
+    ? groupTalosModelsByProvider(visibleProfiles.value, modelQuery.value)
+    : catalogo.value)
 
 /**
  * Which groups are open. Seeded from the arrangement, then owned by the user.
@@ -143,19 +147,44 @@ const schedeAttive = computed(() => props.schede && !searching.value)
 const conRotte = computed(() => props.routingProfiles.length > 0 || props.loadingRoutes)
 const elencoSchede = computed(() => [
     ...(conRotte.value ? [{ id: ROTTE, nome: t('chat.autoRouting'), quanti: props.routingProfiles.length }] : []),
-    ...modelGroups.value.map((g) => ({ id: g.provider, nome: groupLabel(g.provider), quanti: g.profiles.length })),
+    ...catalogo.value.map((g) => ({ id: g.provider, nome: groupLabel(g.provider), quanti: g.profiles.length })),
 ])
 const schedaDelModello = computed<string | null>(() => {
     if (props.selectedRoutingProfileId && conRotte.value) return ROTTE
-    return modelGroups.value.find((g) => g.profiles.some((p) => p.id === props.selectedModelProfileId))?.provider ?? null
+    return catalogo.value.find((g) => g.profiles.some((p) => p.id === props.selectedModelProfileId))?.provider ?? null
 })
 const schedaScelta = ref<string | null>(null)
 const schedaAttiva = computed(() => {
+    // Mentre la ricerca è globale non cambiano né la scheda visibile né lo scorrimento dei risultati.
+    if (searching.value) return ''
     const ids = elencoSchede.value.map((s) => s.id)
     if (schedaScelta.value && ids.includes(schedaScelta.value)) return schedaScelta.value
     return schedaDelModello.value ?? ids[0] ?? ''
 })
 const gruppiVisibili = computed(() => (schedeAttive.value ? modelGroups.value.filter((g) => g.provider === schedaAttiva.value) : modelGroups.value))
+
+function cambiaScheda(id: string): void {
+    schedaScelta.value = id
+    modelQuery.value = ''
+}
+
+function azzeraRicerca(): void {
+    modelQuery.value = ''
+    campo.value?.focus({ preventScroll: true })
+}
+
+function tastoRicerca(event: KeyboardEvent): void {
+    if (event.isComposing) return
+    if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        if (modelQuery.value) azzeraRicerca()
+        else emit('requestClose')
+    } else if (event.key === 'ArrowDown' || event.key === 'Enter') {
+        event.preventDefault()
+        focusAt(0)
+    }
+}
 
 /*
  * ⭐ SELETTORE-01 (owner 28/10/2026: «quando apro il selettore modelli non vedo selezionato e centrato il modello in uso»; regola
@@ -165,7 +194,7 @@ const gruppiVisibili = computed(() => (schedeAttive.value ? modelGroups.value.fi
  * (`model-catalog-menu.tsx:669`); qui al centro, per il colpo d'occhio.
  */
 const radice = ref<HTMLElement | null>(null)
-// la lista che scorre più vicina: dentro il foglio è il corpo del foglio (`dentroAlFoglio`), fuori è il selettore stesso; mai la pagina
+// Negli altri contesti si cerca la lista più vicina, senza mai spostare la pagina.
 function listaCheScorre(el: HTMLElement): HTMLElement | null {
     for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
         const { overflowY } = getComputedStyle(p)
@@ -174,14 +203,16 @@ function listaCheScorre(el: HTMLElement): HTMLElement | null {
     return null
 }
 onMounted(async () => {
+    // Il secondo elenco è nello stesso scorrimento. All'apertura prevale il modello principale.
+    if (props.dentroAlFoglio && props.modelsSectionLabel) return
     await nextTick()
     await new Promise<void>((ok) => requestAnimationFrame(() => ok()))
-    const id = props.selectedModelProfileId
-    if (!id || !radice.value) return
-    const riga = [...radice.value.querySelectorAll<HTMLElement>('[data-talos-mobile-model-option]')]
-        .find((el) => el.dataset.modelProfileId === id)
-    const lista = riga ? listaCheScorre(riga) : null
-    if (!riga || !lista) return
+    if (!radice.value || !listbox.value || searching.value || schedaScelta.value) return
+    // L'esecutore nello slot ha il suo listbox. Non centrarlo al posto del modello principale.
+    const riga = listbox.value.querySelector<HTMLElement>('[data-talos-mobile-model-option][aria-selected="true"]')
+    if (!riga) return
+    const lista = catalogoNelFoglio.value ? risultati.value : listaCheScorre(riga)
+    if (!lista) return
     const centra = (): void => {
         const r = riga.getBoundingClientRect()
         const l = lista.getBoundingClientRect()
@@ -193,9 +224,9 @@ onMounted(async () => {
     // SELETTORE-04 (vc346, telefono orizzontale): anche il CONTENUTO cambia, la riga pigra del piano ChatGPT spinge giù i modelli di
     // 57 px senza che la lista cambi misura; per questo si osserva anche il selettore.
     if (typeof ResizeObserver === 'undefined') return
-    const contenuto = radice.value
+    const contenuto = catalogoNelFoglio.value ? listbox.value : radice.value
     const osservatore = new ResizeObserver(centra)
-    const tocchi = ['pointerdown', 'wheel', 'touchstart'] as const
+    const tocchi = ['pointerdown', 'wheel', 'touchstart', 'keydown'] as const
     const tempo = setTimeout(() => smettiDiCentrare?.(), 1000)
     smettiDiCentrare = () => {
         osservatore.disconnect()
@@ -214,6 +245,11 @@ onBeforeUnmount(() => smettiDiCentrare?.())
 // A new search is a new question: the user's collapse choices were about the
 // previous set of results and should not survive it.
 watch(modelQuery, () => { openedGroups.value = null })
+watch([modelQuery, schedaAttiva], () => {
+    if (!props.schede || !risultati.value) return
+    smettiDiCentrare?.()
+    risultati.value.scrollTop = 0
+}, { flush: 'post' })
 
 function capabilityValue(profile: TalosMobileModelProfileView, key: string): unknown {
     return profile.capabilities?.[key]
@@ -322,8 +358,8 @@ function secondLine(profile: TalosMobileModelProfileView): string {
     if (profile.id === props.openingModelProfileId) return t(profile.provider === 'local' ? 'chat.modelOpening' : 'chat.modelSwitching')
     // ⛔ D-0145-4 (Desktop 25/10, sessione del PC): un modello del PC (`pc:`, `modelliDelPc.ts`) non ha uno stato vero (il telefono non
     // lo prova: «mai provato» anche dopo dieci giri) e il suo id è del PC («chatgpt:gpt-6-luna»), non una parola: il nome e il gruppo
-    // bastano, la seconda riga non c'è
-    if (profile.id.startsWith('pc:')) return ''
+    // bastano, la seconda riga non c'è; un agente sul computer che non si può scegliere dice perché (righe 321 e 322)
+    if (profile.id.startsWith('pc:')) return profile.unavailable_key ? t(profile.unavailable_key) : ''
     // ⛔ D-0145-4b: lo stesso per un modello in rete del Codice che l'app non elenca più (`r4:`, `profiloDelModelloR4`): nessuno l'ha
     // provato dal telefono e `model` è l'id di r4; il locale `r4:` dice invece che il file non c'è (`modelLine`)
     if (profile.id.startsWith('r4:') && profile.provider !== 'local') return ''
@@ -340,10 +376,18 @@ const openingLiveText = computed(() => {
     return profilo ? secondLine(profilo) : ''
 })
 
+/** Durante il cambio il testo di stato non sostituisce l'ID pubblico. Mai esporre percorsi locali o ID di sessione. */
+function idDuranteCambio(profile: TalosMobileModelProfileView): string {
+    if (!cardCompatte.value || profile.id !== props.openingModelProfileId) return ''
+    if (profile.provider === 'local' || profile.id.startsWith('pc:') || profile.id.startsWith('r4:')) return ''
+    return profile.model
+}
+
 function groupLabel(provider: string): string {
     if (provider === 'local') return t('chat.localModelLine')
     // anomalia 3 di Marco (24/10/2026): i modelli del PC, «Sul computer» accanto a «Sul dispositivo», non l'id grezzo
     if (provider === 'computer') return t('chat.computerModelLine')
+    if (provider === 'esterno') return t('chat.computerAgentsLine')
     const conosciuto = talosMobileProviderById(provider)
     // riga 281 (owner v3058): un fornitore del registro di r4 (Groq, Z.AI porta Anthropic…) col suo nome nella lingua dell'app
     return conosciuto.id === provider ? conosciuto.label : (nomeDelFornitoreR4(provider, locale.value) ?? provider)
@@ -356,24 +400,36 @@ function routingIsSelectable(profile: TalosMobileRoutingProfileView): boolean {
 function chooseModelProfile(profile: TalosMobileModelProfileView): void {
     if (props.openingModelProfileId) return
     if (!talosMobileModelProfileIsCallable(profile)) return
+    // Alla chiusura del filtro segui il modello confermato dal compositore.
+    if (props.schede && searching.value) schedaScelta.value = null
     emit('selectModelProfile', profile.id)
 }
 
 function chooseRoutingProfile(profile: TalosMobileRoutingProfileView): void {
     if (!routingIsSelectable(profile)) return
+    if (props.schede && searching.value) schedaScelta.value = null
     emit('selectModelRoutingProfile', profile.id)
 }
 
 function enabledOptions(): HTMLButtonElement[] {
     if (!listbox.value) return []
-    return Array.from(listbox.value.querySelectorAll<HTMLButtonElement>(
+    const options = Array.from(listbox.value.querySelectorAll<HTMLButtonElement>(
         '[data-talos-mobile-model-option]:not(:disabled)',
     ))
+    if (!props.schede) return options
+    return options.filter(option => {
+        if (option.getAttribute('aria-disabled') === 'true') return false
+        const provider = option.closest<HTMLElement>('[data-model-group]')?.dataset.modelGroup
+        return !searching.value || !provider || openGroups.value.includes(provider)
+    })
 }
 
 function focusAt(index: number): void {
     const options = enabledOptions()
-    if (!options.length) return
+    if (!options.length) {
+        if (props.schede) listbox.value?.querySelector<HTMLButtonElement>('[data-model-group] > button, [data-talos-model-reset]')?.focus()
+        return
+    }
     options[(index + options.length) % options.length]?.focus()
 }
 
@@ -416,6 +472,7 @@ function onListKeydown(event: KeyboardEvent): void {
     <div
         ref="radice"
         class="talos-mobile-model-picker"
+        :class="{ 'picker-schede': schede }"
         data-testid="talos-mobile-composer-model-picker"
     >
         <!--
@@ -436,28 +493,50 @@ function onListKeydown(event: KeyboardEvent): void {
             anche quando è chiusa.
         -->
         <TalosMobileProviderTabs
-            v-if="schedeAttive && elencoSchede.length"
+            v-if="schede && elencoSchede.length"
             :schede="elencoSchede"
             :attiva="schedaAttiva"
             :del-modello="schedaDelModello"
             :etichetta="$t('chat.providerTabs')"
             :etichetta-modello-qui="$t('chat.chosenModelIsHere')"
             pannello="talos-provider-tabpanel"
-            class="mb-2"
-            @scegli="schedaScelta = $event"
+            @scegli="cambiaScheda"
         />
+        <div v-if="schede" data-talos-model-find>
+            <Search :size="17" aria-hidden="true" />
+            <input
+                ref="campo"
+                v-model="modelQuery"
+                type="search"
+                inputmode="search"
+                enterkeyhint="search"
+                autocomplete="off"
+                data-testid="talos-model-search"
+                :aria-label="$t('chat.searchModels')"
+                :placeholder="$t('chat.searchModels')"
+                @keydown="tastoRicerca"
+            >
+            <button v-if="modelQuery" type="button" :aria-label="$t('chats.reset')" @click="azzeraRicerca">
+                <X :size="17" aria-hidden="true" />
+            </button>
+        </div>
         <!-- APG Tabs (revisione del Desktop, 28/10): con le schede l'elenco è il pannello della scheda attiva -->
         <div
-            :id="schedeAttive ? 'talos-provider-tabpanel' : undefined"
-            :role="schedeAttive ? 'tabpanel' : undefined"
-            :aria-labelledby="schedeAttive ? `talos-provider-tab-${schedaAttiva}` : undefined"
+            ref="risultati"
+            :data-talos-model-results="schede ? '' : undefined"
+            :id="schede ? 'talos-provider-tabpanel' : undefined"
+            :role="schedeAttive && schedaAttiva ? 'tabpanel' : undefined"
+            :aria-labelledby="schedeAttive && schedaAttiva ? `talos-provider-tab-${schedaAttiva}` : undefined"
+            @pointerdown="catalogoNelFoglio && $event.stopPropagation()"
         >
         <div
             ref="listbox"
             role="listbox"
             :aria-label="$t('chat.modelForConversation')"
-            class="space-y-3 pr-1"
-            :class="dentroAlFoglio ? '' : 'max-h-[70dvh] overflow-y-auto overscroll-contain'"
+            :class="[
+                schede ? 'space-y-2' : 'space-y-3 pr-1',
+                !schede && !dentroAlFoglio && 'max-h-[70dvh] overflow-y-auto overscroll-contain',
+            ]"
             @keydown="onListKeydown"
         >
             <section
@@ -472,7 +551,7 @@ function onListKeydown(event: KeyboardEvent): void {
                 >
                     <WandSparkles class="size-3.5 text-[var(--talos-accent,var(--primary))]" aria-hidden="true" />
                     {{ $t('chat.autoRouting') }}
-                    <span class="ml-1 min-w-0 truncate text-3xs font-normal normal-case">
+                    <span class="ml-1 min-w-0 wrap-anywhere text-3xs font-normal normal-case">
                         {{ $t('chat.autoRoutingDetail') }}
                     </span>
                 </header>
@@ -493,19 +572,23 @@ function onListKeydown(event: KeyboardEvent): void {
                     :data-routing-profile-id="profile.id"
                     :aria-selected="profile.id === selectedRoutingProfileId"
                     :disabled="!routingIsSelectable(profile)"
+                    :class="{ 'scheda-modello': cardCompatte }"
                     class="talos-mobile-model-option flex min-h-touch w-full items-center gap-2 rounded-md border px-2.5 py-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-[var(--talos-ring,var(--ring))] disabled:cursor-not-allowed disabled:opacity-50"
                     :data-selected="profile.id === selectedRoutingProfileId ? 'true' : 'false'"
                     @click="chooseRoutingProfile(profile)"
                 >
                     <WandSparkles class="size-5 shrink-0 text-[var(--talos-accent,var(--primary))]" aria-hidden="true" />
                     <span class="flex min-w-0 flex-1 flex-col">
-                        <span class="truncate font-medium text-[var(--talos-text,var(--foreground))]">{{ profile.name }}</span>
-                        <span class="truncate text-2xs text-[var(--talos-muted,var(--muted-foreground))]">
+                        <span class="font-medium text-[var(--talos-text,var(--foreground))]" :class="cardCompatte ? 'nome-modello' : 'truncate'">{{ profile.name }}</span>
+                        <span class="text-2xs text-[var(--talos-muted,var(--muted-foreground))]" :class="cardCompatte ? 'wrap-anywhere' : 'truncate'">
                             {{ $t('chat.routeLaneStatus', { count: profile.lane_count, status: statusLabel(profile.status) ?? profile.status }) }}
                         </span>
                     </span>
+                    <span v-if="cardCompatte" data-talos-model-check aria-hidden="true">
+                        <Check v-if="profile.id === selectedRoutingProfileId" :size="13" :stroke-width="2.7" />
+                    </span>
                     <Check
-                        v-if="profile.id === selectedRoutingProfileId"
+                        v-else-if="profile.id === selectedRoutingProfileId"
                         class="size-4 shrink-0 text-[var(--talos-accent,var(--primary))]"
                         aria-hidden="true"
                     />
@@ -515,13 +598,13 @@ function onListKeydown(event: KeyboardEvent): void {
             <section
                 v-if="!schedeAttive || schedaAttiva !== '__rotte'"
                 role="group"
-                aria-labelledby="talos-mobile-model-picker-models"
+                :aria-labelledby="idTitolo"
                 class="space-y-1"
             >
                 <header
-                    id="talos-mobile-model-picker-models"
+                    :id="idTitolo"
                     class="px-1 text-xs font-semibold uppercase text-[var(--talos-muted,var(--muted-foreground))]"
-                    :class="{ 'sr-only': schedeAttive }"
+                    :class="{ 'sr-only': schede }"
                 >
                     {{ modelsSectionLabel || $t('chat.models') }}
                 </header>
@@ -532,10 +615,10 @@ function onListKeydown(event: KeyboardEvent): void {
                 >
                     {{ $t('chat.loadingProfiles') }}
                 </p>
-                <template v-else-if="!visibleProfiles.length">
-                    <!-- A failure is reported as a failure. The generic hint is
-                         only right when discovery actually succeeded and found
-                         nothing. -->
+                <template v-else>
+                    <!-- A failure is reported as a failure, also next to models that did arrive: a provider whose list
+                         failed must not just vanish (owner, 31/12/2026). The generic hint is only right when discovery
+                         actually succeeded and found nothing. -->
                     <div
                         v-for="problem in discoveryProblems"
                         :key="problem.message"
@@ -558,14 +641,25 @@ function onListKeydown(event: KeyboardEvent): void {
                             {{ problem.detail }}
                         </p>
                     </div>
+                    <button
+                        v-if="discoveryProblems.length"
+                        type="button"
+                        data-testid="talos-model-discovery-retry"
+                        :disabled="refreshingModels"
+                        class="mx-2 inline-flex min-h-touch items-center gap-2 rounded-md text-xs font-medium text-[var(--talos-text,var(--foreground))]"
+                        @click="emit('refreshModels')"
+                    >
+                        <RefreshCw :class="['size-4', refreshingModels ? 'animate-spin' : '']" aria-hidden="true" />
+                        {{ $t('common.retry') }}
+                    </button>
                     <p
-                        v-if="!discoveryProblems.length"
+                        v-else-if="!visibleProfiles.length"
                         class="px-2 py-2 text-xs leading-5 text-[var(--talos-muted,var(--muted-foreground))]"
                     >
                         {{ $t('chat.noComposerModels') }}
                     </p>
                 </template>
-                <label v-if="visibleProfiles.length > 6" class="relative mb-1 block px-1">
+                <label v-if="!schede && visibleProfiles.length > 6" class="relative mb-1 block px-1">
                     <Search class="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-[var(--talos-muted,var(--muted-foreground))]" aria-hidden="true" />
                     <input
                         v-model="modelQuery"
@@ -578,12 +672,12 @@ function onListKeydown(event: KeyboardEvent): void {
                     >
                 </label>
 
-                <p
-                    v-if="searching && !modelGroups.length"
-                    class="px-2 py-2 text-xs text-[var(--talos-muted,var(--muted-foreground))]"
-                >
-                    {{ $t('chat.noModelMatches', { query: modelQuery.trim() }) }}
-                </p>
+                <div v-if="searching && !modelGroups.length" class="px-2 py-2 text-xs text-[var(--talos-muted,var(--muted-foreground))]"
+                    :class="{ 'nessun-modello': schede }">
+                    <SearchX v-if="schede" :size="23" aria-hidden="true" />
+                    <p role="status" class="wrap-anywhere">{{ $t('chat.noModelMatches', { query: modelQuery.trim() }) }}</p>
+                    <button v-if="schede" type="button" data-talos-model-reset @click="azzeraRicerca">{{ $t('chats.clearFilters') }}</button>
+                </div>
 
                 <!-- rilievo 12: le righe ignorano i tocchi mentre un modello si apre; chi usa il lettore di schermo sente perché -->
                 <p data-testid="talos-mobile-model-opening-live" class="sr-only" aria-live="polite">{{ openingLiveText }}</p>
@@ -597,7 +691,7 @@ function onListKeydown(event: KeyboardEvent): void {
                         @click="toggleGroup(group.provider)"
                     >
                         <TalosMobileProviderIcon :provider="group.provider" class="size-5" />
-                        <span class="text-xs font-semibold uppercase tracking-wide text-[var(--talos-muted,var(--muted-foreground))]">
+                        <span class="min-w-0 wrap-anywhere text-xs font-semibold uppercase tracking-wide text-[var(--talos-muted,var(--muted-foreground))]">
                             {{ groupLabel(group.provider) }}
                         </span>
                         <span class="text-2xs text-[var(--talos-muted,var(--muted-foreground))]">{{ group.profiles.length }}</span>
@@ -607,8 +701,10 @@ function onListKeydown(event: KeyboardEvent): void {
                             aria-hidden="true"
                         />
                     </button>
-                    <div v-show="schedeAttive || openGroups.includes(group.provider)" class="space-y-1 pl-1">
+                    <div v-show="schedeAttive || openGroups.includes(group.provider)" :class="cardCompatte ? 'gruppo-schede' : 'space-y-1 pl-1'">
                 <TalosMobileChatgptRigaPiano v-if="group.provider === 'chatgpt' && pianoChatgpt" :al-limite="pianoChatgpt === 'limite'" />
+                <!-- righe 321 e 322: qui si scelgono soltanto, l'interruttore è sul computer -->
+                <p v-if="group.provider === 'esterno'" data-testid="talos-model-agents-hint" class="col-span-full px-2 pb-1 text-2xs text-[var(--talos-muted,var(--muted-foreground))]">{{ t('chat.computerAgentsHint') }}</p>
                 <button
                     v-for="profile in group.profiles"
                     :key="profile.id"
@@ -621,20 +717,23 @@ function onListKeydown(event: KeyboardEvent): void {
                     :aria-busy="profile.id === openingModelProfileId ? 'true' : undefined"
                     :aria-disabled="openingModelProfileId && profile.id !== openingModelProfileId ? 'true' : undefined"
                     :disabled="!talosMobileModelProfileIsCallable(profile)"
+                    :class="{ 'scheda-modello': cardCompatte }"
                     class="talos-mobile-model-option flex min-h-touch w-full items-center gap-2 rounded-md border px-2.5 py-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-[var(--talos-ring,var(--ring))] disabled:cursor-not-allowed disabled:opacity-50"
                     :data-selected="profile.id === selectedModelProfileId ? 'true' : 'false'"
                     @click="chooseModelProfile(profile)"
                 >
                     <TalosMobileProviderIcon :provider="profile.provider" class="size-8" />
                     <span class="flex min-w-0 flex-1 flex-col">
-                        <span class="truncate font-medium text-[var(--talos-text,var(--foreground))]">{{ profile.display_name }}</span>
-                        <span v-if="secondLine(profile)" class="truncate font-mono text-2xs text-[var(--talos-muted,var(--muted-foreground))]">
+                        <span class="font-medium text-[var(--talos-text,var(--foreground))]" :class="cardCompatte ? 'nome-modello' : 'truncate'">{{ profile.display_name }}</span>
+                        <span v-if="idDuranteCambio(profile)" class="id-modello font-mono">{{ profile.model }}</span>
+                        <span v-if="secondLine(profile)" class="font-mono text-2xs text-[var(--talos-muted,var(--muted-foreground))]" :class="cardCompatte ? 'id-modello' : 'truncate'">
                             {{ secondLine(profile) }}
                         </span>
                         <span
                             v-if="detailLabel(profile)"
                             data-testid="talos-mobile-model-option-detail"
-                            class="truncate text-2xs text-[var(--talos-muted,var(--muted-foreground))]"
+                            class="text-2xs text-[var(--talos-muted,var(--muted-foreground))]"
+                            :class="cardCompatte ? 'wrap-anywhere' : 'truncate'"
                         >{{ detailLabel(profile) }}</span>
                     </span>
                     <Loader2
@@ -643,6 +742,9 @@ function onListKeydown(event: KeyboardEvent): void {
                         class="size-4 shrink-0 text-[var(--talos-accent,var(--primary))] animate-spin"
                         aria-hidden="true"
                     />
+                    <span v-else-if="cardCompatte" data-talos-model-check aria-hidden="true">
+                        <Check v-if="profile.id === selectedModelProfileId" :size="13" :stroke-width="2.7" />
+                    </span>
                     <Check
                         v-else-if="profile.id === selectedModelProfileId"
                         class="size-4 shrink-0 text-[var(--talos-accent,var(--primary))]"
@@ -653,8 +755,9 @@ function onListKeydown(event: KeyboardEvent): void {
                 </div>
             </section>
         </div>
+        <slot name="esecutore" />
         </div>
-        <footer class="mt-2 flex items-center justify-between gap-2 border-t border-[var(--talos-border,var(--border))] pt-2">
+        <footer v-if="!dentroAlFoglio" class="mt-2 flex items-center justify-between gap-2 border-t border-[var(--talos-border,var(--border))] pt-2">
             <button
                 type="button"
                 :aria-label="$t('chat.refreshModelCatalog')"
@@ -695,6 +798,158 @@ function onListKeydown(event: KeyboardEvent): void {
 }
 /* ⛔ Owner 28/10/2026 (foto: una riga col fondo acceso e la spunta su un'altra): sui touch `:hover` resta sull'ultima riga toccata. */
 @media (hover: hover) and (pointer: fine) {
-    .talos-mobile-model-option:not(:disabled):hover { background: var(--talos-active, var(--accent)); }
+    .talos-mobile-model-option:not(:disabled, [data-selected="true"]):hover { background: var(--talos-active, var(--accent)); }
+}
+
+/* La ricerca e i fornitori restano fuori dall'unica area scorrevole del catalogo. */
+.picker-schede {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+.talos-mobile-model-picker {
+    --inchiostro: var(--talos-picker-ink, var(--talos-accent));
+    --tenue: color-mix(in srgb, var(--talos-text) 70%, var(--talos-background));
+}
+[data-talos-model-find] {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.5625rem;
+    min-height: 2.75rem;
+    margin-bottom: 0.375rem;
+    padding-inline-start: 0.8125rem;
+    border: 1px solid transparent;
+    border-radius: 0.8125rem;
+    color: var(--tenue);
+    background: color-mix(in srgb, var(--talos-text) 5%, var(--talos-background));
+}
+[data-talos-model-find]:focus-within {
+    border-color: var(--inchiostro);
+    box-shadow: 0 0 0 2px var(--talos-accent-soft);
+}
+[data-talos-model-find] input {
+    flex: 1;
+    min-width: 0;
+    min-height: 2.625rem;
+    outline: none;
+    font-size: max(16px, var(--text-base));
+    color: var(--talos-text);
+    background: transparent;
+}
+[data-talos-model-find] input::-webkit-search-cancel-button { appearance: none; }
+[data-talos-model-find] input::placeholder { color: var(--tenue); font-size: var(--text-sm); }
+[data-talos-model-find] button {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    min-height: 2.625rem;
+    border-radius: inherit;
+}
+[data-talos-model-results] {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scroll-padding-block: 0.3125rem;
+    scrollbar-width: none;
+    padding: 1px 0 0.625rem;
+}
+[data-talos-model-results]::-webkit-scrollbar { display: none; }
+.nessun-modello {
+    display: grid;
+    justify-items: center;
+    gap: 0.375rem;
+    text-align: center;
+    font-size: var(--text-sm);
+}
+[data-talos-model-reset] {
+    min-height: var(--talos-touch-target);
+    color: var(--inchiostro);
+    font-weight: 600;
+}
+.gruppo-schede {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.3125rem;
+}
+.talos-mobile-model-option.scheda-modello {
+    min-height: 3.375rem;
+    gap: 0.625rem;
+    padding: 0.4375rem 0.6875rem;
+    border: 1px solid color-mix(in srgb, var(--talos-text) 15%, var(--talos-background));
+    background: var(--talos-card);
+    border-radius: 0.9375rem;
+    line-height: 1.23;
+}
+.scheda-modello > .flex { gap: 0.125rem; }
+.scheda-modello[data-selected="true"] {
+    background: color-mix(in srgb, var(--talos-accent) 9%, var(--talos-background));
+    border-color: var(--talos-picker-line, var(--talos-accent));
+    box-shadow: inset 0 0 0 0.45px var(--inchiostro);
+}
+.scheda-modello:focus-visible, [data-talos-model-find] button:focus-visible, [data-talos-model-reset]:focus-visible {
+    outline: 2px solid var(--inchiostro);
+    outline-offset: -3px;
+}
+.nome-modello, .id-modello {
+    overflow-wrap: anywhere;
+    hyphens: none;
+    white-space: normal;
+    letter-spacing: -0.023em;
+}
+.nome-modello {
+    font-weight: 600;
+    font-size: calc(0.96875rem * var(--talos-ui-scale, 1));
+    line-height: 1.18;
+    text-wrap: pretty;
+}
+.id-modello {
+    font-size: calc(0.71875rem * var(--talos-ui-scale, 1));
+    line-height: 1.34;
+    color: var(--tenue);
+}
+.scheda-modello .talos-mobile-provider-icon[data-tone] {
+    width: 1.8125rem;
+    height: 1.8125rem;
+    border-radius: 50%;
+    background: white;
+    border-color: rgb(0 0 0 / 7%);
+    color: #353736;
+}
+.scheda-modello :deep(.talos-mobile-provider-icon img) {
+    width: 1.1875rem;
+    height: 1.1875rem;
+    padding: 0;
+}
+[data-talos-model-check], .scheda-modello [data-testid="talos-mobile-model-option-opening"] {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 1.1875rem;
+    height: 1.1875rem;
+    border-radius: 50%;
+}
+[data-selected="true"] > [data-talos-model-check] {
+    color: var(--talos-background);
+    background: var(--inchiostro);
+}
+@media (max-width: 350px) {
+    .talos-mobile-model-option.scheda-modello { min-height: 3.25rem; padding-inline: 0.5rem; gap: 0.5rem; }
+    .nome-modello { font-size: calc(0.9375rem * var(--talos-ui-scale, 1)); }
+    .id-modello { font-size: var(--text-2xs); }
+    .scheda-modello .talos-mobile-provider-icon[data-tone] { width: 1.5625rem; height: 1.5625rem; }
+    .scheda-modello :deep(.talos-mobile-provider-icon img) { width: 1rem; height: 1rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .scheda-modello {
+        transition: background-color var(--talos-motion-duration-control, 170ms) ease, border-color var(--talos-motion-duration-control, 155ms) ease;
+    }
+    [data-selected="true"] > [data-talos-model-check] {
+        animation: segna-scelta var(--talos-motion-duration-control, 175ms) cubic-bezier(.16,.76,.35,1);
+    }
+    @keyframes segna-scelta { from { transform: scale(0.76); opacity: 0.2; } }
 }
 </style>

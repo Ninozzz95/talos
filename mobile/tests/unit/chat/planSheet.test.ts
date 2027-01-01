@@ -129,12 +129,47 @@ describe('la scheda del piano', () => {
             .toBeDefined()
     })
 
-    it('«non farlo» e «chiudi» sono due cose diverse', async () => {
+    it('B9-PIANO-01 annuncia solo i passi attivi e aggiorna il rischio accanto alle azioni', async () => {
+        const wrapper = monta([
+            passo({ id: 'a', input: { file: 'verbale di dicembre.docx' } }),
+            passo({ id: 'b', security: sicurezza({ risk: 'R2', reversibility: 'irreversible' }) }),
+            passo({ id: 'c', allowed: false, security: sicurezza({ risk: 'R3' }) }),
+        ])
+        const riepilogo = () => wrapper.get('[role="status"]')
+        const rimuovi = () => wrapper.get('[data-testid="talos-plan-toggle-b"]')
+        expect(riepilogo().text()).toContain('"count":2')
+        expect(riepilogo().text()).toContain('chat.plan.risk.R2')
+        expect(wrapper.get('[data-plan-step="a"]').text()).toContain('verbale di dicembre.docx')
+        await rimuovi().trigger('click')
+        expect(riepilogo().text()).toContain('"count":1')
+        expect(riepilogo().text()).toContain('chat.plan.risk.R1')
+        expect(wrapper.get('[data-plan-step="b"]').text()).not.toContain('chat.plan.irreversible')
+        await wrapper.get('[data-testid="talos-plan-toggle-a"]').trigger('click')
+        expect(riepilogo().text()).toContain('chat.decision.noSteps')
+        expect(riepilogo().text()).not.toContain('chat.plan.risk')
+        await rimuovi().trigger('click')
+        expect(riepilogo().text()).toContain('chat.plan.risk.R2')
+        await wrapper.get('[data-testid="talos-plan-approve"]').trigger('click')
+        expect(wrapper.emitted('approve')).toEqual([[['b']]])
+        wrapper.unmount()
+    })
+
+    it('B9-PIANO-02 presenta la chiusura come annullamento e mantiene il segnale later', async () => {
+        const wrapper = monta([passo()])
+        expect(wrapper.get('[data-testid="talos-plan-later"]').attributes('aria-label'))
+            .toBe('chat.decision.closePlan')
+        await wrapper.get('[role="dialog"]').trigger('keydown', { key: 'Escape' })
+        expect(wrapper.emitted('later')).toEqual([[]])
+        expect(wrapper.emitted('approve')).toBeUndefined()
+        wrapper.unmount()
+    })
+
+    it('«non farlo» e «chiudi» emettono due segnali distinti', async () => {
         const wrapper = monta([passo({ id: 'a' })])
         await wrapper.find('[data-testid="talos-plan-cancel"]').trigger('click')
         await wrapper.find('[data-testid="talos-plan-later"]').trigger('click')
 
-        // Rifiutare chiude la richiesta; chiudere la lascia in attesa.
+        // App.vue collega entrambi i segnali ad answerPlan(null).
         expect(wrapper.emitted('cancel')).toHaveLength(1)
         expect(wrapper.emitted('later')).toHaveLength(1)
     })

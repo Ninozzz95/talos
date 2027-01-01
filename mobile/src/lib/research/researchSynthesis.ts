@@ -1,3 +1,4 @@
+import { citationSource } from '@/lib/research/citationSource'
 import type { TalosResearchCollection, TalosResearchSource } from '@/lib/research/researchCollector'
 
 /**
@@ -251,7 +252,7 @@ export function talosResearchParseSynthesis(
         // outcome, because nothing was actually claimed.
         if (PLACEHOLDER.test(parts[0]!)) continue
 
-        const source = sources[sourceIndex - 1]
+        const source = citationSource(sources, sourceIndex)?.source
         claims.push({
             text: parts[0]!,
             sourceIndex,

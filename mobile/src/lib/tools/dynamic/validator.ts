@@ -5,6 +5,7 @@ import { defaultForgeCapability } from './capabilityCatalog'
 import { synthesizeForgePolicy } from './permissionSynthesis'
 import { collectForgeRefPaths, forgePathViolation } from './expr'
 import { talosLocalToolManifestV1Schema } from './manifestZodSchema'
+import { segnoVietato } from './testoVisibile'
 import { estimateForgeBytes, MAX_MANIFEST_BYTES } from './limits'
 
 const MAX_NODES = 64
@@ -218,6 +219,10 @@ export function validateTalosLocalTool(candidate: unknown): ForgeValidationResul
     if (manifest.version < 1) diag(diagnostics, 'error', 'FORGE_VERSION', '$.version', 'Version must be a positive integer.')
     if (!manifest.title.trim() || manifest.title.length > 120) diag(diagnostics, 'error', 'FORGE_TITLE', '$.title', 'Title must be 1..120 characters.')
     if (!manifest.description.trim() || manifest.description.length > 1000) diag(diagnostics, 'error', 'FORGE_DESCRIPTION', '$.description', 'Description must be 1..1000 characters.')
+    const segnoNelTitolo = segnoVietato(manifest.title, 'titolo')
+    if (segnoNelTitolo) diag(diagnostics, 'error', 'FORGE_TITLE_CHARACTERS', '$.title', `Title cannot contain line breaks, control, text-direction or invisible characters (found ${segnoNelTitolo}).`)
+    const segnoNellaDescrizione = segnoVietato(manifest.description, 'descrizione')
+    if (segnoNellaDescrizione) diag(diagnostics, 'error', 'FORGE_DESCRIPTION_CHARACTERS', '$.description', `Description cannot contain control, text-direction or invisible characters (found ${segnoNellaDescrizione}).`)
     if (manifest.network.mode === 'forbidden' && manifest.network.domains.length > 0) {
         diag(diagnostics, 'error', 'FORGE_NETWORK_CONTRADICTION', '$.network', 'Forbidden network mode cannot contain domains.')
     }

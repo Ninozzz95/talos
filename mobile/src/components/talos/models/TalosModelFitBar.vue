@@ -42,6 +42,6 @@ const mark = computed(() => props.ratio !== null && props.ratio > 1 ? `${(100 / 
             <i :style="{ width, background: bar }" />
             <b v-if="mark" data-testid="talos-model-fit-mark" :style="{ left: mark }" />
         </span>
-        <span class="lmp-fitl" :style="{ color: text }">{{ label }}<template v-if="size"> · {{ estimated ? '~' : '' }}{{ size }}</template></span>
+        <span v-if="label || size" class="lmp-fitl" :style="{ color: text }">{{ label }}<template v-if="size"> · {{ estimated ? '~' : '' }}{{ size }}</template></span>
     </div>
 </template>

@@ -1,5 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, ref } from 'vue'
+
+// Il composable carica le lingue da solo a ogni uso: si aspetta che finisca, o arriva a prova già chiusa.
+afterAll(() => vi.dynamicImportSettled())
 
 const speech = vi.hoisted(() => ({
     speakingId: { value: null as string | null },
@@ -7,6 +10,7 @@ const speech = vi.hoisted(() => ({
     follow: vi.fn(async () => {}),
     rename: vi.fn(),
     mark: vi.fn(),
+    stop: vi.fn(async () => { speech.speakingId.value = null }),
 }))
 
 vi.mock('@/composables/useTalosSpeech', () => ({
@@ -16,6 +20,7 @@ vi.mock('@/composables/useTalosSpeech', () => ({
         seguiIlTesto: speech.follow,
         rinominaLettura: speech.rename,
         segnaLetta: speech.mark,
+        stop: speech.stop,
     }),
 }))
 
@@ -29,10 +34,10 @@ vi.mock('@/lib/voice/provenienzaVoce', () => ({ talosProvenienzaVoce: () => prov
 vi.mock('@/services/dictationCasa', () => ({
     talosLingueDichiarate: vi.fn(async () => ({ preferred: 'it-IT', languages: ['it-IT'] })),
 }))
-vi.mock('@/lib/voice/lingueDaAscoltare', () => ({
-    talosLingueDaAscoltare: vi.fn(() => ['it-IT']),
-}))
 
+// Già pronti prima delle prove: il caricamento del composable non può più finire dopo la chiusura del file.
+import '@/services/dictationCasa'
+import '@/lib/voice/lingueDaAscoltare'
 import { useTalosRispostaAVoce } from '@/composables/useTalosRispostaAVoce'
 
 beforeEach(() => {
@@ -137,5 +142,71 @@ describe('useTalosRispostaAVoce: la risposta arrivata tutta insieme', () => {
         messaggi.value = [...messaggi.value, { id: 'a2', role: 'assistant', content: 'Ecco la risposta.' }]
         await nextTick()
         expect(speech.follow).toHaveBeenCalledWith('voce:in-corso', 'Ecco la risposta.', true)
+    })
+})
+
+/** Owner 31/12/2026: Stop vale per tutta la risposta. Prima, al pezzo di testo dopo, la lettura si riapriva dall'inizio. */
+describe('useTalosRispostaAVoce: fermata mentre la risposta arriva', () => {
+    const avvia = () => {
+        const streaming = ref<string | null>(null)
+        const messaggi = ref<{ id: string; role: string; content?: string }[]>([])
+        const voce = useTalosRispostaAVoce({ source: 'assistant', streaming: () => streaming.value, messaggi: () => messaggi.value, interfaccia: () => 'it-IT' })
+        expect(voce.catturaInvio()).toBe(true)
+        return { streaming, messaggi, voce }
+    }
+
+    it('VOICE-STOP-01 more text after a stop does not start the reading again, nor does the finished message', async () => {
+        const { streaming, messaggi } = avvia()
+        streaming.value = 'Prima frase. '
+        await nextTick()
+        expect(speech.open).toHaveBeenCalledTimes(1)
+
+        speech.speakingId.value = null
+        streaming.value = 'Prima frase. Seconda frase. '
+        await nextTick()
+        messaggi.value = [{ id: 'a1', role: 'assistant', content: 'Prima frase. Seconda frase.' }]
+        await nextTick()
+        streaming.value = null
+        await nextTick()
+        expect(speech.open).toHaveBeenCalledTimes(1)
+    })
+
+    it('VOICE-STOP-02 a stop before the message is born keeps the whole message silent', async () => {
+        const { streaming, messaggi } = avvia()
+        streaming.value = 'Prima frase. '
+        await nextTick()
+        speech.speakingId.value = null
+        messaggi.value = [{ id: 'a1', role: 'assistant', content: 'Prima frase.' }]
+        await nextTick()
+        expect(speech.open).toHaveBeenCalledTimes(1)
+    })
+
+    it('VOICE-STOP-06 stopping the reply silences the voice too, while a reply broken by an error is read to its end', async () => {
+        const meta = { id: 'a1', role: 'assistant', content: 'Prima frase. Seco', metadata: { interrupted: true } }
+        for (const [dopo, fermate, lette] of [[[], 1, 0], [[{ id: 's1', role: 'system', content: 'Guasto' }], 0, 1]] as const) {
+            speech.stop.mockClear(); speech.follow.mockClear(); speech.speakingId.value = null
+            const { streaming, messaggi } = avvia()
+            streaming.value = 'Prima frase. Seco'
+            await nextTick()
+            speech.speakingId.value = 'voce:in-corso'
+            messaggi.value = [meta, ...dopo]
+            streaming.value = null
+            await nextTick()
+            expect(speech.stop).toHaveBeenCalledTimes(fermate)
+            expect(speech.follow.mock.calls.filter((c) => (c as unknown[])[2] === true)).toHaveLength(lette)
+        }
+    })
+
+    it('VOICE-STOP-03 the next spoken question is read again', async () => {
+        const { streaming, voce } = avvia()
+        streaming.value = 'Prima frase. '
+        await nextTick()
+        speech.speakingId.value = null
+        streaming.value = null
+        await nextTick()
+        expect(voce.catturaInvio()).toBe(true)
+        streaming.value = 'Risposta nuova. '
+        await nextTick()
+        expect(speech.open).toHaveBeenCalledTimes(2)
     })
 })

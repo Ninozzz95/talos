@@ -3,6 +3,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { pulisciTimerDelBundle } from './timerDelBundle'
+
+pulisciTimerDelBundle()
 
 function asset(name: string): string {
     return readFileSync(resolve(process.cwd(), 'public', 'harness-ui', name), 'utf8')

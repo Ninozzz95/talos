@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
+import { runTalosAgentLoop } from '@/lib/tools/agentLoop'
+import { executeTalosTool } from '@/lib/tools/executor'
 
 const localEngine = vi.hoisted(() => {
     class TalosLocalEngineOpenError extends Error {
@@ -309,6 +311,167 @@ describe('LOCAL-CONTEXT-PARITY-01 local chat open', () => {
         localEngine.talosLocalEngineGenerate.mockResolvedValue({ text: 'Ciao', tokens: 3 })
         const finita = await localAdapter.complete(input() as never, credenziale, trasporto)
         expect(finita.finishReason).toBe('stop')
+    })
+
+    it('ALTRI-14 una risposta che era solo una chiamata grezza lo dice, le altre no', async () => {
+        localEngine.talosLocalEngineOpenWithFallback.mockResolvedValue({ contextTokens: 4096 })
+        const credenziale = { apiKey: null, endpoint: null }
+        const trasporto = (() => { throw new Error('local must not use transport') }) as never
+        const rispondi = async (text: string, tokens = 9, turns?: unknown[]) => {
+            localEngine.talosLocalEngineGenerate.mockResolvedValue({ text, tokens })
+            return localAdapter.complete({ ...input(), ...(turns ? { turns } : {}) } as never, credenziale, trasporto)
+        }
+        const grezza = '<function=cerca><parameter=q>meteo</parameter></function>'
+
+        expect(await rispondi(grezza)).toMatchObject({ text: '', toolCallMissed: true })
+        expect((await rispondi(`Ecco. ${grezza}`)).toolCallMissed).not.toBe(true)
+        expect((await rispondi('')).toolCallMissed).not.toBe(true)
+        expect((await rispondi(grezza, 1024)).toolCallMissed).not.toBe(true)
+        expect((await rispondi('<think>Ci penso.</think>')).toolCallMissed).not.toBe(true)
+        expect((await rispondi(grezza, 9, [
+            ...(input() as unknown as { turns: unknown[] }).turns,
+            { role: 'tool', content: 'fatto', toolCallId: 'c1', toolName: 'cerca' },
+        ])).toolCallMissed).not.toBe(true)
+    })
+
+    it('RECINTO-05 il blocco di codice con dentro solo una chiamata offerta si raccoglie e non si mostra', async () => {
+        localEngine.talosLocalEngineOpenWithFallback.mockResolvedValue({ contextTokens: 4096 })
+        const rispondi = async (text: string) => {
+            localEngine.talosLocalEngineGenerate.mockResolvedValue({ text, tokens: 9 })
+            return localAdapter.complete({ ...input(), tools: [attrezzoCerca()], executableToolNames: ['cerca'] } as never, { apiKey: null, endpoint: null },
+                (() => { throw new Error('local must not use transport') }) as never)
+        }
+        const recinto = '```xml\n<tool_call>{"name":"cerca","arguments":{"q":"meteo"}}</tool_call>\n```'
+        const raccolta = await rispondi(recinto)
+        expect(raccolta.toolCalls).toBeUndefined()
+        expect(raccolta.chiamataNelTesto).toBe(true)
+        expect(raccolta.text.trim()).toBe('')
+
+        const ignota = recinto.replace('cerca', 'altro')
+        const lasciata = await rispondi(ignota)
+        expect(lasciata.toolCalls ?? []).toEqual([])
+        expect(lasciata.chiamataNelTesto).toBeUndefined()
+        expect(lasciata.text).toContain('<tool_call>')
+    })
+
+    /*
+     * ⛔⛔ PAR-087 (29/12/2026): col template nativo conta solo la chiamata letta dal motore. Il testo che le somiglia non parte
+     * mai, nemmeno col permesso «consenti»; si toglie, si segnala, e il ciclo chiede UNA volta di rifarla.
+     */
+    function attrezzoCerca(run = vi.fn(async () => ({ ok: true, content: 'trovato' }))) {
+        return {
+            name: 'cerca', title: 'Cerca', description: 'Cerca.', action: 'write' as const,
+            input: z.object({ q: z.string() }), run,
+        }
+    }
+    const NUDA = '{"name":"cerca","arguments":{"q":"meteo"}}'
+    async function completa(generata: Record<string, unknown>, extra: Record<string, unknown> = {}, path?: string) {
+        localEngine.talosLocalEngineOpenWithFallback.mockResolvedValue({ contextTokens: 4096 })
+        localEngine.talosLocalEngineGenerate.mockResolvedValue({ tokens: 9, ...generata })
+        return localAdapter.complete({ ...input(path), tools: [attrezzoCerca()], executableToolNames: ['cerca'], ...extra } as never,
+            { apiKey: null, endpoint: null }, (() => { throw new Error('local must not use transport') }) as never)
+    }
+    /** Il giro vero: adattatore, ciclo, esecutore, con tutti i permessi su «consenti». */
+    async function giro(risposte: Array<Record<string, unknown>>) {
+        localEngine.talosLocalEngineOpenWithFallback.mockResolvedValue({ contextTokens: 4096 })
+        localEngine.talosLocalEngineGenerate.mockReset()
+        for (const risposta of risposte) localEngine.talosLocalEngineGenerate.mockResolvedValueOnce({ tokens: 9, ...risposta })
+        const run = vi.fn(async () => ({ ok: true, content: 'trovato' }))
+        const attrezzo = attrezzoCerca(run)
+        const esito = await runTalosAgentLoop([{ role: 'user', content: 'Cerca il meteo' }], {
+            complete: (turns) => localAdapter.complete({ ...input(), turns, tools: [attrezzo], executableToolNames: ['cerca'] } as never,
+                { apiKey: null, endpoint: null }, (() => { throw new Error('local must not use transport') }) as never),
+            execute: (call) => executeTalosTool(attrezzo as never, call.arguments, {
+                permissions: { read: 'allow', write: 'allow', outbound: 'allow', execute: 'allow' },
+                callId: call.id, isToolEnabled: () => true, requestConsent: async () => 'unanswered', audit: async () => {}, context: {} as never,
+            }),
+        })
+        return { esito, run, generazioni: localEngine.talosLocalEngineGenerate.mock.calls.length }
+    }
+
+    it('NATIVO-01 permesso «consenti» e JSON nudo: nessuna esecuzione, una sola ripresa', async () => {
+        const { esito, run, generazioni } = await giro([{ text: NUDA }, { text: 'Non posso cercare adesso.' }])
+        expect(run).not.toHaveBeenCalled()
+        expect(generazioni).toBe(2)
+        expect(esito.text).toBe('Non posso cercare adesso.')
+        expect(esito.azioneNonEseguita).toBeFalsy()
+    })
+
+    it('NATIVO-02 il modello insiste: ci si ferma alla seconda e si dice che l\'azione non è partita', async () => {
+        const { esito, run, generazioni } = await giro([{ text: NUDA }, { text: NUDA }, { text: NUDA }])
+        expect(run).not.toHaveBeenCalled()
+        expect(generazioni).toBe(2)
+        expect(esito.azioneNonEseguita).toBe(true)
+        expect(esito.text).not.toContain('"cerca"')
+    })
+
+    it('NATIVO-03 testo e chiamate vere alternati: il tetto dei giri ferma comunque', async () => {
+        const vera = (i: number) => ({ text: '', toolCalls: [{ id: `c${i}`, name: 'cerca', arguments: `{"q":"meteo ${i}"}` }] })
+        const { run, generazioni } = await giro(Array.from({ length: 30 }, (_, i) => (i % 2 ? vera(i) : { text: NUDA })))
+        // Cinque giri da due generazioni (ripresa + chiamata vera), il sesto rifiutato dal tetto, e la risposta che chiude.
+        expect(generazioni).toBe(5 * 2 + 2 + 1)
+        expect(run).toHaveBeenCalledTimes(5)
+    })
+
+    it('NATIVO-04 la chiamata in fondo alla prosa si toglie e si segnala, la prosa resta', async () => {
+        const discorso = 'Per sapere che tempo fa domani guardo le previsioni della tua zona.'
+        const esito = await completa({ text: `${discorso}\n${NUDA}` })
+        expect(esito).toMatchObject({ text: discorso, chiamataNelTesto: true })
+        expect(esito.toolCalls).toBeUndefined()
+        expect(esito.toolCallMissed).toBeUndefined()
+    })
+
+    it('NATIVO-05 un esempio dentro il discorso e i dati chiesti dalla persona restano, senza segno', async () => {
+        for (const text of [
+            `Lo strumento si chiama così:\n\n\`\`\`json\n${NUDA}\n\`\`\`\n\nIl campo q è il testo da cercare, tutto il resto è facoltativo.`,
+            '{"titolo":"Ricetta","passi":["taglia","cuoci"]}',
+        ]) {
+            const esito = await completa({ text })
+            expect(esito.text).toBe(text)
+            expect(esito.toolCalls).toBeUndefined()
+            expect(esito.chiamataNelTesto).toBeUndefined()
+        }
+    })
+
+    it('NATIVO-06 con la chiamata letta dal motore il testo è un doppione: si butta, nessun segno, una chiamata sola', async () => {
+        const vera = [{ id: 'c1', name: 'cerca', arguments: '{"q":"meteo"}' }]
+        for (const text of [NUDA, NUDA.replace('meteo', 'altro')]) {
+            const esito = await completa({ text, toolCalls: vera })
+            expect(esito.toolCalls?.map((c) => [c.name, c.arguments])).toEqual([['cerca', '{"q":"meteo"}']])
+            expect(esito.text).toBe('')
+            expect(esito.chiamataNelTesto).toBeUndefined()
+        }
+    })
+
+    it('NATIVO-07 una seconda chiamata scritta nel testo accanto a quella vera non si aggiunge', async () => {
+        const esito = await completa({
+            text: NUDA, toolCalls: [{ id: 'c1', name: 'altra', arguments: '{}' }],
+        }, { tools: [attrezzoCerca(), { ...attrezzoCerca(), name: 'altra', input: z.object({}) }] })
+        expect(esito.toolCalls?.map((c) => c.name)).toEqual(['altra'])
+        expect(esito.text).toBe('')
+    })
+
+    it('NATIVO-08 il blocco col segno del modello, sfuggito al motore, si segnala allo stesso modo', async () => {
+        const esito = await completa({ text: `Cerco.<tool_call>${NUDA}</tool_call>` })
+        expect(esito).toMatchObject({ text: 'Cerco.', chiamataNelTesto: true })
+        expect(esito.toolCalls).toBeUndefined()
+    })
+
+    it('NATIVO-09 confine: senza strumenti nativi nel template la chiamata nel testo si legge ancora', async () => {
+        localEngine.talosLocalEngineTemplateCapabilities.mockResolvedValue({
+            supportsTools: false, supportsToolCalls: false, supportsSystemRole: true, grammarForTools: false,
+        })
+        const esito = await completa({ text: NUDA }, {}, '/models/gemma3-confine.gguf')
+        expect(esito.toolCalls?.map((c) => [c.name, c.arguments])).toEqual([['cerca', '{"q":"meteo"}']])
+        // ⛔ Owner 29/12 17:46: letta dal testo, e lo dice: a valle chiede sempre conferma
+        expect(esito.toolCalls?.map((c) => c.provenienza)).toEqual(['testo'])
+        expect(esito.chiamataNelTesto).toBeUndefined()
+        expect(esito.text).toBe('')
+    })
+
+    it('DALTESTO-11: una chiamata riconosciuta dal motore porta il segno «motore»', async () => {
+        const esito = await completa({ text: '', toolCalls: [{ id: 'c1', name: 'cerca', arguments: '{"q":"meteo"}' }] })
+        expect(esito.toolCalls?.map((c) => [c.name, c.provenienza])).toEqual([['cerca', 'motore']])
     })
 
     /**
@@ -898,6 +1061,36 @@ describe('C45-RED-19N reasoning is routed while it streams', () => {
             'The user wants a recipe. I should answer in Italian.',
         )
         expect(publicChunks.join('')).not.toMatch(/The user|tool_call|library_search|think/)
+    })
+
+    it('GEMMA-06 (Pad 28/12): la chiamata di Gemma 4 non scorre a schermo e resta riconosciuta', async () => {
+        const grezza = 'Cerco. <|tool_call>call:tool_search{query:<|"|>Impostazioni Bluetooth<|"|>}<tool_call|>'
+        const toolCalls = [{ id: 'call_1', name: 'tool_search', arguments: '{"query":"Impostazioni Bluetooth"}' }]
+        localEngine.talosLocalEngineOpenWithFallback.mockResolvedValue({ contextTokens: 4096 })
+        localEngine.talosLocalEngineChatPlan.mockResolvedValue({ prompt: 'p', promptTokens: 100, contextTokens: 4096 })
+        localEngine.talosLocalEngineStatus.mockResolvedValue({ available: true, backends: 'CPU', loadedPath: null, shape: null })
+        deviceCapacity.talosMeasureDevice.mockResolvedValue(null)
+        // Il parser nativo riesce (testo pulito) oppure rende il testo grezzo: a schermo e nel messaggio non cambia niente.
+        for (const finale of ['Cerco. ', grezza]) {
+            localEngine.talosLocalEngineGenerate.mockImplementation(
+                async (_prompt: string, onDelta: (delta: string) => void) => {
+                    for (const pezzo of grezza.match(/.{1,5}/gs)!) onDelta(pezzo)
+                    return { text: finale, tokens: 8, toolCalls }
+                },
+            )
+            const visti: string[] = []
+            const esito = await localAdapter.streamComplete(
+                { ...richiesta(), tools: [{
+                    name: 'tool_search', title: 'Cerca', description: 'd', action: 'read',
+                    input: z.object({ query: z.string() }), run: async () => ({ content: '' }),
+                }] } as never,
+                { apiKey: null, endpoint: null },
+                { onChunk: (text: string) => visti.push(text) } as never,
+            )
+            expect(visti.join('')).toBe('Cerco. ')
+            expect(esito.text.trim()).toBe('Cerco.')
+            expect(esito.toolCalls).toEqual([expect.objectContaining({ name: 'tool_search' })])
+        }
     })
 })
 

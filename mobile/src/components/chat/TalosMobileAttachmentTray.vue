@@ -31,7 +31,7 @@ function capabilities(item: TalosMobileAttachmentDraft, t: (key: string) => stri
     return [formatBytes(item.sizeBytes), ...PERMESSI.filter(([p]) => item.permissions.includes(p)).map(([, k]) => t(k))].join(' · ')
 }
 
-const { locale } = useTalosI18n()
+const { tTesto, locale } = useTalosI18n()
 
 /** R5.13 F3, mockup approvato il 25/10: «7,4 di 18,2 MB», l'unità una volta sola quando è la stessa; i decimali della lingua. */
 function progressParts(sent: number, total: number): { sent: string; total: string } {
@@ -50,7 +50,7 @@ function isImage(mediaType: string): boolean {
 <template>
     <section
         v-if="items.length || busy || error"
-        class="space-y-2 border-b border-[var(--talos-border)] px-3 py-2"
+        class="mb-2 min-w-0 space-y-2"
         :aria-label="$t('chat.messageAttachments')"
         data-testid="talos-mobile-attachment-tray"
     >
@@ -73,14 +73,14 @@ function isImage(mediaType: string): boolean {
             </Button>
         </div>
 
-        <div class="flex gap-2 overflow-x-auto overscroll-x-contain pb-1" role="list">
+        <div v-if="items.length" class="flex snap-x gap-2 overflow-x-auto overscroll-x-contain pb-1" role="list">
             <article
                 v-for="item in items"
                 :key="item.id"
                 :data-attachment-id="item.id"
                 :data-attachment-status="item.status"
                 role="listitem"
-                class="flex min-w-[240px] max-w-[300px] items-center gap-2 rounded-md border border-[var(--talos-border)] bg-[var(--talos-panel)] px-2 py-1.5"
+                class="flex w-full max-w-[300px] shrink-0 snap-start items-center gap-2 rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] py-1.5 pl-3 pr-1"
             >
                 <CirclePause
                     v-if="item.status === 'ingesting' && item.progress?.phase === 'paused'"
@@ -100,15 +100,22 @@ function isImage(mediaType: string): boolean {
                 <FileText v-else class="size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
 
                 <div class="min-w-0 flex-1">
-                    <p class="truncate text-xs font-medium text-[var(--talos-text)]">{{ item.displayName }}</p>
-                    <p :class="[item.progress ? 'line-clamp-2 break-words' : 'truncate', 'text-3xs text-[var(--talos-muted)]']">
+                    <p class="truncate text-sm font-medium text-[var(--talos-text)]" :title="item.displayName">{{ item.displayName }}</p>
+                    <p :class="[item.progress ? 'line-clamp-2 break-words' : 'break-words', 'text-2xs leading-snug text-[var(--talos-muted)]']">
                         <template v-if="item.status === 'ingesting' && item.progress">{{ item.progress.phase === 'waiting' ? $t('computer.fileWaiting') : $t(item.progress.phase === 'paused' ? 'chat.pausedSending' : 'chat.sendingToComputer', progressParts(item.progress.sent, item.progress.total)) }}</template>
                         <template v-else-if="item.status === 'ingesting'">{{ $t('chat.addingFile') }}</template>
                         <template v-else-if="item.status === 'failed'">{{ $t('chat.addFileFailed') }}</template>
                         <template v-else>{{ capabilities(item, $t) }}</template>
                     </p>
+                    <progress
+                        v-if="item.status === 'ingesting' && item.progress && item.progress.phase !== 'waiting' && item.progress.total > 0"
+                        :aria-label="item.displayName"
+                        :max="item.progress.total"
+                        :value="item.progress.sent"
+                        class="mt-1 block h-1 w-full overflow-hidden rounded-full"
+                    />
                     <!-- D-F3-1 (dal Pad, 25/10): il perché si legge intero (due righe), mai tagliato a metà frase -->
-                    <p v-if="item.error" class="line-clamp-2 break-words text-3xs text-[var(--talos-danger,var(--destructive))]">
+                    <p v-if="item.error" class="break-words text-2xs text-[var(--talos-danger,var(--destructive))]">
                         {{ item.error }}
                     </p>
                 </div>
@@ -118,7 +125,7 @@ function isImage(mediaType: string): boolean {
                     size="icon"
                     variant="ghost"
                     class="min-h-touch min-w-touch shrink-0"
-                    :aria-label="$t('chat.removeAttachment', { name: item.displayName })"
+                    :aria-label="tTesto('chat.removeAttachment', { name: item.displayName })"
                     @click="emit('remove', item.id)"
                 >
                     <X class="size-4" aria-hidden="true" />
@@ -129,3 +136,9 @@ function isImage(mediaType: string): boolean {
         <span v-if="busy" role="status" aria-live="polite" class="sr-only">{{ $t('chat.addingFiles') }}</span>
     </section>
 </template>
+
+<style scoped>
+progress { appearance: none; accent-color: var(--talos-accent); }
+progress::-webkit-progress-bar { background: var(--talos-border); }
+progress::-webkit-progress-value { background: var(--talos-accent); }
+</style>

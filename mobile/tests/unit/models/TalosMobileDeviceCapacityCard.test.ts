@@ -26,7 +26,8 @@ describe('TalosMobileDeviceCapacityCard', () => {
         const wrapper = mount(TalosMobileDeviceCapacityCard)
         await flushPromises()
 
-        expect(wrapper.text()).toContain('Measure')
+        expect(wrapper.get('[data-testid="talos-device-capacity-retry"]').attributes('aria-label')).toBe('Measure again')
+        expect(wrapper.findAll('dd').map((value) => value.text())).toEqual(['Pending', 'Pending'])
         expect(wrapper.text()).not.toContain('0 B')
         await wrapper.get('[data-testid="talos-device-capacity-retry"]').trigger('click')
         expect(refresh).toHaveBeenCalledTimes(2)

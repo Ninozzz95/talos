@@ -72,9 +72,23 @@ vi.mock('@/services/nativeAppLifecycle', async (originale) => ({
         return { ready: Promise.resolve(), dispose: async () => undefined }
     },
 }))
-vi.mock('@/services/resumeRelock', () => ({ registerTalosResumeRelock: () => ({ dispose: async () => undefined }) }))
+const pinGate = vi.hoisted(() => ({
+    state: null as null | (() => Promise<'nessuno' | 'presente' | 'illeggibile' | 'perso'>),
+    relock: null as null | { isEnabled: () => Promise<boolean>; onRelock: () => void },
+}))
+vi.mock('@/services/resumeRelock', () => ({
+    registerTalosResumeRelock: (options: { isEnabled: () => Promise<boolean>; onRelock: () => void }) => {
+        pinGate.relock = options
+        return { dispose: async () => undefined }
+    },
+}))
+vi.mock('@/services/appLock', async (original) => {
+    const real = await original<typeof import('@/services/appLock')>()
+    return { ...real, talosAppLockPinState: () => pinGate.state?.() ?? real.talosAppLockPinState() }
+})
 
 import App from '@/App.vue'
+import { talosEphemeralSessionId } from '@/lib/chat/ephemeralSession'
 import Sidebar from '@/components/shell/TalosMobileSidebar.vue'
 import { __resetToastsForTests, useTalosMobileToasts } from '@/stores/toasts'
 
@@ -107,9 +121,12 @@ function makeController() {
             probe_results: {},
         }),
         profiles: ref([]),
+        profiliCaricati: ref(true),
         segretiLetti: ref(true),
         cataloghiNonLetti: new Set(),
         selectedModelId: ref(null),
+        composerBusy: ref('idle'),
+        refreshingModels: ref(false),
         effort: ref('high'),
         thinking: ref(false),
         // The tool block: what is running, and any write waiting for an answer.
@@ -183,7 +200,7 @@ function makeController() {
                     .filter((session) => session.has_messages !== false)
             },
             activeSession: ref(null),
-            state: reactive({ sending: false, sendingSessionId: null, queues: {}, persistenceStatus: 'ready', persistenceError: null }),
+            state: reactive({ sending: false, sendingSessionId: null, queues: {}, persistenceStatus: 'ready', persistenceError: null, compattazioneInCorso: null, compattazioneControllo: [] as string[] }),
             // ⭐ B3 — la coda della chat aperta: vuota nella shell di prova.
             queueOf: () => ({ voci: [], inPausa: false }),
             removeQueued: vi.fn().mockResolvedValue(undefined),
@@ -206,6 +223,8 @@ function makeController() {
          * It surfaced only as two unhandled rejections in the suite summary,
          * which turned every unit run red without failing anything.
          */
+        notes: { list: vi.fn().mockResolvedValue([]) },
+        tasks: { list: vi.fn().mockResolvedValue([]) },
         research: {
             registry: {
                 running: () => [] as string[],
@@ -643,12 +662,17 @@ describe('App shell (header/sidebar + chat base + station sheets)', () => {
             },
             onboarding: { intro_version: 2, intro_outcome: 'completed', setup_dismissed: true },
         }))
+        await import('@/components/shell/TalosMobileRiprendi.vue')
         const router = makeRouter()
         router.push('/')
         await router.isReady()
         const wrapper = mount(App, { global: { plugins: [router] }, attachTo: document.body })
         await flushPromises()
-
+        await vi.dynamicImportSettled()
+        await vi.waitFor(() => expect(wrapper.find('[data-resume-key="chat:s1"]').exists()).toBe(true))
+        // Il ripristino implicito mostra Riprendi prima della chat e dei suoi media.
+        await wrapper.get('[data-resume-key="chat:s1"]').trigger('click')
+        await vi.dynamicImportSettled()
         await wrapper.get('[data-testid="talos-mobile-header-title"]').trigger('click')
         await vi.waitFor(() => {
             expect(document.body.querySelector('[data-testid="talos-chat-media-context-policy"]'))
@@ -1068,6 +1092,159 @@ describe('App shell (header/sidebar + chat base + station sheets)', () => {
         expect(controller.newSession).toHaveBeenCalledTimes(2)
         wrapper.unmount()
     })
+    describe('B-AVVIO · Riprendi', () => {
+        function prepara() {
+            const controller = mockState.controller as ReturnType<typeof makeController>
+            const tasks = { list: vi.fn().mockResolvedValue([]), setStatus: vi.fn().mockResolvedValue({}) }
+            const notes = { list: vi.fn().mockResolvedValue([]) }
+            Object.assign(controller, { tasks, notes })
+            const session = { id: 's1', title: 'Ritorno alla tastiera', updated_at: '2026-12-20', has_messages: true, metadata: {} }
+            controller.chat.sessions.push(session)
+            controller.chat.activeSession.value = session as never
+            return { controller, notes, tasks }
+        }
+        async function avvia(path = '/') {
+            // Evita che il costo di trasformazione del chunk dipenda dall'ordine dei test.
+            await import('@/components/shell/TalosMobileRiprendi.vue')
+            const router = makeRouter(path)
+            const wrapper = mount(App, { global: { plugins: [router] } })
+            await router.isReady()
+            await flushPromises()
+            await vi.dynamicImportSettled()
+            await flushPromises()
+            return { router, wrapper }
+        }
+        const home = '[data-testid="talos-riprendi"]'
+        it('B09 keeps emergency navigation above the conversation in DOM and focus order', async () => {
+            window.__TALOS_M1_DISABLE__ = ['lifecycle', 'ui']
+            const router = makeRouter()
+            await router.push('/')
+            await router.isReady()
+            const wrapper = mount(App, { global: { plugins: [router] } })
+            try {
+                await flushPromises()
+                const navigation = wrapper.get('[data-testid="ui-fallback"]').element
+                expect(navigation.nextElementSibling?.tagName).toBe('MAIN')
+                expect(wrapper.find(home).exists()).toBe(false)
+            } finally { wrapper.unmount() }
+        })
+        it('B21 offers only the 22 fallback destinations reachable by name from chat', async () => {
+            window.__TALOS_M1_DISABLE__ = ['lifecycle', 'ui']
+            const router = makeRouter()
+            await router.push('/')
+            await router.isReady()
+            const wrapper = mount(App, { global: { plugins: [router] } })
+            try {
+                await flushPromises()
+                const buttons = wrapper.get('[data-testid="ui-fallback"]').findAll('button[data-nav]')
+                const names = buttons.map((button) => button.attributes('data-nav') ?? '')
+                expect(names).toHaveLength(22)
+                expect(new Set(names).size).toBe(22)
+                for (const name of names) {
+                    expect(router.resolve({ name, params: {} }).name).toBe(name)
+                }
+                // R4 accepts an optional session. Remote R4 still needs the target computer.
+                expect(names).toContain('codice-r4')
+                expect(names).not.toContain('computer-codice')
+                expect(router.resolve({ name: 'computer-codice', params: { pcId: 'desk', id: 's1' } }).path)
+                    .toBe('/computer/desk/codice/s1')
+            } finally { wrapper.unmount() }
+        })
+        it('B01/05 opens over a restored chat and resumes it without creating or reselecting it', async () => {
+            const { controller, notes } = prepara()
+            const viste = vi.spyOn(await import('@/stores/chatNovita'), 'talosGuardaChat')
+            notes.list.mockResolvedValue([{ id: 'n1', title: 'Dalla nota', updated_at: '2026-12-22' }])
+            const { wrapper } = await avvia()
+            try {
+                await vi.waitFor(() => expect(wrapper.find(home).exists()).toBe(true))
+                const panel = wrapper.get(home)
+                expect(panel.text()).toContain('Dalla nota')
+                expect(panel.find('nav').exists()).toBe(true)
+                expect(viste.mock.calls.some(([id]) => id === 's1')).toBe(false)
+                await panel.get('[data-resume-key="chat:s1"]').trigger('click')
+                expect(wrapper.find('nav').exists()).toBe(false)
+                expect(wrapper.find(home).exists()).toBe(false)
+                await flushPromises()
+                expect(viste.mock.calls.some(([id]) => id === 's1')).toBe(true)
+                expect(controller.newSession).not.toHaveBeenCalled()
+                expect(controller.selectSession).not.toHaveBeenCalled()
+                expect(wrapper.findAll('[data-testid="talos-chat-scroll"]')).toHaveLength(1)
+            } finally { viste.mockRestore(); wrapper.unmount() }
+        })
+        it('B05 keeps review in the header without obscuring navigation or granting a request', async () => {
+            const { controller } = prepara()
+            controller.pendingToolAuthorizations.value = [{
+                request_id: 'p', checkpoint_id: 'p', session_id: 's1',
+            }] as never
+            const { wrapper } = await avvia()
+            try {
+                const panel = wrapper.get(home)
+                expect(panel.findAll('.richiesta')).toHaveLength(1)
+                expect(panel.find('[data-resume-key="chat:s1"]').exists()).toBe(false)
+                await panel.get('header [data-testid="talos-riprendi-review"]').trigger('click')
+                expect(controller.showToolAuthorization).toHaveBeenCalledOnce()
+                expect(controller.decideToolAuthorization).not.toHaveBeenCalled()
+                expect(wrapper.find('[data-testid="talos-tool-authorization-reopen"]').exists()).toBe(false)
+            } finally { wrapper.unmount() }
+        })
+        it('B02 leaves a directed launch in its destination without reading recents', async () => {
+            const { notes } = prepara()
+            notificationSpy.takeLaunchRoute.mockResolvedValueOnce('/settings' as never)
+            const { wrapper, router } = await avvia()
+            try {
+                await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('settings'))
+                expect(wrapper.find(home).exists()).toBe(false)
+                expect(notes.list).not.toHaveBeenCalled()
+            } finally { wrapper.unmount() }
+        })
+        it('B03/08 never replaces an explicit new chat with late archive results', async () => {
+            const { controller, notes } = prepara()
+            let resolve!: (value: unknown) => void
+            notes.list.mockReturnValue(new Promise(r => { resolve = r }))
+            const { wrapper } = await avvia()
+            try {
+                await vi.waitFor(() => expect(wrapper.find(home).exists()).toBe(true))
+                await wrapper.get('[data-testid="talos-riprendi-new"]').trigger('click')
+                resolve([{ id: 'n2', title: 'In ritardo', updated_at: '2026-12-24' }])
+                await flushPromises()
+                expect(controller.newSession).toHaveBeenCalledTimes(1)
+                expect(wrapper.find('nav').exists()).toBe(false)
+                expect(wrapper.find(home).exists()).toBe(false)
+            } finally { wrapper.unmount() }
+        })
+        it('B04/07 excludes private, archived and empty records and shows the original composer', async () => {
+            const { controller, notes } = prepara()
+            controller.chat.activeSession.value = null
+            controller.chat.sessions.splice(0, 1, { id: 'tmp-hide' }, { id: 's0', metadata: { archived: true } }, { id: 's3', has_messages: false })
+            const { wrapper } = await avvia()
+            try {
+                await vi.waitFor(() => expect(notes.list).toHaveBeenCalled())
+                await vi.dynamicImportSettled()
+                await vi.waitFor(() => expect(wrapper.find(home).exists()).toBe(false))
+                expect(wrapper.find('[data-testid="talos-make-temporary"]').exists()).toBe(true)
+                expect(wrapper.find('nav').exists()).toBe(false)
+            } finally { wrapper.unmount() }
+        })
+        it('B06 keeps readable entries on error, retries locally, and lets the user undo a completed task', async () => {
+            const { notes, tasks } = prepara()
+            notes.list.mockRejectedValueOnce(new Error('archive'))
+            tasks.list.mockResolvedValue([{ id: 't1', title: 'Controllo', status: 'doing', priority: 'high' }])
+            const { wrapper } = await avvia()
+            try {
+                await vi.waitFor(() => expect(wrapper.find('[data-testid="talos-riprendi-retry"]').exists()).toBe(true))
+                expect(wrapper.get(home).text()).toContain('Ritorno alla tastiera')
+                await wrapper.get('[data-testid="talos-riprendi-retry"]').trigger('click')
+                await flushPromises()
+                expect(notes.list).toHaveBeenCalledTimes(2)
+                await wrapper.get('[data-testid="talos-riprendi-done"]').trigger('click')
+                await flushPromises()
+                expect(tasks.setStatus).toHaveBeenCalledWith('t1', 'done')
+                useTalosMobileToasts().items.value.at(-1)?.action?.run()
+                await flushPromises()
+                expect(tasks.setStatus).toHaveBeenLastCalledWith('t1', 'doing')
+            } finally { wrapper.unmount() }
+        })
+    })
 })
 
 describe('il dialogo dell icona non c entra con le altre preferenze', () => {
@@ -1156,7 +1333,8 @@ describe('Indietro non esce dalla stazione per la cronologia (collaudo 0.1.53, g
             defaults_v3: true,
             presentation_v2: true,
             shell: { immersive_header: false, composer_shape: 'classic' },
-            onboarding: { intro_version: 2, intro_outcome: 'completed', setup_dismissed: true },
+            // The current welcome, already seen: an older number opens it as soon as the settings arrive, and Back closes it first.
+            onboarding: { intro_version: 4, intro_outcome: 'completed', setup_dismissed: true },
         }))
         window.history.replaceState(null, '', '/')
     })
@@ -1209,6 +1387,89 @@ describe('Indietro non esce dalla stazione per la cronologia (collaudo 0.1.53, g
         expect(useTalosMobileToasts().items.value.at(-1)?.message).toBe('Press back again to leave TALOS')
         wrapper.unmount()
     })
+
+    it('INDIETRO-TEMP dalla chat temporanea con messaggi Indietro chiede, non esce mai; vuota valgono i due colpi', async () => {
+        const controller = mockState.controller as ReturnType<typeof makeController>
+        const chat = controller.chat as unknown as { activeSession: { value: unknown }, messages: unknown[] }
+        const { router, wrapper } = await app()
+        await router.push({ name: 'chat' })
+        await flushPromises()
+        chat.activeSession.value = { id: talosEphemeralSessionId('t'), title: '', metadata: {} }
+        await flushPromises()
+        expect(await indietro.onBack!({ canGoBack: false })).toBe('handled') // vuota: solo l'avviso dei due colpi
+        expect(document.querySelector('[data-testid="talos-temporary-exit"]')).toBeNull()
+        chat.messages.push({ id: 'm', role: 'user', content: 'x', metadata: {}, created_at: '2026-12-31T10:00:00Z' })
+        expect(await indietro.onBack!({ canGoBack: false })).toBe('handled')
+        await vi.waitFor(() => expect(document.querySelector('[data-testid="talos-temporary-exit"]')).not.toBeNull())
+        expect(controller.newSession).not.toHaveBeenCalled()
+        document.querySelector<HTMLButtonElement>('[data-testid="talos-leave-incognito-confirm"]')!.click()
+        await vi.waitFor(() => expect(controller.newSession).toHaveBeenCalledTimes(1))
+        wrapper.unmount()
+    })
+
+    /** Presses System Back as Android does, `history.back()` included, until the chat or the limit. */
+    async function indietroFinoAllaChat(router: Router, limite = 8): Promise<string[]> {
+        const visti: string[] = []
+        while (visti.length < limite && router.currentRoute.value.name !== 'chat') {
+            const prima = router.currentRoute.value.fullPath
+            if (await indietro.onBack!({ canGoBack: true }) === 'history') window.history.back()
+            await vi.waitFor(() => expect(router.currentRoute.value.fullPath).not.toBe(prima), { timeout: 20_000 })
+            await flushPromises()
+            visti.push(String(router.currentRoute.value.name))
+        }
+        return visti
+    }
+
+    async function sulTablet(prova: () => Promise<void>): Promise<void> {
+        const { useTalosTabletLayout, __resetTalosTabletLayoutForTests } = await import('@/composables/useTalosTabletLayout')
+        __resetTalosTabletLayoutForTests()
+        useTalosTabletLayout().isTablet.value = true
+        try { await prova() } finally { __resetTalosTabletLayoutForTests() }
+    }
+
+    // Pad, 29/12/2026: Modelli, Impostazioni, Ricerca, Impostazioni, Ricerca... 8 pressioni su 8 senza mai arrivare alla chat.
+    it('INDIETRO-04 Modelli aperti sopra la Ricerca: Indietro passa da Impostazioni e Ricerca e finisce alla chat', async () => sulTablet(async () => {
+        const { router, wrapper } = await app()
+        await router.push({ name: 'research' })
+        await router.push({ name: 'settings-models' })
+        await flushPromises()
+        expect(await indietroFinoAllaChat(router)).toEqual(['settings', 'research', 'chat'])
+        wrapper.unmount()
+    }), 60_000)
+
+    it('INDIETRO-05 una prova aperta a freddo sale di un livello per volta, senza rimbalzare fra prova e rapporto', async () => sulTablet(async () => {
+        const { router, wrapper } = await app()
+        await router.push('/research/r1/claim/0')
+        await flushPromises()
+        expect(await indietroFinoAllaChat(router)).toEqual(['research-report', 'research', 'chat'])
+        wrapper.unmount()
+    }), 60_000)
+
+    it('INDIETRO-06 un ritorno rifiutato non segna la mossa dopo, e il pulsante in alto a sinistra fa la stessa strada', async () => sulTablet(async () => {
+        const { router, wrapper } = await app()
+        await router.push({ name: 'research' })
+        await router.push({ name: 'settings' })
+        await flushPromises()
+        const rifiuto = vi.fn(() => false)
+        const togli = router.beforeEach(rifiuto)
+        expect(await indietro.onBack!({ canGoBack: true })).toBe('handled')
+        await vi.waitFor(() => expect(rifiuto).toHaveBeenCalledTimes(1))
+        await flushPromises()
+        expect(router.currentRoute.value.name).toBe('settings')
+        togli()
+        await router.push({ name: 'research' }) // aperta dalla persona, non un ritorno
+        await flushPromises()
+        await vi.waitFor(() => expect(wrapper.find('[data-testid="talos-mobile-tool-sheet"], [data-testid="talos-sheet-back"]').exists()).toBe(true))
+        expect(await indietroFinoAllaChat(router)).toEqual(['settings', 'research', 'chat'])
+        await router.push({ name: 'research' })
+        await router.push({ name: 'settings' })
+        await vi.waitFor(() => expect(wrapper.find('[data-testid="talos-sheet-back"]').exists()).toBe(true))
+        await wrapper.get('[data-testid="talos-sheet-back"]').trigger('click')
+        await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('research'))
+        await flushPromises()
+        expect(await indietroFinoAllaChat(router)).toEqual(['chat'])
+        wrapper.unmount()
+    }), 60_000)
 })
 
 /**
@@ -1240,6 +1501,80 @@ describe('PEZZO — profilo e icona dal percorso asincrono', () => {
         await flushPromises()
         expect(iconSpy.evaluate).toHaveBeenCalled()
         idrata.mockRestore()
+        wrapper.unmount()
+    })
+})
+
+describe('the PIN gate, wired to the cold start and to the return', () => {
+    beforeEach(() => {
+        window.__TALOS_M1_DISABLE__ = []
+        pinGate.relock = null
+        const controller = makeController()
+        Object.assign(controller.chat, { stopStreaming: vi.fn() })
+        mockState.controller = controller
+        __resetSettingsStoreForTests()
+        __resetPreferencesStoreForTests()
+    })
+    afterEach(() => {
+        pinGate.state = null
+        window.__TALOS_M1_DISABLE__ = undefined
+        window.localStorage.clear()
+    })
+
+    it('nothing of the app shows while the PIN is being read, and the cover goes away on its own', async () => {
+        const cover = () => document.body.querySelector('[data-testid="talos-lock-cover"]')
+        let answer!: (state: 'nessuno') => void
+        pinGate.state = () => new Promise((resolve) => { answer = resolve })
+        const wrapper = mount(App, { global: { plugins: [makeRouter()] }, attachTo: document.body })
+        expect(cover()).not.toBeNull()
+        await vi.waitFor(() => expect(answer).toBeTypeOf('function'))
+        await flushPromises()
+        expect(cover()).not.toBeNull()
+        answer('nessuno')
+        await vi.waitFor(() => expect(cover()).toBeNull())
+        expect(document.body.querySelector('[data-testid="talos-lock-screen"]')).toBeNull()
+        wrapper.unmount()
+    })
+
+    it('choices that cannot be read count as a lock that is on', async () => {
+        const store = useSettingsStore()
+        const loaded = vi.spyOn(store, 'impostazioniLette').mockReturnValue(false)
+        let answer!: (state: 'illeggibile') => void
+        pinGate.state = () => new Promise((resolve) => { answer = resolve })
+        const wrapper = mount(App, { global: { plugins: [makeRouter()] }, attachTo: document.body })
+        // Closed before the keystore answers, exactly as with the flag on.
+        await vi.waitFor(() => expect(document.body.querySelector('[data-testid="talos-lock-screen"]')).not.toBeNull())
+        pinGate.state = async () => 'illeggibile'
+        answer('illeggibile')
+        await vi.waitFor(() => expect(document.body.querySelector('[data-testid="talos-lock-retry"]')).not.toBeNull())
+        await vi.waitFor(() => expect(pinGate.relock).not.toBeNull())
+        expect(await pinGate.relock!.isEnabled()).toBe(true)
+        loaded.mockRestore()
+        wrapper.unmount()
+    })
+
+    it('an unreadable PIN closes the app both times, and «Retry» opens it only with no PIN', async () => {
+        const retry = () => document.body.querySelector<HTMLElement>('[data-testid="talos-lock-retry"]')
+        const screen = () => document.body.querySelector('[data-testid="talos-lock-screen"]')
+        pinGate.state = async () => 'illeggibile'
+        const wrapper = mount(App, { global: { plugins: [makeRouter()] }, attachTo: document.body })
+        await vi.waitFor(() => expect(retry()).not.toBeNull())
+        // The start goes on: the return is watched even behind the closed screen.
+        await vi.waitFor(() => expect(pinGate.relock).not.toBeNull())
+        wrapper.findComponent({ name: 'TalosBootLogo' }).vm.$emit('done')
+        await flushPromises()
+        retry()!.click()
+        await flushPromises()
+        expect(retry()).not.toBeNull()
+        pinGate.state = async () => 'nessuno'
+        retry()!.click()
+        await vi.waitFor(() => expect(screen()).toBeNull())
+
+        expect(await pinGate.relock!.isEnabled()).toBe(false)
+        pinGate.state = async () => 'perso'
+        expect(await pinGate.relock!.isEnabled()).toBe(true)
+        pinGate.relock!.onRelock()
+        await vi.waitFor(() => expect(retry()).not.toBeNull())
         wrapper.unmount()
     })
 })

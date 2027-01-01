@@ -37,6 +37,8 @@ export interface DecisionePianoFattaR4 {
 
 export interface VocePianoR4 {
     proposta: PropostaPianoR4
+    /** Riga 316, P5: TALOS ha letto un messaggio col piano ancora aperto (`QueuedMessageDelivered.carteAperte`). */
+    letto?: true
     /** `null` finché r4 non manda la decisione della stessa revisione. */
     esito: DecisionePianoFattaR4 | null
 }

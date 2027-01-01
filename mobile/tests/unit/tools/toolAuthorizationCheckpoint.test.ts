@@ -14,6 +14,17 @@ import {
     type TalosToolAuthorizationRequestV1,
 } from '@/lib/tools/toolAuthorizations'
 
+const letture = vi.hoisted((): string[] => [])
+vi.mock('@capacitor/preferences', () => ({
+    Preferences: {
+        get: async ({ key }: { key: string }) => {
+            letture.push(key)
+            return { value: null }
+        },
+        set: async () => {},
+    },
+}))
+
 const NOW = '2026-07-29T12:00:00.000Z'
 
 let repository: TalosChatRepository
@@ -118,6 +129,8 @@ function coordinator(onReady = vi.fn(async () => {}), operations: string[] = [])
 }
 
 beforeEach(async () => {
+    // Node ha Web Locks vere, comuni a tutto il file: qui si prova il coordinatore senza (con: tests/unit/chat/unaContinuazione.test.ts).
+    vi.stubGlobal('navigator', {})
     repository = createMemoryChatRepository({
         now: () => '2026-07-29T12:01:00.000Z',
     })
@@ -262,6 +275,39 @@ describe('talos.tool.authorization-checkpoint/1', () => {
         expect(reloaded.pending()).toEqual(first.pending())
     })
 
+    it('all avvio i segni di revoca si leggono una volta sola per tutte le schede, non una a scheda', async () => {
+        const first = coordinator()
+        await first.suspend(await makeCheckpoint())
+        const altra = { checkpoint_id: 'checkpoint-2', call_id: 'call-2' }
+        await first.suspend(await makeCheckpoint([
+            await makeRequest({ ...altra, id: 'request-2', tool: 'generate_image', actions: ['write', 'outbound'] }),
+        ], { id: 'checkpoint-2', created_at: '2026-07-29T12:00:01.000Z' }))
+        letture.length = 0
+
+        const reloaded = coordinator()
+        await reloaded.hydrate()
+
+        expect(reloaded.pending().map((row) => row.request_id)).toEqual(['request-1', 'request-2'])
+        expect([...letture].sort()).toEqual([
+            'talos.planRevocations.v1',
+            'talos.planRevocations.v1.document_create',
+            'talos.planRevocations.v1.generate_image',
+        ])
+    })
+
+    it('⛔ «aperta» dice se quella richiesta aspetta ancora la persona, e solo quella', async () => {
+        const gate = coordinator()
+        expect(gate.aperta('send-1')).toBe(false)
+        await gate.suspend(await makeCheckpoint([await makeRequest()]))
+        expect(gate.aperta('send-1')).toBe(true)
+        expect(gate.aperta('send-2')).toBe(false)
+        // Decisa la carta, la risposta deve ancora riprendere: finisce solo quando la ripresa è completa.
+        await gate.decide('request-1', 'deny')
+        expect(gate.aperta('send-1')).toBe(true)
+        await gate.complete('checkpoint-1')
+        expect(gate.aperta('send-1')).toBe(false)
+    })
+
     it('TOOL-AUTH-10 waits for every independent decision before resuming the round', async () => {
         const onReady = vi.fn(async () => {})
         const gate = coordinator(onReady)
@@ -324,6 +370,32 @@ describe('talos.tool.authorization-checkpoint/1', () => {
         expect(parseTalosToolAuthorizationCheckpoint({ ...base, requests: [{ ...altra, allow_persistent: true }] })).toBeNull()
         expect(parseTalosToolAuthorizationCheckpoint({ ...base, requests: [{ ...altra, decision: 'always_allow' }] })).toBeNull()
         expect(parseTalosToolAuthorizationCheckpoint({ ...base, requests: [{ ...altra, altra_chat: { file_id: 'file-altra', file_name: '' } }] })).toBeNull()
+    })
+
+    it('TOOL-AUTH-DELICATO un passo che chiede ogni volta: il sì è sempre «una volta», e un record persistente si scarta', async () => {
+        const input = { name: 'chat.delete', target: 'chat-1' }
+        const delicato = await makeRequest({
+            tool: 'talos_action',
+            actions: ['write'],
+            input,
+            input_digest: await digestTalosToolAuthorizationInput(input),
+            allow_persistent: false,
+            passo_delicato: true,
+        })
+        const onReady = vi.fn(async () => {})
+        const gate = coordinator(onReady)
+        await gate.suspend(await makeCheckpoint([delicato]))
+        expect(gate.pending()[0]).toMatchObject({ passo_delicato: true })
+        await gate.decide('request-1', 'allow_turn')
+        expect(onReady).toHaveBeenCalledWith(expect.objectContaining({
+            requests: [expect.objectContaining({ decision: 'allow_once' })],
+        }))
+        expect(grants.grants.talos_action).toBeUndefined()
+
+        const base = await makeCheckpoint([delicato])
+        expect(parseTalosToolAuthorizationCheckpoint(base)).not.toBeNull()
+        expect(parseTalosToolAuthorizationCheckpoint({ ...base, requests: [{ ...delicato, allow_persistent: true }] })).toBeNull()
+        expect(parseTalosToolAuthorizationCheckpoint({ ...base, requests: [{ ...delicato, passo_delicato: false }] })).toBeNull()
     })
 
     it('TOOL-AUTH-04 persists the exact permanent grant before making the checkpoint runnable', async () => {

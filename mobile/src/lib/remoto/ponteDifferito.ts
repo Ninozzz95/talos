@@ -55,6 +55,17 @@ export function ponteDifferito(apertura: Promise<TalosR4ClientePonte>): TalosR4C
             if (!ponte.allegaFile) throw Object.assign(new Error('NOT_AVAILABLE_REMOTELY'), { code: 'NOT_AVAILABLE_REMOTELY' })
             return ponte.allegaFile(opzioni)
         },
+        // i file della sessione appena creata: aprirli (prima mancava: il foglio diceva sempre «non si può mostrare») e scaricarli
+        async anteprimaFile(opzioni) {
+            const ponte = await veroOppureRifiuta()
+            if (!ponte.anteprimaFile) throw Object.assign(new Error('NOT_AVAILABLE_REMOTELY'), { code: 'NOT_AVAILABLE_REMOTELY' })
+            return ponte.anteprimaFile(opzioni)
+        },
+        async scaricaFile(opzioni) {
+            const ponte = await veroOppureRifiuta()
+            if (!ponte.scaricaFile) throw Object.assign(new Error('NOT_AVAILABLE_REMOTELY'), { code: 'NOT_AVAILABLE_REMOTELY' })
+            return ponte.scaricaFile(opzioni)
+        },
         async immagineScelta(opzioni) {
             const ponte = await veroOppureRifiuta()
             if (!ponte.immagineScelta) throw Object.assign(new Error('NOT_AVAILABLE_REMOTELY'), { code: 'NOT_AVAILABLE_REMOTELY' })

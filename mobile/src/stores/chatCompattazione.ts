@@ -150,10 +150,10 @@ export function creaCompattazioneDelloStore(d: TalosDipendenzeCompattazioneStore
     }
 
     /** I turni del modello per una chat, dalla storia intera su disco (la stessa strada di `send`). */
-    async function turniDellaStoria(sessionId: string, righe: readonly TalosLocalChatMessage[]): Promise<ChatTurn[]> {
+    async function turniDellaStoria(sessionId: string, righe: readonly TalosLocalChatMessage[], modelProfileId: string | null): Promise<ChatTurn[]> {
         const conAllegati = new Set(await d.repository.listSessionAttachmentMessageIds(sessionId))
         const { talosTurniDallaStoria } = await import('@/lib/chat/storiaConLeChiamate')
-        return talosTurniDallaStoria({ messaggi: righe, conAllegati, pezziDelMessaggio: d.options.resolveMessageParts })
+        return talosTurniDallaStoria({ messaggi: righe, conAllegati, pezziDelMessaggio: d.options.resolveMessageParts && ((id) => d.options.resolveMessageParts!(id, modelProfileId, righe)) })
     }
 
     /** La finestra del modello di questa chat, se il controller la sa; un errore vale «non si sa». */
@@ -210,7 +210,7 @@ export function creaCompattazioneDelloStore(d: TalosDipendenzeCompattazioneStore
         const riassumi = d.options.riassumiConversazione
         if (!riassumi) return { ok: false, motivo: 'non-disponibile' }
         const righe = await d.repository.listMessages(sessionId)
-        const grezzi = await turniDellaStoria(sessionId, righe)
+        const grezzi = await turniDellaStoria(sessionId, righe, modelProfileId)
         const attiva = compattazioneAttiva(righe)
         const proiettati = turniVersoNucleo(applicaCompattazioneChat(grezzi, attiva))
         const finestra = finestraColTettoDelRifiuto(await finestraDellaChat(sessionId, modelProfileId), motivo === 'overflow' ? tettoDelRifiuto : null)
@@ -423,7 +423,7 @@ export function creaCompattazioneDelloStore(d: TalosDipendenzeCompattazioneStore
             const finestra = await d.options.finestraPerCompattazione(modelProfileId, sessionId)
             if (!finestra) return
             const righe = await d.repository.listMessages(sessionId)
-            const turni = applicaCompattazioneChat(await turniDellaStoria(sessionId, righe), compattazioneAttiva(righe))
+            const turni = applicaCompattazioneChat(await turniDellaStoria(sessionId, righe, modelProfileId), compattazioneAttiva(righe))
             const decisione = decidiCompattazioneChat({
                 turni,
                 finestraToken: finestra.finestraToken,

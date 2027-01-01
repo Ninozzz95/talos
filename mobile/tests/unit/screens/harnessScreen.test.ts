@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 
 // Harness UI (24/8): the list, native — same router-mock convention as
 // chatsScreen.test.ts (a real push call asserted on its argument, not on
@@ -99,6 +101,9 @@ function fakeSession(id: string, title: string, updatedAt: string) {
 }
 
 const NOW = new Date().toISOString()
+
+// Svuotare il body non ferma il battito di HarnessScreen. Lo smontaggio cancella l’intervallo prima che jsdom rimuova document.
+enableAutoUnmount(afterEach)
 
 beforeEach(() => {
     mockState.routerPush.mockReset()
@@ -217,7 +222,7 @@ describe('HarnessScreen (28/8) — real sessions, no more the five-row demo arra
             await flushPromises()
             const stati = w.findAll('[data-testid="talos-harness-row-status"]')
             expect(stati.map((s) => s.attributes('data-harness-status'))).toEqual(['interrupted', 'waiting-approval', 'running'])
-            expect(stati[1]!.text()).toBe('Waiting for you')
+            expect(stati[1]!.get('[data-testid="talos-harness-row-status-label"]').text()).toBe('Waiting for you')
         } finally {
             mockState.r4 = false
         }
@@ -238,7 +243,7 @@ describe('HarnessScreen (28/8) — real sessions, no more the five-row demo arra
             const stato = riga.get('[data-testid="talos-harness-row-status"]')
             expect(stato.attributes('data-harness-status')).toBe('running')
             expect(riga.get('[data-testid="talos-harness-row-status-label"]').text()).toBe('2 agents working')
-            expect(riga.find('.animate-spin').exists()).toBe(true)
+            expect(riga.find('svg[class*="animate-spin"]').exists()).toBe(true)
             const testi = w.findAll('[data-testid^="talos-harness-filter-"]').map((s) => s.text())
             expect(testi).toEqual(['All2', 'In progress1', 'Waiting for you0', 'Finished1', 'To resume0', 'Interrupted0'])
             // uno solo: il singolare
@@ -274,7 +279,7 @@ describe('HarnessScreen (28/8) — real sessions, no more the five-row demo arra
             await flushPromises()
             const stato = w.get('[data-harness-session-id="r4-a"] [data-testid="talos-harness-row-status"]')
             expect(stato.attributes('data-harness-status')).toBe('waiting-approval')
-            expect(stato.text()).toBe('Waiting for you')
+            expect(stato.get('[data-testid="talos-harness-row-status-label"]').text()).toBe('Waiting for you')
             expect(w.get('[data-testid="talos-harness-filter-aspettano-te"]').text()).toBe('Waiting for you1')
         } finally {
             mockState.r4 = false
@@ -466,7 +471,7 @@ describe('HarnessScreen (28/8) — real sessions, no more the five-row demo arra
             expect(status.getAttribute('data-harness-status')).toBe('running')
             // owner 29/10 sera: «In progress» ovunque in inglese, come la scheda e la Board del PC
             expect(status.textContent).toContain('In progress')
-            expect(row.querySelector('.animate-spin')).not.toBeNull()
+            expect(row.querySelector('svg[class*="animate-spin"]')).not.toBeNull()
         })
 
         it('HARNESS-STATUS-INTERRUPTED-01 a concluded-but-interrupted session shows the warning badge, never the spinner', async () => {
@@ -515,10 +520,13 @@ describe('HarnessScreen (28/8) — real sessions, no more the five-row demo arra
             expect(status.getAttribute('data-harness-status')).toBe('error')
             // owner 23/10 sera, esteso al Codice dal Desktop («stesso stato, stessa parola»): l'ultimo giro finito in errore si
             // può riprendere scrivendo nella stessa sessione, quindi «To resume», l'icona di Riprendi e il tono d'attenzione, non rosso
-            expect(status.textContent?.trim()).toBe('To resume')
+            expect(status.querySelector('[data-testid="talos-harness-row-status-label"]')?.textContent).toBe('To resume')
             expect(status.querySelector('svg')?.getAttribute('class')).toContain('lucide-rotate-ccw')
-            expect(status.className).toContain('var(--talos-warning)')
-            expect(status.className).not.toContain('danger')
+            // il tono sta nello stile della schermata, legato allo stato; jsdom non lo applica, si legge la regola
+            expect(status.querySelector('.talos-codice-stato')).not.toBeNull()
+            const sorgente = readFileSync(resolve(__dirname, '../../../src/screens/HarnessScreen.vue'), 'utf8')
+            expect(sorgente).toMatch(/\[data-harness-status="error"\] \.talos-codice-stato \{\s*color: var\(--talos-warning\);/u)
+            expect(status.outerHTML).not.toContain('danger')
         })
 
         it('⛔ HARNESS-STATUS-PRECEDENCE-01 AL CONTRARIO: "interrotta" vince su "errore" — un crash è un tipo di interruzione', async () => {
@@ -588,7 +596,9 @@ describe('HarnessScreen (28/8) — real sessions, no more the five-row demo arra
              * Guardia di non regressione: non prova il rendering reale
              * (impossibile qui), prova che nessuno la faccia tornare.
              */
-            expect(preview.classes()).not.toContain('block')
+            // Dalla PR 58 l'anteprima è di una riga (`block truncate`): la trappola resta `block` insieme a `line-clamp-*`.
+            expect(preview.classes().some((c) => c.startsWith('line-clamp-'))).toBe(false)
+            expect(preview.classes()).toEqual(expect.arrayContaining(['block', 'truncate']))
         })
 
         it('⛔ HARNESS-STATUS-UNREACHABLE-01 AL CONTRARIO: a server failure never throws or blocks the local list', async () => {
@@ -813,6 +823,14 @@ describe('elenco delle sessioni r4: review avversariale (REV-ELENCO)', () => {
         expect(w.get('[role="alert"]').text()).toContain('Code is not responding yet')
     }))
 
+    it('REV-ELENCO-04 the Code engine that did not start is said in words, with Retry beside it', () => conR4(async () => {
+        r4.leggi.mockRejectedValue(new Error('TALOS_R4_SPENTO'))
+        const w = await mountScreen()
+        expect(w.text()).not.toContain('TALOS_R4_SPENTO')
+        expect(w.get('[role="alert"]').text()).toContain('The Code engine on this device did not start. Try again.')
+        expect(w.text()).toContain('Retry')
+    }))
+
     /*
      * ⛔ D-0145-2/3 (Desktop, prova dal vivo 25/10 notte): sul Pad con due TALOS (ai.talos e la copia affiancata ai.talos.dev) l'r4
      * dell'una teneva la porta e l'altra ci parlava col suo segreto: 401 AUTH_REQUIRED e la frase INGLESE del server dentro quella
@@ -948,7 +966,7 @@ describe('elenco delle sessioni r4: lo stato vivo si aggiorna (REV-ELENCO-10)', 
  * tablet (`embedded`) la testa non c'è.
  */
 describe('UI-111 il Codice nella grammatica delle Chat', () => {
-    const FASCIA_DELLE_CHAT = 'px-2 pb-1 pt-3 text-2xs font-semibold uppercase tracking-wide text-[var(--talos-muted)] landscape:pb-0.5 landscape:pt-1.5'
+    const FASCIA_DELLE_CHAT = 'px-2 pb-1 text-xs font-semibold text-[var(--talos-muted)] landscape:pb-0.5 landscape:pt-1.5'
     const stati = new Map([
         ['session-a', { conclusa: false, interrotta: false, ultimoMessaggio: null, inAttesaApprovazione: false, ultimoEsito: null }],
         ['session-b', { conclusa: true, interrotta: false, ultimoMessaggio: null, inAttesaApprovazione: false, ultimoEsito: 'errore' }],
@@ -988,13 +1006,14 @@ describe('UI-111 il Codice nella grammatica delle Chat', () => {
         // la riga resta quella di prima: lo stato, l'etichetta, il menu ⋯
         expect(w.get('[data-testid="talos-harness-row-status"]').attributes('data-harness-status')).toBe('error')
         expect(w.find('[data-testid="talos-harness-actions-session-b"]').exists()).toBe(true)
-        // la fascia del giorno ha la classe delle Chat (`ChatsScreen.vue:1070-1073`)
-        expect([...w.get('[data-testid="talos-harness-fascia"]').classes()].sort()).toEqual(FASCIA_DELLE_CHAT.split(' ').sort())
+        // la fascia del giorno ha il carattere e il colore delle Chat (`ChatsScreen.vue:967`), più il posto per la puntina
+        expect(w.get('[data-testid="talos-harness-fascia"]').classes()).toEqual(expect.arrayContaining(FASCIA_DELLE_CHAT.split(' ')))
+        expect(w.get('[data-testid="talos-harness-fascia"]').classes()).not.toContain('uppercase')
 
         // una scheda senza sessioni lo dice con la frase delle assenze, non con quella dell'elenco vuoto
         await w.get('[data-testid="talos-harness-filter-interrotte"]').trigger('click')
         expect(idDelleRighe(w)).toEqual([])
-        expect(w.get('[data-testid="talos-harness-empty"]').text()).toBe('No sessions here.')
+        expect(w.get('[data-testid="talos-harness-empty"] [role="status"]').text()).toBe('No sessions here.')
     })
 
     it('CODICE-LISTE-01b sul tablet a tutta pagina «+ Nuova» con l\'etichetta nella riga degli strumenti', async () => {
@@ -1023,8 +1042,9 @@ describe('UI-111 il Codice nella grammatica delle Chat', () => {
         await cerca.setValue('nessuna di queste')
         expect(idDelleRighe(w)).toEqual([])
         expect(w.get('[data-testid="talos-harness-filter-tutte"]').text()).toBe('All2')
-        expect(w.get('[data-testid="talos-harness-empty"]').text()).toBe('No sessions here.')
-        await cerca.setValue('')
+        expect(w.get('[data-testid="talos-harness-empty"] [role="status"]').text()).toBe('No sessions here.')
+        // il pulsante accanto alla frase toglie la ricerca
+        await w.get('[data-testid="talos-harness-clear-filters"]').trigger('click')
         expect(idDelleRighe(w)).toEqual(['session-a', 'session-b'])
     })
 
@@ -1040,8 +1060,10 @@ describe('UI-111 il Codice nella grammatica delle Chat', () => {
         const fasceDi = () => w.findAll('[data-testid="talos-harness-fascia"]').map((f) => f.text())
         const fascePrima = fasceDi()
         expect(fascePrima).toHaveLength(2)
-        // «Dove» non sta più sopra l'elenco: il pulsante e il suo conteggio se ne sono andati nel foglio e nella riga del conteggio
-        expect(w.find('[data-testid="talos-codice-dove"]').exists()).toBe(false)
+        // dalla PR 58 «Dove» sta anche nella riga del conteggio e apre lo stesso foglio «Opzioni» (prima era solo nel foglio)
+        const dove = w.get('[data-testid="talos-codice-dove"]')
+        expect(dove.text()).toBe('Where:All')
+        expect(dove.attributes('aria-haspopup')).toBe('dialog')
         expect(idDelleRighe(w)).toEqual(['pc-1', 'session-a'])
         const opzioni = w.get('[data-testid="talos-harness-options"]')
         expect(opzioni.attributes('aria-label')).toBe('Session options')
@@ -1079,7 +1101,7 @@ describe('UI-111 il Codice nella grammatica delle Chat', () => {
         const w = await mountScreen()
         await flushPromises()
         expect(w.findAll('[data-testid="talos-harness-row"]')).toHaveLength(0)
-        expect(w.get('[data-testid="talos-harness-empty"]').text()).toBe('No sessions here.')
+        expect(w.get('[data-testid="talos-harness-empty"] [role="status"]').text()).toBe('No sessions here.')
         w.unmount()
     })
 
@@ -1137,14 +1159,17 @@ describe('UI-111 il Codice nella grammatica delle Chat', () => {
         expect(document.body.querySelectorAll('[data-testid^="talos-codice-sort-"]')).toHaveLength(2)
     })
 
-    it('CODICE-LISTE-04 nella colonna del tablet niente testa: niente titolo, ricerca, schede né «Opzioni»; «Nuova» resta quella di prima', async () => {
+    // la PR 58 ha portato ricerca, schede, «Opzioni» e conteggio anche nella colonna (prima non c'era niente della testa)
+    it('CODICE-LISTE-04 nella colonna del tablet niente titolo né sottotitolo; ricerca, schede, «Opzioni» e conteggio sì, e una «Nuova» sola', async () => {
         mockState.route.name = 'harness-session'
         const w = mount(HarnessScreen, { attachTo: document.body, props: { embedded: true } })
         await flushPromises()
-        for (const id of ['talos-harness-subtitle', 'talos-harness-search', 'talos-harness-filters', 'talos-harness-options', 'talos-harness-count']) {
-            expect(w.find(`[data-testid="${id}"]`).exists(), id).toBe(false)
+        for (const id of ['talos-harness-search', 'talos-harness-filters', 'talos-harness-options', 'talos-harness-count']) {
+            expect(w.findAll(`[data-testid="${id}"]`), id).toHaveLength(1)
         }
+        expect(w.find('[data-testid="talos-harness-subtitle"]').exists()).toBe(false)
         expect(w.findAll('h1')).toHaveLength(0)
+        expect(w.findAll('[data-testid="talos-harness-new"]')).toHaveLength(1)
         expect(w.get('[data-testid="talos-harness-new-label"]').text()).toBe('New')
         expect(idDelleRighe(w)).toEqual(['session-a', 'session-b'])
     })

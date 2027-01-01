@@ -14,7 +14,10 @@
  */
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ChevronRight, ExternalLink } from '@lucide/vue'
+import { BookOpen, ChevronRight, ExternalLink } from '@lucide/vue'
+import '@/components/talos/research/researchEvidence.css'
+import TalosResearchVerdict from '@/components/talos/research/TalosResearchVerdict.vue'
+import { citationSource } from '@/lib/research/citationSource'
 import { useTalosI18n } from '@/i18n'
 import TalosMobileScreen from '@/components/shell/TalosMobileScreen.vue'
 import { useTalosResearchRun } from '@/composables/useTalosResearchRun'
@@ -30,10 +33,14 @@ const { report, loading, missing } = useTalosResearchRun(() => runId.value)
 
 const source = computed(() => report.value?.sources[index.value] ?? null)
 
-/** Which claims lean on this page — the question worth asking about a weak one. */
-const dependants = computed(() => (report.value?.claims ?? [])
-    .map((claim, at) => ({ claim, at }))
-    .filter((entry) => entry.claim.sourceIndex === index.value))
+/** Keep the claim's original route index even when only some claims refer to this page. */
+const dependants = computed(() => {
+    const current = report.value
+    if (!current || !source.value) return []
+    return current.claims
+        .map((claim, at) => ({ claim, at }))
+        .filter(({ claim }) => citationSource(current.sources, claim.sourceIndex)?.index === index.value)
+})
 
 function openClaim(at: number): void {
     void router.push({ name: 'research-claim', params: { id: runId.value, index: String(at) } })
@@ -42,70 +49,70 @@ function openClaim(at: number): void {
 
 <template>
     <TalosMobileScreen :title="t('research.sourceTitle')" data-testid="talos-research-source-screen">
-        <div class="flex flex-col gap-4">
-            <p v-if="loading" class="text-sm text-[var(--talos-muted)]">{{ t('research.loading') }}</p>
-            <p v-else-if="missing || !source" data-testid="talos-research-source-missing" class="rounded-xl border border-[var(--talos-border)] p-4 text-sm text-[var(--talos-muted)]">
+        <div class="research-evidence">
+            <p v-if="loading" role="status" class="py-4 text-sm text-[var(--talos-muted)]">{{ t('research.loading') }}</p>
+            <p v-else-if="missing || !source" data-testid="talos-research-source-missing" class="evidence-empty mt-4">
                 {{ t('research.missing') }}
             </p>
-
-            <template v-else>
-                <!-- ⛔ G1 (14/10/2026, owner «Sì, solo etichette e titoli»): lo stesso titolo del rapporto. -->
-                <h1 data-talos-sheet-title class="talos-title pt-4 text-xl font-semibold leading-7 text-[var(--talos-text)]">{{ source.title || source.url }}</h1>
-
-                <a
-                    :href="source.url"
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    data-testid="talos-research-source-url"
-                    class="talos-pressable flex min-h-touch items-center gap-2 break-all rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-3 font-mono text-2xs text-[var(--talos-accent)]"
-                >
-                    <ExternalLink class="size-3.5 shrink-0" aria-hidden="true" />
-                    {{ source.url }}
-                </a>
-
-                <!-- Reading depth, said in words. Nobody else exposes it, and an
-                     icon alone would make it look like decoration. -->
-                <dl data-testid="talos-research-depth" class="grid grid-cols-2 gap-3 rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-3">
-                    <div>
-                        <dt class="text-2xs text-[var(--talos-muted)]">{{ t('research.readingDepth') }}</dt>
-                        <dd class="mt-1 text-sm text-[var(--talos-text)]">
-                            {{ source.obtained === 'snippet' ? t('research.onlySnippet') : t('research.pageRead') }}
-                        </dd>
-                    </div>
-                    <div>
-                        <dt class="text-2xs text-[var(--talos-muted)]">{{ t('research.publishedAt') }}</dt>
-                        <dd class="mt-1 text-sm text-[var(--talos-text)]">{{ source.publishedAt ? talosPublishedOn(source.publishedAt, locale) : t('research.noDate') }}</dd>
-                    </div>
-                </dl>
-
-                <!-- A source nobody cited is a FACT, not an absence: the run
-                     fetched this page and built nothing on it. Hiding the
-                     section left the page ending in blank space, which on the
-                     device read as truncated rather than as an answer. -->
-                <p v-if="dependants.length === 0" data-testid="talos-research-source-unused" class="text-xs leading-5 text-[var(--talos-muted)]">
-                    {{ t('research.noClaimsOnThisSource') }}
-                </p>
-
-                <section v-else class="flex flex-col gap-2">
-                    <p class="text-xs font-semibold text-[var(--talos-muted)]">
-                        {{ t(dependants.length === 1 ? 'research.claimsOnThisSourceOne' : 'research.claimsOnThisSourceMany', { count: dependants.length }) }}
+            <div v-else class="evidence-layout">
+                <header class="evidence-lead">
+                    <p class="evidence-position">
+                        {{ t('research.sourceTitle') }}
+                        <span>{{ index + 1 }} / {{ report?.sources.length }}</span>
                     </p>
-                    <button
-                        v-for="entry in dependants"
-                        :key="entry.at"
-                        type="button"
-                        data-testid="talos-research-source-claim"
-                        class="talos-pressable flex items-start gap-2 rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-3 text-left"
-                        @click="openClaim(entry.at)"
+                    <h1 data-talos-sheet-title class="talos-title"><bdi>{{ source.title || source.url }}</bdi></h1>
+                    <a
+                        v-if="source.url?.trim()"
+                        :href="source.url"
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        data-testid="talos-research-source-url"
+                        class="talos-pressable evidence-row source-url"
                     >
-                        <span class="min-w-0 flex-1">
-                            <span class="block text-sm leading-5 text-[var(--talos-text)]">{{ entry.claim.text }}</span>
-                            <span class="mt-1 block text-2xs text-[var(--talos-muted)]">{{ t(`research.support.${entry.claim.checks.claimSupported}`) }}</span>
-                        </span>
-                        <ChevronRight class="mt-0.5 size-4 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" />
-                    </button>
+                        <bdi dir="ltr" class="min-w-0">{{ source.url }}</bdi>
+                        <ExternalLink class="size-[18px] shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
+                    </a>
+                    <dl data-testid="talos-research-depth" class="source-facts">
+                        <div>
+                            <dt>{{ t('research.readingDepth') }}</dt>
+                            <dd>{{ source.obtained === 'snippet' ? t('research.onlySnippet') : t('research.pageRead') }}</dd>
+                        </div>
+                        <div>
+                            <dt>{{ t('research.publishedAt') }}</dt>
+                            <dd>{{ source.publishedAt ? talosPublishedOn(source.publishedAt, locale) : t('research.noDate') }}</dd>
+                        </div>
+                    </dl>
+                </header>
+
+                <section class="evidence-body">
+                    <h2>{{ t('research.inReport') }}</h2>
+                    <p v-if="dependants.length === 0" data-testid="talos-research-source-unused" class="evidence-empty">
+                        <BookOpen class="size-5 shrink-0" aria-hidden="true" />
+                        {{ t('research.noClaimsOnThisSource') }}
+                    </p>
+                    <template v-else>
+                        <p class="text-sm leading-relaxed text-[var(--talos-muted)]">
+                            {{ t(dependants.length === 1 ? 'research.claimsOnThisSourceOne' : 'research.claimsOnThisSourceMany', { count: dependants.length }) }}
+                        </p>
+                        <div>
+                            <button
+                                v-for="entry in dependants"
+                                :key="entry.at"
+                                type="button"
+                                data-testid="talos-research-source-claim"
+                                class="talos-pressable evidence-row"
+                                @click="openClaim(entry.at)"
+                            >
+                                <span class="flex min-w-0 flex-col gap-1.5">
+                                    <span class="text-base leading-snug">{{ entry.claim.text }}</span>
+                                    <TalosResearchVerdict :support="entry.claim.checks.claimSupported" />
+                                </span>
+                                <ChevronRight class="size-5 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
+                            </button>
+                        </div>
+                    </template>
                 </section>
-            </template>
+            </div>
         </div>
     </TalosMobileScreen>
 </template>

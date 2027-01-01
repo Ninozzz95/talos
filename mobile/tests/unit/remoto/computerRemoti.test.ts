@@ -409,5 +409,7 @@ describe('le frasi degli errori del controllo remoto', () => {
         expect(fraseErroreRemoto('QUALCOSA')).toBe('computer.errors.generic')
         // revisione del blocco 10, F-R1: il lucchetto dei consensi del PC (503) non è un guasto del collegamento
         expect(fraseErroreRemoto('REMOTE_STORE_BUSY')).toBe('computer.errors.busy')
+        // riga 132: salvato ma non protetto (503) non è un guasto del collegamento, e lo dice in tutte e due le lingue
+        expect(fraseErroreRemoto('REMOTE_FILES_NOT_PROTECTED')).toBe('computer.errors.notProtected')
     })
 })

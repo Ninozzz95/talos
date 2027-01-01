@@ -66,28 +66,11 @@ async function openChatsPage(page: Page): Promise<void> {
 async function holdRow(page: Page, index: number): Promise<void> {
     const row = page.locator('[data-testid="talos-chats-row"]').nth(index)
     await page.waitForFunction(() => getComputedStyle(document.body).pointerEvents !== 'none')
-    const box = (await row.boundingBox())!
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    // `hover` waits for the row to stand still: the page slides in, and a box read on the way is already old.
+    await row.hover()
     await page.mouse.down()
     await page.waitForTimeout(650)
     await page.mouse.up()
-    /*
-     * ⛔⛔ IL TIENI-PREMUTO SELEZIONA, non apre un menu.
-     *
-     * Questo aiutante aspettava `talos-chats-row-menu`, un testid RIMOSSO il
-     * 4 agosto dal refactor «⋮ visibile e tieni-premuto che seleziona, come
-     * nella Ricerca» — perché le due liste della stessa app rispondevano in modo
-     * opposto allo stesso dito.
-     *
-     * ⇒ Il test non era rotto: era fermo a un'app che non esiste più, da due
-     * settimane. Nessuno se n'è accorto perché la CI non eseguiva i test nel
-     * browser.
-     *
-     * ⛔ Si aspetta la BARRA DI SELEZIONE, che è l'effetto vero del gesto: se
-     * domani cambia di nuovo, questo test lo dice invece di cercare un elemento
-     * che non c'è.
-     */
-    await expect(page.locator('[data-testid="talos-chats-selection-bar"]')).toBeVisible()
 }
 
 test('the delete confirmation is never a trap, whatever the shell is doing', async ({ page }) => {
@@ -158,109 +141,96 @@ test('deleting a chat asks about its files only when it has some', async ({ page
     await expect(page.getByText('Delete chat?', { exact: true })).toHaveCount(0)
 })
 
-test('several chats go in one pass from the selection mode', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
+/** Two chats, the Chats page open. The selection starts from the count row icon: a held row opens its menu instead. */
+async function openTwoChats(page: Page): Promise<void> {
     await mockProvider(page)
     await page.goto('/')
-
     await sendMessage(page, 'Prima conversazione')
-    await page.locator('[aria-label="Chat options"]').click()
-    await page.getByRole('menuitem', { name: 'New chat' }).click()
-    await sendMessage(page, 'Seconda conversazione')
-
+    await nuovaChatConMessaggio(page, 'Seconda conversazione')
     await openChatsPage(page)
-    const rows = page.locator('[data-testid="talos-chats-row"]')
-    await expect(rows).toHaveCount(2)
+    await expect(page.getByTestId('talos-chats-row')).toHaveCount(2)
+}
 
-    /*
-     * Enter from a held row: it selects the row the thumb was already on.
-     *
-     * ⛔ Qui c'era anche un click su `talos-chats-select`, la voce «Seleziona»
-     * del menu per riga. Il refactor del 4 agosto ha tolto quel menu e reso il
-     * tieni-premuto un gesto di SELEZIONE: il click cercava una voce che non
-     * esiste piu, e il test aspettava sessanta secondi prima di dirlo.
-     */
-    await holdRow(page, 0)
-    await expect(page.getByTestId('talos-chats-selection-bar')).toContainText('1 selected')
+async function selectAllChats(page: Page): Promise<void> {
+    await page.getByTestId('talos-chats-select-header').click()
+    await page.getByTestId('talos-chats-select-all').click()
+}
 
-    await page.getByRole('button', { name: 'All' }).click()
-    await expect(page.getByTestId('talos-chats-selection-bar')).toContainText('2 selected')
-
+async function confirmBulkDelete(page: Page, promise: string): Promise<void> {
     await page.getByTestId('talos-chats-bulk-delete').click()
     await expect(page.getByText('Delete selected chats?', { exact: true })).toBeVisible()
+    await expect(page.getByText(promise)).toBeVisible()
     await page.getByTestId('talos-chats-bulk-delete-confirm').click()
+    await expect(page.getByText('Delete selected chats?', { exact: true })).toHaveCount(0)
+}
 
-    await expect(rows).toHaveCount(0)
+test('several chats go in one pass from the selection mode', async ({ page }) => {
+    await openTwoChats(page)
+    await selectAllChats(page)
+    await expect(page.getByTestId('talos-chats-selection-bar')).toContainText('2 selected')
+    await confirmBulkDelete(page, 'This permanently removes 2 chats')
+
+    await expect(page.getByTestId('talos-chats-row')).toHaveCount(0)
     // The mode leaves with the last selected row, rather than lingering over an
     // empty list still claiming a selection.
     await expect(page.getByTestId('talos-chats-selection-bar')).toHaveCount(0)
 })
 
+test('a search during the selection spares the chats it hides', async ({ page }) => {
+    await openTwoChats(page)
+    await selectAllChats(page)
+    await page.getByTestId('talos-chats-search').fill('Seconda')
+    await expect(page.getByTestId('talos-chats-selection-bar')).toContainText('1 chat selected')
+    await confirmBulkDelete(page, 'This permanently removes 1 chat ')
+
+    await page.getByTestId('talos-chats-search').fill('')
+    await expect(page.getByTestId('talos-chats-row')).toHaveCount(1)
+    await expect(page.getByTestId('talos-chats-row')).toContainText('Prima conversazione')
+})
+
+test('«All» spares the archived chats while their section is closed', async ({ page }) => {
+    await openTwoChats(page)
+    await page.getByTestId('talos-chats-row').first().locator('[data-testid^="talos-chats-menu-"]').click()
+    await page.getByTestId('talos-row-actions-menu').getByRole('menuitem', { name: 'Archive' }).click()
+    await expect(page.getByTestId('talos-chats-row')).toHaveCount(1)
+
+    await selectAllChats(page)
+    await expect(page.getByTestId('talos-chats-selection-bar')).toContainText('1 chat selected')
+    await confirmBulkDelete(page, 'This permanently removes 1 chat ')
+    await expect(page.getByTestId('talos-chats-row')).toHaveCount(0)
+    await expect(page.getByTestId('talos-chats-archived-toggle')).toContainText('Archived (1)')
+})
+
 test('leaving the selection mode restores the ordinary row actions', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
     await mockProvider(page)
     await page.goto('/')
     await sendMessage(page, 'Chat da tenere')
 
     await openChatsPage(page)
+    const menu = page.getByTestId('talos-row-actions-menu')
     await holdRow(page, 0)
+    await expect(menu).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+
+    await page.getByTestId('talos-chats-select-header').click()
     await expect(page.getByTestId('talos-chats-selection-bar')).toBeVisible()
+    // The gesture is suspended while selecting: holding a row must not open the menu over the selection.
+    await holdRow(page, 0)
+    await expect(menu).toHaveCount(0)
 
     await page.getByLabel('Cancel selection').click()
     await expect(page.getByTestId('talos-chats-selection-bar')).toHaveCount(0)
-    /*
-     * Il gesto e sospeso mentre si seleziona, e deve tornare dopo.
-     *
-     * ⛔ Qui si aspettava il MENU. Ma il tieni-premuto non apre piu un menu:
-     * SELEZIONA — e `holdRow` lo verifica gia. Quello che questo test vuole
-     * sapere e che il gesto FUNZIONI ANCORA dopo essere uscito dalla selezione,
-     * e la prova di quello e la barra che ricompare.
-     */
+    // And it comes back once the mode is left.
     await holdRow(page, 0)
+    await expect(menu).toBeVisible()
     await expect(page.locator('[data-testid="talos-chats-row"]')).toHaveCount(1)
 })
 
 /*
  * ⭐⭐ P4-bis (owner 01/10 sera, decisioni 02/10) — nel browser vero, il percorso intero: l'icona «Seleziona» della riga
  * del conteggio (non il tieni-premuto: era il gesto che nessuno trovava), «All» accanto al conteggio, «Archive selected»
- * con due chat, l'avviso con «Undo» che le riporta indietro. Le due prove `fixme` qui sopra restano il debito del 18/08;
- * questa entra dal pulsante, cioè dalla strada che il debito non copriva.
+ * con due chat, l'avviso con «Undo» che le riporta indietro. Le prove qui sopra, spente il 18/08, sono riaccese dal 27/12.
  */
 /*
  * ⛔ Perché non `sendMessage` due volte: dopo «New chat» la schermata vuota mostra già «Understood.» nella scheda
@@ -271,8 +241,8 @@ test('leaving the selection mode restores the ordinary row actions', async ({ pa
 async function nuovaChatConMessaggio(page: Page, testo: string): Promise<void> {
     await page.locator('[aria-label="Chat options"]').click()
     await page.getByRole('menuitem', { name: 'New chat' }).click()
-    // La chat nuova è vuota: c'è il sottotitolo della schermata iniziale e nessuna domanda nella conversazione.
-    await expect(page.getByTestId('talos-home-subtitle')).toBeVisible()
+    // La chat nuova è vuota: c'è il titolo della schermata iniziale e nessuna domanda nella conversazione.
+    await expect(page.getByTestId('talos-empty-brand').getByRole('heading', { level: 1 })).toBeVisible()
     await expect(page.locator('.user-bubble')).toHaveCount(0)
     const composer = page.getByLabel('Message TALOS')
     await expect(composer).toBeEditable()

@@ -140,20 +140,13 @@ public final class TalosTransferNotification {
             int requestCode,
             String title,
             String text) {
-        Intent open = new Intent(context, MainActivity.class);
-        open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        open.putExtra(TalosDoneNotification.EXTRA_ROUTE, "/settings/models/local");
-        PendingIntent pending = PendingIntent.getActivity(
-                context,
-                requestCode,
-                open,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-
         return new NotificationCompat.Builder(context, CHANNEL_ID)
                 .setContentTitle(title)
                 .setContentText(text)
-                .setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentIntent(pending)
+                .setSmallIcon(TalosNotificaAspetto.ICONA)
+                .setContentIntent(TalosNotificaAspetto.apri(context, requestCode, "/settings/models/local", false))
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(TalosNotificaAspetto.pubblica(context, CHANNEL_ID, R.string.talos_canale_download_nome))
                 .setSilent(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW);
     }
@@ -174,7 +167,8 @@ public final class TalosTransferNotification {
             case "unreachable": return context.getString(R.string.talos_download_fine_irraggiungibile);
             case "no-space": return context.getString(R.string.talos_download_fine_spazio);
             case "stopped": return context.getString(R.string.talos_download_fine_pausa);
-            default: return context.getString(R.string.talos_download_fine_fermato, reason);
+            // Riga 343: il motivo grezzo (un codice o un errore di rete in inglese) resta nel giornale del download, non qui.
+            default: return context.getString(R.string.talos_download_fine_fermato);
         }
     }
 }

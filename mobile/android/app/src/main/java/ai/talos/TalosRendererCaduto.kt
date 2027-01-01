@@ -26,6 +26,15 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class TalosRendererCaduto(private val attivita: Activity) : WebViewListener() {
 
+    // Il logo d'avvio (`MainActivity.tieniIlLogo`) se ne va qui e non in un ascolto suo: in MainActivity l'ascolto resta uno solo.
+    override fun onPageCommitVisible(view: WebView, url: String) = viaIlLogo(view)
+
+    override fun onReceivedError(webView: WebView) = viaIlLogo(webView)
+
+    private fun viaIlLogo(vista: WebView) {
+        vista.post { (attivita as? MainActivity)?.togliIlLogo() }
+    }
+
     override fun onRenderProcessGone(webView: WebView, detail: RenderProcessGoneDetail): Boolean {
         Log.w(TAG, "renderer della WebView principale caduto (crash=${detail.didCrash()})")
         (webView.parent as? ViewGroup)?.removeView(webView)

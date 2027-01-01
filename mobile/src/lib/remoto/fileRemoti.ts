@@ -126,6 +126,16 @@ export const ATTESE_DEL_TURNO_MS = Object.freeze([1000, 2000, 4000, 8000, 15000]
 const ATTESE_DEL_TURNO_MASSIME = 6
 /** ⛔ B9-2: una bozza tolta, o un cambio di sessione, ferma il suo invio (`CANCELLED`), prima del pezzo dopo e di `end`. */
 const fermato = (segnale: AbortSignal | undefined) => { if (segnale?.aborted) throw guasto('CANCELLED') }
+/** Una richiesta o un'attesa che «Annulla» lascia subito, anche se il PC non risponde: `CANCELLED`, e la risposta tardiva si ignora. */
+function finoAdAnnulla<T>(lavoro: Promise<T>, segnale: AbortSignal | undefined): Promise<T> {
+    if (!segnale) return lavoro
+    return new Promise<T>((ok, no) => {
+        const via = () => no(guasto('CANCELLED'))
+        segnale.addEventListener('abort', via, { once: true })
+        lavoro.then(ok, no).finally(() => segnale.removeEventListener('abort', via))
+        if (segnale.aborted) via()
+    })
+}
 type Dormi = (ms: number) => Promise<void>
 const dormiDavvero: Dormi = (ms) => new Promise((ok) => { setTimeout(ok, ms) })
 
@@ -383,11 +393,14 @@ async function pompa(
     return confermati
 }
 
-/** Scarica sul dispositivo un file che il PC offre (o elenca). Torna il file locale, controllato. */
+/**
+ * Scarica sul dispositivo un file che il PC offre (o elenca). Torna il file locale, controllato. `segnale` lo ferma (`CANCELLED`,
+ * senza stato d'errore: annullare non è un guasto); il parziale resta e la prossima volta si riparte da lì.
+ */
 export async function scaricaFileDalPc(
     cliente: ClienteFileRemoti,
     nativo: NativoFileRemoti,
-    { pcId, sessionId, riga }: { pcId: string, sessionId: string, riga: RigaFileRemoto },
+    { pcId, sessionId, riga, segnale }: { pcId: string, sessionId: string, riga: RigaFileRemoto, segnale?: AbortSignal },
     onStato: (s: StatoFileRemoto) => void,
     attendiConnessione: () => Promise<void>,
 ): Promise<{ percorsoLocale: string, mime: string, eseguibile: boolean }> {
@@ -402,23 +415,25 @@ export async function scaricaFileDalPc(
     let ricevuti = s.ricevuti
     const fermo = contatoreDelloStallo()
     for (;;) {
+        fermato(segnale)
         if (fermo(ricevuti)) { onStato({ stato: 'errore', codice: 'TRANSFER_STALLED' }); throw guasto('TRANSFER_STALLED') }
         try {
-            const r = oggetto(await cliente.richiesta('file.read', {
+            const r = oggetto(await finoAdAnnulla(cliente.richiesta('file.read', {
                 sessionId, fileId: riga.fileId, versione: riga.versione, da: ricevuti, quanti: Math.max(1, Math.min(PEZZO_REMOTO, totale - ricevuti)),
-            }))
+            }), segnale))
             if (!r || typeof r.dati !== 'string' || typeof r.fine !== 'boolean') throw guasto('BAD_MESSAGE', 'The computer sent a piece in an unknown shape.')
             if (r.dati.length) ricevuti = (await nativo.accodaScarico({ scaricoId: s.scaricoId, da: ricevuti, dati: r.dati })).ricevuti
             onStato({ stato: 'in-scarico', fatti: ricevuti, totale })
             // revisione S3-1: un giro senza progresso (pezzo vuoto, o lo stesso `da`) lo conta `fermo` in cima al giro dopo
             if (r.fine) break
         } catch (e) {
+            if (codice(e) === 'CANCELLED') throw e
             // revisione S4-3: il parziale del dispositivo è altrove (un pezzo ripetuto, un parziale ritrovato): si riparte da lì
             const daDove = codice(e) === 'OFFSET_MISMATCH' ? ricevutiDelNativo(e) : null
             if (daDove !== null) { ricevuti = daDove; continue }
             if (codice(e) === 'DISCONNECTED') {
                 onStato({ stato: 'pausa', fatti: ricevuti, totale })
-                await attendiConnessione()
+                await finoAdAnnulla(attendiConnessione(), segnale)
                 continue
             }
             if (codice(e) === 'FILE_GONE') { onStato({ stato: 'cambiato' }); throw e }
@@ -426,6 +441,7 @@ export async function scaricaFileDalPc(
             throw e
         }
     }
+    fermato(segnale)
     try {
         const c = await nativo.concludiScarico({ scaricoId: s.scaricoId, sha256: riga.sha256 ?? null })
         onStato({ stato: 'scaricato', fatti: totale, totale })
@@ -468,6 +484,39 @@ export async function elencoFileDelPc(cliente: ClienteFileRemoti, sessionId: str
     return { righe, scartate: items.length - righe.length }
 }
 
+/** Le righe dell'allegato con quel nome: una sola è quella giusta, nessuna = non c'è, due = non si tira a indovinare. */
+async function vociAllegato(cliente: ClienteFileRemoti, sessionId: string, nome: string): Promise<RigaFileRemoto[]> {
+    return (await elencoFileDelPc(cliente, sessionId)).righe.filter((r) => r.origine === 'allegato' && r.nome === nome)
+}
+
+export type FileScaricato = { percorsoLocale: string, mime: string, eseguibile: boolean, nome: string }
+
+/**
+ * ⛔ Owner 30/12/2026 («Sì, salva e condividi»): l'allegato aperto dal chip arriva intero sul dispositivo. La riga (`fileId`,
+ * `versione`, dimensione) viene dallo stesso `file.list` dell'anteprima, lo scarico è `scaricaFileDalPc`: nessuna strada nuova.
+ * `FILE_ABSENT`: il PC non lo elenca (tolto, spostato, o cartella bloccata per il dispositivo: il PC di proposito non distingue).
+ * Il PC dice `FILE_GONE` anche per un file cambiato: si rilegge l'elenco, e se la riga c'è ancora è `FILE_CHANGED`.
+ */
+export async function scaricaAllegatoDalPc(
+    cliente: ClienteFileRemoti,
+    nativo: NativoFileRemoti,
+    { pcId, sessionId, nome, segnale }: { pcId: string, sessionId: string, nome: string, segnale?: AbortSignal },
+    onStato: (s: StatoFileRemoto) => void,
+    attendiConnessione: () => Promise<void>,
+): Promise<FileScaricato> {
+    fermato(segnale)
+    const voci = await finoAdAnnulla(vociAllegato(cliente, sessionId, nome), segnale)
+    if (voci.length !== 1) throw guasto(voci.length ? 'FILE_AMBIGUOUS' : 'FILE_ABSENT')
+    try {
+        return { ...await scaricaFileDalPc(cliente, nativo, { pcId, sessionId, riga: voci[0], segnale }, onStato, attendiConnessione), nome }
+    } catch (e) {
+        if (codice(e) !== 'FILE_GONE') throw e
+        const ancora = await finoAdAnnulla(vociAllegato(cliente, sessionId, nome).catch(() => null), segnale)
+        if (!ancora) throw e
+        throw guasto(ancora.length ? 'FILE_CHANGED' : 'FILE_ABSENT')
+    }
+}
+
 export type AnteprimaDalPc = { esito: 'testo', testo: string, mime: string } | { esito: 'assente' | 'non-mostrabile' | 'ambiguo' }
 
 /**
@@ -479,8 +528,7 @@ export type AnteprimaDalPc = { esito: 'testo', testo: string, mime: string } | {
  * due voci con lo stesso nome ⇒ «ambiguo» (non si tira a indovinare). Gli altri guasti escono come errore.
  */
 export async function anteprimaDalPc(cliente: ClienteFileRemoti, sessionId: string, nome: string): Promise<AnteprimaDalPc> {
-    const { righe } = await elencoFileDelPc(cliente, sessionId)
-    const voci = righe.filter((r) => r.origine === 'allegato' && r.nome === nome)
+    const voci = await vociAllegato(cliente, sessionId, nome)
     if (voci.length === 0) return { esito: 'assente' }
     if (voci.length > 1) return { esito: 'ambiguo' }
     const riga = voci[0]

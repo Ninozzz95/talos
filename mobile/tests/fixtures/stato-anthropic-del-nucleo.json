@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "provider": "zai-anthropic",
+  "model": "zai-anthropic-prova",
+  "content": [
+    { "type": "reasoning", "text": "Penso 0.", "providerOptions": { "anthropic": { "signature": "firma-0" } } },
+    { "type": "text", "text": "Giro 0." },
+    { "type": "tool-call", "toolCallId": "toolu_0", "toolName": "notes_find", "input": { "q": "x" } }
+  ]
+}

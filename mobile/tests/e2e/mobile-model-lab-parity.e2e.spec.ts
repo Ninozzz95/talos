@@ -33,25 +33,6 @@ function geminiCompletion(text: string) {
 }
 
 test('manages a discovered Gemini model from Model Lab through the live Chat picker and reload', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
     const completionBodies: Array<Record<string, unknown>> = []
     await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
         const request = route.request()
@@ -97,7 +78,7 @@ test('manages a discovered Gemini model from Model Lab through the live Chat pic
     await page.getByLabel('Filter models by provider').click()
     await page.locator('[data-testid="talos-themed-select-item"][data-value="gemini"]').click()
     await page.getByLabel('Search model catalog').fill('Gemini Live')
-    await expect(page.getByText('1 of 2 models', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('talos-model-catalog-count')).toHaveText(/^1 of 2 profiles · 1 match$/)
 
     const card = page.locator('[data-model-card][data-model-id="gemini:gemini-live"]')
     await expect(card).toBeVisible()
@@ -131,15 +112,19 @@ test('manages a discovered Gemini model from Model Lab through the live Chat pic
     await closeToolSheet(page)
     await expect(page.locator(SHEET)).toHaveCount(0)
 
-    const picker = page.getByLabel('Choose model profile')
+    // At rest the composer is one line; the model chip comes with the focus.
+    const composer = page.getByLabel('Message TALOS')
+    const picker = page.getByTestId('talos-composer-model-chip')
+    await composer.click()
     await expect(picker).toHaveAttribute('title', 'Gemini Field')
     await picker.click()
     await expect(page.getByTestId('talos-mobile-composer-model-picker').getByText('Gemini Field', { exact: true })).toBeVisible()
     await page.keyboard.press('Escape')
 
     await page.reload()
-    await expect(page.getByLabel('Choose model profile')).toHaveAttribute('title', 'Gemini Field', { timeout: 15_000 })
-    await page.getByLabel('Choose model profile').click()
+    await composer.click({ timeout: 15_000 })
+    await expect(picker).toHaveAttribute('title', 'Gemini Field', { timeout: 15_000 })
+    await picker.click()
     const persistedOption = page.locator('[data-testid="talos-mobile-model-option"][data-model-profile-id="gemini:gemini-live"]')
     await expect(persistedOption).toContainText('Gemini Field')
     await expect(persistedOption).toHaveAttribute('data-selected', 'true')

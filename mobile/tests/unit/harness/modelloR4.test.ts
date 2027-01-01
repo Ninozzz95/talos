@@ -377,9 +377,10 @@ describe('il modello del Codice su r4 (K3-C Scelta del modello)', () => {
         const sparita = { code: 'NOT_FOUND', reason: 'session-not-found', message: 'Session not found' }
         expect(messaggioErroreModelloR4(sparita, 'it')).toBe('Sessione non trovata')
         expect(messaggioErroreModelloR4(sparita, 'en')).toBe('Session not found')
-        // ⛔ come `testoErroreServer`: decide il testo, non il motivo; e un testo diverso resta le parole del server
+        // ⛔ decide il testo; se il PC ha cambiato l'inglese ma il motivo è noto vale la frase del motivo; senza motivo noto, le parole del server
         expect(messaggioErroreModelloR4({ ...sparita, reason: 'motivo-mai-visto' }, 'it')).toBe('Sessione non trovata')
-        expect(messaggioErroreModelloR4({ ...sparita, message: 'The session no longer exists' }, 'it')).toBe('The session no longer exists')
+        expect(messaggioErroreModelloR4({ ...sparita, message: 'The session no longer exists' }, 'it')).toBe('Sessione non trovata')
+        expect(messaggioErroreModelloR4({ ...sparita, reason: 'motivo-mai-visto', message: 'The session no longer exists' }, 'it')).toBe('The session no longer exists')
         expect(messaggioErroreModelloR4({ ...sparita, reason: 'motivo-mai-visto', message: '' }, 'it')).toBe('Risorsa non trovata')
     })
 

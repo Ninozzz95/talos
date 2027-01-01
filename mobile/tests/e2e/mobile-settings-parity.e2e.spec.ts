@@ -22,25 +22,6 @@ async function openSettingsCategory(
 }
 
 test('Settings puts Account first and routed Model Lab first inside Intelligence', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
     await page.setViewportSize({ width: 390, height: 844 })
     await openSettings(page)
 
@@ -50,7 +31,7 @@ test('Settings puts Account first and routed Model Lab first inside Intelligence
     await expect(settingsNavigation.getByRole('tab')).toHaveCount(0)
     const modelLabLink = page.getByTestId('settings-model-lab-link')
     await expect(modelLabLink).toBeVisible()
-    await expect(modelLabLink).toContainText('Model Lab')
+    await expect(modelLabLink).toContainText('Models')
     expect(await modelLabLink.evaluate((node) => node.closest('[role="tablist"]'))).toBeNull()
     expect(await modelLabLink.evaluate((node) => node.parentElement?.previousElementSibling?.textContent?.trim()))
         .toBe('Intelligence')
@@ -67,7 +48,8 @@ test('Settings puts Account first and routed Model Lab first inside Intelligence
     await page.getByRole('option', { name: 'Confirm every interaction' }).click()
     await page.getByLabel('Open browser links in').click()
     await page.getByRole('option', { name: 'System browser' }).click()
-    await page.getByLabel('Suggest Browse for links').uncheck()
+    // Owner 2026-09-12: the link pill left the composer, so its «Suggest Browse for links» switch decides nothing and is gone.
+    await expect(page.getByText('Suggest Browse for links')).toHaveCount(0)
     await expect(page.getByText('Trusted node not paired', { exact: true })).toBeVisible()
 
     await page.reload()
@@ -75,29 +57,9 @@ test('Settings puts Account first and routed Model Lab first inside Intelligence
     await openSettingsCategory(page, 'browser')
     await expect(page.getByLabel('Browser interaction policy')).toContainText('Confirm every interaction')
     await expect(page.getByLabel('Open browser links in')).toContainText('System browser')
-    await expect(page.getByLabel('Suggest Browse for links')).not.toBeChecked()
 })
 
 test('phone keyboard reaches every Intelligence destination and Enter opens Model Lab', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
     await page.setViewportSize({ width: 390, height: 844 })
     await openSettings(page)
 
@@ -107,6 +69,8 @@ test('phone keyboard reaches every Intelligence destination and Enter opens Mode
     const agentTools = page.locator('[data-settings-tab="agent_tools"]')
 
     await account.focus()
+    await page.keyboard.press('Tab')
+    await expect(page.getByTestId('settings-privilege-link')).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(modelLab).toBeFocused()
     await page.keyboard.press('Tab')
@@ -135,7 +99,7 @@ test('Library context requires an explicit mode and persists the global additive
     const chooser = page.getByTestId('talos-library-mode-chooser')
     const mode = page.getByLabel('Library context mode')
     await expect(chooser).toHaveAttribute('data-policy-source', 'pending')
-    await expect(mode).toContainText('Choose how TALOS may use it')
+    await expect(mode).toHaveText('Choose a mode')
 
     await mode.click()
     await expect(page.locator('[data-testid="talos-themed-select-item"][data-value="broad_compat_v1"]')).toContainText('Broad compatibility')
@@ -202,30 +166,14 @@ test('Appearance changes theme and Motion V6 preferences without reload and pers
 })
 
 test('dictation language persists independently from the interface locale', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
+    // The list offers the languages of the device, with their region: this one has English first and Italian second.
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'languages', { configurable: true, get: () => ['en-US', 'it-IT'] })
+    })
     await page.setViewportSize({ width: 390, height: 844 })
     await openSettings(page)
 
-    await openSettingsCategory(page, 'appearance')
-    await page.getByRole('tab', { name: 'Voice', exact: true }).click()
+    await openSettingsCategory(page, 'voice')
     await page.getByLabel('Dictation language').click()
     await page.getByRole('option', { name: 'Italiano' }).click()
     await expect(page.getByLabel('Dictation language')).toContainText('Italiano')
@@ -233,8 +181,7 @@ test('dictation language persists independently from the interface locale', asyn
 
     await page.reload()
     await expect(page.locator('[data-testid="talos-mobile-tool-sheet"]')).toBeVisible()
-    await openSettingsCategory(page, 'appearance')
-    await page.getByRole('tab', { name: 'Voice', exact: true }).click()
+    await openSettingsCategory(page, 'voice')
     await expect(page.getByLabel('Dictation language')).toContainText('Italiano')
     await expect(page.getByText('Lingua di dettatura', { exact: true })).toHaveCount(0)
 })

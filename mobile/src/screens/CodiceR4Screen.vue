@@ -11,7 +11,7 @@
  * Fuori da K3-B2, per K3-C: approvazioni, scelta del modello, terminale, pannello di contesto, stato del giro, allegati.
  * K3-TERM (16/10): la vista Terminale e «Chat · Terminale» (ledger `LEDGER-K3-TERMINALE-2026-10-16.md`).
  */
-import { computed, defineAsyncComponent, effectScope, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, effectScope, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useTalosI18n } from '@/i18n'
 import TalosMobileScreen from '@/components/shell/TalosMobileScreen.vue'
@@ -30,17 +30,19 @@ import TalosCodiceR4Consumo from '@/components/codice/TalosCodiceR4Consumo.vue'
 import type { StatoConsumoR4 } from '@/lib/harness/r4/consumoR4'
 import TalosMobileComposerSheet from '@/components/chat/TalosMobileComposerSheet.vue'
 import TalosCodiceR4Terminale from '@/components/codice/TalosCodiceR4Terminale.vue'
-import TalosCodiceR4Viste, { type VistaCodiceR4 } from '@/components/codice/TalosCodiceR4Viste.vue'
+import TalosCodiceR4Viste, { chiaveIdViste, type VistaCodiceR4 } from '@/components/codice/TalosCodiceR4Viste.vue'
 import TalosCodiceR4Revisione from '@/components/codice/TalosCodiceR4Revisione.vue'
+import TalosCodiceR4ApriRevisione from '@/components/codice/TalosCodiceR4ApriRevisione.vue'
+import TalosCodiceR4Collegamento from '@/components/codice/TalosCodiceR4Collegamento.vue'
 import TalosCodiceR4RigaViva from '@/components/codice/TalosCodiceR4RigaViva.vue'
-import { numeroSchedaRevisioneR4 } from '@/lib/harness/r4/revisioneR4'
+import { numeroSchedaRevisioneR4, riassuntoReviewR4 } from '@/lib/harness/r4/revisioneR4'
 import { testoCompattaOraR4 } from '@/lib/harness/r4/compattazioneR4'
 // K3-C Accoda: la striscia della coda, caricata a richiesta come nella chat (la coda esiste solo quando qualcuno ha accodato)
 const TalosCodiceR4Coda = defineAsyncComponent(() => import('@/components/codice/TalosCodiceR4Coda.vue'))
 /* riga 70 (owner 11/11 13:30 e 16:35): «Ti fidi di questa cartella?» per una chat del PC trattenuta; a richiesta, solo quando il PC chiede */
 const TalosCodiceR4Fiducia = defineAsyncComponent(() => import('@/components/codice/TalosCodiceR4Fiducia.vue'))
-// ⛔ CHATGPT NEL CODICE: la stessa pastiglia della chat, a richiesta come lì
-const TalosMobileChatgptPastiglia = defineAsyncComponent(() => import('@/components/chat/TalosMobileChatgptPastiglia.vue'))
+const TalosMobileChatgptPastiglia = defineAsyncComponent(() => import('@/components/chat/TalosMobileChatgptPastiglia.vue')) // la stessa pastiglia della chat, a richiesta
+const TalosMobileChatgptLimite = defineAsyncComponent(() => import('@/components/chat/TalosMobileChatgptLimite.vue'))
 // K3-C Esporta: lo stesso foglio di esportazione della chat, caricato a richiesta
 const TalosMobileSessionExportSheet = defineAsyncComponent(() => import('@/components/chat/TalosMobileSessionExportSheet.vue'))
 // Allegati apribili (owner 26/10): il foglio di un file della sessione del PC, solo quando la persona tocca il chip
@@ -49,12 +51,15 @@ const TalosMobileAttachmentPreviewSheet = defineAsyncComponent(() => import('@/c
 const TalosCodiceR4FermaTuttoSheet = defineAsyncComponent(() => import('@/components/codice/TalosCodiceR4FermaTuttoSheet.vue'))
 import { LARGHEZZA_VISTE_IN_TESTATA, testoTerminaleR4 } from '@/lib/harness/r4/terminaleR4'
 import { testoFileR4 } from '@/lib/harness/r4/alberoR4'
+import { dopoLaBozzaR4, rilasciaModificheR4, vociConBozzaR4 } from '@/lib/harness/r4/modificaCodaR4'
+import { creaMessaggiDuranteIlLavoroR4 } from '@/lib/harness/r4/messaggiDuranteIlLavoroR4'
+import TalosCodiceR4LettoAnnuncio from '@/components/codice/TalosCodiceR4LettoAnnuncio.vue'
 import { conMenzioneR4 } from '@/lib/harness/r4/allegatiR4'
 import { creaMemoriaPannelloR4 } from '@/lib/harness/r4/memoriaPannelloR4'
 import { chipDelPermessoR4, riassuntoSenzaChiedereR4, tonoPermessoR4 } from '@/lib/harness/r4/permessiR4'
 import { testoPianoR4 } from '@/lib/harness/r4/pianoR4'
 import { Keyboard } from '@capacitor/keyboard'
-import { ArrowDown, ArrowLeft, ArrowUp, ClipboardList, Laptop, Loader2, Mic, Plus, ShieldCheck, SquareTerminal, X } from '@lucide/vue'
+import { ArrowDown, ClipboardList, LockKeyhole, ShieldCheck, SquareTerminal, X } from '@lucide/vue'
 import TalosRigaInCorso from '@/components/chat/TalosRigaInCorso.vue'
 import { useTalosSogliaSecondi } from '@/composables/useTalosSogliaSecondi'
 import { useAgentiViviR4 } from '@/composables/useAgentiViviR4'
@@ -62,22 +67,27 @@ import { decidiStopR4, preferenzaDopoLaSceltaR4, pulsanteStopR4, testoFermaTutto
 import { useComputerRemoti } from '@/lib/remoto/computerRemoti'
 import { nomeECodice } from '@/lib/remoto/ricordiDelPc'
 import type { PluginListenerHandle } from '@capacitor/core'
-import type { TalosAzioneMessaggio } from '@/components/chat/mobileChatTypes'
+import type { TalosAzioneMessaggio, TalosMobileProviderId } from '@/components/chat/mobileChatTypes'
 import { TALOS_SORGENTE_STREAMING, type TalosSorgenteStreaming } from '@/lib/chat/sorgenteStreaming'
 import { TALOS_CLASSE_COLONNA_CHAT } from '@/lib/chat/colonnaChat'
 import { shareTalosMessageMarkdown } from '@/lib/chat/messageShare'
+import { talosMessaggioMostrato } from '@/lib/chat/testoMostrato'
+import { offriAltroModello } from '@/lib/chat/altroModello'
 import { talosClienteR4, type TalosR4ClientePonte } from '@/lib/harness/r4/clienteR4'
 import { apriPonteRemoto } from '@/lib/remoto/sessioneRemota'
 import { nativoFileRemoti } from '@/services/nativeFileRemoti'
 import { PERCORSO_OFFERTE_FILE, idValidoDelPc } from '@/lib/remoto/ponteRemotoR4'
+import { tieniInVistaR4 } from '@/lib/harness/r4/usoR4'
 import { fraseDelConsenso } from '@/lib/remoto/consensoDelPc'
 import { fraseErroreRemoto } from '@/lib/remoto/frasiRemoto'
 import { ponteDifferito } from '@/lib/remoto/ponteDifferito'
+import type { ScaricaDalPc } from '@/composables/useFileDelPcSulDispositivo'
 import { leggiModelliDelPc, type ModelliDelPc } from '@/lib/remoto/modelliDelPc'
 import { pluginRemoto } from '@/lib/remoto/pluginRemoto'
 import { talosPrefersReducedMotion } from '@/composables/useTalosDrawerSpring'
 import { carteAperteR4, creaSegnaleVista } from '@/lib/remoto/cartaVista'
-import { TALOS_APPROVAZIONI_R4 } from '@/lib/harness/r4/approvazioniPonte'
+import { TALOS_APPROVAZIONI_R4, ripresaDellaCartaR4 } from '@/lib/harness/r4/approvazioniPonte'
+import { annulloSenzaCartaR4 } from '@/lib/harness/r4/senzaCartaR4'
 import { talosR4Pronto } from '@/lib/harness/terminalePonte'
 import { ROTTA_RIPIEGO_R4 } from '@/lib/harness/r4/sceltaCodiceR4'
 import { ricordaSessioneAperta } from '@/lib/harness/r4/ultimaSessioneAperta'
@@ -93,6 +103,7 @@ import { useTalosSpeech } from '@/composables/useTalosSpeech'
 import { useSettingsStore } from '@/stores/settings'
 import { useChatController } from '@/stores/chatController'
 import { getProviderKey, hasProviderKey } from '@/services/secureKeyStore'
+import { leggiLaChiave } from '@/lib/chat/providers/letturaChiave'
 import { fornitoreDelTelefonoR4, fornitoriConChiaveR4, nomeAScermoDelFornitore, profiliDelNucleoR4 } from '@/lib/harness/r4/fornitoriR4'
 import { clampMobileEffortFor } from '@/lib/mobileEffort'
 import type { TalosMobileModelProfileView } from '@/components/chat/mobileChatTypes'
@@ -106,13 +117,17 @@ import type { TalosSorgenteEsportazione } from '@/lib/chat/sorgenteEsportazione'
 import type { FormatoEsportazioneR4 } from '@/lib/harness/r4/trascrizioneR4'
 import { Button } from '@/components/ui/button'
 import { useAllegatiR4 } from '@/composables/useAllegatiR4'
+import { useTalosCarteVive, useTalosEntrataPannello } from '@/composables/talosMovimenti'
+import { useTalosPannelloLaterale } from '@/composables/useTalosPannelloLaterale'
+import { clienteConFotoR4, FERMO_PER_LA_SCELTA, sorvegliaSceltaFotoR4 } from '@/lib/harness/r4/fotoDellaStoriaR4'
+import { useBozzaCodiceR4 } from '@/composables/useBozzaCodiceR4'
 import { TALOS_BYTE_IMMAGINE } from '@/lib/chat/byteImmagine'
 import { bollaDaInviareR4, testoPerIlModelloR4 } from '@/lib/harness/r4/allegatiR4'
 import { TALOS_MOBILE_PROVIDERS } from '@/lib/mobileProviders'
 import { talosSegnaleAggiornamento } from '@/lib/updates/segnaleAggiornamento'
 import { annotaOraDelPc, dimenticaScartoDelPc, oraSulDispositivo, scartoDelPc } from '@/lib/remoto/scartoOrologioPc'
 // la domanda sul consenso è quella della chat (`App.vue`), caricata solo quando serve
-const TalosMobileConfirmDialog = defineAsyncComponent(() => import('@/components/shell/TalosMobileConfirmDialog.vue'))
+const TalosMobileImageConsent = defineAsyncComponent(() => import('@/components/chat/TalosMobileImageConsent.vue'))
 
 const { t, tTesto, locale } = useTalosI18n()
 const route = useRoute()
@@ -128,6 +143,7 @@ let ponteRemoto: TalosR4ClientePonte | null = null
 let chiudiPonteRemoto: (() => Promise<void>) | null = null
 let segnaVistaRemota: ((sessionId: string) => Promise<void>) | null = null
 const clienteR4 = (): TalosR4ClientePonte => ponteRemoto ?? talosClienteR4()
+const durante = creaMessaggiDuranteIlLavoroR4(clienteR4) // riga 316: «Messaggi mentre TALOS lavora»
 /**
  * ⛔ RA-11 (revisione avversariale R-M4, 21/10/2026; regola «no fake feature», deciso: «Solo dal computer»): in remoto ciò che il PC
  * rifiuta al telefono (allegati, esporta, condividi, albero dei file, fidare un hook, azioni sui processi) si vede spento col
@@ -213,6 +229,13 @@ let cartellaDiLavoro = ''
  * PC resta null: il percorso assoluto del PC non arriva mai al dispositivo, si aprono i relativi (`allegati/<nome>`).
  */
 const radiceAllegati = ref<string | null>(null)
+/** La rotta remota contiene un identificativo opaco. Il solo nome sempre disponibile è quello del PC. */
+const destinazione = computed(() => {
+    if (pcRemoto) return nomeDelPc.value
+    const radice = conversazione.value?.cartelle?.value?.radice ?? radiceAllegati.value
+    const cartella = radice?.split(/[\\/]/u).filter(Boolean).pop()
+    return [t('agentTools.groups.device'), cartella].filter(Boolean).join(' / ')
+})
 /**
  * ⛔ D-0145-6(b): le ore di una sessione del PC sull'orologio del dispositivo. Una funzione NUOVA a ogni scarto nuovo: la lista dei
  * messaggi la tiene nel `v-memo`, così le righe già disegnate si ridicono quando lo scarto arriva.
@@ -251,7 +274,14 @@ function caricaAllegatoDalPc(nome: string) {
         return anteprima({ sessionId, nome })
     }
 }
-const prompt = ref('')
+/** ⛔ Owner 30/12 («Sì, salva e condividi»): il file intero sul dispositivo; solo nell'app, dove si può tenere. */
+function scaricaAllegatoDalPc(nome: string): ScaricaDalPc | undefined {
+    const scarica = nativoFileRemoti() ? ponteRemoto?.scaricaFile : undefined
+    return scarica && ((o) => scarica({ sessionId: conversazione.value?.sessioneId.value ?? '', nome, ...o }))
+}
+/** Riga 319, 1b: il testo resta sul disco finché il PC non dà la ricevuta. */
+const bozza = useBozzaCodiceR4(t, pcRemoto)
+const prompt = bozza.prompt
 /** K3-C2/K3-C3a: i fogli dell'header. */
 const foglio = ref<'albero' | 'hook' | 'comandi' | 'rinomina' | 'doctor' | 'esporta' | 'modo' | 'ferma-tutto' | null>(null)
 /**
@@ -270,10 +300,17 @@ const largo = ref(false)
  * stretto (fino a 780 px, `.mobile-nav` del Codice vecchio) una barra in basso sotto il compositore. Stessa misura della riga.
  */
 const visteInTestata = ref(false)
+const idViste = useId()
+provide(chiaveIdViste, idViste)
 const misuraLaRiga = () => {
     const larghezza = riga.value?.getBoundingClientRect().width ?? 0
     largo.value = larghezza >= LARGHEZZA_COLONNA_PANNELLO
-    visteInTestata.value = larghezza > LARGHEZZA_VISTE_IN_TESTATA
+    const inTestata = larghezza > LARGHEZZA_VISTE_IN_TESTATA
+    if (visteInTestata.value === inTestata) return
+    const id = `${idViste}-vista-${vista.value}`
+    const avevaFuoco = document.activeElement?.id === id
+    visteInTestata.value = inTestata
+    if (avevaFuoco) void nextTick(() => document.getElementById(id)?.focus({ preventScroll: true }))
 }
 /** K3-TERM T3: la vista. Il Terminale si monta la prima volta che lo si apre e poi resta vivo (la shell non si stacca cambiando vista). */
 const vista = ref<VistaCodiceR4>('chat')
@@ -388,6 +425,7 @@ async function fermaFiglia(id: string): Promise<{ ok: true } | { ok: false; mess
     return esito
 }
 const composer = ref<InstanceType<typeof TalosMobileComposer> | null>(null)
+offriAltroModello(() => composer.value?.openModelPicker(), () => conversazione.value?.modello.value ?? null)
 const scorrimento = ref<HTMLDivElement | null>(null)
 const dock = ref<HTMLDivElement | null>(null)
 
@@ -400,11 +438,10 @@ const messaggi = computed(() => conversazione.value?.messaggi.value ?? [])
 const sending = computed(() => conversazione.value?.sorgente.sending.value ?? false)
 // riga 19 (decisioni 198-199): ▷ Riprendi spento quando non c'è niente da riprendere; a giro in corso lo spegne già `occupato`
 const nienteDaRiprendere = computed(() => !sending.value && conversazione.value?.riprendibile?.value === false)
-// riga 19 (116 C): l'accesso a ChatGPT si rinnova a metà giro, la riga viva coi secondi (come il PC)
-const rinnovoAccesso = computed(() => conversazione.value?.rinnovoAccesso?.value ?? null)
+const rinnovoAccesso = computed(() => conversazione.value?.rinnovoAccesso?.value ?? null) // riga 19 (116 C): la riga viva coi secondi, come il PC
 // l'aggiornamento automatico non sale e non riavvia sopra un giro che lavora (owner 22/10, 1 e «Riavvia ora»)
 watch(sending, (lavora) => { talosSegnaleAggiornamento.codiceAlLavoro = lavora }, { immediate: true })
-onBeforeUnmount(() => { talosSegnaleAggiornamento.codiceAlLavoro = false })
+onBeforeUnmount(() => { talosSegnaleAggiornamento.codiceAlLavoro = false; rilasciaModificheR4() })
 const errore = computed(() => conversazione.value?.errore.value ?? null)
 // K3-C Scelta del modello: i rifiuti legati al modello (la chiave che manca, il nome, il livello) con le parole del desktop
 // ⛔ CHATGPT NEL CODICE: i codici del piano che il telefono dice già (la chat, «Modelli, sotto OpenAI») con le parole della chat;
@@ -458,9 +495,7 @@ function avvisaImpostazioneRifiutata(e: ErroreR4): void {
 const attesaConsenso = computed(() => (pcRemoto ? conversazione.value?.attesaConsenso.value ?? null : null))
 /**
  * GFR-12: il guardiano del flusso si è arreso; la riga d'errore offre «Riconnetti» (non per una sessione interrotta sul PC, BST-03).
- * Revisione avversaria: altre azioni azzerano `errore` (compatta, riprendi, consenso); la riga resta finché il collegamento è perso,
- * con la frase del PC.
- */
+ * Altre azioni azzerano `errore` (compatta, riprendi, consenso): la riga resta, con la frase del PC, finché il collegamento è perso. */
 const riconnettibile = computed(() => conversazione.value?.riconnettibile.value === true)
 const testoRigaErrore = computed(() => testoErrore.value
     || (riconnettibile.value ? fraseDellErrore({ code: 'OPERATION_FAILED', reason: 'timeout', message: 'The computer did not answer in time.' }) : ''))
@@ -590,6 +625,8 @@ onBeforeUnmount(chiudiAvvisoPiano)
 // la sessione col suo flusso) restavano accesi fino alla chiusura dell'app. Ora si segna l'uscita e chi apre dopo chiude subito.
 let smontata = false
 onBeforeUnmount(() => { smontata = true; void chiudiPonteRemoto?.() })
+// The engine of the phone does not rest while this screen is in view; the session of a PC has nothing to do with it.
+if (!pcRemoto) onBeforeUnmount(tieniInVistaR4())
 
 /*
  * ⛔ R-M5a, `device.seen` (contratto col Desktop del 21/10/2026, `cartaVista.ts`): solo nel Codice di un PC. Una carta aperta sullo
@@ -635,11 +672,12 @@ const ricollegamento = computed(() => conversazione.value?.ricollegamento.value 
 const ricollegato = computed(() => conversazione.value?.ricollegato.value === true)
 /** K3-AP1: la carta d'approvazione nella conversazione risponde a r4 da qui (politica della sessione e `POST /approve`). */
 provide(TALOS_APPROVAZIONI_R4, {
+    ...ripresaDellaCartaR4(() => conversazione.value),
     politica: () => conversazione.value?.politica.value ?? { permessi: null, perAttrezzo: {} },
     leggiPolitica: async () => { await conversazione.value?.leggiPolitica() },
     pcRemoto: () => pcRemoto !== null,
-    rispondi: async (requestId, scelta, tipo, figlia) => (conversazione.value
-        ? conversazione.value.rispondiApprovazione(requestId, scelta, tipo, figlia) : { ok: false, sempreNonSalvato: false }),
+    rispondi: async (requestId, scelta, tipo, figlia, altroLavoroVisto) => (conversazione.value
+        ? conversazione.value.rispondiApprovazione(requestId, scelta, tipo, figlia, altroLavoroVisto) : { ok: false, sempreNonSalvato: false }),
     // K3-AP2: la carta delle domande di TALOS
     rispondiDomanda: async (corpo, figlia) => (conversazione.value
         ? conversazione.value.rispondiDomanda(corpo, figlia) : { ok: false, stato: null, codice: null, messaggio: 'no session' }),
@@ -656,6 +694,10 @@ provide(TALOS_APPROVAZIONI_R4, {
     giroInCorso: () => (conversazione.value?.storiaFinita.value ? conversazione.value.inCorso.value !== null : null),
     // K3-AP3: il nome dell'agente sulla carta di una sotto-sessione la apre (dichiarata più sotto: si chiama solo al tocco)
     apriFiglia: (id) => apriDelega(id),
+    annulloSenzaCarta: (idAnnulla) => {
+        const id = conversazione.value?.sessioneId.value
+        return id ? annulloSenzaCartaR4(clienteR4(), id, idAnnulla) : null
+    },
 })
 
 const idDallaRotta = (): string | null => (typeof route.params.id === 'string' && route.params.id ? route.params.id : null)
@@ -674,15 +716,16 @@ let aperturaCorrente = 0
 async function apriSessione(id: string | null): Promise<void> {
     aperturaCorrente += 1
     modelloInApertura.value = null
-    scope.stop()
+    rilasciaModificheR4(); scope.stop()
     scope = effectScope()
-    prompt.value = ''
+    bozza.apri(id)
     dettatura.dimenticaErrore() // l'avviso della dettatura era della sessione di prima (collaudo 0.1.53, giro 285)
     memoriaPannello.value = creaMemoriaPannelloR4()
     allegati.svuota()
     preparaLaFinestra(id !== null)
     conversazione.value = scope.run(() => useConversazioneR4({
-        cliente: clienteR4(), cartella: cartellaDiLavoro, sessioneId: id, cartellaId: id ? null : cartellaRemota,
+        cliente: pcRemoto ? clienteR4() : clienteConFotoR4(clienteR4(), async (sessione) => sessione === conversazione.value?.sessioneId.value ? allegati.fermoDellaStoria() : null),
+        cartella: cartellaDiLavoro, sessioneId: id, cartellaId: id ? null : cartellaRemota,
         // K3-C Scelta del modello (owner 16/10 «alla scelta e a ogni invio»): la chiave dell'app in r4 prima di ogni giro
         primaDiInviare: (modello) => sincronizzaFornitore(fornitoreDelModelloR4(modello), modello),
         // ⛔ CHATGPT NEL CODICE: r4 dice che il token del piano va rinnovato ⇒ il custode della chat rinnova (forzato) e si rispinge
@@ -794,6 +837,7 @@ onMounted(async () => {
 let delegaAperta: string | null = null
 // La sessione appena creata entra nell'indirizzo: ricaricando si riapre la stessa conversazione.
 watch(() => conversazione.value?.sessioneId.value ?? null, (id) => {
+    if (id) bozza.nata(id)
     if (id && route.params.id !== id) void router.replace(rottaDellaSessione(id))
     // ⛔ Riga 22 (241, COD-257): ogni sessione che si apre o nasce qui, col suo posto, anche cambiandola dalla colonna del tablet (la
     // schermata resta la stessa e `onMounted` non torna); la riapertura dell'app la riapre (`sceltaCodiceR4.ts`)
@@ -853,10 +897,34 @@ function apriFileDallaRevisione(percorso: string): void {
 /** K3 Revisione: il numero sulla scheda «Review» (i file scritti); niente mentre la storia si carica, come la testata del desktop. */
 const fileRevisione = computed(() => (conversazione.value
     ? numeroSchedaRevisioneR4(conversazione.value.pannello.value.file, conversazione.value.storiaFinita.value) : null))
+const sintesiRevisione = computed(() => (fileRevisione.value && conversazione.value
+    ? riassuntoReviewR4(conversazione.value.pannello.value.file, locale.value) : ''))
+async function apriRevisione(): Promise<void> {
+    scegliVista('revisione')
+    await nextTick()
+    const punto = tastieraAperta.value && !visteInTestata.value ? 'pannello' : 'vista'
+    document.getElementById(`${idViste}-${punto}-revisione`)?.focus({ preventScroll: true })
+}
 function apriDelegaDalPannello(id: string): void {
     if (!largo.value) pannelloAperto.value = false
     apriDelega(id)
 }
+/** Lo stesso pannello ▤ nel foglio (telefono) e nella colonna (Codice largo). */
+const datiDelPannello = computed(() => {
+    const c = conversazione.value
+    return c && {
+        pannello: c.pannello.value, consumo: consumo.value, giriFiniti: giriFiniti.value, sessioneId: c.sessioneId.value,
+        caricaPolitica: c.politicaCompattazione, caricaCache: c.cacheSessione, caricaRisorse: c.risorseProcessi,
+        caricaSessioni: c.sessioni, caricaFigli: c.figli, caricaAlbero: c.albero, cercaFile: c.cercaFile, apriFile: c.apriFile,
+        azioneFile: c.azioneFile, azioneProcesso: c.azioneProcesso, soloDalPc: soloDalPc.value, memoria: memoriaPannello.value,
+        fermaFiglia,
+    }
+})
+// I movimenti del resto dell'app (owner 30/12): pannello di lato, viste, carte sopra il compositore.
+const { entra: entraPannelloLaterale, esce: escePannelloLaterale } = useTalosPannelloLaterale(pannelloAperto, riga)
+useTalosEntrataPannello(() => document.getElementById(`${idViste}-pannello-${vista.value}`), vista)
+const { entra: cartaEntra, esce: cartaEsce } = useTalosCarteVive([conversazione, () => conversazione.value?.sessioneId.value],
+    () => conversazione.value !== null && (!conversazione.value.sessioneId.value || conversazione.value.storiaFinita.value))
 
 /** K3-C3a: un comando della tavolozza. */
 async function eseguiComando(comando: ComandoCodiceR4): Promise<void> {
@@ -889,9 +957,9 @@ async function eseguiComando(comando: ComandoCodiceR4): Promise<void> {
 async function artefattoDellaSessione(formato: FormatoEsportazioneR4) {
     const esito = await conversazione.value?.esporta()
     if (!esito) throw new Error(t('harness.r4Unavailable'))
-    if (!esito.ok) throw Object.assign(new Error(esito.errore.message), { errore: esito.errore })
+    if (!esito.ok) throw Object.assign(new Error(fraseDellErrore(esito.errore)), { errore: esito.errore })
     const { artefattoEsportazioneR4 } = await import('@/lib/harness/r4/trascrizioneR4')
-    return artefattoEsportazioneR4(esito.dati, formato, locale.value)
+    return artefattoEsportazioneR4(esito.dati, formato, locale.value, { remoto: pcRemoto !== null })
 }
 const sorgenteEsportazione = computed<TalosSorgenteEsportazione>(() => ({
     intestazione: t('harness.r4ExportTitle'),
@@ -988,19 +1056,25 @@ const allegati = useAllegatiR4({
     cliente: clienteR4,
     fotocamera: async () => (await import('@/services/nativeCamera')).createTalosNativeCamera(),
     selettoreFile: async () => (await import('@/services/nativeFilePicker')).createNativeFilePicker(),
-    consenso: () => settings.state.shell.image_attachment_consent ?? 'ask',
+    // Dal disco, come la chat: un «mai» detto nella barra vale anche qui.
+    consenso: async () => {
+        try { await settings.rileggi?.() } catch { return 'unreadable' }
+        return settings.state.shell.image_attachment_consent ?? 'ask'
+    },
     ricordaSempre: async () => { await settings.setShell({ image_attachment_consent: 'allow' }).catch(() => undefined) },
     fornitore: () => {
         const id = fornitoreDelModelloR4(conversazione.value?.modello.value)
         // riga 281: anche un fornitore del registro di r4 (Groq…) ha il suo nome nella domanda del consenso
         const conosciuto = id !== null && (TALOS_MOBILE_PROVIDERS.some((p) => p.id === id) || fornitoreDelTelefonoR4(id) !== null)
-        return { id, nome: conosciuto ? nomeAScermoDelFornitore(id, t, locale.value) : t('chat.imageConsentProviderUnknown') }
+        return { id, inCambio: modelloInApertura.value !== null, indirizzo: (chat.endpoints as Record<string, string | null | undefined>)[id ?? ''], nome: conosciuto ? nomeAScermoDelFornitore(id, t, locale.value) : t('chat.imageConsentProviderUnknown') }
     },
     lingua: () => locale.value,
     t: (chiave) => t(chiave),
     // R5.13 F3: col PC, il file va alla conversazione aperta; in una non ancora partita si ferma con la frase della finestra
-    ...(pcRemoto ? { sessione: () => conversazione.value?.sessioneId.value ?? null, suConsenso: consensoPerUnAllegato } : {}),
+    ...(pcRemoto ? { sessione: () => conversazione.value?.sessioneId.value ?? null, suConsenso: consensoPerUnAllegato }
+        : { storia: () => conversazione.value }),
 })
+if (!pcRemoto) sorvegliaSceltaFotoR4(() => settings.state.shell.image_attachment_consent)
 provide(TALOS_BYTE_IMMAGINE, allegati.lettore)
 
 /** Il messaggio con gli allegati pronti: il testo per il modello (inglese) e, se diverso da ciò che si vede, la bolla. */
@@ -1011,19 +1085,19 @@ function messaggioConAllegati(scritto: string) {
     return { testo, extra: { immagini: perR4, bolla: bollaDaInviareR4(scritto, testo, voci) } }
 }
 
+/** Ciò su cui la persona ha toccato Invia: se cambia durante l'attesa il messaggio non parte e la bozza resta. */
+const segniDellInvio = () => [conversazione.value, modelloInApertura.value, prompt.value]
 async function invia(): Promise<void> {
     if (modelloInApertura.value) return // il modello scelto si sta ancora aprendo (rilievo 5)
     consensoDaAllegato = false // un consenso chiesto da qui in poi nasce dall'invio
+    const conv = conversazione.value
     const scritto = prompt.value
-    if (!conversazione.value || (!scritto.trim() && !allegati.pronte().voci.length)) return
-    if (!(await allegati.puoPartire())) return
+    if (!conv || (!scritto.trim() && !allegati.pronte().voci.length) || !(await allegati.puoPartire(segniDellInvio))) return
     const { testo, extra } = messaggioConAllegati(scritto)
     dettatura.dimenticaErrore()
-    prompt.value = ''
+    const partito = bozza.manda(scritto, () => conv.invia(testo, extra))
     tornaInFondo()
-    const partito = await conversazione.value.invia(testo, extra)
-    if (partito) allegati.svuota()
-    else if (!prompt.value) prompt.value = scritto
+    if (await partito) allegati.svuota()
 }
 
 /*
@@ -1050,10 +1124,13 @@ const modelliDelPc = shallowRef<ModelliDelPc>({ profili: [], problemi: [] })
  */
 const FORNITORI_DELLA_CHAT: ReadonlySet<string> = new Set(TALOS_MOBILE_PROVIDERS.map((p) => p.id))
 const fornitoriNuoviConChiave = shallowRef<ReadonlySet<string>>(new Set())
-const profiliDelCodice = computed(() => (pcRemoto ? modelliDelPc.value.profili : [
-    ...chat.profiles.value.filter((p) => FORNITORI_DEL_CODICE_R4.has(p.provider)),
-    ...profiliDelNucleoR4({ conChiave: fornitoriNuoviConChiave.value, giaNellaChat: FORNITORI_DELLA_CHAT }),
-]))
+const profiliDelCodice = computed(() => {
+    if (pcRemoto) return modelliDelPc.value.profili
+    // 31/12/2026: con la chiave la chat ha i modelli veri anche di questi (`nucleoNellaChat.ts`): le riserve solo a chi ancora non li ha
+    const dellaChat = chat.profiles.value.filter((p) => FORNITORI_DEL_CODICE_R4.has(p.provider))
+    const giaNellaChat = new Set<string>([...FORNITORI_DELLA_CHAT, ...dellaChat.map((p) => p.provider)])
+    return [...dellaChat, ...profiliDelNucleoR4({ conChiave: fornitoriNuoviConChiave.value, giaNellaChat })]
+})
 const profiloScelto = computed(() => (pcRemoto
     ? (profiliDelCodice.value.find((p) => p.model === conversazione.value?.modello.value) ?? profiloDelModelloR4(conversazione.value?.modello.value, [], { dispositivo: false }))
     : profiloDelModelloR4(conversazione.value?.modello.value, profiliDelCodice.value)))
@@ -1108,7 +1185,8 @@ async function sincronizzaFornitore(fornitore: string | null, modello: string | 
     if (fornitore === FONTE_LOCALE_OSPITE_R4) return sincronizzaLocale(modello)
     if (!fornitore || !FORNITORI_DEL_CODICE_R4.has(fornitore)) return
     if (fornitore === 'chatgpt') return sincronizzaChatgpt(false)
-    const chiave = await getProviderKey(fornitore).catch(() => null)
+    // letta alla consegna, non prima; un portachiavi che non risponde non vale «nessuna chiave»: quella del motore resta
+    const chiave = () => leggiLaChiave(fornitore as TalosMobileProviderId, 'complete', () => getProviderKey(fornitore))
     const indirizzo = (chat.endpoints as Record<string, string | null | undefined>)[fornitore] ?? null
     await sincronizzaFornitoreR4(talosClienteR4(), fornitore, { chiave, indirizzo })
 }
@@ -1226,26 +1304,24 @@ async function scegliLivello(livello: string): Promise<void> {
  */
 const puoAccodare = computed(() => Boolean(conversazione.value?.sessioneId.value) && sending.value && !modelloInApertura.value)
 async function accoda(scritto: string): Promise<void> {
-    if (!conversazione.value || (!scritto.trim() && !allegati.pronte().voci.length)) return
-    if (!(await allegati.puoPartire())) return
+    const conv = conversazione.value
+    if (!conv || (!scritto.trim() && !allegati.pronte().voci.length)) return
+    if (!(await allegati.puoPartire(segniDellInvio))) return
     const { testo, extra } = messaggioConAllegati(scritto)
     dettatura.dimenticaErrore()
-    prompt.value = ''
+    const accodato = bozza.manda(scritto, () => conv.accoda(testo, extra))
     tornaInFondo()
-    const accodato = await conversazione.value.accoda(testo, extra)
-    if (accodato) { allegati.svuota(); return }
-    if (!prompt.value) prompt.value = scritto
+    if (await accodato) { allegati.svuota(); return }
     await nextTick()
     composer.value?.focusPrompt(true)
 }
-/**
- * «Modifica» di una voce in coda (owner 16/10: riporta nel compositore, come Hermes `beginQueuedEdit`). Una bozza già scritta non
- * si perde: il testo riportato va davanti.
- */
+/** «Modifica» col PC di prima (owner 16/10, come Hermes `beginQueuedEdit`): una bozza già scritta non si perde, il riportato va davanti. */
 async function riportaDallaCoda(id: string): Promise<void> {
     const testo = await conversazione.value?.riportaDallaCoda(id)
-    if (!testo) return
-    prompt.value = prompt.value.trim() ? `${testo}\n\n${prompt.value}` : testo
+    if (testo) await nelCompositore(prompt.value.trim() ? `${testo}\n\n${prompt.value}` : testo)
+}
+async function nelCompositore(testo: string): Promise<void> {
+    prompt.value = testo
     await nextTick()
     composer.value?.focusPrompt(true)
 }
@@ -1272,7 +1348,7 @@ function riutilizza(messageId: string): void {
 function condividi(messageId: string): void {
     const messaggio = messaggi.value.find((m) => m.id === messageId)
     if (!messaggio || messaggio.content.trim() === '') return
-    void shareTalosMessageMarkdown(messaggio.content, t('chat.shareMessageTitle')).catch(() => undefined)
+    void shareTalosMessageMarkdown(talosMessaggioMostrato(messaggio), t('chat.shareMessageTitle')).catch(() => undefined)
 }
 
 // Come la chat: chi è in fondo resta in fondo mentre la risposta cresce; chi è salito a rileggere non viene tirato giù.
@@ -1508,56 +1584,24 @@ onBeforeUnmount(() => {
         edge-to-edge
         embedded
     >
-        <div v-if="fase === 'avvio' && pcRemoto" data-testid="talos-codice-r4-collegamento" class="talos-codice-r4-collegamento">
-            <header class="flex items-center gap-1 px-2 pt-[env(safe-area-inset-top)]">
-                <button
-                    type="button"
-                    class="talos-pressable inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-full text-[var(--talos-text)]"
-                    :aria-label="t('harness.r4Back')"
-                    @click="indietro"
-                >
-                    <ArrowLeft class="size-5" aria-hidden="true" />
-                </button>
-                <div class="flex min-w-0 flex-1 flex-col px-1">
-                    <h1 class="talos-title min-w-0 truncate text-sm font-semibold">{{ t('harness.r4Title') }}</h1>
-                    <span class="talos-codice-r4-collegamento__pc"><Laptop class="size-3.5 shrink-0" aria-hidden="true" /><span class="truncate">{{ nomeDelPc }}</span></span>
-                </div>
-            </header>
-            <div class="flex-1" />
-            <!-- il respiro, la larghezza e la forma del compositore vero (`.talos-docked-composer`, `.talos-calm-composer`): aprendosi la
-                 sessione il compositore resta dov'era, non salta -->
-            <div class="talos-docked-composer talos-codice-r4-collegamento__sotto">
-                <TalosRigaInCorso
-                    v-if="collegamento.stato === 'in-corso'"
-                    segno="linea"
-                    :testo="t('computer.connectingTo', { name: nomeDelPc })"
-                    :dettaglio="collegamento.tentativo > 1 ? t('computer.attempt', { n: collegamento.tentativo }) : ''"
-                    :inizio="collegamento.dal"
-                />
-                <div v-else data-testid="talos-codice-r4-collegamento-fallito" role="alert" class="talos-codice-r4-collegamento__carta">
-                    <p class="font-semibold text-[var(--talos-text)]">{{ t('computer.notAnswering') }}</p>
-                    <p class="text-sm text-[var(--talos-muted)]">{{ collegamento.perche || t('computer.notAnsweringHint') }}</p>
-                    <Button class="min-h-touch w-full" @click="riprovaIlCollegamento">{{ t('common.retry') }}</Button>
-                    <Button variant="outline" class="min-h-touch w-full" @click="tornaAlComputer">{{ t('computer.backToComputer') }}</Button>
-                </div>
-                <div data-testid="talos-codice-r4-collegamento-compositore" inert class="talos-calm-composer talos-codice-r4-collegamento__compositore" aria-hidden="true">
-                    <span class="talos-codice-r4-collegamento__tondo"><Plus class="size-5" /></span>
-                    <span class="min-w-0 flex-1 truncate px-1">{{ t('chat.messagePlaceholderEllipsis') }}</span>
-                    <span class="talos-codice-r4-collegamento__tondo"><Mic class="size-5" /></span>
-                    <span class="talos-codice-r4-collegamento__tondo is-invia"><ArrowUp class="size-5" /></span>
-                </div>
-                <p class="talos-codice-r4-collegamento__perche">{{ t('computer.waitingToWrite') }}</p>
-            </div>
-        </div>
-        <p v-else-if="fase === 'avvio'" data-testid="talos-codice-r4-avvio" role="status" :class="TALOS_CLASSE_COLONNA_CHAT" class="py-4 text-sm text-[var(--talos-muted)]">
+        <TalosCodiceR4Collegamento
+            v-if="fase === 'avvio' && pcRemoto"
+            :nome-del-pc="nomeDelPc"
+            :collegamento="collegamento"
+            @indietro="indietro"
+            @riprova="riprovaIlCollegamento"
+            @computer="tornaAlComputer"
+        />
+        <p v-else-if="fase === 'avvio'" data-testid="talos-codice-r4-avvio" role="status" :class="TALOS_CLASSE_COLONNA_CHAT" class="pb-4 pt-[max(1rem,env(safe-area-inset-top))] text-sm text-[var(--talos-muted)]">
             {{ t('harness.r4Starting') }}
         </p>
-        <p v-else-if="fase === 'assente'" data-testid="talos-codice-r4-assente" role="status" :class="TALOS_CLASSE_COLONNA_CHAT" class="py-4 text-sm text-[var(--talos-muted)]">
+        <p v-else-if="fase === 'assente'" data-testid="talos-codice-r4-assente" role="status" :class="TALOS_CLASSE_COLONNA_CHAT" class="pb-4 pt-[max(1rem,env(safe-area-inset-top))] text-sm text-[var(--talos-muted)]">
             {{ t('harness.r4Unavailable') }}
         </p>
         <div v-else class="flex h-full flex-col">
             <TalosCodiceR4Header
                 :titolo="conversazione?.titolo.value || t('harness.r4Title')"
+                :destinazione="destinazione"
                 :occupato="sending"
                 :compattando="conversazione?.rigaVivaAMano.value === true"
                 :niente-da-riprendere="nienteDaRiprendere"
@@ -1615,14 +1659,11 @@ onBeforeUnmount(() => {
             />
             <TalosCodiceR4ModoSheet
                 v-if="foglio === 'modo' && conversazione"
-                :modalita="modalita"
-                :permesso="permessoVisto"
+                :modalita="modalita" :scegli-modo="scegliModo"
+                :permesso="permessoVisto" :scegli-permesso="scegliPermesso"
                 :riassunto="riassuntoPermesso"
-                :giro-in-corso="sending"
-                :scegli-modo="scegliModo"
-                :scegli-permesso="scegliPermesso"
-                :coordinazione="coordinazione"
-                :scegli-coordinazione="scegliCoordinazione"
+                :giro-in-corso="sending" :durante="durante"
+                :coordinazione="coordinazione" :scegli-coordinazione="scegliCoordinazione"
                 @close="foglio = null"
             />
             <TalosCodiceR4DoctorSheet
@@ -1642,36 +1683,23 @@ onBeforeUnmount(() => {
                 testid="talos-codice-r4-pannello-foglio"
                 @close="pannelloAperto = false"
             >
-                <TalosCodiceR4Pannello
-                    :pannello="conversazione.pannello.value"
-                    :carica-politica="conversazione.politicaCompattazione"
-                    :carica-cache="conversazione.cacheSessione"
-                    :consumo="consumo"
-                    @riprova-consumo="caricaConsumo"
-                    :giri-finiti="giriFiniti"
-                    :azione-processo="conversazione.azioneProcesso"
-                    :carica-risorse="conversazione.risorseProcessi"
-                    :carica-sessioni="conversazione.sessioni"
-                    :carica-figli="conversazione.figli"
-                    :carica-albero="conversazione.albero"
-                    :cerca-file="conversazione.cercaFile"
-                    :apri-file="conversazione.apriFile"
-                    :azione-file="conversazione.azioneFile"
-                    :sessione-id="conversazione.sessioneId.value"
-                    :solo-dal-pc="soloDalPc"
-                    :ferma-figlia="fermaFiglia"
-                    @apri-delega="apriDelegaDalPannello"
-                    @allega="allegaAllaChat"
-                    :memoria="memoriaPannello"
-                />
+                <TalosCodiceR4Pannello v-if="datiDelPannello" v-bind="datiDelPannello" @riprova-consumo="caricaConsumo" @apri-delega="apriDelegaDalPannello" @allega="allegaAllaChat" />
             </TalosMobileComposerSheet>
             <div ref="riga" data-testid="talos-codice-r4-riga" class="flex min-h-0 flex-1">
-            <div class="relative min-h-0 min-w-0 flex-1">
+            <div data-talos-segue-il-centro class="relative min-h-0 min-w-0 flex-1">
+            <TalosCodiceR4LettoAnnuncio :messaggi="messaggi" />
+            <div
+                v-show="vista === 'chat'"
+                :id="`${idViste}-pannello-chat`"
+                :aria-labelledby="`${idViste}-vista-chat`"
+                role="tabpanel"
+                class="relative h-full"
+            >
             <!-- K3-AP3 (Pad, 16/10): `relative` fa dello scorrimento il blocco contenitore dei testi `sr-only` (assoluti) dei messaggi:
                  senza, sfuggivano al suo taglio e allungavano la cornice nascosta fino a 5.023 px, e un focus() la faceva scorrere. -->
             <div
-                v-show="vista === 'chat'"
                 ref="scorrimento"
+                tabindex="0"
                 data-testid="talos-codice-r4-scorrimento"
                 class="talos-codice-r4-scorrimento relative h-full touch-pan-y overflow-y-auto overscroll-contain"
                 @scroll.passive="suScorrimento"
@@ -1687,37 +1715,42 @@ onBeforeUnmount(() => {
                 >
                     <p class="text-xs leading-5 text-[var(--talos-muted)]">{{ t('common.loading') }}</p>
                 </div>
-                <TalosMobileMessageList
-                    v-else-if="messaggi.length"
-                    :messages="messaggiMostrati"
-                    :has-older-messages="ciSonoPrecedenti"
-                    :sending="sending"
-                    :message-style="settings.state.chat_layout.message_style"
-                    :text-scale="settings.state.chat_layout.bubble_scale"
-                    :diagnostica="settings.state.shell?.debug_diagnostics === true"
-                    :azioni="AZIONI_DEL_CODICE_R4"
-                    :apri-percorso="percorsoDaAprire"
-                    :ora-mostrata="oraMostrata"
-                    senza-misure-locali
-                    @reuse="riutilizza"
-                    @share="condividi"
-                    @undo-compaction="annullaCompattazione"
-                    @apri-allegato="apriAllegatoDellaPersona"
-                />
+                <div v-else-if="messaggi.length">
+                    <TalosMobileMessageList
+                        :messages="messaggiMostrati"
+                        :has-older-messages="ciSonoPrecedenti"
+                        :sending="sending"
+                        :message-style="settings.state.chat_layout.message_style"
+                        :text-scale="settings.state.chat_layout.bubble_scale"
+                        :diagnostica="settings.state.shell?.debug_diagnostics === true"
+                        :azioni="AZIONI_DEL_CODICE_R4"
+                        :apri-percorso="percorsoDaAprire"
+                        :ora-mostrata="oraMostrata"
+                        senza-misure-locali
+                        @reuse="riutilizza"
+                        @share="condividi"
+                        @undo-compaction="annullaCompattazione"
+                        @apri-allegato="apriAllegatoDellaPersona"
+                    />
+                    <div v-if="sintesiRevisione" :class="TALOS_CLASSE_COLONNA_CHAT">
+                        <TalosCodiceR4ApriRevisione :sintesi="sintesiRevisione" :aria-controls="`${idViste}-pannello-revisione`" @apri="apriRevisione" />
+                    </div>
+                </div>
                 <div
                     v-else
                     data-testid="talos-codice-r4-vuoto"
                     :class="TALOS_CLASSE_COLONNA_CHAT"
                     class="flex h-full flex-col items-center justify-center text-center"
                 >
+                    <h2 v-if="pcRemoto && !conversazione?.sessioneId.value" class="mb-2 text-base font-semibold [overflow-wrap:anywhere]">{{ tTesto('harness.newSessionOn', { name: nomeDelPc }) }}</h2>
                     <p class="max-w-[28rem] text-xs leading-5 text-[var(--talos-muted)]">{{ t('harness.draftHint') }}</p>
                 </div>
             </div>
             <!-- Il respiro e la larghezza del compositore della chat (`.talos-docked-composer` in style.css), a filo del fondo.
                  ⛔ Owner 15/10: nessuna fascia dietro il compositore, «la chat si deve vedere passare dietro la banda». -->
-            <div v-show="vista === 'chat'" ref="dock" data-testid="talos-codice-r4-dock" class="talos-codice-r4-dock">
+            <div ref="dock" data-testid="talos-codice-r4-dock" class="talos-codice-r4-dock">
                 <div class="talos-docked-composer">
-                    <div v-if="ricollegamento" data-testid="talos-codice-r4-ricollegamento" class="mb-2 px-1">
+                    <Transition :css="false" @enter="cartaEntra" @leave="cartaEsce"><div v-if="ricollegamento" data-testid="talos-codice-r4-ricollegamento" class="mb-2 px-1">
                         <TalosRigaInCorso
                             segno="linea"
                             tono="avviso"
@@ -1728,20 +1761,20 @@ onBeforeUnmount(() => {
                     </div>
                     <p v-else-if="ricollegato" role="status" data-testid="talos-codice-r4-ricollegato" class="mb-2 px-1 text-sm text-[var(--talos-success)]">
                         {{ t('harness.r4Reconnected') }}
-                    </p>
-                    <div v-if="rinnovoAccesso" data-testid="talos-codice-r4-rinnovo-accesso" class="mb-2 px-1">
-                        <TalosRigaInCorso segno="linea" :testo="t('chat.chatgptAccess.renewingTitle')" :inizio="rinnovoAccesso.dal" />
-                    </div>
+                    </p></Transition>
+                    <Transition :css="false" @enter="cartaEntra" @leave="cartaEsce"><div v-if="rinnovoAccesso" data-testid="talos-codice-r4-rinnovo-accesso" class="mb-2 px-1">
+                        <TalosRigaInCorso segno="linea" :testo="t('chat.chatgptAccess.renewingTitle')" :inizio="rinnovoAccesso.dal" /></div></Transition>
+                    <TalosMobileChatgptLimite v-if="conversazione?.attesaDelPiano?.value" :attesa="conversazione.attesaDelPiano.value" @ferma="suStop" />
                     <!-- «Ferma tutto» (owner 29/10): la chat è ferma e sotto lavorano degli agenti; i secondi solo dopo 2 s (UI-110) -->
-                    <div v-if="rigaAgenti" data-testid="talos-codice-r4-agenti-continuano" class="mb-2 px-1">
+                    <Transition :css="false" @enter="cartaEntra" @leave="cartaEsce"><div v-if="rigaAgenti" data-testid="talos-codice-r4-agenti-continuano" class="mb-2 px-1">
                         <TalosRigaInCorso
                             :key="sogliaRigaAgenti.chiave.value"
                             segno="puntino"
                             :testo="testoFermaTuttoR4('riga.continuano', locale, agentiVivi.quanti.value)"
                             :inizio="sogliaRigaAgenti.inizio.value"
                         />
-                    </div>
-                    <div
+                    </div></Transition>
+                    <Transition :css="false" @enter="cartaEntra" @leave="cartaEsce"><div
                         v-if="testoRigaErrore"
                         role="alert"
                         data-testid="talos-codice-r4-errore"
@@ -1754,27 +1787,29 @@ onBeforeUnmount(() => {
                                 {{ azioneConsenso === 'chiedi' ? t('computer.consent.ask') : t('computer.retry') }}
                             </Button>
                         </div>
+                        <Button v-if="errore?.code === FERMO_PER_LA_SCELTA" type="button" variant="outline" data-testid="talos-codice-r4-apri-privacy" class="talos-pressable ml-auto mt-2 flex min-h-touch" @click="void router.push({ name: 'settings', query: { tab: 'privacy' } })">{{ t('shell.openSettings') }}</Button>
                         <!-- GFR-12 (Desktop 27/10): il guardiano si è arreso; si riprende da dove il dispositivo era rimasto -->
                         <div v-if="riconnettibile" class="mt-2 flex justify-end">
                             <Button type="button" variant="outline" data-testid="talos-codice-r4-riconnetti" class="talos-pressable min-h-touch" @click="void conversazione?.riconnetti()">
                                 {{ t('harness.r4ConnectionLostAction') }}
                             </Button>
                         </div>
-                    </div>
+                    </div></Transition>
                     <!-- D-MOCK-11: la persona risponde sul PC; «Annulla» smette di aspettare qui -->
-                    <div
+                    <Transition :css="false" @enter="cartaEntra" @leave="cartaEsce"><div
                         v-if="attesaConsenso"
                         role="status"
                         data-testid="talos-codice-r4-consenso"
-                        class="mb-2 rounded-md border border-[var(--talos-border)] bg-[var(--talos-surface-2)] p-3 text-sm text-[var(--talos-text)]"
+                        class="r4-consenso mb-2 rounded-xl border border-[var(--talos-border)] bg-[var(--talos-surface-2)] p-3 text-sm text-[var(--talos-text)]"
                     >
-                        <p class="flex items-center gap-2 font-medium"><Loader2 class="size-4 animate-spin text-[var(--talos-accent)]" aria-hidden="true" /> {{ t('computer.consent.waitingTitle') }}</p>
+                        <p class="flex items-center gap-2 font-medium"><LockKeyhole class="size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" /> {{ t('computer.consent.waitingTitle') }}</p>
+                        <bdi>{{ nomeDelPc }}</bdi>
                         <p class="mt-1 text-xs leading-5 text-[var(--talos-muted)]">{{ t('computer.consent.waitingBody') }}</p>
                         <div class="mt-2 flex justify-end">
-                            <Button type="button" variant="ghost" data-testid="talos-codice-r4-consenso-annulla" class="min-h-touch" @click="conversazione?.annullaConsenso()">{{ t('common.cancel') }}</Button>
+                            <Button type="button" variant="outline" data-testid="talos-codice-r4-consenso-annulla" class="min-h-touch" @click="conversazione?.annullaConsenso()">{{ t('common.cancel') }}</Button>
                         </div>
-                    </div>
-                    <div
+                    </div></Transition>
+                    <Transition :css="false" @enter="cartaEntra" @leave="cartaEsce"><div
                         v-if="dettatura.error.value"
                         :role="dettatura.errorCode.value === 'noSpeech' ? 'status' : 'alert'"
                         data-testid="talos-dictation-error"
@@ -1785,7 +1820,7 @@ onBeforeUnmount(() => {
                             : 'border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] text-[var(--talos-danger)]'"
                     >
                         {{ dettatura.error.value }}
-                    </div>
+                    </div></Transition>
                     <!-- SCR4-19: la pillola «torna in fondo» della chat (F5-#28), quando si è saliti a rileggere -->
                     <Transition
                         enter-active-class="transition duration-150 ease-out"
@@ -1808,29 +1843,29 @@ onBeforeUnmount(() => {
                     <!-- D-MO-12: la riga viva del riassunto atteso, sopra il compositore (decisione dell'owner 21/10). La regione di stato
                          è SEMPRE montata (revisione avversaria 8): un lettore di schermo annuncia i cambi dentro una regione che c'era già -->
                     <span class="sr-only" role="status" data-testid="talos-codice-r4-riga-viva-annuncio">{{ rigaViva ? t('chat.compaction.live.summarizing') : '' }}</span>
-                    <TalosCodiceR4RigaViva
+                    <Transition :css="false" @enter="cartaEntra" @leave="cartaEsce"><TalosCodiceR4RigaViva
                         v-if="rigaViva"
                         :stato="rigaViva"
                         :azioni="rigaVivaConAzioni"
                         :saltando="saltando"
                         @salta="saltaRiassunto"
                         @ferma="suStop"
-                    />
-                    <TalosCodiceR4Fiducia
+                    /></Transition>
+                    <Transition :css="false" @enter="cartaEntra" @leave="cartaEsce"><TalosCodiceR4Fiducia
                         v-if="conversazione?.fiducia.value.daChiedere"
                         :solo-qui="conversazione.fiducia.value.soloQui"
                         :rispondi="(fidata: boolean) => conversazione!.rispondiFiducia(fidata)"
-                    />
+                    /></Transition>
                     <!-- K3 piano: la fascia del Piano chiesto dal modello (`index.template.html:623`) -->
-                    <div v-if="pianoRichiesto" data-testid="talos-codice-r4-fascia-piano" class="talos-codice-r4-fascia">
+                    <Transition :css="false" @enter="cartaEntra" @leave="cartaEsce"><div v-if="pianoRichiesto" data-testid="talos-codice-r4-fascia-piano" class="talos-codice-r4-fascia">
                         <ClipboardList class="mt-0.5 size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
                         <div class="min-w-0">
                             <p role="status" class="text-sm font-medium leading-5">{{ testoPianoR4('app.plan.activeNextTurn', locale) }}</p>
                             <p class="text-xs leading-5 text-[var(--talos-muted)]">{{ testoPianoR4('modello.chat.theNextMessageWill', locale) }}</p>
                         </div>
-                    </div>
+                    </div></Transition>
                     <!-- K3 piano: l'avviso della revisione nuova (`index.template.html:628`), con «Vai al piano» e la chiusura -->
-                    <div
+                    <Transition :css="false" @enter="cartaEntra" @leave="cartaEsce"><div
                         v-if="avvisoPiano"
                         data-testid="talos-codice-r4-avviso-piano"
                         role="group"
@@ -1849,17 +1884,16 @@ onBeforeUnmount(() => {
                             :aria-label="testoPianoR4('modello.chat.dismiss', locale)"
                             @click="chiudiAvvisoPiano"
                         ><X class="size-4" aria-hidden="true" /></Button>
-                    </div>
-                    <TalosCodiceR4Coda
-                        v-if="conversazione && conversazione.coda.value.voci.length > 0"
-                        :coda="conversazione.coda.value"
-                        :pausa-per-chiusura="conversazione.codaPausaPerChiusura.value"
-                        :giro-vivo="sending"
-                        :sessione-id="conversazione.sessioneId.value"
+                    </div></Transition>
+                    <Transition :css="false" @enter="cartaEntra" @leave="cartaEsce"><TalosCodiceR4Coda
+                        v-if="conversazione && (conversazione.coda.value.voci.length > 0 || vociConBozzaR4(conversazione.sessioneId.value).length > 0)"
+                        :coda="conversazione.coda.value" :pausa-per-chiusura="conversazione.codaPausaPerChiusura.value"
+                        :richiesta="conversazione.rottaFile" :al-compositore="(testo) => void nelCompositore(dopoLaBozzaR4(prompt, testo))"
+                        :giro-vivo="sending" :sessione-id="conversazione.sessioneId.value" :durante="durante"
                         @invia="(id) => void conversazione?.inviaDallaCoda(id)"
                         @togli="(id) => void conversazione?.togliDallaCoda(id)"
                         @riporta="(id) => void riportaDallaCoda(id)"
-                    />
+                    /></Transition>
                     <TalosCodiceR4Consumo
                         v-if="conversazione?.sessioneId.value"
                         forma="riga"
@@ -1940,6 +1974,15 @@ onBeforeUnmount(() => {
                     </TalosMobileComposer>
                 </div>
             </div>
+            </div>
+            <div
+                v-show="vista === 'terminale'"
+                :id="`${idViste}-pannello-terminale`"
+                :aria-labelledby="`${idViste}-vista-terminale`"
+                role="tabpanel"
+                class="absolute inset-0"
+                tabindex="0"
+            >
             <!-- Il terminale del PC non passa dal telefono (non è nell'elenco del PC, R-M4) -->
             <template v-if="terminaleMontato && !pcRemoto">
                 <TalosCodiceR4Terminale
@@ -1964,11 +2007,21 @@ onBeforeUnmount(() => {
                 v-if="pcRemoto && vista === 'terminale'"
                 data-testid="talos-codice-r4-terminale-solo-dal-pc"
                 role="status"
-                class="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 py-6 text-center"
+                class="absolute inset-0 flex flex-col items-center gap-2 overflow-y-auto px-4 py-6 text-center"
             >
-                <SquareTerminal class="size-6 text-[var(--talos-muted)]" aria-hidden="true" />
-                <p class="max-w-[42ch] text-sm leading-5 text-[var(--talos-muted)]">{{ t('computer.terminalOnlyFromPc') }}</p>
+                <SquareTerminal class="mt-auto size-6 shrink-0 text-[var(--talos-muted)]" aria-hidden="true" />
+                <strong class="max-w-full [overflow-wrap:anywhere]">{{ nomeDelPc }}</strong>
+                <p class="mb-auto max-w-[42ch] text-sm leading-5 text-[var(--talos-muted)]">{{ t('computer.terminalOnlyFromPc') }}</p>
             </div>
+            </div>
+            <div
+                v-show="vista === 'revisione'"
+                :id="`${idViste}-pannello-revisione`"
+                :aria-labelledby="`${idViste}-vista-revisione`"
+                role="tabpanel"
+                class="absolute inset-0"
+                tabindex="0"
+            >
             <TalosCodiceR4Revisione
                 v-if="conversazione"
                 v-show="vista === 'revisione'"
@@ -1979,56 +2032,27 @@ onBeforeUnmount(() => {
                 @apri="apriFileDallaRevisione"
             />
             </div>
+            </div>
+            <Transition :css="false" @enter="entraPannelloLaterale" @leave="escePannelloLaterale">
             <aside
-                v-if="pannelloAperto && largo && conversazione"
+                v-if="pannelloAperto && largo && datiDelPannello"
                 data-testid="talos-codice-r4-colonna"
+                data-talos-pannello-laterale
                 class="talos-codice-r4-colonna"
                 :aria-label="t('harness.r4Panel')"
             >
-                <TalosCodiceR4Pannello
-                    :pannello="conversazione.pannello.value"
-                    :carica-politica="conversazione.politicaCompattazione"
-                    :carica-cache="conversazione.cacheSessione"
-                    :consumo="consumo"
-                    @riprova-consumo="caricaConsumo"
-                    :giri-finiti="giriFiniti"
-                    :azione-processo="conversazione.azioneProcesso"
-                    :carica-risorse="conversazione.risorseProcessi"
-                    :carica-sessioni="conversazione.sessioni"
-                    :carica-figli="conversazione.figli"
-                    :carica-albero="conversazione.albero"
-                    :cerca-file="conversazione.cercaFile"
-                    :apri-file="conversazione.apriFile"
-                    :azione-file="conversazione.azioneFile"
-                    :sessione-id="conversazione.sessioneId.value"
-                    :solo-dal-pc="soloDalPc"
-                    :ferma-figlia="fermaFiglia"
-                    @apri-delega="apriDelegaDalPannello"
-                    @allega="allegaAllaChat"
-                    :memoria="memoriaPannello"
-                />
+                <TalosCodiceR4Pannello v-bind="datiDelPannello" @riprova-consumo="caricaConsumo" @apri-delega="apriDelegaDalPannello" @allega="allegaAllaChat" />
             </aside>
+            </Transition>
             </div>
             <TalosCodiceR4Viste v-if="!visteInTestata" v-show="!tastieraAperta" :vista="vista" forma="barra" :file-revisione="fileRevisione" @scegli="scegliVista" />
-            <TalosMobileConfirmDialog
+            <TalosMobileImageConsent
                 v-if="allegati.domanda.value"
-                data-testid="talos-image-consent"
-                :title="t('chat.imageConsentTitle')"
-                :description="t(`chat.imageConsentBody${allegati.domanda.value.count > 1 ? 'Many' : ''}${pcRemoto ? 'Remote' : ''}`, { provider: allegati.domanda.value.provider })"
-                @close="void allegati.rispondi('deny')"
-            >
-                <template #footer>
-                    <Button variant="ghost" data-testid="talos-image-consent-no" @click="void allegati.rispondi('deny')">
-                        {{ t('chat.imageConsentNever') }}
-                    </Button>
-                    <Button variant="outline" data-testid="talos-image-consent-always" @click="void allegati.rispondi('allow')">
-                        {{ t('chat.imageConsentAlways') }}
-                    </Button>
-                    <Button data-testid="talos-image-consent-once" @click="void allegati.rispondi('once')">
-                        {{ t('chat.imageConsentOnce') }}
-                    </Button>
-                </template>
-            </TalosMobileConfirmDialog>
+                :count="allegati.domanda.value.count"
+                :provider="allegati.domanda.value.provider"
+                :remote="Boolean(pcRemoto)"
+                @answer="void allegati.rispondi($event)"
+            />
             <TalosMobileAttachmentPreviewSheet
                 v-if="allegatoDalPc"
                 :key="allegatoDalPc.percorso"
@@ -2037,6 +2061,7 @@ onBeforeUnmount(() => {
                     media_type: 'text/plain', size_bytes: 0, permissions: ['model.read'], grant_status: 'active',
                 }"
                 :carica="caricaAllegatoDalPc(allegatoDalPc.nome)"
+                :scarica="scaricaAllegatoDalPc(allegatoDalPc.nome)"
                 @close="allegatoDalPc = null"
             />
         </div>
@@ -2044,63 +2069,31 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* R2 (bozzetto approvato il 28/10, scena 1): la testata, la riga «Mi collego…» o la carta, il compositore spento col perché. */
-.talos-codice-r4-collegamento {
-    display: flex;
-    height: 100%;
-    flex-direction: column;
+.r4-consenso button {
+    height: auto;
+    padding-block: 0.5rem;
+    white-space: normal;
 }
-.talos-codice-r4-collegamento__pc {
-    display: inline-flex;
-    min-width: 0;
-    align-items: center;
-    gap: 0.25rem;
-    font-size: var(--text-xs);
-    color: var(--talos-muted);
+.r4-consenso {
+    max-height: clamp(6rem, 35dvh, 15rem);
+    overflow-wrap: anywhere;
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
-.talos-codice-r4-collegamento__sotto {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    --talos-sfumatura-compositore: var(--talos-window-bg);
+.r4-consenso > bdi {
+    display: block;
+    margin-block: 0.25rem;
+    font-weight: 600;
 }
-.talos-codice-r4-collegamento__carta {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    border: 1px solid var(--talos-border);
-    border-radius: 0.75rem;
-    background: var(--talos-panel);
-    padding: 0.75rem;
-}
-.talos-codice-r4-collegamento__compositore {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    color: var(--talos-muted);
-    opacity: 0.5;
-}
-.talos-codice-r4-collegamento__tondo {
-    display: inline-flex;
-    flex-shrink: 0;
-    width: var(--talos-touch-target);
-    height: var(--talos-touch-target);
-    align-items: center;
-    justify-content: center;
-    border-radius: 9999px;
-}
-.talos-codice-r4-collegamento__tondo.is-invia {
-    background: var(--talos-accent);
-    color: var(--talos-accent-text, #fff);
-}
-.talos-codice-r4-collegamento__perche {
-    padding: 0 0.25rem;
-    font-size: var(--text-xs);
-    color: var(--talos-muted);
+.talos-codice-r4-scorrimento:focus-visible,
+[role="tabpanel"]:focus-visible {
+    outline: 2px solid var(--talos-ring);
+    outline-offset: -2px;
 }
 
 .talos-codice-r4-scorrimento {
     padding-bottom: var(--talos-codice-r4-spazio, 180px);
+    scroll-padding-bottom: var(--talos-codice-r4-spazio, 180px);
     /* ⛔ Giudice, giro 285 (foto 106, Codice in verticale): la barra della CHAT resta montata sotto la stazione e pubblica i suoi
        lati sulla radice; qui sopra la conversazione c'è la testata del Codice, mai quei tasti: la testa della risposta sta sul
        margine del testo (talosCalmMessages.css). */

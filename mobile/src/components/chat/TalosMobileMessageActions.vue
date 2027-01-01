@@ -4,6 +4,7 @@ import { Copy, Library, Pencil, RotateCcw, Square, Volume2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { TALOS_AZIONI_MESSAGGIO_TUTTE, type TalosAzioneMessaggio, type TalosMobileMessageView } from '@/components/chat/mobileChatTypes'
 import { useTalosSpeech } from '@/composables/useTalosSpeech'
+import { talosMessaggioMostrato } from '@/lib/chat/testoMostrato'
 
 const TalosMobileMessageOverflowMenu = defineAsyncComponent(
     () => import('@/components/chat/TalosMobileMessageOverflowMenu.vue'),
@@ -40,7 +41,7 @@ const emit = defineEmits<{
 
 const speech = useTalosSpeech()
 function toggleSpeak(): void {
-    void speech.toggle(props.message.id, props.message.content)
+    void speech.toggle(props.message.id, talosMessaggioMostrato(props.message))
 }
 
 // Owner 2026-07-24: speak the assistant reply aloud (device TTS). One at a

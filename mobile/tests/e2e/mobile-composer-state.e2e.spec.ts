@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { openAiCompletionFulfill } from './completionMock'
 import { closeToolSheet } from './toolSheet'
 
 const MENU = '[aria-label="Open menu"]'
@@ -18,6 +19,13 @@ async function configureReasoningModel(page: Page): Promise<void> {
                 }],
             }),
         })
+    })
+    await page.route('https://api.openai.com/v1/responses', async (route) => {
+        await route.fulfill(openAiCompletionFulfill(
+            route.request().postDataJSON() as Record<string, unknown>,
+            'gpt-e2e-reasoner',
+            'The draft arrived.',
+        ))
     })
 
     await page.goto('/')
@@ -50,33 +58,60 @@ async function verifyDurableComposerState(page: Page, viewport: { width: number;
     const composer = page.getByLabel('Message TALOS')
     await composer.fill('Keep this unsent mobile draft exactly.')
 
-    await page.getByLabel('Choose reasoning effort').click()
-    await page.locator('[data-talos-filter-option="medium"]').click()
-    const reasoningDialog = page.getByRole('dialog', { name: 'Model & reasoning' })
-    await expect(reasoningDialog).toBeVisible()
-    await expect(reasoningDialog.locator('[data-talos-filter-option="medium"]')).toHaveAttribute('aria-checked', 'true')
-    const thinkingToggle = reasoningDialog.getByTestId('talos-mobile-thinking-toggle')
-    await thinkingToggle.click()
-    await expect(thinkingToggle).toHaveAttribute('aria-checked', 'true')
+    // The effort lives in the model sheet, on one slider: a level other than Off also turns extended thinking on.
+    const modelChip = page.getByTestId('talos-composer-model-chip')
+    const modelSheet = page.getByRole('dialog', { name: 'Model & reasoning' })
+    const effortSlider = modelSheet.getByTestId('talos-mobile-effort-slider')
+    await modelChip.click()
+    await expect(modelSheet).toBeVisible()
+    await effortSlider.getByRole('slider').focus()
+    // From the lowest level up, so the choice is a real gesture whatever level is proposed first.
+    await page.keyboard.press('Home')
+    for (let step = 0; step < 8 && await effortSlider.getAttribute('data-value') !== 'medium'; step += 1) {
+        await page.keyboard.press('ArrowRight')
+    }
+    await expect(effortSlider).toHaveAttribute('data-value', 'medium')
+    await expect(modelSheet.getByTestId('talos-mobile-effort-selected')).toHaveText('Medium')
+    // Showing the reasoning is on by default: the choice that has to survive is the other one.
+    const showReasoning = modelSheet.getByTestId('talos-mobile-show-reasoning')
+    await expect(showReasoning).toHaveAttribute('aria-checked', 'true')
+    await showReasoning.click()
+    await expect(showReasoning).toHaveAttribute('aria-checked', 'false')
     await page.keyboard.press('Escape')
+    await expect(modelSheet).toHaveCount(0)
 
     await page.waitForTimeout(500)
     await expect(page.locator(SHEET)).toHaveCount(0)
     await page.reload()
 
     await expect(composer).toHaveValue('Keep this unsent mobile draft exactly.', { timeout: 15_000 })
-    await expect(page.getByLabel('Choose model profile')).toHaveAttribute('title', 'GPT E2E Reasoner')
-    await expect(page.getByLabel('Choose reasoning effort')).toHaveAttribute('title', 'Effort: Medium')
+    // At rest the composer is a single line: its tools, the model chip among them, come back with the focus.
+    await composer.click()
+    await expect(modelChip).toHaveAttribute('title', 'GPT E2E Reasoner')
+    await expect(modelChip).toHaveAttribute('aria-label', 'Choose model profile: GPT E2E Reasoner · Medium')
     await expect(page.locator(SHEET)).toHaveCount(0)
+    await expect(modelSheet).toHaveCount(0)
 
-    await page.getByLabel('Choose reasoning effort').click()
-    await expect(page.getByTestId('talos-mobile-thinking-toggle')).toHaveAttribute('aria-checked', 'true')
+    await modelChip.click()
+    await expect(effortSlider).toHaveAttribute('data-value', 'medium')
+    await expect(modelSheet.getByTestId('talos-mobile-effort-selected')).toHaveText('Medium')
+    await expect(showReasoning).toHaveAttribute('aria-checked', 'false')
     await page.keyboard.press('Escape')
+    await expect(modelSheet).toHaveCount(0)
 
-    await page.getByLabel('Choose model profile').click()
-    await page.getByTestId('talos-mobile-composer-model-picker')
-        .getByRole('button', { name: 'Open Model Lab', exact: true })
-        .click()
+    // What the screen promises is what leaves: the draft goes out with the restored model and effort.
+    const sent = page.waitForRequest('https://api.openai.com/v1/responses')
+    await expect(page.getByTestId('talos-composer-action')).toBeEnabled({ timeout: 15_000 })
+    await composer.press('Enter')
+    const wire = (await sent).postDataJSON() as { model?: string; reasoning?: { effort?: string } }
+    expect(wire.model).toBe('gpt-e2e-reasoner')
+    expect(wire.reasoning?.effort).toBe('medium')
+    expect(JSON.stringify(wire)).toContain('Keep this unsent mobile draft exactly.')
+    await expect(page.getByText('The draft arrived.', { exact: true })).toBeVisible()
+
+    await composer.click()
+    await modelChip.click()
+    await modelSheet.getByRole('button', { name: 'Open Model Lab', exact: true }).click()
 
     await expect(page).toHaveURL(/\/settings\/models$/)
     await expect(page.locator(SHEET)).toHaveCount(1)
@@ -89,47 +124,9 @@ async function verifyDurableComposerState(page: Page, viewport: { width: number;
 }
 
 test('persists draft and model controls across reload without opening unrelated UI', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
     await verifyDurableComposerState(page, { width: 390, height: 844 })
 })
 
 test('keeps the durable composer and direct Model Lab path reachable at 360x640', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
     await verifyDurableComposerState(page, { width: 360, height: 640 })
 })

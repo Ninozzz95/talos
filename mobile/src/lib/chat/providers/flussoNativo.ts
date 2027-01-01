@@ -12,6 +12,7 @@
  */
 import { registerPlugin } from '@capacitor/core'
 import type { TalosStreamRequest } from '@/lib/chat/providers/streamShared'
+import { talosLogDeviceIssue } from '@/lib/talosDeviceLog'
 
 export interface TalosFlussoHttpPonte {
     apri(opzioni: { id: string, url: string, headers: Record<string, string>, body: string }): Promise<void>
@@ -24,6 +25,36 @@ const SILENZIO_MS = 60_000
 const PRIMO_PEZZO_MS = 180_000
 
 let contatore = 0
+
+/**
+ * 0156 (row 251) — the NAMES of the usage-limit headers of each native reply (`TalosFlussoHttpPlugin.nomiDeiLimiti`), never a
+ * value. Kept here (the last [VISTE_MASSIME]) for tests and probes, and in the device log the Doctor shows. Codex reads the
+ * same family (`codex-api/src/rate_limits.rs:23`, `x-codex-primary-used-percent`…).
+ */
+export interface TalosIntestazioniDeiLimiti { at: string, host: string, stato: number, nomi: string[] }
+const PREFISSI_DEI_LIMITI = ['x-ratelimit-', 'x-codex-', 'retry-after', 'ratelimit']
+const VISTE_MASSIME = 20
+const viste: TalosIntestazioniDeiLimiti[] = []
+
+/** The last limit header names seen, newest last. */
+export function talosIntestazioniDeiLimitiViste(): readonly TalosIntestazioniDeiLimiti[] {
+    return viste.map((v) => ({ ...v, nomi: [...v.nomi] }))
+}
+
+function annotaIntestazioni(url: string, dati: Record<string, unknown>): void {
+    // The page filters again: whatever the native side sends, only a limit header NAME is kept.
+    const nomi = (Array.isArray(dati.nomi) ? dati.nomi : [])
+        .filter((n): n is string => typeof n === 'string')
+        .map((n) => n.toLowerCase().slice(0, 80))
+        .filter((n) => PREFISSI_DEI_LIMITI.some((p) => n.startsWith(p)))
+    const unici = [...new Set(nomi)].sort().slice(0, 40)
+    let host = ''
+    try { host = new URL(url).host } catch { host = '' }
+    const stato = typeof dati.stato === 'number' ? dati.stato : 0
+    viste.push({ at: new Date().toISOString(), host, stato, nomi: unici })
+    if (viste.length > VISTE_MASSIME) viste.splice(0, viste.length - VISTE_MASSIME)
+    talosLogDeviceIssue('TALOS_FLUSSO_INTESTAZIONI_LIMITI', `${host} ${stato} ${unici.length ? unici.join(',') : 'none'}`)
+}
 
 function fermato(): Error {
     const errore = new Error('The operation was aborted.')
@@ -68,6 +99,10 @@ export function creaFlussoNativo(ponte: TalosFlussoHttpPonte): (request: TalosSt
                         if (chiuso || dati.id !== id || typeof dati.testo !== 'string') return
                         arma(request.stallMs ?? SILENZIO_MS, false)
                         request.onText(dati.testo)
+                    }))
+                    maniglie.push(await ponte.addListener('talosFlussoIntestazioni', (dati) => {
+                        if (dati.id !== id) return
+                        annotaIntestazioni(request.url, dati)
                     }))
                     maniglie.push(await ponte.addListener('talosFlussoFine', (dati) => {
                         if (dati.id !== id) return

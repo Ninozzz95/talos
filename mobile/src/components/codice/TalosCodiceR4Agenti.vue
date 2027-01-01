@@ -16,6 +16,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { Bot, ChevronDown, ChevronRight } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
+import { apriPiega, chiudiPiega } from '@/composables/talosMovimenti'
 import TalosRowActions from '@/components/talos/ui/TalosRowActions.vue'
 import TalosCodiceR4FermaAgente from './TalosCodiceR4FermaAgente.vue'
 import {
@@ -27,6 +28,7 @@ import {
     pluraleAgentiR4, senzaInganniSuPiuRigheR4, statoDelegaR4, testoAgentiR4, troncaR4,
     type AgenteDelPannelloR4, type StatoDelegaR4,
 } from '@/lib/harness/r4/agentiR4'
+import { modelloLeggibileR4 } from '@/lib/harness/r4/agentiEsterniR4'
 import './codiceR4.css'
 
 const props = defineProps<{
@@ -61,7 +63,7 @@ const conFiltri = computed(() => props.agenti.length > SOGLIA_FILTRI)
 const filtrati = computed(() => {
     const q = conFiltri.value ? cerca.value.toLocaleLowerCase().trim() : ''
     const voluto = conFiltri.value ? valore.value : 'tutti'
-    return props.agenti.filter((a) => (!q || `${a.nome || ''} ${a.taskCorto || ''} ${a.task || ''} ${a.modello || ''}`.toLocaleLowerCase().includes(q))
+    return props.agenti.filter((a) => (!q || `${a.nome || ''} ${a.taskCorto || ''} ${a.task || ''} ${modelloLeggibileR4(a.modello || '')}`.toLocaleLowerCase().includes(q))
         && (voluto === 'tutti' || statoDelegaR4(a) === voluto))
 })
 const cercando = computed(() => conFiltri.value && (Boolean(cerca.value.trim()) || valore.value !== 'tutti'))
@@ -113,7 +115,7 @@ const contoGruppo = (agenti: AgenteDelPannelloR4[]) => {
 
 // la riga — pin r4 701c6c0d2 (L3-17, `disegnaAgenti` @ 701): il NOME dell'agente; il compito anche quando r4 toglie `task` uguale a `taskCorto`
 const nome = (a: AgenteDelPannelloR4) => troncaR4(nomeDellAgenteR4(a) || tr('agenti.agent.noTaskRecorded'), 52)
-const descrizione = (a: AgenteDelPannelloR4) => senzaInganniSuPiuRigheR4(a.task || a.taskCorto || '') || a.modello || ''
+const descrizione = (a: AgenteDelPannelloR4) => senzaInganniSuPiuRigheR4(a.task || a.taskCorto || '') || modelloLeggibileR4(a.modello || '')
 const tono = (a: AgenteDelPannelloR4) => ({ fallita: 'danger', conclusa: 'success', 'in-pausa': 'warning', interrotta: 'warning' } as Record<string, string>)[statoDelegaR4(a)] ?? null
 function meta(a: AgenteDelPannelloR4): string[] {
     const m: string[] = []
@@ -189,7 +191,7 @@ const etichettaAzioni = (a: AgenteDelPannelloR4) => `${tr('agenti.delegations.ag
                     <span class="talos-codice-r4-agenti-richiesta-conto">{{ contoGruppo(blocco.agenti) }}</span>
                 </span>
             </button>
-            <ul v-if="!blocco.richiesta || aperta(blocco.richiesta.id)" role="list" class="flex flex-col gap-2 px-3">
+            <Transition :css="false" @enter="apriPiega" @leave="chiudiPiega"><ul v-if="!blocco.richiesta || aperta(blocco.richiesta.id)" role="list" class="flex flex-col gap-2 px-3">
                 <li v-for="a in blocco.agenti.filter((x) => inPagina.has(x))" :key="a.sessionId" class="talos-codice-r4-agente">
                     <div class="flex items-start gap-1">
                         <button
@@ -224,7 +226,7 @@ const etichettaAzioni = (a: AgenteDelPannelloR4) => `${tr('agenti.delegations.ag
                     </div>
                     <TalosCodiceR4FermaAgente :stato="statoDi(a)" :nome="nomeDellAgenteR4(a)" @annulla="righe.set(a.sessionId!, annullaConfermaR4(statoDi(a)))" @conferma="void conferma(a)" />
                 </li>
-            </ul>
+            </ul></Transition>
         </template>
 
         <nav v-if="visibili.length > 25" class="talos-codice-r4-agenti-pagine" :aria-label="tr('processi.agents.pagesLabel')">

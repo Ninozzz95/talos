@@ -1,0 +1,99 @@
+/* Chat e Codice R4 condividono il filo. I segmenti di un giro mantengono il proprio margine compatto. */
+.talos-calm-thread {
+    --talos-ink-response: color-mix(in srgb, var(--talos-text) 69%, var(--talos-accent));
+}
+.talos-calm-thread .assistant-header:has(+ .reasoning) { margin-bottom: .1rem; }
+.talos-calm-thread .reasoning {
+    font-size: var(--text-sm);
+    line-height: 1.4;
+    font-weight: 500;
+}
+.talos-calm-thread .reasoning:not([data-segmento]) { margin-bottom: .4rem; }
+.talos-calm-thread .reasoning > :is(summary, div) {
+    display: flex;
+    align-items: center;
+    gap: .45rem;
+    min-height: var(--talos-touch-target, 3rem);
+    width: fit-content;
+    max-width: 100%;
+    padding-inline: .15rem .65rem;
+    overflow-wrap: anywhere;
+}
+.talos-calm-thread .reasoning > :is(summary, div) > span:first-child {
+    color: var(--talos-ink-response);
+    flex: none;
+}
+.talos-calm-thread .reasoning svg { width: 1.04rem; height: 1.04rem; }
+.talos-calm-thread .reasoning summary::after {
+    content: '';
+    margin: 0 .2rem .12rem .08rem;
+    width: .44rem;
+    height: .44rem;
+    border-bottom: 1.6px solid currentColor;
+    border-right: 1.6px solid currentColor;
+    transform: rotate(45deg);
+    flex: none;
+}
+.talos-calm-thread .reasoning[open] summary { color: var(--talos-text); }
+.talos-calm-thread .reasoning[open] summary::after { transform: translateY(.16rem) rotate(225deg); }
+.talos-calm-thread .reasoning summary:active { background: var(--talos-active); }
+.talos-calm-thread .reasoning small {
+    font: 400 var(--text-xs)/1.2 var(--talos-font-mono);
+    font-variant-numeric: tabular-nums;
+}
+.talos-calm-thread .reasoning .help {
+    margin: .06rem 0 1rem .58rem;
+    padding: .1rem .7rem .1rem 1rem;
+    border-inline-start: 2px solid color-mix(in srgb, var(--talos-accent) 60%, var(--talos-border));
+    color: color-mix(in srgb, var(--talos-text) 40%, var(--talos-muted));
+    font: 400 var(--text-md)/1.55 var(--talos-font-ui);
+}
+
+.talos-calm-thread .message-actions {
+    gap: 1px;
+    flex-wrap: wrap;
+    margin-top: .44rem;
+    color: color-mix(in srgb, var(--talos-muted) 78%, var(--talos-text));
+}
+.talos-calm-thread .message-actions.user-actions { margin-top: .125rem; }
+.talos-calm-thread .message-actions button {
+    min-width: var(--talos-touch-target, 3rem);
+    min-height: var(--talos-touch-target, 3rem);
+    padding: .7rem;
+    border-radius: 50%;
+}
+.talos-calm-thread .message-actions svg { width: 1.1rem; height: 1.1rem; stroke-width: 1.8; }
+.talos-calm-thread .message-actions button:is([aria-pressed=true], [aria-expanded=true]) {
+    background: var(--talos-active);
+    color: var(--talos-ink-response);
+}
+@media (hover: hover) {
+    .talos-calm-thread .message-actions button:not(:disabled):hover {
+        background: var(--talos-active);
+        color: var(--talos-ink-response);
+    }
+}
+.talos-calm-thread .message-actions button:not(:disabled):active { background: var(--talos-active); }
+
+/* La preferenza Messaggi governa anche le transizioni. Sulle WebView precedenti resta il details nativo. */
+@media (prefers-reduced-motion: no-preference) {
+    .talos-calm-thread .reasoning summary::after {
+        transition: transform var(--talos-motion-calm-answer, 184ms) ease-out;
+    }
+    .talos-calm-thread .message-actions button {
+        transition-property: background-color, color;
+        transition-duration: var(--talos-motion-calm-answer, 184ms);
+    }
+    @supports (interpolate-size: allow-keywords) and selector(details::details-content) and (transition-behavior: allow-discrete) {
+        .talos-calm-thread details.reasoning { interpolate-size: allow-keywords; }
+        .talos-calm-thread details.reasoning::details-content {
+            block-size: 0;
+            overflow: clip;
+            opacity: 0;
+            transition-property: block-size, opacity, content-visibility;
+            transition-duration: var(--talos-motion-calm-answer, 184ms);
+            transition-behavior: allow-discrete;
+        }
+        .talos-calm-thread details.reasoning[open]::details-content { block-size: auto; opacity: 1; }
+    }
+}

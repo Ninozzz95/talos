@@ -31,8 +31,32 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
  * arrivata.
  */
 
+export interface TalosNativeTask {
+    id: string
+    nextRunAtMillis: number
+    title: string
+    onlyIfChanged: boolean
+    hasResult: boolean
+    /** È già partita: non si annulla più come una che aspetta. */
+    running?: boolean
+    /** `false` se il deposito la ricorda ma Android non ha più il suo lavoro. */
+    armed?: boolean
+    /** When this turn began, 0 while it waits. With `armed: false` and not running: it was killed halfway, it did start. */
+    startedAt?: number
+}
+
+export interface TalosTaskOutcome { key: string, id: string, ranAtMillis: number, text: string, ok: boolean, reason?: string }
+
+/** La regola delle ripetizioni viaggia col lavoro: la prossima volta la calcola Android, con TALOS chiuso. */
+export interface TalosTaskRepeat {
+    repeatKind?: 'daily' | 'weekly' | 'interval'
+    repeatAt?: string
+    repeatDays?: number[]
+    repeatMinutes?: number
+}
+
 export interface TalosTaskRunPlugin {
-    schedule(options: {
+    schedule(options: TalosTaskRepeat & {
         id: string
         modelPath: string
         instruction: string
@@ -40,17 +64,13 @@ export interface TalosTaskRunPlugin {
         nextRunAtMillis: number
         onlyIfChanged?: boolean
     }): Promise<{ scheduled: boolean, inMillis: number }>
-    cancel(options: { id: string }): Promise<void>
+    /** `cancelled`: ad Android non resta nessun lavoro suo, anche se il deposito non si è aperto. */
+    cancel(options: { id: string }): Promise<{ cancelled: boolean }>
     clearAll(): Promise<void>
-    scheduled(): Promise<{
-        tasks: Array<{
-            id: string
-            nextRunAtMillis: number
-            title: string
-            onlyIfChanged: boolean
-            hasResult: boolean
-        }>
-    }>
+    takeRestarted(): Promise<{ restarted: boolean }>
+    scheduled(): Promise<{ tasks: TalosNativeTask[] }>
+    outcomes(): Promise<{ outcomes: TalosTaskOutcome[] }>
+    forgetOutcomes(options: { keys: string[] }): Promise<void>
 }
 
 const plugin = registerPlugin<TalosTaskRunPlugin>('TalosTaskRun')
@@ -88,7 +108,7 @@ export type TalosTaskScheduleOutcome =
  * alla stessa domanda.
  */
 export async function talosScheduleAutonomousTask(
-    task: {
+    task: TalosTaskRepeat & {
         id: string
         modelPath: string
         instruction: string
@@ -99,7 +119,7 @@ export async function talosScheduleAutonomousTask(
         paused?: boolean
     },
     appLockEnabled: boolean,
-    bridge: TalosTaskRunPlugin = plugin,
+    bridge: Pick<TalosTaskRunPlugin, 'schedule' | 'cancel'> = plugin,
 ): Promise<TalosTaskScheduleOutcome> {
     if (!talosAutonomousTasksAreSupported()) return { ok: false, reason: 'unsupported' }
     if (appLockEnabled) return { ok: false, reason: 'locked' }
@@ -137,12 +157,19 @@ export async function talosScheduleAutonomousTask(
     }
 }
 
+/** @returns vero solo se Android dice che non partirà più. */
 export async function talosCancelAutonomousTask(
     id: string,
-    bridge: TalosTaskRunPlugin = plugin,
-): Promise<void> {
-    if (!talosAutonomousTasksAreSupported()) return
-    await bridge.cancel({ id }).catch(() => {})
+    bridge: Pick<TalosTaskRunPlugin, 'cancel'> = plugin,
+): Promise<boolean> {
+    if (!talosAutonomousTasksAreSupported()) return false
+    return bridge.cancel({ id }).then((esito) => esito?.cancelled === true, () => false)
+}
+
+/** Vero una volta sola, dopo che le partenze si erano rotte e si è ripartiti da capo: chi chiede lo dice alla persona. */
+export async function talosTasksRestarted(): Promise<boolean> {
+    if (!talosAutonomousTasksAreSupported()) return false
+    return plugin.takeRestarted().then(({ restarted }) => restarted === true, () => false)
 }
 
 /**
@@ -154,19 +181,33 @@ export async function talosCancelAutonomousTask(
  * contraddirebbe — in silenzio, che è il modo peggiore.
  */
 export async function talosForgetAutonomousTasks(
-    bridge: TalosTaskRunPlugin = plugin,
+    bridge: Pick<TalosTaskRunPlugin, 'clearAll'> = plugin,
 ): Promise<void> {
     if (!talosAutonomousTasksAreSupported()) return
     await bridge.clearAll().catch(() => {})
 }
 
+/** Quelle che devono ancora partire: una già partita non si offre più da annullare. */
 export async function talosScheduledAutonomousTasks(
-    bridge: TalosTaskRunPlugin = plugin,
-): Promise<Awaited<ReturnType<TalosTaskRunPlugin['scheduled']>>['tasks']> {
+    bridge: Pick<TalosTaskRunPlugin, 'scheduled'> = plugin,
+): Promise<TalosNativeTask[]> {
     if (!talosAutonomousTasksAreSupported()) return []
     try {
-        return (await bridge.scheduled()).tasks
+        return (await bridge.scheduled()).tasks.filter(({ running }) => running !== true)
     } catch {
         return []
     }
+}
+
+/** Tutte, comprese quelle partite. ⛔ Un guasto si vede: chi verifica una disdetta non deve leggerlo come «non c'è più». */
+export async function talosNativeTasks(): Promise<TalosNativeTask[]> {
+    return (await plugin.scheduled()).tasks
+}
+
+export async function talosTaskOutcomes(): Promise<TalosTaskOutcome[]> {
+    return (await plugin.outcomes()).outcomes
+}
+
+export async function talosForgetTaskOutcomes(keys: string[]): Promise<void> {
+    await plugin.forgetOutcomes({ keys })
 }

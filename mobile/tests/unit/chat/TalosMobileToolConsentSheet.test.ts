@@ -131,8 +131,10 @@ describe('TalosMobileToolConsentSheet', () => {
 
         await wrapper.get('[data-testid="talos-tool-consent-deny"]').trigger('click')
         await wrapper.get('[data-testid="talos-tool-consent-allow-once"]').trigger('click')
-        await wrapper.get('[data-testid="talos-tool-consent-always"]').trigger('click')
         await wrapper.get('[data-testid="talos-tool-consent-later"]').trigger('click')
+        await wrapper.get('[data-testid="talos-tool-consent-always"]').trigger('click')
+        expect(wrapper.emitted('alwaysAllow')).toBeUndefined()
+        await wrapper.get('[data-testid="talos-tool-consent-confirm"]').trigger('click')
 
         expect(wrapper.emitted('deny')).toHaveLength(1)
         /*
@@ -302,17 +304,79 @@ describe('CONSENSO-ARG-01 le righe degli argomenti parlano', () => {
     })
 })
 
-/*
- * ⛔ CONSENSO-DA-01 (owner «frase breve normale»): in cima c'era «RICHIESTO DA» e l'intera domanda della chat, in
- * maiuscolo. Ora «From chat “…”» su una riga coi puntini; il titolo resta testo semplice (niente `t()`: gli apostrofi).
- */
-describe('CONSENSO-DA-01 da quale chat, in breve', () => {
-    it('una riga sola, senza maiuscolo, col titolo fra virgolette', () => {
+describe('B9 · origine, conferma permanente e dettagli', () => {
+    it('CONSENSO-DA-01 conserva il titolo completo e gli apostrofi, anche senza spazi', async () => {
         const wrapper = mountCard()
+        const titolo = "l'archivio-" + 'A'.repeat(160)
+        await wrapper.setProps({ sessionTitle: titolo })
         const riga = wrapper.get('[data-testid="talos-tool-consent-from"]')
-        expect(riga.text()).toBe('From chat “Quarterly planning”')
+        expect(riga.text()).toBe(`From chat “${titolo}”`)
         expect(riga.classes()).not.toContain('uppercase')
-        expect(riga.classes()).toContain('truncate')
+        expect(riga.classes()).not.toContain('truncate')
+        expect(riga.classes()).toContain('wrap-anywhere')
+        wrapper.unmount()
+    })
+
+    it('Indietro ed Esc nella conferma non decidono e non rinviano la richiesta', async () => {
+        const wrapper = mountCard()
+        for (const indietro of ['button', 'escape']) {
+            await wrapper.get('[data-testid="talos-tool-consent-always"]').trigger('click')
+            expect(wrapper.find('[data-testid="talos-tool-consent-allow-once"]').exists()).toBe(false)
+            expect(wrapper.text()).toContain('Create a document')
+            if (indietro === 'button') await wrapper.get('[data-testid="talos-tool-consent-back"]').trigger('click')
+            else await wrapper.get('[role="dialog"]').trigger('keydown', { key: 'Escape' })
+            expect(wrapper.find('[data-testid="talos-tool-consent-confirm"]').exists()).toBe(false)
+            expect(wrapper.emitted('alwaysAllow')).toBeUndefined()
+            expect(wrapper.emitted('later')).toBeUndefined()
+            expect(wrapper.emitted('deny')).toBeUndefined()
+        }
+        await wrapper.get('[role="dialog"]').trigger('keydown', { key: 'Escape' })
+        expect(wrapper.emitted('later')).toEqual([[]])
+        wrapper.unmount()
+    })
+
+    it('cambio richiesta o permessi azzera la conferma in corso', async () => {
+        const wrapper = mountCard()
+        const apri = () => wrapper.get('[data-testid="talos-tool-consent-always"]').trigger('click')
+        await apri()
+        await wrapper.setProps({ input: { body: 'Altro testo' } })
+        expect(wrapper.text()).toContain('Altro testo')
+        await apri()
+        await wrapper.setProps({ allowPersistent: false })
+        expect(wrapper.find('[data-testid="talos-tool-consent-confirm"]').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="talos-tool-consent-always"]').exists()).toBe(false)
+        expect(wrapper.emitted('alwaysAllow')).toBeUndefined()
+        wrapper.unmount()
+    })
+
+    it('apre i dettagli per campo e mostra il limite totale solo per valori incompleti', async () => {
+        const wrapper = mountCard()
+        const limite = () => wrapper.find('[data-testid="talos-tool-consent-limit"]').exists()
+        expect(limite()).toBe(true)
+        const testo = wrapper.get('dt button')
+        expect(testo.attributes('aria-expanded')).toBe('false')
+        const dettaglio = wrapper.get('dd[id]')
+        expect(dettaglio.attributes('id')).toBe(testo.attributes('aria-controls'))
+        // ⛔ Chiuso vuol dire accorciato, mai nascosto: chi decide vede sempre l'inizio di ciò che autorizza.
+        expect(dettaglio.attributes('hidden')).toBeUndefined()
+        expect(dettaglio.classes()).toContain('td-anteprima')
+        expect(dettaglio.text().startsWith('xxxx')).toBe(true)
+        await testo.trigger('click')
+        expect(wrapper.get('dd[id]').classes()).not.toContain('td-anteprima')
+        expect(wrapper.get('dd[id]').text()).toBe('x'.repeat(4094) + '…')
+        await wrapper.setProps({ input: { titolo: 'x'.repeat(4096) } })
+        expect(limite()).toBe(false)
+        expect(wrapper.get('dt button').attributes('aria-expanded')).toBe('false')
+        await wrapper.setProps({ input: { info: { righe: 2 }, labels: ['a', 'b'] } })
+        expect(wrapper.findAll('dt button')).toHaveLength(1)
+        await wrapper.get('dt button').trigger('click')
+        expect(wrapper.get('dd[id]').text()).toBe('{"righe":2}')
+        await wrapper.setProps({ input: ['x'.repeat(4096)] })
+        expect(limite()).toBe(true)
+        await wrapper.setProps({ altraChat: true })
+        expect(limite()).toBe(false)
+        expect(wrapper.find('dl').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="talos-tool-consent-input"]').exists()).toBe(false)
         wrapper.unmount()
     })
 })
@@ -322,6 +386,19 @@ describe('CONSENSO-DA-01 da quale chat, in breve', () => {
  * nomina il file, due scelte sole («No», «Sì, solo per questa richiesta»), niente «sempre», niente argomenti; in IT e in EN.
  */
 describe('LIB-CARD-UI la scheda «dall altra chat»', () => {
+    it('DALTESTO-13: un\'azione letta dal testo lo dice, senza «sempre» e senza le note che qui sarebbero false', async () => {
+        const { TALOS_IT_MESSAGES: it_ } = await import('@/i18n/locales/it')
+        const { TALOS_EN_MESSAGES: en } = await import('@/i18n/locales/en')
+        const wrapper = mountCard(false)
+        expect(wrapper.text()).not.toContain('This model wrote the action as text')
+        await wrapper.setProps({ dalTesto: true })
+        expect(wrapper.get('#talos-tool-scope').text()).toBe('This model wrote the action as text: check it before you say yes.')
+        expect(wrapper.text()).not.toContain(en.chat.consentScopeNote)
+        expect(wrapper.find('[data-testid="talos-tool-consent-always"]').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="talos-tool-consent-no-always"]').exists()).toBe(false)
+        expect(it_.chat.actionWrittenAsText).toBe('Questo modello ha scritto l\'azione nel testo: controllala prima di dire sì.')
+    })
+
     it('due scelte, nessun «sempre», nessun argomento; il sì emette la risposta per questa richiesta', async () => {
         const wrapper = mount(TalosMobileToolConsentSheet, {
             props: {
@@ -360,4 +437,13 @@ describe('LIB-CARD-UI la scheda «dall altra chat»', () => {
         expect(chat(en).altraChatTitle).toBe('Use “{name}” from the other chat?')
         expect(chat(en).altraChatYes).toBe('Yes, only for this request')
     })
+})
+
+it('B9 rende tutte le azioni insieme, compresa l’esecuzione, nelle due lingue', async () => {
+    const wrapper = mountCard()
+    await wrapper.setProps({ actions: ['read', 'write', 'outbound', 'execute'] })
+    expect(wrapper.text()).toContain('Read · Write · Network · Execute')
+    wrapper.unmount()
+    const { TALOS_IT_MESSAGES } = await import('@/i18n/locales/it')
+    expect(TALOS_IT_MESSAGES).toHaveProperty('chat.toolAction.execute', 'Esecuzione')
 })

@@ -147,4 +147,31 @@ describe('NUOVO il compositore del mockup approvato', () => {
         await flushPromises()
         expect(aRiposo(v)).toBe(false)
     })
+
+    /** What a browser does on mousedown: unless prevented, focus leaves the field for whatever was pressed. */
+    async function press(target: HTMLElement) {
+        const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+        target.dispatchEvent(event)
+        if (!event.defaultPrevented) {
+            if (target instanceof HTMLButtonElement) target.focus()
+            else (document.activeElement as HTMLElement).blur()
+        }
+        await flushPromises()
+    }
+
+    it('0.2.11 a tap on the empty space of the tools row puts the cursor in the text instead of closing', async () => {
+        const v = monta()
+        await fuoco(v)
+        ;(v.get(sel.chip).element as HTMLButtonElement).focus()
+        await press(v.get(sel.fila).element as HTMLElement)
+        expect(aRiposo(v)).toBe(false)
+        expect(document.activeElement).toBe(v.get(sel.campo).element)
+    })
+
+    it('0.2.11 the buttons of the row keep their own press', async () => {
+        const v = monta()
+        await fuoco(v)
+        await press(v.get(sel.chip).element as HTMLElement)
+        expect(document.activeElement).toBe(v.get(sel.chip).element)
+    })
 })

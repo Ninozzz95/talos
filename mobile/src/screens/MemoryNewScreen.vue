@@ -48,6 +48,10 @@
  * distingue una memoria nuova dall'elenco che sta dietro». Ripeterlo darebbe
  * due titoli identici a due centimetri di distanza. Vince la regola dell'owner.
  */
+import '@/components/talos/memory/memoryViews.css'
+import { BookMarked, Globe } from '@lucide/vue'
+import type { TalosLocalMemory } from '@/repositories/chatRepository'
+import TalosMobileMemoryState from '@/components/talos/memory/TalosMobileMemoryState.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import TalosMobilePageHeader from '@/components/talos/ui/TalosMobilePageHeader.vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -61,6 +65,10 @@ import { talosNotify } from '@/stores/notificationCentre'
 import { useTalosTouchWave } from '@/composables/useTalosTouchWave'
 import {
     TALOS_MEMORY_KINDS,
+    talosMemoryDisplayState,
+    talosMemoryScope,
+    talosMemoryKindHintKey,
+    talosMemoryKindIcon,
     talosMemoryKindLabelKey,
     talosMemoryKindOf,
     type TalosMemoryKindId,
@@ -69,13 +77,19 @@ import {
 const controller = useChatController()
 const router = useRouter()
 const route = useRoute()
-const { t } = useTalosI18n()
+const { t, tTesto } = useTalosI18n()
 
 /** Il modo lo decide la ROTTA, non una prop: l'indirizzo è già la verità. */
 const editingId = computed(() => (
     route.name === 'memory-edit' ? String(route.params.id ?? '') : ''
 ))
 const editing = computed(() => editingId.value.length > 0)
+
+const original = ref<TalosLocalMemory | null>(null)
+const scopeLabel = computed(() => {
+    const scope = talosMemoryScope(original.value ?? {})
+    return tTesto(scope.key, scope.params)
+})
 
 const title = ref('')
 const content = ref('')
@@ -138,6 +152,7 @@ let giro = 0
 
 async function caricaModulo(id: string): Promise<void> {
     const mio = ++giro
+    original.value = null
     title.value = ''
     content.value = ''
     kind.value = 'preference'
@@ -155,6 +170,7 @@ async function caricaModulo(id: string): Promise<void> {
             await router.replace({ name: 'memory' })
             return
         }
+        original.value = found
         title.value = found.title
         content.value = found.content
         const tipo = talosMemoryKindOf(found.kind)
@@ -254,76 +270,67 @@ const onda = useTalosTouchWave()
         :title="editing ? t('memory.editTitle') : t('memory.newMemory')"
         data-testid="talos-memory-new-screen"
     >
-        <!-- ⛔ G1 (14/10/2026, owner «Titolo + un solo riquadro»): il titolo con l'intestazione delle stazioni, nella colonna
-             del modulo. Dentro il foglio TalosMobileScreen nasconde il suo e `data-talos-sheet-title` quello del foglio. -->
-        <TalosMobilePageHeader
-            class="mx-auto w-full max-w-[46rem] pb-[var(--talos-space-section)] pt-[var(--talos-space-section)]"
-            :title="editing ? t('memory.editTitle') : t('memory.newMemory')"
-        />
-        <form
-            class="mx-auto flex w-full max-w-[46rem] flex-col gap-[var(--talos-space-section)] rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-panel)]/60 p-[var(--talos-space-page)]"
-            :data-editing="editing"
-            @submit.prevent="submit"
-        >
-            <!-- Etichette VISIBILI, come nel mockup: un campo senza etichetta si
-                 capisce finché è vuoto, e diventa un rettangolo di testo senza
-                 nome appena qualcuno ci scrive dentro. -->
-            <label class="flex flex-col gap-[var(--talos-space-inline)]">
-                <span class="text-sm font-medium text-[var(--talos-text)]">{{ t('memory.fieldTitle') }}</span>
-                <input
-                    v-model="title"
-                    data-testid="talos-memory-title"
-                    maxlength="255"
-                    :aria-label="t('memory.memoryTitle')"
-                    class="min-h-touch rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-background)] px-3 text-sm text-[var(--talos-text)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
-                >
-            </label>
-
-            <label class="flex flex-col gap-[var(--talos-space-inline)]">
-                <span class="text-sm font-medium text-[var(--talos-text)]">{{ t('memory.fieldContent') }}</span>
-                <textarea
-                    v-model="content"
-                    data-testid="talos-memory-content"
-                    :aria-label="t('memory.memoryContent')"
-                    :placeholder="t('memory.content')"
-                    rows="8"
-                    class="min-h-[12rem] rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-background)] px-3 py-2 text-sm leading-6 text-[var(--talos-text)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
-                />
-            </label>
-
-            <label class="flex flex-col gap-[var(--talos-space-inline)]">
-                <span class="text-sm font-medium text-[var(--talos-text)]">{{ t('memory.kind') }}</span>
-                <TalosThemedSelect
-                    data-testid="talos-memory-kind"
-                    :model-value="kind"
-                    :items="kinds"
-                    :aria-label="t('memory.kind')"
-                    @update:model-value="chooseKind"
-                />
-            </label>
-
-            <!-- Una riga proposta dal modello non ha uno dei quattro tipi.
-                 Dirlo è l'unico modo perché chi salva sappia cosa sta
-                 scegliendo al posto suo. -->
-            <p
-                v-if="kindWasMissing"
-                data-testid="talos-memory-kind-missing"
-                class="text-xs leading-5 text-[var(--talos-muted)]"
-            >
-                {{ t('memory.kindMissing') }}
-            </p>
-
-            <p v-if="error" role="alert" data-testid="talos-memory-new-error" class="text-xs text-[var(--talos-danger)]">
-                {{ error }}
-            </p>
-
-            <!-- Due soli bottoni, e il verbo dice esattamente cosa succede. -->
-            <div class="flex flex-wrap items-center justify-end gap-[var(--talos-space-card)]">
+        <form class="memory-editor" :data-editing="editing" @submit.prevent="submit">
+            <TalosMobilePageHeader :title="editing ? t('memory.editTitle') : t('memory.newMemory')" />
+            <p v-if="loading" role="status" class="memory-loading">{{ t('common.loading') }}</p>
+            <div v-else-if="!editing || original" class="memory-fields">
+                <div class="memory-scope">
+                    <component :is="editing ? BookMarked : Globe" aria-hidden="true" />
+                    <span>{{ scopeLabel }}</span>
+                    <TalosMobileMemoryState
+                        v-if="original"
+                        :state="talosMemoryDisplayState(original)"
+                        :review-kind="original.kind === 'rejected'"
+                        test-id="talos-memory-edit-state"
+                    />
+                </div>
+                <label class="memory-field">
+                    <span>{{ t('memory.fieldTitle') }}</span>
+                    <input
+                        v-model="title"
+                        data-testid="talos-memory-title"
+                        maxlength="255"
+                        :aria-label="t('memory.memoryTitle')"
+                        :placeholder="t('memory.memoryTitle')"
+                        required
+                    >
+                </label>
+                <label class="memory-field">
+                    <span>{{ t('memory.fieldContent') }}</span>
+                    <textarea
+                        v-model="content"
+                        data-testid="talos-memory-content"
+                        :aria-label="t('memory.memoryContent')"
+                        :placeholder="t('memory.content')"
+                        rows="7"
+                        required
+                    />
+                </label>
+                <div class="memory-field">
+                    <span>{{ t('memory.kind') }}</span>
+                    <div class="memory-kind">
+                        <component :is="talosMemoryKindIcon(kind)" aria-hidden="true" />
+                        <TalosThemedSelect
+                            data-testid="talos-memory-kind"
+                            :model-value="kind"
+                            :items="kinds"
+                            :aria-label="t('memory.kind')"
+                            @update:model-value="chooseKind"
+                        />
+                    </div>
+                    <small>{{ t(talosMemoryKindHintKey(kind)) }}</small>
+                </div>
+                <p v-if="kindWasMissing" role="status" data-testid="talos-memory-kind-missing" class="memory-warning">
+                    {{ t('memory.defaultTypeHint') }}
+                </p>
+            </div>
+            <p v-if="error" role="alert" data-testid="talos-memory-new-error" class="memory-error">{{ error }}</p>
+            <footer class="memory-buttons">
                 <Button
                     type="button"
                     variant="outline"
                     data-testid="talos-memory-cancel"
-                    class="talos-pressable talos-wave-host min-h-touch flex-1 rounded-[var(--talos-radius-control)] text-sm"
+                    class="talos-pressable talos-wave-host"
                     @click="cancel"
                     @pointerdown="onda.onPointerDown"
                 >
@@ -333,12 +340,12 @@ const onda = useTalosTouchWave()
                     type="submit"
                     data-testid="talos-memory-save"
                     :disabled="!canSave"
-                    class="talos-pressable talos-wave-host min-h-touch flex-1 rounded-[var(--talos-radius-control)] bg-[var(--talos-accent)] text-sm text-[var(--talos-accent-text)] disabled:opacity-50"
+                    class="talos-pressable talos-wave-host bg-[var(--talos-text)] text-[var(--talos-background)] disabled:opacity-50"
                     @pointerdown="onda.onPointerDown"
                 >
                     {{ t('memory.save') }}
                 </Button>
-            </div>
+            </footer>
         </form>
     </TalosMobileScreen>
 </template>

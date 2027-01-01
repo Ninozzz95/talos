@@ -120,18 +120,3 @@ const parola = computed(() => t(TALOS_STATO_CHAT_CHIAVE[props.stato] ?? ''))
         <span class="talos-stato-parola">{{ parola }}</span>
     </span>
 </template>
-
-<style>
-/*
- * (D) 23/10 sera, approvata dal Desktop dopo la foto: nella barra stretta la parola lunga accorciava il titolo della chat («Ciao, h…»).
- * Sotto 360 px del contenitore dei Recenti (`TalosMobileSidebar.vue`, `container: talos-recenti / inline-size`) la pastiglia tiene
- * solo l'icona, che ha già una forma diversa per ogni stato (WCAG 1.4.1). La parola resta nel DOM per il lettore di schermo,
- * mai `display:none`, e non va in un suggerimento al tocco: la riga ha già il suo tocco prolungato (menu e selezione).
- */
-@container talos-recenti (max-width: 360px) {
-    [data-testid="talos-chat-status"][data-forma="pastiglia"] .talos-stato-parola {
-        position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
-    }
-    [data-testid="talos-chat-status"][data-forma="pastiglia"] { padding-inline: 0.25rem; }
-}
-</style>

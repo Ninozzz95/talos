@@ -50,11 +50,11 @@ const onda = useTalosTouchWave()
         :title="props.hint"
         :class="[
             'talos-pressable talos-wave-host relative grid shrink-0 place-items-center rounded-[var(--talos-radius-control)] focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]',
-            props.density === 'compact' ? 'size-10' : 'min-h-touch min-w-touch',
+            'min-h-[48px] min-w-[48px]',
             props.pinned ? 'text-[var(--talos-accent)]' : 'text-[var(--talos-muted)]',
         ]"
         @click.stop="emit('toggle')"
-        @pointerdown="onda.onPointerDown"
+        @pointerdown.stop="onda.onPointerDown"
     >
         <!-- La pastiglia dietro l'icona, non un bordo: nel mockup è
              `inset: 7px` sul bottone da 48, cioè un quadrato morbido che sta
@@ -64,6 +64,6 @@ const onda = useTalosTouchWave()
             aria-hidden="true"
             class="talos-calm-marker absolute inset-[7px] rounded-[var(--talos-radius-control)] bg-[var(--talos-accent-soft)]"
         />
-        <Pin :class="['relative', props.density === 'compact' ? 'size-4' : 'size-5']" aria-hidden="true" />
+        <Pin :class="[props.pinned && 'fill-current', 'relative', props.density === 'compact' ? 'size-4' : 'size-5']" aria-hidden="true" />
     </button>
 </template>

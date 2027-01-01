@@ -1,5 +1,6 @@
 import { Directory, Filesystem } from '@capacitor/filesystem'
 import { TALOS_MOBILE_ATTACHMENT_LIMITS } from '@/lib/chat/attachmentContracts'
+import { fileNonTrovato } from '@/lib/fileNonTrovato'
 import { normalizeRepositoryId } from '@/repositories/chatRepository'
 import type { TalosPickedFile } from '@/services/nativeFilePicker'
 
@@ -34,6 +35,14 @@ export interface TalosAttachmentFileStore {
     writePrivateBytes(privateUri: string, base64: string): Promise<void>
     /** Source cards: is it already stored? Asked before any network call. */
     existsPrivate(privateUri: string): Promise<boolean>
+    /** I byte su disco, o `null` se il file non c'è. Ogni altro guasto si solleva: non è una risposta. */
+    privateSize(privateUri: string): Promise<number | null>
+    /**
+     * Toglie ciò che resta di una copia interrotta. Una copia intera non si
+     * tocca. `false` = il file è stato scritto da poco: può essere una copia
+     * ancora in corso in un'altra finestra, e va lasciata in pace.
+     */
+    deleteHalfCopy(fileId: string, name: string, sizeBytes: number): Promise<boolean>
     deletePrivate(privateUri: string): Promise<void>
 }
 
@@ -49,6 +58,8 @@ const ALLOWED_EXTENSIONS = new Set([
     'hpp', 'cs', 'sh', 'bash', 'zsh', 'ps1', 'sql', 'yaml', 'yml', 'toml', 'ini',
 ])
 const PRIVATE_PREFIX = 'talos-vault/files/'
+/** Un pezzo si scrive in meno di un secondo: dopo dieci minuti di silenzio la copia è morta. */
+const COPY_STILL_RUNNING_MS = 10 * 60_000
 // Android's Capacitor bridge carries each call in one Binder transaction.
 // Keep binary chunks comfortably below that ceiling; the file itself remains
 // one durable object on disk.
@@ -116,7 +127,32 @@ export function createAttachmentFileStore(
         })
     }
 
+    async function misuraEData(privateUri: string): Promise<{ size: number; mtime?: unknown } | null> {
+        const path = assertPrivateUri(privateUri)
+        try {
+            const { size, mtime } = await filesystem.stat({ path, directory: Directory.Data }) as { size?: unknown; mtime?: unknown }
+            if (typeof size !== 'number') throw new Error('TALOS_ATTACHMENT_SIZE_UNKNOWN')
+            return { size, mtime }
+        } catch (errore) {
+            if (fileNonTrovato(errore)) return null
+            throw errore
+        }
+    }
+
     return {
+        async privateSize(privateUri) {
+            return (await misuraEData(privateUri))?.size ?? null
+        },
+        async deleteHalfCopy(fileId, name, sizeBytes) {
+            const path = privatePath(fileId, name)
+            const file = await misuraEData(path)
+            // Senza la data non si sa se qualcuno lo sta scrivendo: non si cancella.
+            if (!file || typeof file.mtime !== 'number') return true
+            // Vale anche per una data nel futuro: si aspetta che l'orologio la raggiunga.
+            if (Date.now() - file.mtime < COPY_STILL_RUNNING_MS) return false
+            if (file.size < sizeBytes) await deletePrivate(path)
+            return true
+        },
         async copyToPrivate(file, fileId) {
             if (!Number.isSafeInteger(file.sizeBytes) || file.sizeBytes < 0
                 || file.sizeBytes > TALOS_MOBILE_ATTACHMENT_LIMITS.maxBytesPerFile) {

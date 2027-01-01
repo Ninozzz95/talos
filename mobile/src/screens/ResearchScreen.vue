@@ -73,6 +73,7 @@ import {
     type TalosResearchStanding,
 } from '@/lib/research/researchCard'
 import { talosResearchCompletionOf, type TalosResearchCompletion } from '@/lib/research/researchCompletion'
+import { talosResearchFailureText } from '@/lib/research/researchReason'
 import { talosResearchParseReport } from '@/lib/research/researchReport'
 import { talosResearchVerifiedStanding } from '@/lib/research/researchVerification'
 import { TALOS_DANGER_ACTION_CLASS } from '@/lib/dangerAction'
@@ -187,9 +188,11 @@ const secondaryOptions = computed(() => SECONDARI.map((id) => ({
 })))
 
 const filtering = computed(() => bucket.value !== 'all' || query.value.trim().length > 0)
-const countLabel = computed(() => t(filtering.value ? 'research.countFiltered' : 'research.countLabel', {
-    count: shown.value.length,
-}))
+const countLabel = computed(() => {
+    const count = shown.value.length
+    if (filtering.value && count === 1) return t('research.countOneFiltered')
+    return t(filtering.value ? 'research.countFiltered' : 'research.countLabel', { count })
+})
 
 function clearFilters(): void {
     bucket.value = 'all'
@@ -202,7 +205,7 @@ async function refresh(): Promise<void> {
         error.value = null
         void fillVerdicts()
     } catch (failure) {
-        error.value = failure instanceof Error ? failure.message : String(failure)
+        error.value = talosResearchFailureText(failure, t)
     } finally {
         caricato.value = true
     }
@@ -416,7 +419,7 @@ async function guarded(key: string, work: () => Promise<unknown>, reread = true)
         await busy.run(key, work)
         if (reread) await refresh()
     } catch (failure) {
-        actionError.value = failure instanceof Error ? failure.message : String(failure)
+        actionError.value = talosResearchFailureText(failure, t)
     }
 }
 
@@ -450,7 +453,7 @@ async function confirmDelete(): Promise<void> {
         forget([target.id])
         await refresh()
     } catch (failure) {
-        actionError.value = failure instanceof Error ? failure.message : String(failure)
+        actionError.value = talosResearchFailureText(failure, t)
     }
     deleteTarget.value = null
 }
@@ -466,6 +469,8 @@ async function confirmDelete(): Promise<void> {
  */
 const bulk = useTalosBulkSelection()
 const bulkDeleteOpen = ref(false)
+// A filter may hide a selection without changing the deletion request.
+const selectedCards = computed(() => cards.value.filter(card => bulk.isSelected(card.id)))
 
 /**
  * Una ricerca IN CORSO non si elimina — non e' una scelta di questa schermata,
@@ -563,7 +568,7 @@ async function confirmBulkDelete(): Promise<void> {
     const parts: string[] = []
     if (done > 0) {
         parts.push(sources > 0
-            ? t('research.bulkDeletedSources', { count: done, sources })
+            ? t(done === 1 ? 'research.deletedSources' : 'research.bulkDeletedSources', { researches: done, count: sources })
             : t('research.bulkDeleted', { count: done }))
     }
     if (stubborn.length > 0) parts.push(t('research.bulkDeleteFailed', { count: stubborn.length }))
@@ -608,6 +613,29 @@ useTalosSlidingIndicator(gruppoFiltri, bucket)
 
 const onda = useTalosTouchWave()
 
+// Both control groups use the same keyboard model while keeping the moving
+// indicator and the touch feedback attached to the original buttons.
+function navigateChoices(event: KeyboardEvent): void {
+    const group = event.currentTarget as HTMLElement
+    const buttons = Array.from(group.querySelectorAll<HTMLButtonElement>('[role="radio"]'))
+    const current = buttons.indexOf(event.target as HTMLButtonElement)
+    if (current < 0) return
+    let next: number
+    switch (event.key) {
+        case 'ArrowLeft':
+        case 'ArrowUp': next = (current + buttons.length - 1) % buttons.length; break
+        case 'ArrowRight':
+        case 'ArrowDown': next = (current + 1) % buttons.length; break
+        case 'Home': next = 0; break
+        case 'End': next = buttons.length - 1; break
+        default: return
+    }
+    event.preventDefault()
+    if (current === next) return
+    buttons[next]?.focus()
+    buttons[next]?.click()
+}
+
 /**
  * L'entrata di una scheda, come attributi da applicare alla riga.
  *
@@ -637,24 +665,38 @@ useTalosSheetTitle(() => t('stations.deepResearchTitle'))
 
 <template>
     <div
-        class="flex min-h-full flex-col px-[var(--talos-space-page)] pb-[max(var(--talos-space-page),env(safe-area-inset-bottom))] pt-[var(--talos-space-section)]"
+        class="mx-auto flex min-h-full w-full max-w-[1280px] flex-col px-[var(--talos-space-page)] pb-[max(var(--talos-space-page),env(safe-area-inset-bottom))] pt-[var(--talos-space-section)]"
         data-testid="talos-research-screen"
     >
-        <!-- Che posto e' questo. Il titolo e una riga sola che dice cosa ci si
-             mette: una stazione aperta dal menu deve dire da sola dove si e'
-             finiti. Il pulsante primario sta QUI, e non c'e' piu' un bottone
-             che galleggia sopra l'ultima scheda. -->
-        <TalosMobilePageHeader
-            :title="t('stations.deepResearchTitle')"
-            :subtitle="t('research.subtitle')"
-        >
+        <div class="mb-1.5 flex items-center gap-1 font-mono text-xs font-semibold tracking-[.15em] text-[var(--talos-accent)]" aria-hidden="true">
+            <svg class="size-6" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500">
+              <g stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M 218 123.5 L 121.9 179 A 21 21 0 0 0 111.5 197 L 111.5 333 A 21 21 0 0 0 121.9 351 L 239.6 419 A 21 21 0 0 0 260.4 419 L 378.1 351 A 21 21 0 0 0 388.5 333 L 388.5 197 A 21 21 0 0 0 378.1 179 L 282 123.5" stroke-width="12" opacity="0.18" />
+                <path d="M 250 140 L 250 195" stroke-width="9" />
+                <path d="M 250 255 L 250 315" stroke-width="9" />
+                <circle cx="250" cy="105" r="22" stroke-width="9" fill="currentColor" />
+                <circle cx="250" cy="225" r="18" stroke-width="9" fill="currentColor" />
+                <circle cx="250" cy="338" r="14" stroke-width="9" fill="currentColor" />
+                <g transform="translate(250, 225) rotate(45)">
+                  <path d="M 0 32 L 0 95" stroke-width="9" />
+                  <circle cx="0" cy="118" r="14" stroke-width="9" fill="currentColor" />
+                </g>
+                <g transform="translate(250, 225) rotate(-45)">
+                  <path d="M 0 32 L 0 95" stroke-width="9" />
+                  <circle cx="0" cy="118" r="14" stroke-width="9" fill="currentColor" />
+                </g>
+              </g>
+            </svg>
+            TALOS
+        </div>
+        <TalosMobilePageHeader class="dossier-heading" :title="t('stations.deepResearchTitle')">
             <template #action>
                 <Button
                     v-if="!isTablet"
                     type="button"
                     data-testid="talos-research-new"
                     :aria-label="t('research.newTitle')"
-                    class="talos-pressable talos-wave-host shrink-0 rounded-[var(--talos-radius-control)] bg-[var(--talos-accent)] text-[var(--talos-accent-text)] hover:bg-[var(--talos-accent-hover)] size-12 p-0"
+                    class="talos-pressable talos-wave-host min-h-12 min-w-12 shrink-0 rounded-2xl bg-[var(--talos-text)] text-[var(--talos-background)] hover:opacity-90 size-12 p-0"
                     @click="startNew"
                     @pointerdown="onda.onPointerDown"
                 >
@@ -667,17 +709,18 @@ useTalosSheetTitle(() => t('stations.deepResearchTitle'))
              fanno prima di guardare. Il campo sta FUORI da ogni catena `v-if` —
              deve restare visibile anche con la lista vuota, perche' e' con la
              lista vuota che si cancella il filtro. -->
-        <div class="mt-[var(--talos-space-section)] flex flex-wrap items-stretch gap-[var(--talos-space-inline)]">
-            <label class="relative min-w-[8rem] flex-1">
+        <div class="mt-4 flex flex-wrap items-stretch gap-1 min-[366px]:gap-1.5 min-[740px]:gap-3">
+            <label class="relative min-w-[90px] flex-1">
                 <Search class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--talos-muted)]" aria-hidden="true" />
                 <input
                     v-model="query"
                     type="search"
+                    autocomplete="off"
                     inputmode="search"
                     data-testid="talos-research-search"
                     :placeholder="t('common.search')"
                     :aria-label="t('research.searchPlaceholder')"
-                    class="min-h-touch w-full rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-panel)] pl-9 pr-3 text-sm text-[var(--talos-text)] outline-none placeholder:text-[var(--talos-muted)] focus:border-[var(--talos-accent)]"
+                    class="h-full min-h-touch w-full rounded-[15px] border border-transparent bg-[var(--talos-panel-soft)] pl-9 pr-1 text-sm text-[var(--talos-text)] outline-none placeholder:text-[var(--talos-muted)] focus:border-[var(--talos-accent)]"
                 >
             </label>
 
@@ -686,21 +729,24 @@ useTalosSheetTitle(() => t('stations.deepResearchTitle'))
                  screen reader. -->
             <div
                 ref="gruppoVista"
+                @keydown="navigateChoices"
                 role="radiogroup"
                 :aria-label="t('research.viewLabel')"
-                class="flex shrink-0 items-center gap-[2px] rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-panel)] px-[3px]"
+                class="flex shrink-0 items-center rounded-[15px] bg-[var(--talos-panel-soft)] p-0.5"
             >
                 <button
-                    v-for="mode in ([['list', t('research.viewList'), List], ['grid', t('research.viewGrid'), LayoutGrid]] as const)"
+                    v-for="mode in ([['grid', t('research.viewGrid'), LayoutGrid], ['list', t('research.viewList'), List]] as const)"
                     :key="mode[0]"
                     type="button"
                     role="radio"
                     :aria-checked="layout === mode[0]"
+                    :tabindex="layout === mode[0] ? 0 : -1"
                     :aria-label="mode[1]"
                     :data-testid="`talos-research-view-${mode[0]}`"
                     :class="[
-                        'talos-pressable talos-wave-host relative flex min-h-touch min-w-touch items-center justify-center gap-[var(--talos-space-inline)] rounded-[var(--talos-radius-control)] px-[var(--talos-space-control)] text-xs',
-                        layout === mode[0] ? 'text-[var(--talos-text)]' : 'text-[var(--talos-muted)]',
+                        'talos-pressable talos-wave-host relative flex min-h-touch min-w-touch items-center justify-center gap-2 rounded-[13px] text-sm',
+                        isTablet ? 'px-2.5' : '',
+                        layout === mode[0] ? 'bg-[var(--talos-panel)] text-[var(--talos-text)] shadow-sm' : 'text-[var(--talos-muted)]',
                     ]"
                     @click="chooseLayout(mode[0])"
                     @pointerdown="onda.onPointerDown"
@@ -726,7 +772,8 @@ useTalosSheetTitle(() => t('stations.deepResearchTitle'))
                 :aria-label="t('research.options')"
                 aria-haspopup="dialog"
                 :aria-expanded="optionsOpen"
-                class="min-h-touch min-w-touch shrink-0 rounded-[var(--talos-radius-control)] border border-[var(--talos-border)]"
+                class="min-h-touch min-w-touch shrink-0 self-center rounded-[15px]"
+                :class="{ 'bg-[var(--talos-accent-soft)]': sort !== 'recent' || secondaryOptions.some(option => option.value === bucket) }"
                 @click="optionsOpen = true"
             >
                 <SlidersHorizontal class="size-5" aria-hidden="true" />
@@ -740,7 +787,7 @@ useTalosSheetTitle(() => t('stations.deepResearchTitle'))
                 data-testid="talos-research-new"
                 :aria-label="t('research.newTitle')"
                 :class="[
-                    'talos-pressable talos-wave-host shrink-0 rounded-[var(--talos-radius-control)] bg-[var(--talos-accent)] text-[var(--talos-accent-text)] hover:bg-[var(--talos-accent-hover)]',
+                    'talos-pressable talos-wave-host min-h-12 min-w-12 shrink-0 rounded-2xl bg-[var(--talos-text)] text-[var(--talos-background)] hover:opacity-90',
                     'min-h-touch gap-2 px-5 text-sm font-medium',
                 ]"
                 @click="startNew"
@@ -755,10 +802,11 @@ useTalosSheetTitle(() => t('stations.deepResearchTitle'))
              gruppo: il numero e' cio' che fa decidere se cambiare filtro. -->
         <div
             ref="gruppoFiltri"
+            @keydown="navigateChoices"
             role="radiogroup"
             :aria-label="t('research.filterLabel')"
             data-testid="talos-research-filters"
-            class="mt-[var(--talos-space-card)] flex min-h-touch items-center gap-[var(--talos-space-inline)] overflow-x-auto border-b border-[var(--talos-border)] [scrollbar-width:none]"
+            class="mt-2 flex min-h-touch items-center gap-4 overflow-x-auto border-b border-[var(--talos-border)] [scrollbar-width:none]"
         >
             <button
                 v-for="choice in filters"
@@ -769,24 +817,24 @@ useTalosSheetTitle(() => t('stations.deepResearchTitle'))
                 :tabindex="bucket === choice.id ? 0 : -1"
                 :data-testid="`talos-research-filter-${choice.id}`"
                 :class="[
-                    'talos-pressable talos-wave-host relative inline-flex min-h-touch shrink-0 items-center gap-[var(--talos-space-inline)] whitespace-nowrap rounded-[var(--talos-radius-control)] px-[var(--talos-space-control)] text-xs',
-                    bucket === choice.id ? 'text-[var(--talos-text)]' : 'text-[var(--talos-muted)]',
+                    'talos-pressable talos-wave-host relative inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-0.5 text-sm',
+                    bucket === choice.id ? 'font-semibold text-[var(--talos-text)]' : 'text-[var(--talos-muted)]',
                 ]"
                 @click="bucket = choice.id"
                 @pointerdown="onda.onPointerDown"
             >
                 <span>{{ choice.label }}</span>
-                <small class="text-2xs tabular-nums">{{ choice.count }}</small>
+                <small class="rounded-md px-1 py-0.5 font-mono text-xs tabular-nums" :class="bucket === choice.id ? 'bg-[var(--talos-accent-soft)]' : 'bg-[var(--talos-panel-soft)]'">{{ choice.count }}</small>
                 <span
                     v-if="bucket === choice.id"
                     data-talos-indicator
                     aria-hidden="true"
-                    class="talos-calm-indicator absolute bottom-0 left-[var(--talos-space-control)] right-[var(--talos-space-control)] h-[2px] rounded-full bg-[var(--talos-accent)]"
+                    class="talos-calm-indicator absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[var(--talos-accent)]"
                 />
             </button>
         </div>
 
-        <div class="flex min-h-touch items-center justify-between gap-[var(--talos-space-inline)] text-xs text-[var(--talos-muted)]">
+        <div v-if="!bulk.active.value" class="flex min-h-touch flex-wrap items-center justify-between gap-1.5 text-sm text-[var(--talos-muted)]">
             <span role="status" aria-live="polite" data-testid="talos-research-count">{{ caricato ? countLabel : '' }}</span>
             <div class="flex shrink-0 items-center gap-1">
                 <!-- Owner sulle Chat, chiesto due volte: se nella selezione si
@@ -794,14 +842,15 @@ useTalosSheetTitle(() => t('stations.deepResearchTitle'))
                      mentre il modo e' acceso perche' la barra sotto possiede
                      gia' l'uscita. -->
                 <button
-                    v-if="!bulk.active.value && selectableIds.length > 0"
+                    v-if="selectableIds.length > 0"
                     type="button"
                     data-testid="talos-research-select-header"
                     :aria-label="t('research.selectResearches')"
-                    class="talos-pressable inline-flex size-11 shrink-0 items-center justify-center rounded-full text-[var(--talos-muted)]"
+                    class="talos-pressable inline-flex min-h-12 min-w-12 shrink-0 items-center justify-center gap-1.5 rounded-lg text-sm font-semibold text-[var(--talos-text)]"
                     @click="bulk.enter()"
                 >
-                    <CheckSquare class="size-4" aria-hidden="true" />
+                    <CheckSquare class="size-4 text-[var(--talos-accent)]" aria-hidden="true" />
+                    {{ t('common.select') }}
                 </button>
             </div>
         </div>
@@ -826,13 +875,13 @@ useTalosSheetTitle(() => t('stations.deepResearchTitle'))
         <div
             v-if="bulk.active.value"
             data-testid="talos-research-selection-bar"
-            class="mt-[var(--talos-space-inline)] flex items-center gap-1 rounded-full border border-[var(--talos-border)] bg-[var(--talos-panel)] py-1 pl-1 pr-2"
+            class="my-2 flex flex-wrap items-center gap-1 rounded-[14px] bg-[var(--talos-accent-soft)] p-1"
         >
             <Button type="button" size="icon" variant="ghost" class="min-h-touch min-w-touch rounded-full" :aria-label="t('research.cancelSelection')" data-testid="talos-research-selection-exit" @click="bulk.exit()">
                 <X class="size-4" aria-hidden="true" />
             </Button>
-            <span class="text-sm font-medium">{{ bulk.count.value === 1 ? t('research.selectedOne') : t('research.selected', { count: bulk.count.value }) }}</span>
-            <Button type="button" variant="ghost" size="sm" class="ml-auto" data-testid="talos-research-select-all" @click="bulk.selectAll(selectableIds)">
+            <span role="status" class="min-w-0 flex-1 text-sm font-semibold wrap-anywhere">{{ bulk.count.value === 1 ? t('research.selectedOne') : t('research.selected', { count: bulk.count.value }) }}</span>
+            <Button type="button" variant="ghost" size="sm" class="ml-auto min-h-12 min-w-12 px-1" data-testid="talos-research-select-all" @click="bulk.selectAll(selectableIds)">
                 {{ bulk.allSelected(selectableIds) ? t('common.none') : t('library.all') }}
             </Button>
             <Button
@@ -912,9 +961,9 @@ useTalosSheetTitle(() => t('stations.deepResearchTitle'))
             role="list"
             data-testid="talos-research-list"
             :data-layout="layout"
-            class="mt-[var(--talos-space-card)] min-w-0"
+            class="dossier-list mt-[var(--talos-space-card)] min-w-0"
             :class="layout === 'grid'
-                ? 'grid grid-cols-[repeat(auto-fill,minmax(clamp(10.5rem,45%,17rem),1fr))] items-start gap-[calc(var(--talos-space-section)*1.25)]'
+                ? 'grid grid-cols-[repeat(auto-fill,minmax(min(345px,100%),1fr))] items-start gap-4'
                 : 'flex flex-col'"
             move-class="talos-calm-move"
             leave-active-class="talos-calm-leave-active"
@@ -964,7 +1013,7 @@ useTalosSheetTitle(() => t('stations.deepResearchTitle'))
         <TalosMobileConfirmDialog
             v-if="renameTarget"
             :title="t('research.renameTitle')"
-            :description="t('research.renameHint')"
+            :description="t('research.renameResetHint')"
             @close="renameTarget = null"
         >
             <label class="block text-xs font-semibold uppercase tracking-wide text-[var(--talos-muted)]" for="talos-research-rename-field">
@@ -982,8 +1031,8 @@ useTalosSheetTitle(() => t('stations.deepResearchTitle'))
                 @keyup.enter="submitRename()"
             >
             <template #footer>
-                <Button variant="ghost" @click="renameTarget = null">{{ t('common.cancel') }}</Button>
-                <Button data-testid="talos-research-rename-save" @click="submitRename()">{{ t('common.save') }}</Button>
+                <Button variant="ghost" class="h-auto min-h-12 whitespace-normal" @click="renameTarget = null">{{ t('common.cancel') }}</Button>
+                <Button class="min-h-12" data-testid="talos-research-rename-save" @click="submitRename()">{{ t('common.save') }}</Button>
             </template>
         </TalosMobileConfirmDialog>
 
@@ -991,13 +1040,16 @@ useTalosSheetTitle(() => t('stations.deepResearchTitle'))
              anche i dossier delle fonti. -->
         <TalosMobileConfirmDialog
             v-if="bulkDeleteOpen"
-            :title="t('research.bulkDeleteTitle', { count: bulk.count.value })"
+            :title="bulk.count.value === 1 ? t('research.bulkDeleteOne') : t('research.bulkDeleteTitle', { count: bulk.count.value })"
             :description="t('research.bulkDeleteBody')"
             @close="bulkDeleteOpen = false"
         >
+            <ul class="list-disc space-y-1 pl-5 text-sm text-[var(--talos-muted)]">
+                <li v-for="card in selectedCards" :key="card.id"><bdi>{{ card.question }}</bdi></li>
+            </ul>
             <template #footer>
-                <Button variant="ghost" @click="bulkDeleteOpen = false">{{ t('common.cancel') }}</Button>
-                <Button variant="destructive" :class="TALOS_DANGER_ACTION_CLASS" data-testid="talos-research-bulk-delete-confirm" @click="confirmBulkDelete()">
+                <Button variant="ghost" class="h-auto min-h-12 whitespace-normal" @click="bulkDeleteOpen = false">{{ t('common.cancel') }}</Button>
+                <Button variant="destructive" class="h-auto min-h-12 max-w-full whitespace-normal" :class="TALOS_DANGER_ACTION_CLASS" data-testid="talos-research-bulk-delete-confirm" @click="confirmBulkDelete()">
                     {{ t('research.deleteConfirm') }}
                 </Button>
             </template>
@@ -1017,8 +1069,8 @@ useTalosSheetTitle(() => t('stations.deepResearchTitle'))
             @close="deleteTarget = null"
         >
             <template #footer>
-                <Button variant="ghost" @click="deleteTarget = null">{{ t('common.cancel') }}</Button>
-                <Button variant="destructive" :class="TALOS_DANGER_ACTION_CLASS" data-testid="talos-research-delete-confirm" @click="confirmDelete()">
+                <Button variant="ghost" class="h-auto min-h-12 whitespace-normal" @click="deleteTarget = null">{{ t('common.cancel') }}</Button>
+                <Button variant="destructive" class="h-auto min-h-12 max-w-full whitespace-normal" :class="TALOS_DANGER_ACTION_CLASS" data-testid="talos-research-delete-confirm" @click="confirmDelete()">
                     {{ t('research.deleteConfirm') }}
                 </Button>
             </template>
@@ -1033,11 +1085,34 @@ useTalosSheetTitle(() => t('stations.deepResearchTitle'))
             @close="cancelTarget = null"
         >
             <template #footer>
-                <Button variant="ghost" @click="cancelTarget = null">{{ t('research.cancelKeep') }}</Button>
-                <Button variant="destructive" :class="TALOS_DANGER_ACTION_CLASS" data-testid="talos-research-cancel-confirm" @click="confirmCancel()">
+                <Button variant="ghost" class="h-auto min-h-12 whitespace-normal" @click="cancelTarget = null">{{ t('research.cancelKeep') }}</Button>
+                <Button variant="destructive" class="h-auto min-h-12 max-w-full whitespace-normal" :class="TALOS_DANGER_ACTION_CLASS" data-testid="talos-research-cancel-confirm" @click="confirmCancel()">
                     {{ t('research.cancelConfirm') }}
                 </Button>
             </template>
         </TalosMobileConfirmDialog>
     </div>
 </template>
+
+<style scoped>
+.dossier-heading > :deep(div) { flex-wrap: nowrap; gap: 12px; }
+.dossier-heading :deep(h1) { font-size: calc(clamp(1.4rem, 3.8vw, 1.8rem) * var(--talos-ui-scale, 1)); letter-spacing: -.04em; }
+.dossier-list :deep(.dossier-status) {
+    min-width: 0;
+    max-width: 100%;
+    flex-shrink: 1;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    line-height: 1.4;
+}
+.dossier-list :deep(.dossier-status span) {
+    color: color-mix(in srgb, currentColor 45%, var(--talos-text));
+    white-space: normal;
+}
+@media (min-width: 550px) {
+    .dossier-list[data-layout="list"] :deep(.dossier-status) { max-width: min(45%, 13em); }
+}
+</style>

@@ -191,8 +191,8 @@ describe('TalosMobileMessageList', () => {
         expect(wrapper.get('[data-message-id="user-1"]').attributes('data-message-kind')).toBe('user')
         expect(wrapper.get('[data-message-id="assistant-1"] h2').text()).toBe('Answer')
         expect(wrapper.get('[data-message-id="assistant-1"]').text()).toContain('deepseek:deepseek-chat')
-        expect(wrapper.get('[data-message-id="assistant-1"] [data-testid="talos-mobile-browser-activity"]')
-            .text()).toContain('Page navigation succeeded')
+        expect(wrapper.findAll('[data-message-id="assistant-1"] [data-testid="talos-mobile-browser-activity"] li span')
+            .map((part) => part.text())).toEqual(['Page navigation', 'succeeded'])
         const attachment = wrapper.get('[data-message-id="user-1"] [data-message-attachment-id="binding-1"]')
         expect(attachment.text()).toContain('architecture.pdf')
         expect(attachment.text()).toContain('4 KB')
@@ -451,6 +451,27 @@ describe('message long-press opens the overflow menu (R2-11)', () => {
         }
         expect(document.body.querySelector('[aria-label="Reuse prompt"]')).toBeNull()
         wrapper.unmount()
+    })
+
+    it.each(['pre code', 'tbody td'])('il tocco lungo su %s non apre le azioni del messaggio', async (selector) => {
+        const content = '```python\nprint(1)\n```\n\n| Tipo | Uso |\n|---|---|\n| Lista | Indice |'
+        const wrapper = mount(TalosMobileMessageList, {
+            props: { messages: [{ ...messages[1]!, browserActivities: [], content }], sending: false },
+            attachTo: document.body,
+        })
+        await vi.dynamicImportSettled()
+        const trigger = wrapper.get('[data-message-overflow-trigger]').element
+        const click = vi.spyOn(trigger as HTMLButtonElement, 'click')
+        vi.useFakeTimers()
+        try {
+            await wrapper.get(selector).trigger('pointerdown')
+            await vi.advanceTimersByTimeAsync(650)
+            expect(click).not.toHaveBeenCalled()
+        } finally {
+            vi.useRealTimers()
+            click.mockRestore()
+            wrapper.unmount()
+        }
     })
 
     // Revisione del Desktop 23/10 sui blocchi di codice: il gesto della testata apriva ANCHE il menu del messaggio.

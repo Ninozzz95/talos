@@ -398,18 +398,20 @@ const selectedProfile = computed(() => (
 const selectedRoute = computed(() => (
     props.routingProfiles.find((profile) => profile.id === props.selectedRoutingProfileId) ?? null
 ))
-// il nome breve, con la regola del desktop (`nomeModelloUmano`): mai il fornitore nel testo. Nel suggerimento del pulsante c'è il
-// nome intero (`display_name`); il desktop vi mette l'id intero (parità da fare, nota del Desktop 28/10).
-// Modulo caricato a parte (tetto dell'avvio, 28/10: +2.444 byte nel chunk iniziale): parte col compositore e arriva prima dei
-// profili, che si leggono anch'essi dopo l'avvio; fino ad allora resta il `display_name`.
-const regolaDelNome = shallowRef<typeof import('@/lib/models/nomeModelloUmano').talosNomeBreveTradotto | null>(null)
-void import('@/lib/models/nomeModelloUmano').then((m) => { regolaDelNome.value = m.talosNomeBreveTradotto })
-const nomeBreve = computed(() => selectedProfile.value && (regolaDelNome.value?.(selectedProfile.value, t) ?? selectedProfile.value.display_name))
-const modelTitle = computed(() => {
+// Il catalogo è la fonte del nome. La regola intera sta fuori dal pezzo d'avvio (tetto di 671.000 byte); finché non arriva si
+// mostra il nome del catalogo, ma mai un percorso o il nome di un file.
+const regolaDelNome = shallowRef<typeof import('@/lib/models/nomeModelloUmano').talosNomeNelCompositore | null>(null)
+void import('@/lib/models/nomeModelloUmano').then((m) => { regolaDelNome.value = m.talosNomeNelCompositore })
+const nomeSelezionato = computed(() => {
     if (selectedRoute.value) return selectedRoute.value.name
-    if (selectedProfile.value) return selectedProfile.value.display_name
-    return t('chat.noModelSelected')
+    const profilo = selectedProfile.value
+    if (!profilo) return ''
+    if (regolaDelNome.value) return regolaDelNome.value(profilo, t)
+    const nome = profilo.display_name?.trim()
+    return profilo.provider === 'local' && (!nome || /[\\/%]|\.gguf$/iu.test(nome)) ? t('chat.localModelLine') : nome
 })
+const nomeChip = computed(() => nomeSelezionato.value || t('chat.chooseModel'))
+const modelTitle = computed(() => nomeSelezionato.value || t('chat.noModelSelected'))
 const hasAuthorizedAttachment = computed(() =>
     props.attachments.some((attachment) => attachment.status === 'authorized'),
 )
@@ -553,8 +555,8 @@ const lancetta = computed<{ livello: number; auto: boolean } | null>(() => {
     return { livello: posto(nota && 'inviato' in nota ? nota.inviato : 'high') ?? 3, auto: true }
 })
 // D-0147-UI-2: chi paga lo dice anche a parole, non solo il colore del puntino; e il livello, che a schermo sta accanto al nome
-const modelChipLabel = computed(() => `${t('chat.chooseModelProfile')}: ${selectedProfile.value?.display_name ?? t('chat.chooseModel')}${
-    livelloNelChip.value ? ` · ${livelloNelChip.value}` : ''}${
+const modelChipLabel = computed(() => `${t('chat.chooseModelProfile')}: ${nomeChip.value}${
+    !selectedRoute.value && livelloNelChip.value ? ` · ${livelloNelChip.value}` : ''}${
     props.pianoChatgpt ? ` · ${t(props.pianoChatgpt === 'limite' ? 'chatgptPlan.limitTitle' : 'chatgptPlan.pill')}` : ''}`)
 const rightActionDisabled = computed(() => {
     if (rightAction.value === 'send') return !canSubmit.value
@@ -1009,11 +1011,14 @@ watch(() => [props.prompt, props.docked, dictating.value], () => {
         -->
         <button
             v-if="toolReviewCount > 0 && !dictating" type="button" data-testid="talos-composer-tool-review"
-            class="talos-pressable mb-2 flex min-h-touch w-full items-center gap-2 rounded-2xl bg-[var(--talos-accent-soft)] px-3 text-left text-sm font-semibold text-[var(--talos-text)]"
+            class="talos-pressable mb-2 flex min-h-touch w-full items-center gap-2 rounded-2xl border border-[var(--talos-border)] bg-[var(--talos-panel-soft)] px-3 py-1.5 text-left text-sm font-semibold text-[var(--talos-text)]"
             @pointerdown.prevent @click="emit('reviewTools')"
         >
             <ShieldQuestionMark class="size-4 shrink-0 text-[var(--talos-warning)]" aria-hidden="true" />
-            <span class="min-w-0 flex-1 truncate">{{ $t('chat.reviewToolActions', { count: toolReviewCount }) }}</span>
+            <span class="min-w-0 flex-1 wrap-anywhere">
+                {{ $t(toolReviewCount === 1 ? 'chat.decision.reviewOne' : 'chat.decision.reviewMany') }}
+            </span>
+            <span class="rounded-full bg-[var(--talos-accent-soft)] px-2 py-0.5 text-xs tabular-nums">{{ toolReviewCount }}</span>
             <ChevronRight class="size-4 shrink-0" aria-hidden="true" />
         </button>
 
@@ -1071,7 +1076,7 @@ watch(() => [props.prompt, props.docked, dictating.value], () => {
             </div>
             </Transition>
             <Transition :css="false" @leave="esciInDissolvenza">
-            <div v-if="!composerCompact" class="talos-composer-tools" data-testid="talos-composer-tools" data-talos-flip-nuovo="strumenti">
+            <div v-if="!composerCompact" class="talos-composer-tools" data-testid="talos-composer-tools" data-talos-flip-nuovo="strumenti" @mousedown.self.prevent="focusPrompt()">
                 <button
                     ref="modelTrigger" type="button" data-testid="talos-composer-model-chip"
                     :aria-label="modelChipLabel" :title="modelTitle"
@@ -1079,9 +1084,12 @@ watch(() => [props.prompt, props.docked, dictating.value], () => {
                     class="talos-pressable talos-model-chip min-h-touch"
                     @pointerdown.prevent @click="toggleModelPicker"
                 >
-                    <!-- Owner 27/10/2026, mockup approvato: il chip è «come Claude, senza icona» — a 360 dp l'icona del fornitore lasciava
-                         al nome un carattere solo. Resta il puntino «chi paga» di D-0147-UI-2, lo stesso della riga del piano nel
-                         selettore, ora davanti al nome. Solo classi già usate altrove: il compositore sta nel pezzo d'avvio. -->
+                    <span
+                        v-if="livelloNelChip && !selectedRoute"
+                        data-testid="talos-composer-model-level"
+                        class="talos-model-chip__livello shrink-0 text-[var(--talos-muted)]"
+                        :data-livello="lancetta?.livello" :data-auto="lancetta?.auto ? 'true' : undefined"
+                    ><template v-if="lancetta"><TalosMobileLancettaRagionamento :livello="lancetta.livello" :auto="lancetta.auto" /><span class="sr-only">{{ livelloNelChip }}</span></template><template v-else>{{ livelloNelChip }}</template></span>
                     <span v-if="selectedProfile && !selectedRoute" class="talos-model-chip__logo" aria-hidden="true">
                         <TalosMobileProviderIcon :provider="selectedProfile.provider" compatto />
                         <!-- il puntino «chi paga» (D-0147-UI-2) sta sull'angolo del logo -->
@@ -1091,13 +1099,7 @@ watch(() => [props.prompt, props.docked, dictating.value], () => {
                             :style="pianoChatgpt === 'limite' ? { boxShadow: 'inset 0 0 0 2px var(--talos-plan-dot-limit)' } : { background: 'var(--talos-plan-dot)' }"
                         />
                     </span>
-                    <span class="talos-model-chip__nome">{{ selectedRoute?.name ?? nomeBreve ?? $t('chat.chooseModel') }}</span>
-                    <span
-                        v-if="livelloNelChip && !selectedRoute"
-                        data-testid="talos-composer-model-level"
-                        class="shrink-0 text-[var(--talos-muted)]"
-                        :data-livello="lancetta?.livello" :data-auto="lancetta?.auto ? 'true' : undefined"
-                    ><template v-if="lancetta"><TalosMobileLancettaRagionamento :livello="lancetta.livello" :auto="lancetta.auto" /><span class="sr-only">{{ livelloNelChip }}</span></template><template v-else>{{ livelloNelChip }}</template></span>
+                    <span class="talos-model-chip__nome">{{ nomeChip }}</span>
                 </button>
                 <!-- ⭐ Owner 28/10/2026 («Approvo»): la Libreria non sta più in questa riga (il suo tondo pieno schiacciava il nome del
                      modello). Accesa, è un pallino sul «+»; si apre dalla voce del foglio del «+» (LEGGERA-03/04). -->
@@ -1293,6 +1295,30 @@ watch(() => [props.prompt, props.docked, dictating.value], () => {
 </template>
 
 <style>
+/* Una sola superficie per testo, allegati e strumenti. Il rientro del testo
+   aperto segue il bordo delle icone senza ridurne l'area tattile. */
+.talos-calm-composer.is-docked {
+    padding-inline: .5rem;
+    padding-bottom: .5rem;
+    border-color: var(--talos-border);
+}
+.talos-calm-composer.is-docked:focus-within:not(.is-dictating) {
+    border-color: var(--talos-border-strong);
+    outline-color: transparent;
+}
+.talos-calm-composer.is-docked.is-dictating { border-color: var(--talos-accent); }
+.talos-calm-composer.is-docked .is-aperto > .talos-calm-prompt {
+    padding-inline: var(--talos-space-inline);
+    min-height: max(1.75rem, 1lh);
+}
+.talos-calm-composer .talos-composer-tools .talos-model-chip {
+    gap: .375rem;
+    padding-inline-end: .25rem;
+    font-size: var(--text-xsm);
+}
+.talos-calm-composer .talos-composer-field-row { column-gap: .125rem; }
+.talos-calm-composer .talos-model-chip__nome { font-weight: 600; }
+
 /*
  * ⭐ B3 (24/09) — Stop e Accoda nella stessa riga. Una sola azione principale per riga: Accoda tiene il contenitore
  * accento del comando di destra (style.css, `.talos-calm-composer .talos-send-btn`), lo Stop accanto passa al fondo

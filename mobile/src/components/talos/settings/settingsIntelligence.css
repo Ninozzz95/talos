@@ -1,0 +1,177 @@
+/* Only the two AI preferences panels set this container and its color tokens. */
+.settings-intelligence {
+    container: intelligence / inline-size;
+    --intel-muted: color-mix(in srgb, var(--talos-text) 27%, var(--talos-muted));
+    --intel-active: color-mix(in srgb, var(--talos-accent) 60%, var(--talos-text));
+    --intel-danger: color-mix(in srgb, var(--talos-danger) 62%, var(--talos-text));
+    --intel-line: color-mix(in srgb, var(--talos-text) 14%, transparent);
+    --intel-tint: color-mix(in srgb, var(--talos-accent) 14%, transparent);
+    --intel-panel: color-mix(in srgb, var(--talos-background) 95%, var(--talos-text));
+    color: var(--talos-text);
+    font-size: var(--text-md);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+[data-theme-mode="light"] .settings-intelligence {
+    --intel-active: color-mix(in srgb, var(--talos-accent) 36%, var(--talos-text));
+    --intel-danger: color-mix(in srgb, var(--talos-danger) 48%, var(--talos-text));
+}
+
+.intel-grid, .intel-details, .intel-card, .intel-policy, .intel-remove, .intel-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+}
+
+.intel-card {
+    padding: 16px;
+    gap: 12px;
+    border-radius: 18px;
+    border: 1px solid var(--intel-line);
+    background: var(--intel-panel);
+}
+
+.intel-title, .intel-toggle, .intel-choice, .intel-action, .intel-readiness, .intel-key {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.intel-title {
+    font-size: var(--text-lg);
+    font-weight: 650;
+    letter-spacing: -.025em;
+    line-height: 1.28;
+}
+
+.intel-title svg, .intel-action svg, .intel-readiness svg {
+    width: 20px;
+    height: 20px;
+    flex: none;
+    stroke-width: 1.75;
+}
+
+.intel-title svg, .intel-link, .intel-policy > strong, .intel-policy [role="status"], .intel-key > span,
+.intel-choice[aria-checked="true"] { color: var(--intel-active); }
+
+.intel-hint, .intel-choice small, .intel-readiness small, .intel-feedback, .intel-key > span, .intel-policy {
+    color: var(--intel-muted);
+    font-size: var(--text-xsm);
+    line-height: 1.46;
+}
+
+.intel-hint strong, .intel-feedback strong { color: var(--talos-text); }
+.intel-toggle, .intel-choice, .intel-key { justify-content: space-between; }
+.intel-toggle, .intel-choice, .intel-action {
+    width: 100%;
+    min-height: 48px;
+    line-height: 1.34;
+    font-weight: 600;
+    text-align: left;
+}
+
+.intel-toggle { gap: 12px; }
+.intel-toggle + .intel-hint, .intel-choice small { margin-top: 3px; }
+.intel-choice { padding: 12px 0; }
+.intel-choice:first-child { padding-top: 6px; }
+.intel-choice:last-child { padding-bottom: 6px; }
+.intel-choice small, .intel-readiness small { display: block; font-weight: 400; }
+
+.intel-mark {
+    display: grid;
+    place-items: center;
+    width: 21px;
+    height: 21px;
+    flex: none;
+    border: 1.7px solid var(--intel-muted);
+    border-radius: 50%;
+}
+
+.intel-choice[aria-checked="true"] .intel-mark {
+    color: var(--talos-background);
+    background: var(--intel-active);
+    border: 0;
+}
+.intel-mark svg { width: 15px; height: 15px; stroke-width: 3; }
+.intel-divider, .intel-choice + .intel-choice { border-top: 1px solid var(--intel-line); }
+.intel-divider { padding-top: 10px; }
+.intel-policy { gap: 8px; padding: 12px; background: var(--intel-tint); border-radius: 14px; }
+
+.settings-intelligence [data-testid="talos-themed-select-trigger"], .intel-field input {
+    width: 100%;
+    min-width: 0;
+    min-height: 50px;
+    padding: 10px 12px;
+    border: 1px solid var(--intel-line);
+    border-radius: 13px;
+    background: var(--talos-background);
+    color: var(--talos-text);
+    font-size: var(--text-md);
+}
+
+.settings-intelligence [data-testid="talos-themed-select-trigger"] > span:first-child {
+    display: block;
+    overflow: visible;
+    white-space: normal;
+    -webkit-line-clamp: unset;
+}
+
+.intel-readiness, .intel-feedback {
+    grid-column: 1 / -1;
+    gap: 12px;
+    border-radius: 16px;
+    background: var(--intel-tint);
+    padding: 13px 15px;
+}
+
+.intel-readiness svg { color: var(--intel-active); width: 25px; height: 25px; }
+.intel-readiness strong { font-size: calc(1.0625rem * var(--talos-ui-scale, 1)); letter-spacing: -.02em; }
+.intel-readiness[data-ready="deny"] svg, .intel-policy [role="alert"] { color: var(--intel-danger); }
+.intel-feedback { display: grid; gap: 4px; color: var(--talos-text); border-radius: 12px; }
+.intel-feedback:is([role="alert"], [aria-live="assertive"]) {
+    color: var(--intel-danger);
+    background: color-mix(in srgb, var(--intel-danger) 9%, transparent);
+    font-weight: 550;
+}
+
+.intel-key { flex-wrap: wrap; gap: 4px; }
+.intel-key > span { font-weight: 600; }
+.intel-remove, .intel-field { gap: 9px; }
+.intel-remove .intel-hint { text-align: center; }
+.intel-field input[aria-invalid="true"] { border-color: var(--intel-danger); }
+.intel-action {
+    justify-content: center;
+    text-align: center;
+    border-radius: 14px;
+    padding: 10px 14px;
+    font-size: var(--text-sm);
+    border: 1px solid var(--intel-line);
+    background: color-mix(in srgb, var(--talos-text) 6%, transparent);
+}
+
+.intel-action:disabled, .intel-choice:disabled { opacity: .5; }
+.intel-link { justify-content: flex-start; text-align: left; background: none; padding-inline: 0; border: 0; }
+.intel-primary { background: var(--talos-text); color: var(--talos-background); }
+.intel-forget {
+    margin-top: 6px;
+    background: color-mix(in srgb, var(--intel-danger) 10%, var(--intel-panel));
+    color: var(--intel-danger);
+    border-color: color-mix(in srgb, var(--intel-danger) 55%, transparent);
+}
+
+.settings-intelligence :is(button, input, [tabindex]):focus-visible {
+    outline: 2px solid var(--intel-active);
+    outline-offset: 1px;
+}
+
+@container intelligence (min-width: 560px) {
+    .intel-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .intel-library { grid-column: 2; grid-row: 1 / 4; }
+}
+
+@container intelligence (max-width: 330px) {
+    .intel-card { padding: 13px; }
+    .intel-policy { padding: 9px; }
+}

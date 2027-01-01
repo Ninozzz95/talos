@@ -100,7 +100,7 @@ export function talosMemoryKindHintKey(kind: string | null | undefined): string 
 }
 
 /**
- * In che stato è una memoria, in una parola sola.
+ * Classificazione per i filtri. La disponibilità in chat è indipendente.
  *
  * Tre, non due, e non è una scelta estetica: `active` la porta nelle prossime
  * conversazioni, `disabled` è una decisione di chi la possiede, e
@@ -120,6 +120,19 @@ export function talosMemoryStateOf(
     if (memory.status === 'quarantined' || memory.status === 'rejected') return 'review'
     if (memory.status === 'disabled') return 'paused'
     return 'active'
+}
+
+/** Same eligibility flag used by selectTalosMemoriesForSession, before scope and other limits. */
+export function talosMemoryIsActive(memory: { status?: string | null }): boolean {
+    return memory.status === 'active'
+}
+
+/** A type may still need review after the user enables or pauses a memory. */
+export function talosMemoryDisplayState(
+    memory: { status?: string | null },
+): TalosMemoryState {
+    if (talosMemoryIsActive(memory)) return 'active'
+    return memory.status === 'disabled' ? 'paused' : 'review'
 }
 
 /** La chiave dell'etichetta di stato, come si legge sul badge. */

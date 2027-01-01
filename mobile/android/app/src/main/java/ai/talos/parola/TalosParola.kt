@@ -270,7 +270,7 @@ class TalosParola : Service() {
             // N0 (21/10/2026), D-N0-6: erano in italiano fisso
             .setContentTitle(getString(ai.talos.R.string.talos_parola_titolo))
             .setContentText(getString(ai.talos.R.string.talos_parola_testo))
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(ai.talos.TalosNotificaAspetto.ICONA)
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

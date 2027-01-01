@@ -53,12 +53,13 @@ const emit = defineEmits<{
     close: []
 }>()
 
-/** La stessa voce a riquadro del foglio del contesto in chat e della Libreria. */
+/** Nome flessibile, conteggio facoltativo e posto fisso per la spunta, anche durante il cambio di scelta. */
+const gruppo = 'mt-2 grid grid-cols-1 divide-y divide-[var(--talos-border)]/35 rounded-2xl bg-[var(--talos-card)] ring-1 ring-[var(--talos-border)]/35'
 function optionClass(selected: boolean): string {
-    const base = 'talos-pressable flex min-h-12 w-full items-center gap-3 rounded-xl border px-3 text-left text-sm'
+    const base = 'talos-pressable grid min-h-touch w-full grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-2 px-3 py-2 text-left text-sm text-[var(--talos-text)] first:rounded-t-2xl last:rounded-b-2xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--talos-ring)]'
     return selected
-        ? `${base} border-[var(--talos-accent)] bg-[var(--talos-accent-soft)] text-[var(--talos-text)]`
-        : `${base} border-[var(--talos-border)] text-[var(--talos-muted)]`
+        ? `${base} bg-[var(--talos-accent-soft)] font-medium`
+        : `${base} hover:bg-[var(--talos-active)]`
 }
 
 function withTestIds(options: readonly TalosStationOption[], kind: string) {
@@ -85,7 +86,7 @@ function withTestIds(options: readonly TalosStationOption[], kind: string) {
         <section>
             <h3 class="text-sm font-medium text-[var(--talos-text)]">{{ sortLabel }}</h3>
             <TalosThemedFilter
-                group-class="mt-2 grid gap-2"
+                :group-class="gruppo"
                 :model-value="sort"
                 :options="withTestIds(sortOptions, 'sort')"
                 :group-label="sortLabel"
@@ -93,16 +94,16 @@ function withTestIds(options: readonly TalosStationOption[], kind: string) {
                 @update:model-value="(value: string) => emit('update:sort', value)"
             >
                 <template #option="{ option, selected }">
-                    <span class="min-w-0 flex-1">{{ option.label }}</span>
-                    <Check v-if="selected" class="size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
+                    <span class="min-w-0 wrap-anywhere">{{ option.label }}</span>
+                    <Check v-if="selected" class="col-start-3 size-4" aria-hidden="true" />
                 </template>
             </TalosThemedFilter>
         </section>
 
-        <section v-if="showOptions.length > 0" class="border-t border-[var(--talos-border)] pb-2 pt-3">
+        <section v-if="showOptions.length > 0" class="pt-2">
             <h3 class="text-sm font-medium text-[var(--talos-text)]">{{ showLabel }}</h3>
             <TalosThemedFilter
-                group-class="mt-2 grid gap-2"
+                :group-class="gruppo"
                 :model-value="show ?? ''"
                 :options="withTestIds(showOptions, 'show')"
                 :group-label="showLabel"
@@ -110,9 +111,9 @@ function withTestIds(options: readonly TalosStationOption[], kind: string) {
                 @update:model-value="(value: string) => emit('update:show', value)"
             >
                 <template #option="{ option, selected }">
-                    <span class="min-w-0 flex-1">{{ option.label }}</span>
-                    <small class="text-2xs tabular-nums text-[var(--talos-muted)]">{{ (option as TalosStationOption).count }}</small>
-                    <Check v-if="selected" class="size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
+                    <span class="min-w-0 wrap-anywhere">{{ option.label }}</span>
+                    <small v-if="(option as TalosStationOption).count !== undefined" class="text-xs tabular-nums text-[var(--talos-muted)]">{{ (option as TalosStationOption).count }}</small>
+                    <Check v-if="selected" class="col-start-3 size-4" aria-hidden="true" />
                 </template>
             </TalosThemedFilter>
         </section>
@@ -121,11 +122,11 @@ function withTestIds(options: readonly TalosStationOption[], kind: string) {
             v-for="group in groups"
             :key="group.id"
             :data-testid="`${testIdPrefix}-group-${group.id}`"
-            class="border-t border-[var(--talos-border)] pb-2 pt-3"
+            class="pt-2"
         >
             <h3 class="text-sm font-medium text-[var(--talos-text)]">{{ group.label }}</h3>
             <TalosThemedFilter
-                group-class="mt-2 grid gap-2"
+                :group-class="gruppo"
                 :model-value="group.value"
                 :options="withTestIds(group.options, group.id)"
                 :group-label="group.label"
@@ -133,9 +134,9 @@ function withTestIds(options: readonly TalosStationOption[], kind: string) {
                 @update:model-value="(value: string) => emit('update:group', group.id, value)"
             >
                 <template #option="{ option, selected }">
-                    <span class="min-w-0 flex-1">{{ option.label }}</span>
-                    <small v-if="(option as TalosStationOption).count !== undefined" class="text-2xs tabular-nums text-[var(--talos-muted)]">{{ (option as TalosStationOption).count }}</small>
-                    <Check v-if="selected" class="size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
+                    <span class="min-w-0 wrap-anywhere">{{ option.label }}</span>
+                    <small v-if="(option as TalosStationOption).count !== undefined" class="text-xs tabular-nums text-[var(--talos-muted)]">{{ (option as TalosStationOption).count }}</small>
+                    <Check v-if="selected" class="col-start-3 size-4" aria-hidden="true" />
                 </template>
             </TalosThemedFilter>
         </section>

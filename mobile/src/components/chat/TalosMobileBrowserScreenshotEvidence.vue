@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { Expand, ShieldCheck } from '@lucide/vue'
 import type { TalosMobileBrowserActivityView } from '@/components/chat/mobileChatTypes'
 import type { TalosMobileBrowserEvidenceArtifact } from '@/lib/browser/browserContracts'
 import TalosMobileBrowserInteractiveFrame from '@/components/chat/TalosMobileBrowserInteractiveFrame.vue'
@@ -19,34 +20,44 @@ const artifacts = computed(() => {
     }
     return [...unique.values()].slice(-8)
 })
+// La posizione di ogni miniatura si riferisce alla galleria intera, anche oltre due acquisizioni.
+const previews = computed(() => artifacts.value.slice(-2).map((artifact, index) => ({
+    artifact,
+    current: Math.max(0, artifacts.value.length - 2) + index + 1,
+})))
 </script>
 
 <template>
-    <figure v-if="artifacts.length" class="mt-3 min-w-0 max-w-full overflow-hidden" data-testid="talos-mobile-browser-screenshot-evidence">
-        <figcaption class="mb-2 flex items-center justify-between gap-3 text-3xs font-semibold uppercase text-[var(--talos-muted)]">
-            <span>{{ $t('browser.integrityVerifiedCapture') }}</span>
+    <figure v-if="artifacts.length" class="captures" data-testid="talos-mobile-browser-screenshot-evidence">
+        <figcaption>
+            <ShieldCheck class="size-4 shrink-0 text-[var(--talos-success)]" aria-hidden="true" />
+            <span class="sr-only">{{ $t('browser.integrityVerifiedCapture') }}</span>
             <span>{{ artifacts.length === 1
                 ? $t('browser.captureCountOne')
                 : $t('browser.captureCountMany', { count: artifacts.length }) }}</span>
         </figcaption>
-        <div class="grid min-w-0 gap-2" :class="artifacts.length === 1 ? 'grid-cols-1' : 'sm:grid-cols-2'">
+        <div class="capture-list">
             <button
-                v-for="(artifact, index) in artifacts.slice(-2)"
+                v-for="{ artifact, current } in previews"
                 :key="artifact.id"
                 type="button"
                 :data-testid="`browser-evidence-open-${artifact.id}`"
-                class="group relative block min-w-0 max-w-full overflow-hidden rounded-md border border-[var(--talos-border)] bg-[var(--talos-panel-soft)] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
-                :aria-label="$t('browser.inspectCapture', { current: index + 1, total: artifacts.length })"
+                class="capture-preview"
+                aria-haspopup="dialog"
+                :aria-label="$t('browser.inspectCapture', { current, total: artifacts.length })"
                 @click="frame?.openArtifact(artifact.id)"
             >
                 <img
                     :src="artifact.preview_uri ?? undefined"
                     :data-browser-artifact-id="artifact.id"
-                    :alt="$t('browser.screenshotPosition', { current: index + 1, total: artifacts.length })"
-                    class="aspect-[8/5] w-full max-w-full bg-[var(--talos-panel-soft)] object-contain"
+                    :alt="$t('browser.screenshotPosition', { current, total: artifacts.length })"
+                    class="aspect-[8/5] w-full max-w-full object-contain"
                     loading="lazy"
                 >
-                <span class="absolute bottom-2 right-2 rounded border border-[var(--talos-border)] bg-[var(--talos-background)]/90 px-2 py-1 text-3xs font-semibold">{{ $t('browser.inspect') }}</span>
+                <span class="capture-action">
+                    {{ $t('browser.inspect') }} {{ current }}
+                    <Expand class="size-4 shrink-0" aria-hidden="true" />
+                </span>
             </button>
         </div>
     </figure>
@@ -56,3 +67,27 @@ const artifacts = computed(() => {
         :artifacts="artifacts"
     />
 </template>
+
+<style scoped>
+.captures { margin-top: 0.625rem; min-width: 0; border-top: 1px solid var(--talos-border); }
+.captures figcaption, .capture-action { display: flex; align-items: center; gap: 0.5rem; }
+.captures figcaption { padding-block: 0.625rem; color: var(--talos-muted); font-weight: 550; }
+.capture-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); gap: 0.625rem; }
+.capture-preview {
+    overflow: hidden;
+    min-width: 0;
+    min-height: max(48px, var(--talos-touch-target, 3rem));
+    border-radius: 0.75rem;
+    border: 1px solid var(--talos-border);
+    background: var(--talos-panel-soft, var(--talos-window-bg));
+}
+.capture-preview img { max-height: 15rem; }
+.capture-preview:focus-visible { outline: 2px solid var(--talos-ring); outline-offset: 2px; }
+.capture-action {
+    padding: 0.5rem 0.625rem;
+    justify-content: space-between;
+    text-align: start;
+    font-weight: 550;
+    overflow-wrap: anywhere;
+}
+</style>

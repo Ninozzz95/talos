@@ -78,8 +78,15 @@ function scritte(radice: ParentNode): string[] {
 
 async function apri(tipo: string): Promise<{ titolo: string, testi: string[] }> {
     rt().openSheet(tipo)
-    await new Promise((ok) => setTimeout(ok, 30))
     const pannello = document.querySelector('#sheetDialog') as HTMLElement
+    /* the sheet fills itself after its reads: wait until it has a title and its text stays the same for six looks in a row (30 ms), at most 4 s */
+    let prima = '', uguali = 0
+    for (const fine = Date.now() + 4_000; Date.now() < fine && uguali < 6;) {
+        await new Promise((ok) => setTimeout(ok, 5))
+        const adesso = document.querySelector('#sheetTitle')?.textContent ? pannello.textContent ?? '' : ''
+        uguali = adesso && adesso === prima ? uguali + 1 : 0
+        prima = adesso
+    }
     return { titolo: document.querySelector('#sheetTitle')?.textContent ?? '', testi: scritte(pannello) }
 }
 

@@ -447,6 +447,46 @@ export function talosPrimeRighe(testo: string, quante = TALOS_RIGHE_USCITA_COMAN
 
 type Traduci = (chiave: string, valori?: Record<string, string | number>) => string
 
+/*
+ * 31/12/2026: the closed line says WHY a step failed («Search refused by the engine (202)»). Only the pop-up notice said it, and
+ * that notice no longer covers the chat being read. The codes are ours, a closed set (`avvisoDiTool.ts` holds the long sentences);
+ * a code not listed here keeps the plain «Failed: …», and the error's own text is never read.
+ */
+const RICERCA_NON_RIUSCITA: Readonly<Record<string, string>> = {
+    TALOS_SEARCH_BLOCKED: 'riepilogo.ricercaRifiutata',
+    TALOS_SEARCH_RATE_LIMITED: 'riepilogo.ricercaLimitata',
+    TALOS_SEARCH_KEY_REJECTED: 'riepilogo.ricercaChiaveRifiutata',
+    TALOS_SEARCH_FAILED: 'riepilogo.ricercaErrore',
+}
+const PERCHE_BREVE: Readonly<Record<string, string>> = {
+    TALOS_WEB_REDIRECT_DOWNGRADE: 'riepilogo.percheNonProtetta',
+    TALOS_WEB_ADDRESS_NOT_PUBLIC: 'riepilogo.percheIndirizzoVietato',
+    TALOS_WEB_URL_BLOCKED: 'riepilogo.percheIndirizzoVietato',
+    TALOS_WEB_ADDRESS_NOT_FOUND: 'riepilogo.percheSitoNonTrovato',
+    TALOS_WEB_RESPONSE_TOO_LARGE: 'riepilogo.perchePaginaGrande',
+    TALOS_WEB_TOO_MANY_REDIRECTS: 'riepilogo.percheRinvio',
+    TALOS_WEB_REDIRECT_LOOP: 'riepilogo.percheRinvio',
+    TALOS_WEB_REDIRECT_INVALID: 'riepilogo.percheRinvio',
+    TALOS_WEB_BUSY: 'riepilogo.percheOccupato',
+    TALOS_WEB_NOT_AN_IMAGE: 'riepilogo.percheTipoDiFile',
+    TALOS_WEB_BYTES_UNSUPPORTED: 'riepilogo.percheTipoDiFile',
+    TALOS_WEB_SEARCH_NOT_CONFIGURED: 'riepilogo.percheSenzaMotore',
+    TALOS_WEB_OFFLINE: 'riepilogo.percheSenzaRete',
+    TALOS_NETWORK_UNAVAILABLE: 'riepilogo.percheSenzaRete',
+    TALOS_WEB_TIMEOUT: 'riepilogo.percheTempoScaduto',
+}
+
+/** `ricerca` is a whole title, with the HTTP status when the code carries it («TALOS_SEARCH_BLOCKED:202»); `perche` goes in brackets. */
+function motivoBreve(codice: string | undefined, t: Traduci): { ricerca?: string; perche?: string } {
+    const trovato = /^([A-Z0-9_]+)(?::(\d{3}))?$/u.exec(codice ?? '')
+    if (!trovato) return {}
+    const [, base = '', stato] = trovato
+    const ricerca = RICERCA_NON_RIUSCITA[base]
+    if (ricerca) return { ricerca: `${t(ricerca)}${stato ? ` (${stato})` : ''}` }
+    const perche = PERCHE_BREVE[base]
+    return perche ? { perche: t(perche) } : {}
+}
+
 /** «Letto github.com», «Cercato sul web», «Eseguendo un comando…»: the step's title, live or done. */
 export function talosTitoloDelPasso(passo: TalosPassoDelRiepilogo, t: Traduci, parola?: string, lingua = 'en'): string {
     if (passo.specie === 'pensiero') return primaRiga(passo.testo ?? '')
@@ -469,8 +509,10 @@ export function talosTitoloDelPasso(passo: TalosPassoDelRiepilogo, t: Traduci, p
     // giudice 19/12/2026: the card is still open, nothing ran yet (Codex says «Waiting for approval.», agents_overview_details.rs:214)
     if (passo.inAttesa) return `${parola ?? passo.nome}: ${t('riepilogo.inAttesaDelTuoSi')}`
     if (passo.nonRiuscito && passo.specie !== 'comando') {
+        const { ricerca, perche } = motivoBreve(passo.codice, t)
+        if (ricerca) return ricerca
         const cosa = sito ?? (passo.file?.percorso ? nomeDelFile(passo.file.percorso) : null) ?? parola ?? passo.nome
-        return t('riepilogo.nonRiuscito', { cosa })
+        return perche ? t('riepilogo.nonRiuscitoPerche', { cosa, perche }) : t('riepilogo.nonRiuscito', { cosa })
     }
     switch (passo.nome) {
         case 'web_search': return t(vivo ? 'riepilogo.cercandoWeb' : 'riepilogo.cercatoWeb')

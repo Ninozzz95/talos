@@ -1,3 +1,4 @@
+import { citationSource } from '@/lib/research/citationSource'
 import { talosResearchLocate } from '@/lib/research/researchVerification'
 import type { TalosResearchReportRecord } from '@/lib/research/researchReport'
 
@@ -111,7 +112,7 @@ export async function talosResearchRecheckReport(
     for (const source of report.sources) {
         const kept = keptByUrl.get(source.url) ?? ''
         const quoted = report.claims
-            .filter((claim) => report.sources[claim.sourceIndex - 1]?.url === source.url)
+            .filter((claim) => citationSource(report.sources, claim.sourceIndex)?.source.url === source.url)
             .map((claim) => claim.passage)
             .filter((passage) => passage.length > 0)
 

@@ -1,19 +1,21 @@
+import { taskRunFields } from '@/repositories/taskRunFields'
 import { TALOS_CONTENT_ORIGIN_FALLBACK, talosContentOrigin } from '@/lib/tools/security'
 import { normalizeTalosLibrarySearchText } from '@/lib/librarySearchText'
-import { talosMessageSearchExcerpt, talosMessageSearchLimit } from '@/lib/chat/messageSearch'
-import type { TalosComposerAttachmentDraft, TalosMessageSearchHit } from '@/repositories/chatRepository'
-import type {
-    TalosSqlConnection,
-    TalosSqlRow,
-    TalosSqlValue,
-    TalosSqliteRuntime,
-} from '@/persistence/sqliteTypes'
+import { talosMessageSearchLimit } from '@/lib/chat/messageSearch'
+import type { TalosComposerAttachmentDraft } from '@/repositories/chatRepository'
+import { cercaMessaggi, misuraChat } from '@/repositories/lettureSqlite'
+import { boundedInteger, invalidRow, nullableString, requiredString } from '@/repositories/righeSqlite'
+import { buttaConPrefisso, buttaParziale, chiaveParziale, leggiParziali, salvaParziale, scriviStato } from '@/repositories/parzialeSqlite'
+import { rimettiVoceDelBackup } from '@/repositories/ripristinoSqlite'
+import { leggiCatena } from '@/repositories/catenaDellaChat'
+import type { TalosSqlConnection, TalosSqlRow, TalosSqlValue, TalosSqliteRuntime } from '@/persistence/sqliteTypes'
 import { talosWithTimeout } from '@/lib/talosDeviceLog'
 import {
     cloneJsonObject,
     normalizeFileAuthorityPermissions,
     normalizeComposerDraft,
     normalizeComposerDraftScope,
+    composerAsideScope,
     normalizeComposerAttachments,
     normalizeChatTitle,
     normalizeChatSurface,
@@ -63,29 +65,6 @@ const COMPOSER_ATTACHMENTS_KEY_PREFIX = 'composer_attachments:'
 // B3 / F2: la coda dei messaggi, stessa tabella e stesso ambito della bozza.
 // Chiave additiva: un'app vecchia non la legge e non ne soffre.
 const COMPOSER_QUEUE_KEY_PREFIX = 'composer_queue:'
-
-function invalidRow(): never {
-    throw new Error('TALOS_CHAT_ROW_INVALID')
-}
-
-function requiredString(row: TalosSqlRow, key: string): string {
-    const value = row[key]
-    if (typeof value !== 'string') invalidRow()
-    return value
-}
-
-function nullableString(row: TalosSqlRow, key: string): string | null {
-    const value = row[key]
-    if (value === null) return null
-    if (typeof value !== 'string') invalidRow()
-    return value
-}
-
-function boundedInteger(row: TalosSqlRow, key: string): number {
-    const value = row[key]
-    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) invalidRow()
-    return value
-}
 
 function jsonObject(raw: unknown): Record<string, unknown> {
     if (typeof raw !== 'string') invalidRow()
@@ -329,6 +308,8 @@ function composerDraftKey(scopeId: string): string {
     return `${COMPOSER_DRAFT_KEY_PREFIX}${normalizeComposerDraftScope(scopeId)}`
 }
 
+const asideKey = (scopeId: string): string => composerDraftKey(composerAsideScope(scopeId))
+
 function composerQueueKey(scopeId: string): string {
     return `${COMPOSER_QUEUE_KEY_PREFIX}${normalizeComposerDraftScope(scopeId)}`
 }
@@ -443,12 +424,7 @@ export function createSqliteChatRepository(
             await database.run('DELETE FROM talos_chat_state WHERE key = ?', [ACTIVE_SESSION_KEY])
             return
         }
-        await database.run(
-            `INSERT INTO talos_chat_state (key, value_json, updated_at)
-             VALUES (?, ?, ?)
-             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
-            [ACTIVE_SESSION_KEY, JSON.stringify(sessionId), now()],
-        )
+        await scriviStato(database, ACTIVE_SESSION_KEY, JSON.stringify(sessionId), now())
     }
 
     async function findSession(sessionId: string, existing?: TalosSqlConnection): Promise<TalosLocalChatSession> {
@@ -491,7 +467,7 @@ export function createSqliteChatRepository(
                         EXISTS (SELECT 1 FROM talos_chat_messages m WHERE m.session_id = s.id)
                             AS has_messages,
                         EXISTS (SELECT 1 FROM talos_chat_state d
-                                WHERE d.key IN ('composer_draft:' || s.id, 'composer_attachments:' || s.id))
+                                WHERE d.key IN ('composer_draft:' || s.id, 'composer_draft:' || s.id || '.aside', 'composer_attachments:' || s.id))
                             AS has_draft,
                         lm.role AS last_role,
                         lm.state AS last_state,
@@ -621,9 +597,9 @@ export function createSqliteChatRepository(
                     [sessionId],
                 )
                 if (remaining.length !== 0) throw new Error('TALOS_CHAT_DELETE_UNVERIFIED')
-                await database.run('DELETE FROM talos_chat_state WHERE key = ?', [composerDraftKey(sessionId)])
-                await database.run('DELETE FROM talos_chat_state WHERE key = ?', [composerAttachmentsKey(sessionId)])
-                await database.run('DELETE FROM talos_chat_state WHERE key = ?', [composerQueueKey(sessionId)])
+                for (const chiave of [composerDraftKey, asideKey, composerAttachmentsKey, composerQueueKey, chiaveParziale]) {
+                    await database.run('DELETE FROM talos_chat_state WHERE key = ?', [chiave(sessionId)])
+                }
                 // SF-10: session-scoped memories die with their session.
                 await database.run(
                     "DELETE FROM talos_memories WHERE scope_type = 'session' AND scope_id = ?",
@@ -690,7 +666,7 @@ export function createSqliteChatRepository(
                     "UPDATE talos_memories SET scope_id = ? WHERE scope_type = 'session' AND scope_id = ?",
                     [session.id, sourceSessionId],
                 )
-                for (const chiave of [composerDraftKey, composerAttachmentsKey, composerQueueKey]) {
+                for (const chiave of [composerDraftKey, asideKey, composerAttachmentsKey, composerQueueKey, chiaveParziale]) {
                     await database.run('UPDATE talos_chat_state SET key = ? WHERE key = ?',
                         [chiave(session.id), chiave(sourceSessionId)])
                 }
@@ -703,35 +679,10 @@ export function createSqliteChatRepository(
             const needle = normalizeTalosLibrarySearchText(term)
             const limit = talosMessageSearchLimit(options?.limit)
             if (!needle || limit === 0) return []
-            const pattern = `%${needle.replace(/[\\%_]/g, '\\$&')}%`
-            const hits: TalosMessageSearchHit[] = []
-            let cursor: { at: string; id: string } | null = null
-            const database = await db()
-            // SQLite LIKE folds ASCII only. Also inspect normalization candidates
-            // (Unicode/control characters or repeated spaces), in bounded pages,
-            // then apply the very same Library comparison as the memory repository.
-            do {
-                const rows: TalosSqlRow[] = await database.query(
-                    `SELECT id, session_id, content, created_at FROM talos_chat_messages
-                     WHERE role IN ('user', 'assistant')
-                       AND (content LIKE ? ESCAPE '\\' COLLATE NOCASE
-                            OR content GLOB ? OR content LIKE '%  %')
-                       ${cursor ? 'AND (created_at < ? OR (created_at = ? AND id < ?))' : ''}
-                     ORDER BY created_at DESC, id DESC LIMIT 128`,
-                    [pattern, '*[^ -~]*', ...(cursor ? [cursor.at, cursor.at, cursor.id] : [])],
-                )
-                for (const row of rows) {
-                    const content = requiredString(row, 'content')
-                    if (!normalizeTalosLibrarySearchText(content).includes(needle)) continue
-                    hits.push({ sessionId: requiredString(row, 'session_id'), messageId: requiredString(row, 'id'),
-                        excerpt: talosMessageSearchExcerpt(content, needle) })
-                    if (hits.length >= limit) return hits
-                }
-                if (rows.length < 128) break
-                const last = rows[rows.length - 1]!
-                cursor = { at: requiredString(last, 'created_at'), id: requiredString(last, 'id') }
-            } while (true)
-            return hits
+            return cercaMessaggi(await db(), needle, limit)
+        },
+        async measureSession(sessionId) {
+            return misuraChat(await db(), sessionId)
         },
         async listMessages(sessionId, options) {
             const limit = options?.limit
@@ -772,11 +723,8 @@ export function createSqliteChatRepository(
                 if (!target) throw new Error('TALOS_CHAT_MESSAGE_NOT_FOUND')
                 if (rows.at(-1)?.id !== expectedLastMessageId) throw new Error('TALOS_CHAT_EDIT_STALE')
                 const text = normalizeComposerDraft(requiredString(target, 'content'))
-                await database.run(
-                    `INSERT INTO talos_chat_state (key, value_json, updated_at) VALUES (?, ?, ?)
-                     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
-                    [composerDraftKey(sessionId), JSON.stringify(text), now()],
-                )
+                await scriviStato(database, composerDraftKey(sessionId), JSON.stringify(text), now())
+                await buttaParziale(database, sessionId)
                 // Le FK rimuovono legami e attività dei messaggi, mai i file della Libreria.
                 await database.run('DELETE FROM talos_chat_messages WHERE session_id = ? AND ordinal >= ?',
                     [sessionId, boundedInteger(target, 'ordinal')])
@@ -816,6 +764,7 @@ export function createSqliteChatRepository(
                 const placeholders = ids.map(() => '?').join(', ')
                 const remaining = await database.query('SELECT id FROM talos_chat_messages WHERE id IN (' + placeholders + ')', ids)
                 if (remaining.length) throw new Error('TALOS_CHAT_DELETE_UNVERIFIED')
+                await buttaParziale(database, sessionId)
                 await database.run('UPDATE talos_chat_sessions SET updated_at = ? WHERE id = ?', [now(), sessionId])
                 return ids
             })
@@ -942,10 +891,8 @@ export function createSqliteChatRepository(
                         ],
                     )
                 }
-                await database.run(
-                    'UPDATE talos_chat_sessions SET updated_at = ? WHERE id = ?',
-                    [message.created_at, message.session_id],
-                )
+                await database.run('UPDATE talos_chat_sessions SET updated_at = ? WHERE id = ?', [message.created_at, message.session_id])
+                await buttaParziale(database, message.session_id, input.replaces)
                 return message
             })
         },
@@ -1028,6 +975,7 @@ export function createSqliteChatRepository(
             )
             return rows.map(parseToolActivity)
         },
+        readSessionChain: async (sessionId: string) => leggiCatena(await db(), sessionId),
         async listVaultFiles() {
             const rows = await (await db()).query(
                 `SELECT id, display_name, media_type, size_bytes, private_uri, status, trust,
@@ -1162,15 +1110,15 @@ export function createSqliteChatRepository(
             }
             await transaction(async (database) => {
                 const exists = await database.query(
-                    "SELECT id FROM talos_vault_files WHERE id = ? AND status != 'revoked' LIMIT 1",
-                    [updated.id],
+                    "SELECT id FROM talos_vault_files WHERE id = ? AND status != 'revoked' AND status = COALESCE(?, status) LIMIT 1",
+                    [updated.id, input.only_if_status ?? null],
                 )
                 if (exists.length !== 1) throw new Error('TALOS_VAULT_FILE_NOT_FOUND')
                 await database.run(
                     `UPDATE talos_vault_files
                      SET display_name = ?, private_uri = ?, status = ?, sha256 = ?,
                          extracted_text = ?, failure_code = ?, metadata_json = ?, updated_at = ?
-                     WHERE id = ? AND status != 'revoked'`,
+                     WHERE id = ? AND status != 'revoked' AND status = COALESCE(?, status)`,
                     [
                         updated.display_name,
                         updated.private_uri,
@@ -1180,7 +1128,7 @@ export function createSqliteChatRepository(
                         updated.failure_code,
                         JSON.stringify(updated.metadata),
                         updated.updated_at,
-                        updated.id,
+                        updated.id, input.only_if_status ?? null,
                     ],
                 )
             })
@@ -1390,9 +1338,9 @@ export function createSqliteChatRepository(
                 colonne.push('priority = ?')
                 valori.push(patch.priority)
             }
-            if (patch.schedule_json !== undefined) {
-                colonne.push('schedule_json = ?')
-                valori.push(patch.schedule_json)
+            for (const [campo, valore] of Object.entries(taskRunFields(patch))) {
+                colonne.push(`${campo} = ?`)
+                valori.push(valore)
             }
             if (patch.instruction !== undefined) {
                 colonne.push('instruction = ?')
@@ -1487,6 +1435,7 @@ export function createSqliteChatRepository(
                 }
             })
         },
+        restoreBackupRow: (voce) => transaction((database) => rimettiVoceDelBackup(database, voce)),
         async upsertResearchRun(row) {
             await (await db()).run(
                 `INSERT INTO talos_research_runs
@@ -1826,13 +1775,20 @@ export function createSqliteChatRepository(
                     await database.run('DELETE FROM talos_chat_state WHERE key = ?', [key])
                     return
                 }
-                await database.run(
-                    `INSERT INTO talos_chat_state (key, value_json, updated_at)
-                     VALUES (?, ?, ?)
-                     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
-                    [key, JSON.stringify(value), now()],
-                )
+                await scriviStato(database, key, JSON.stringify(value), now())
             })
+        },
+        forgetComposerDrafts: (prefisso) => transaction((database) => buttaConPrefisso(database, `${COMPOSER_DRAFT_KEY_PREFIX}${prefisso}`)),
+        savePartialReply: (sessionId, userMessageId, reply) =>
+            transaction((database) => salvaParziale(database, sessionId, userMessageId, reply, now())),
+        async listPartialReplies() {
+            const { validi, orfani } = await leggiParziali(await db())
+            if (orfani.length) {
+                await transaction(async (database) => {
+                    for (const key of orfani) await database.run('DELETE FROM talos_chat_state WHERE key = ?', [key])
+                })
+            }
+            return validi
         },
         async loadComposerAttachments(scopeId: string) {
             const rows = await (await db()).query(

@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { useTalosI18n } from '@/i18n'
 import type { DecisionePianoR4, VocePianoR4 } from '@/lib/harness/r4/pianoChiave'
 import { TALOS_APPROVAZIONI_R4 } from '@/lib/harness/r4/approvazioniPonte'
+import { parolaDellaCodaR4 } from '@/lib/harness/r4/codaR4'
 import { cartaPianoR4, CORREZIONE_MASSIMA_R4, erroreDecisionePianoR4, ricevutaPianoR4 } from '@/lib/harness/r4/pianoR4'
 
 const TalosMobileMessageContent = defineAsyncComponent(() => import('@/components/chat/TalosMobileMessageContent.vue'))
@@ -116,6 +117,10 @@ const nuova = computed(() => (props.voce.esito?.status === 'approved' ? props.vo
                 :aria-busy="inviando ? 'true' : undefined"
                 class="mt-2"
             >
+                <!-- 316: TALOS ha letto un messaggio a piano aperto; la regione c'è da subito, così la frase viene annunciata quando arriva -->
+                <div role="status" aria-live="polite">
+                    <p v-if="voce.letto" data-parte="letto" class="mb-1.5 text-xs leading-5 text-[var(--talos-text)]">{{ parolaDellaCodaR4('plan.readNote', locale) }}</p>
+                </div>
                 <p data-parte="domanda" class="text-xs font-medium leading-5 text-[var(--talos-muted)]">{{ carta.domanda }}</p>
                 <div class="talos-codice-r4-piano__scelte mt-1">
                     <template v-for="scelta in carta.scelte" :key="scelta.decisione">

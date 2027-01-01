@@ -69,7 +69,7 @@ vi.mock('@/services/localEngine', () => ({
     talosLocalModelDelete: engine.remove,
 }))
 
-const chat = vi.hoisted(() => ({ selectModel: vi.fn(async () => undefined), selectedId: '' as string, profiles: [] as unknown[] }))
+const chat = vi.hoisted(() => ({ selectModel: vi.fn(async () => undefined), setModelVisibility: vi.fn(async () => undefined), selectedId: '' as string, profiles: [] as unknown[] }))
 vi.mock('@/stores/chatController', async () => {
     const { computed: c } = await import('vue')
     return {
@@ -77,13 +77,18 @@ vi.mock('@/stores/chatController', async () => {
             profiles: c(() => chat.profiles),
             selectedProfile: c(() => (chat.profiles as { id: string }[]).find((p) => p.id === chat.selectedId) ?? null),
             selectModel: chat.selectModel,
+            setModelVisibility: chat.setModelVisibility,
             // what the Models hub reads too: its «Local models» tile is checked against this page
             secrets: {},
+            profiliCaricati: c(() => true),
             init: vi.fn(async () => undefined),
             selectedProviderModel: c(() => null),
         }),
     }
 })
+
+const showChat = vi.hoisted(() => vi.fn())
+vi.mock('@/composables/useIngressoRiprendi', () => ({ useMostraLaChat: () => showChat }))
 
 import TalosMobileLocalModels from '@/components/talos/models/TalosMobileLocalModels.vue'
 import TalosMobileModelLabHub from '@/components/talos/models/TalosMobileModelLabHub.vue'
@@ -157,6 +162,8 @@ beforeEach(() => {
     store.open.mockClear()
     transfers.pause.mockClear(); transfers.resume.mockClear(); transfers.cancel.mockClear()
     chat.selectModel.mockClear()
+    chat.setModelVisibility.mockClear()
+    showChat.mockClear()
     chat.profiles = []
     chat.selectedId = ''
     store.state = baseState() as never
@@ -269,7 +276,7 @@ describe('la riga del Hub', () => {
 describe('I miei modelli', () => {
     it('telefono vuoto: memoria e spazio liberi, e le due strade', async () => {
         const w = await page()
-        expect(w.get('[data-testid="talos-lmp-dev"]').text()).toMatch(/memoria libera.*spazio libero/s)
+        expect(w.get('[data-testid="talos-lmp-dev"]').text()).toMatch(/RAM libera.*Spazio libero/s)
         expect(w.get('[data-testid="talos-lmp-empty"]').text()).toContain('Ancora nessun modello su questo dispositivo')
         await w.get('[data-testid="talos-lmp-find"]').trigger('click')
         expect((store.state as { browseTab: string }).browseTab).toBe('hub')
@@ -663,6 +670,25 @@ describe('la pagina del repository', () => {
         const w = await repoPage()
         expect(w.get('[data-testid="talos-lmp-pick"]').text()).toContain('Nessuna versione entra in questo dispositivo')
         expect(w.find('[data-testid="talos-lmp-download"]').exists()).toBe(false)
+        expect(w.get('[data-testid="talos-lmp-pick"]').text()).not.toContain('Non misurat')
+    })
+
+    it.each([
+        ['the device was never read', null],
+        ['the device does not say how much RAM is free', device({ availableRamBytes: null })],
+    ])('0.1.56 memory not measured (%s): the page says so, it never claims that nothing fits', async (_name, unread) => {
+        withRepo([set('Q4_K_M', 2.5), set('Q8_0', 3.5)])
+        ;(store.state as unknown as { device: unknown }).device = unread
+        const w = await repoPage()
+        const pick = w.get('[data-testid="talos-lmp-pick"]')
+        expect(pick.text()).toContain('Non misurato')
+        expect(pick.text()).toContain('La RAM disponibile non è stata misurata')
+        expect(pick.text()).not.toContain('Nessuna versione entra')
+        expect(pick.text()).not.toContain('Non entra')
+        expect(pick.find('[data-fit-tone="over"]').exists()).toBe(false)
+        await w.get('[data-testid="talos-lmp-other"]').trigger('click')
+        const rows = w.findAll('ul.lmp-vers [data-testid="talos-model-fit"]')
+        expect(rows.map((r) => r.text())).toEqual(['Non misurato', 'Non misurato'])
     })
 
     it('il repository non risponde: frase e Riprova', async () => {
@@ -695,9 +721,9 @@ describe('la pagina del repository', () => {
         const w = await repoPage()
         expect(w.get('[data-testid="talos-lmp-nav-settings"]').attributes('data-to')).toContain('"view":"settings"')
         expect(w.get('[data-testid="talos-lmp-nav-card"]').attributes('data-to')).toContain('"view":"card"')
-        // giudice v3091, punto 5: il ⋮ sta nella barra in alto, non dentro la testa col nome
+        // giudice v3091, punto 5: il ⋮ non sta dentro la testa col nome; con la PR 96 e un pulsante a sé nella riga d'identità
         expect(w.find('.lmp-head [data-testid="talos-lmp-repo-menu"]').exists()).toBe(false)
-        expect(w.find('.lmp-appbar [data-testid="talos-lmp-repo-menu"]').exists()).toBe(true)
+        expect(w.find('.lmp-identity > [data-testid="talos-lmp-repo-menu"]').exists()).toBe(true)
         await w.get('[data-testid="talos-lmp-repo-menu"]').trigger('click')
         await flushPromises()
         expect(sheet()!.textContent).toContain('Apri su Hugging Face')
@@ -760,7 +786,7 @@ describe('la pagina del repository', () => {
         await w.get('[data-testid="talos-lmp-delete"]').trigger('click')
         await flushPromises()
         // libera il modello E il proiettore che senza modello non serve a niente (PocketPal: cleanupOrphanedProjection)
-        expect(sheet()!.textContent).toMatch(/Libera 3[.,]2 GB/)
+        expect(sheet()!.textContent).toMatch(/Totale\s*3[.,]2 GB/)
         ;(sheet()!.querySelector('[data-testid="talos-models-delete-confirm"]') as HTMLElement).click()
         await flushPromises()
         expect(engine.remove.mock.calls).toEqual([[Q4.path], [PROJ.path]])
@@ -784,10 +810,46 @@ describe('la pagina del repository', () => {
         expect(w.get('[data-testid="talos-lmp-pick"]').text()).toContain('Su questo dispositivo · Q4_K_M')
         await w.get('[data-testid="talos-lmp-delete"]').trigger('click')
         await flushPromises()
-        expect(sheet()!.textContent).toMatch(/Libera 2[.,]5 GB/)
+        expect(sheet()!.textContent).toMatch(/Totale\s*2[.,]5 GB/)
         ;(sheet()!.querySelector('[data-testid="talos-models-delete-confirm"]') as HTMLElement).click()
         await flushPromises()
         expect(engine.remove.mock.calls).toEqual([[Q4.path]])
+    })
+
+    it('a saved context outside the list still leaves the first choice reachable with Tab', async () => {
+        withRepo([set('Q4_K_M', 2.5)])
+        ;(store.state as never as { context: number }).context = 6144
+        const w = await repoPage('settings')
+        const ctx = w.findAll('.lmp-ctxgrid [role="radio"]')
+        expect(ctx.map((c) => c.attributes('tabindex'))).toEqual(['0', '-1', '-1', '-1', '-1'])
+        expect(ctx.map((c) => c.attributes('aria-checked'))).toEqual(['false', 'false', 'false', 'false', 'false'])
+    })
+
+    // `selectModel` refuses a hidden model in silence, and the page opened the chat on another one.
+    it.each(['repo', 'local'])('choosing a hidden model from the %s page shows it again before using it', async (where) => {
+        withRepo([set('Q4_K_M', 2.5)])
+        engine.installed = [Q4]
+        chat.profiles = [{ id: 'local:q4', provider: 'local', model: Q4.path, display_name: 'Qwen', status: 'ready', show_in_composer: false }]
+        const w = where === 'repo' ? await repoPage() : await page()
+        await w.get('[data-testid="talos-lmp-use"]').trigger('click')
+        await flushPromises()
+        expect(chat.setModelVisibility.mock.calls).toEqual([['local:q4', true]])
+        expect(chat.selectModel).toHaveBeenCalledWith('local:q4')
+        expect(chat.setModelVisibility.mock.invocationCallOrder[0]).toBeLessThan(chat.selectModel.mock.invocationCallOrder[0]!)
+        expect(showChat).toHaveBeenCalledTimes(where === 'repo' ? 1 : 0)
+    })
+
+    it.each(['repo', 'local'])('a failed model chosen from the %s page keeps the chat closed and says why', async (where) => {
+        withRepo([set('Q4_K_M', 2.5)])
+        engine.installed = [Q4]
+        chat.profiles = [{ id: 'local:q4', provider: 'local', model: Q4.path, display_name: 'Qwen', status: 'failed', show_in_composer: false }]
+        const w = where === 'repo' ? await repoPage() : await page()
+        await w.get('[data-testid="talos-lmp-use"]').trigger('click')
+        await flushPromises()
+        expect(showChat).not.toHaveBeenCalled()
+        expect(chat.selectModel).not.toHaveBeenCalled()
+        expect(chat.setModelVisibility).not.toHaveBeenCalled()
+        expect(document.body.textContent).toContain(TALOS_IT_MESSAGES.models.probeFailed)
     })
 
     it('le impostazioni: contesto e cache, che valgono per tutti', async () => {
@@ -802,5 +864,34 @@ describe('la pagina del repository', () => {
         await kv[2]!.trigger('click')
         expect(store.setKv).toHaveBeenCalledWith('q8_0')
         expect(w.text()).toContain('Contesto e cache valgono per tutti i modelli sul dispositivo.')
+    })
+})
+
+describe('0.2.11 the repository of the model TALOS holds open', () => {
+    const PATH = `${ROOT}/unsloth/Qwen3.5-4B-GGUF/main/m-Q4_K_M.gguf`
+    const shape = { weightBytes: 3 * GB, layers: 32, kvHeads: 8, headDim: 128, trainedContext: 32_768, kvBytesPerElement: 2 }
+    const tight = { device: device({ availableRamBytes: 2 * GB }) }
+
+    it('its versions are judged on the memory that comes back when it is closed', async () => {
+        withRepo([set('Q4_K_M', 3), set('Q8_0', 30)])
+        Object.assign(store.state as never as object, tight, { openModel: { path: PATH, shape, contextTokens: 4096 } })
+        const w = await repoPage()
+        expect(w.find('[data-fit-tone="ok"], [data-fit-tone="tight"]').exists()).toBe(true)
+        expect(w.text()).not.toContain('Nessuna versione')
+    })
+
+    it('without a model open the same phone still refuses them', async () => {
+        withRepo([set('Q4_K_M', 3), set('Q8_0', 30)])
+        Object.assign(store.state as never as object, tight)
+        const w = await repoPage()
+        expect(w.find('[data-fit-tone="ok"], [data-fit-tone="tight"]').exists()).toBe(false)
+    })
+
+    it('the open version is never refused, even when the engine did not say how big it is', async () => {
+        withRepo([set('Q4_K_M', 3), set('Q8_0', 30)])
+        engine.installed = [{ path: PATH, name: 'm-Q4_K_M.gguf', bytes: 3 * GB, modifiedAt: 1 }]
+        Object.assign(store.state as never as object, tight, { openModel: { path: PATH, shape: null, contextTokens: null } })
+        const w = await repoPage()
+        expect(w.find('[data-fit-tone="tight"]').exists()).toBe(true)
     })
 })

@@ -268,7 +268,9 @@ describe('createChatStore durable sessions', () => {
             id: 'binding-report',
             display_name: 'report.txt',
         })])
-        expect(resolveMessageParts).toHaveBeenCalledWith(user.id)
+        expect(resolveMessageParts).toHaveBeenCalledWith(
+            user.id, 'anthropic:claude-live', expect.arrayContaining([expect.objectContaining({ id: user.id })]),
+        )
 
         const restored = createChatStore(vi.fn().mockResolvedValue({ text: 'unused', finishReason: 'stop' }), {
             repository,

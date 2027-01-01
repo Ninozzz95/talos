@@ -3,7 +3,6 @@ package ai.talos;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
@@ -97,38 +96,27 @@ public final class TalosDoneNotification {
     }
 
     public static void post(Context context, int id, String title, String text, String route) {
+        post(context, id, title, text, route, R.string.talos_canale_finiti_nome);
+    }
+
+    /** `genere`: la parola che resta a schermo bloccato e col PIN di TALOS acceso. Un lavoro fallito non è «concluso». */
+    static void post(Context context, int id, String title, String text, String route, int genere) {
         ensureChannel(context);
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
-        manager.notify(id, build(context, id, title, text, route));
+        manager.notify(id, build(context, id, title, text, route, genere));
     }
 
-    public static Notification build(Context context, int id, String title, String text, String route) {
-        Intent open = new Intent(context, MainActivity.class);
-        // SINGLE_TOP so a running app is handed the intent instead of being
-        // rebuilt: recreating the activity would drop the WebView, and with it
-        // every research still in flight.
-        open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        if (route != null && !route.isEmpty()) {
-            open.putExtra(EXTRA_ROUTE, route);
-            open.putExtra(EXTRA_NONCE, java.util.UUID.randomUUID().toString());
-        }
-
-        PendingIntent pending = PendingIntent.getActivity(
-                context,
-                // A per-id request code: with a shared one the second job's
-                // PendingIntent would overwrite the first's extras, and the
-                // download notification would open the research.
-                id,
-                open,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-
+    private static Notification build(Context context, int id, String title, String text, String route, int genere) {
+        final String[] parole = TalosNotificaAspetto.parole(context, title, text, genere);
         return new NotificationCompat.Builder(context, CHANNEL_ID)
-                .setContentTitle(title)
-                .setContentText(text)
-                .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
-                .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
-                .setContentIntent(pending)
+                .setContentTitle(parole[0])
+                .setContentText(parole[1])
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(parole[1]))
+                .setSmallIcon(TalosNotificaAspetto.ICONA)
+                .setContentIntent(TalosNotificaAspetto.apri(context, id, route, true))
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(TalosNotificaAspetto.pubblica(context, CHANNEL_ID, genere))
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .build();

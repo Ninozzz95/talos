@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { flushPromises } from '@vue/test-utils'
+import { pulisciTimerDelBundle } from './timerDelBundle'
+
+pulisciTimerDelBundle()
 
 /*
  * ⛔ Riga 300, N1 (Pad 08/12/2026, foto 44-b, 45, 49, 50): nel Codice, a ogni uscita e rientro nella schermata, i messaggi successivi
@@ -83,7 +86,8 @@ describe('riga 300 N1 — il Codice dopo un rientro nella schermata', () => {
             flusso.manda({ type: 'TextMessageContent', messageId: 'm9', delta: RISPOSTA, _sequenza: 91 })
             flusso.manda({ type: 'TextMessageEnd', messageId: 'm9', _sequenza: 92 })
         }
-        await new Promise((fatto) => setTimeout(fatto, 50))
+        await vi.waitFor(() => expect(document.querySelector('#conversation')?.textContent ?? '').toContain(RISPOSTA), { timeout: 4_000, interval: 5 })
+        await new Promise((fatto) => setTimeout(fatto, 50)) // the time for a double to show itself
         const testo = document.querySelector('#conversation')?.textContent ?? ''
         expect(testo.split(RISPOSTA).length - 1).toBe(1)
 

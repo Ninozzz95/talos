@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ClipboardList, Minus, ShieldAlert, Undo2, X } from '@lucide/vue'
+import { ClipboardList, LockKeyhole, MessageSquare, Minus, ShieldAlert, Undo2, X } from '@lucide/vue'
+import './talosDecisionSheet.css'
 import { Button } from '@/components/ui/button'
+import { useTalosI18n } from '@/i18n'
 import type { TalosPlan, TalosPlanStep } from '@/lib/tools/plan'
 
 /**
@@ -29,6 +31,8 @@ import type { TalosPlan, TalosPlanStep } from '@/lib/tools/plan'
  * pagina dei permessi diventerebbe una cosa che agisce di nascosto.
  */
 
+const { tTesto } = useTalosI18n()
+
 const props = defineProps<{
     plan: TalosPlan
     sessionTitle: string
@@ -39,7 +43,7 @@ const emit = defineEmits<{
     approve: [stepIds: readonly string[]]
     /** Rifiuta tutto. Niente è stato fatto, quindi non c'è niente da annullare. */
     cancel: []
-    /** Chiude senza decidere: la richiesta resta in attesa. */
+    /** App.vue tratta anche la chiusura del piano come annullamento. */
     later: []
 }>()
 
@@ -79,11 +83,14 @@ const irreversibili = computed(
 function argomenti(step: TalosPlanStep): string {
     try {
         const testo = JSON.stringify(step.input)
-        return testo && testo !== '{}' ? testo.slice(0, 160) : ''
+        if (!testo || testo === '{}') return ''
+        return testo.length > 160 ? testo.slice(0, 160) + '…' : testo
     } catch {
         return ''
     }
 }
+// L'anteprima appartiene al piano, non alla selezione dei passi.
+const anteprime = computed(() => props.plan.steps.map(argomenti))
 </script>
 
 <template>
@@ -92,120 +99,155 @@ function argomenti(step: TalosPlanStep): string {
             data-testid="talos-plan-sheet"
             role="dialog"
             aria-labelledby="talos-plan-title"
+            aria-describedby="talos-plan-description talos-plan-selection"
             tabindex="-1"
-            class="talos-carta-in-basso pointer-events-auto fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[95] mx-auto flex max-h-[85dvh] w-auto max-w-[560px] flex-col rounded-2xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-4 shadow-2xl"
+            class="td-plan talos-decision talos-carta-in-basso pointer-events-auto fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[95] mx-auto flex max-h-[85dvh] w-auto max-w-[560px] flex-col"
             @keydown.esc.stop="emit('later')"
         >
-            <div class="flex shrink-0 items-start gap-3">
-                <ClipboardList
-                    class="mt-0.5 size-5 shrink-0 text-[var(--talos-accent)]"
-                    aria-hidden="true"
-                />
-                <div class="min-w-0 flex-1">
-                    <p class="text-2xs font-medium uppercase tracking-wide text-[var(--talos-muted)]">
-                        {{ $t('chat.authorizationFromChat') }} {{ sessionTitle }}
-                    </p>
-                    <h2
-                        id="talos-plan-title"
-                        class="mt-0.5 text-md font-semibold text-[var(--talos-text)]"
-                    >{{ $t('chat.plan.title', { count: attivi.length }) }}</h2>
-                    <p class="mt-0.5 text-xs leading-5 text-[var(--talos-muted)]">
-                        {{ $t('chat.plan.nothingDoneYet') }}
-                    </p>
-                </div>
+            <div class="td-head shrink-0">
+                <ClipboardList class="size-5 shrink-0" aria-hidden="true" />
+                <h2 id="talos-plan-title" class="td-title">{{ $t('chat.decision.planTitle') }}</h2>
                 <Button
                     type="button"
                     variant="ghost"
-                    size="icon-sm"
+                    size="icon"
                     data-testid="talos-plan-later"
-                    :aria-label="$t('chat.authorizationLater')"
-                    class="talos-pressable shrink-0 rounded-full"
+                    aria-describedby="talos-plan-consequence"
+                    :aria-label="$t('chat.decision.closePlan')"
+                    class="td-close talos-pressable min-h-touch min-w-touch"
                     @click="emit('later')"
                 >
                     <X class="size-4" aria-hidden="true" />
                 </Button>
             </div>
 
-            <!-- Riga 26: in una finestra bassa (schermo diviso, di lato, tastiera) la carta ha un tetto come quella del consenso;
-                 titolo e bottoni restano, scorrono i passi. -->
-            <div data-testid="talos-plan-corpo" class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            <ol class="mt-3 flex flex-col gap-1.5" data-testid="talos-plan-steps">
-                <li
-                    v-for="(step, indice) in plan.steps"
-                    :key="step.id"
-                    :data-plan-step="step.id"
-                    class="flex items-start gap-2 rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel-soft)] px-2.5 py-2"
-                    :class="{
-                        'opacity-50': step.state === 'denied' || tolti.has(step.id),
-                    }"
+            <div
+                data-testid="talos-plan-corpo"
+                tabindex="0"
+                role="region"
+                aria-labelledby="talos-plan-title"
+                class="td-body min-h-0 flex-1 overflow-y-auto overscroll-contain"
+            >
+                <p class="td-origin">
+                    <MessageSquare class="size-4 shrink-0" aria-hidden="true" />
+                    <span>{{ $t('chat.authorizationFromChatShort') }} «{{ sessionTitle }}»</span>
+                </p>
+                <p id="talos-plan-description" class="td-description">{{ $t('chat.plan.nothingDoneYet') }}</p>
+                <p id="talos-plan-consequence" class="mt-2 text-sm leading-snug text-[var(--talos-text)]">
+                    {{ $t('chat.plan.closeEffect') }}
+                </p>
+                <ol class="mt-2" data-testid="talos-plan-steps">
+                    <li
+                        v-for="(step, indice) in plan.steps"
+                        :key="step.id"
+                        :data-plan-step="step.id"
+                        class="plan-row"
+                    >
+                        <span class="plan-index" aria-hidden="true">{{ String(indice + 1).padStart(2, '0') }}</span>
+                        <div class="min-w-0 flex-1">
+                            <p
+                                class="text-sm font-semibold"
+                                :class="{ 'line-through': step.state === 'denied' || tolti.has(step.id) }"
+                            >{{ step.title }}</p>
+                            <p v-if="anteprime[indice]" class="plan-detail">{{ anteprime[indice] }}</p>
+                            <p v-if="step.state === 'denied'" class="plan-detail">{{ $t('chat.plan.deniedByPolicy') }}</p>
+                            <p
+                                v-else-if="step.reversibility === 'irreversible' && !tolti.has(step.id)"
+                                class="plan-detail plan-warning"
+                            >{{ $t('chat.plan.irreversible') }}</p>
+                        </div>
+                        <LockKeyhole v-if="step.state === 'denied'" class="size-4 mx-4 shrink-0" aria-hidden="true" />
+                        <Button
+                            v-else
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            :data-testid="`talos-plan-toggle-${step.id}`"
+                            :aria-label="tolti.has(step.id)
+                                ? tTesto('chat.plan.putBack', { step: step.title })
+                                : tTesto('chat.plan.remove', { step: step.title })"
+                            class="plan-toggle talos-pressable min-h-touch min-w-touch shrink-0 rounded-full"
+                            @click="togli(step)"
+                        >
+                            <Undo2 v-if="tolti.has(step.id)" class="size-4" aria-hidden="true" />
+                            <Minus v-else class="size-4" aria-hidden="true" />
+                        </Button>
+                    </li>
+                </ol>
+                <p
+                    v-if="irreversibili > 0"
+                    id="talos-plan-warning"
+                    data-testid="talos-plan-irreversible-warning"
+                    class="plan-warning mt-2 flex items-start gap-1.5 text-xs"
                 >
-                    <span class="mt-0.5 text-2xs tabular-nums text-[var(--talos-muted)]">
-                        {{ indice + 1 }}
+                    <ShieldAlert class="size-4 shrink-0" aria-hidden="true" />
+                    {{ $t('chat.plan.irreversibleCount', { count: irreversibili }) }}
+                </p>
+            </div>
+
+            <div class="td-foot shrink-0">
+                <p id="talos-plan-selection" class="td-scope" role="status" aria-atomic="true">
+                    <ShieldAlert v-if="irreversibili" class="plan-warning size-4 shrink-0" aria-hidden="true" />
+                    <ClipboardList v-else class="size-4 shrink-0" aria-hidden="true" />
+                    <span v-if="attivi.length">
+                        <strong class="block">{{ $t('chat.decision.selectedSteps', { count: attivi.length }) }}</strong>
+                        {{ $t(`chat.plan.risk.${rischio}`) }}
                     </span>
-                    <div class="min-w-0 flex-1">
-                        <p
-                            class="text-sm text-[var(--talos-text)]"
-                            :class="{ 'line-through': step.state === 'denied' || tolti.has(step.id) }"
-                        >{{ step.title }}</p>
-                        <p
-                            v-if="argomenti(step)"
-                            class="mt-0.5 truncate text-2xs text-[var(--talos-muted)]"
-                        >{{ argomenti(step) }}</p>
-                        <p
-                            v-if="step.state === 'denied'"
-                            class="mt-0.5 text-2xs text-[var(--talos-muted)]"
-                        >{{ $t('chat.plan.deniedByPolicy') }}</p>
-                        <p
-                            v-else-if="step.reversibility === 'irreversible'"
-                            class="mt-0.5 text-2xs font-medium text-[var(--talos-accent)]"
-                        >{{ $t('chat.plan.irreversible') }}</p>
-                    </div>
+                    <span v-else>{{ $t('chat.decision.noSteps') }}</span>
+                </p>
+                <div class="td-actions">
                     <Button
-                        v-if="step.state !== 'denied'"
                         type="button"
                         variant="ghost"
-                        size="icon-sm"
-                        :data-testid="`talos-plan-toggle-${step.id}`"
-                        :aria-label="tolti.has(step.id)
-                            ? $t('chat.plan.putBack', { step: step.title })
-                            : $t('chat.plan.remove', { step: step.title })"
-                        class="talos-pressable shrink-0 rounded-full"
-                        @click="togli(step)"
-                    >
-                        <Undo2 v-if="tolti.has(step.id)" class="size-4" aria-hidden="true" />
-                        <Minus v-else class="size-4" aria-hidden="true" />
-                    </Button>
-                </li>
-            </ol>
-
-            <p
-                v-if="irreversibili > 0"
-                data-testid="talos-plan-irreversible-warning"
-                class="mt-2.5 flex items-start gap-1.5 text-2xs leading-4 text-[var(--talos-accent)]"
-            >
-                <ShieldAlert class="mt-px size-3.5 shrink-0" aria-hidden="true" />
-                {{ $t('chat.plan.irreversibleCount', { count: irreversibili }) }}
-            </p>
+                        data-testid="talos-plan-cancel"
+                        class="talos-pressable min-h-touch"
+                        @click="emit('cancel')"
+                    >{{ $t('chat.plan.cancel') }}</Button>
+                    <Button
+                        type="button"
+                        data-testid="talos-plan-approve"
+                        :disabled="attivi.length === 0"
+                        :aria-describedby="irreversibili ? 'talos-plan-warning' : undefined"
+                        class="td-primary talos-pressable min-h-touch"
+                        @click="emit('approve', attivi.map((step) => step.id))"
+                    >{{ $t('chat.plan.approve', { count: attivi.length }) }}</Button>
+                </div>
             </div>
-
-            <div class="mt-4 grid shrink-0 grid-cols-2 gap-2">
-                <Button
-                    type="button"
-                    data-testid="talos-plan-cancel"
-                    class="talos-pressable min-h-touch rounded-full border border-[var(--talos-border)] bg-transparent text-sm text-[var(--talos-text)]"
-                    @click="emit('cancel')"
-                >{{ $t('chat.plan.cancel') }}</Button>
-                <Button
-                    type="button"
-                    data-testid="talos-plan-approve"
-                    :disabled="attivi.length === 0"
-                    class="talos-pressable min-h-touch rounded-full bg-[var(--talos-accent)] text-sm font-medium text-[var(--talos-accent-contrast,var(--primary-foreground))] disabled:opacity-50"
-                    @click="emit('approve', attivi.map((step) => step.id))"
-                >{{ $t('chat.plan.approve', { count: attivi.length }) }}</Button>
-            </div>
-            <p class="mt-2 shrink-0 text-center text-2xs text-[var(--talos-muted)]">
-                {{ $t(`chat.plan.risk.${rischio}`) }}
-            </p>
         </section>
     </Teleport>
 </template>
+
+<style scoped>
+/* Lascia raggiungibili sia il richiamo sia la chiusura del piano. */
+:global(body:has(.talos-plan-review) .td-plan) {
+    max-height: min(85dvh, calc(100dvh - max(1rem, env(safe-area-inset-top)) - max(1rem, env(safe-area-inset-bottom)) - var(--talos-touch-target) - .5rem));
+}
+.plan-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5625rem;
+    padding-block: 0.5rem;
+    overflow-wrap: anywhere;
+}
+.plan-row + .plan-row {
+    border-top: 1px solid var(--talos-border);
+}
+.plan-index, .plan-detail, .plan-row .line-through {
+    color: color-mix(in srgb, var(--talos-text) 28%, var(--talos-muted));
+}
+.plan-index {
+    font: calc(0.75rem * var(--talos-ui-scale, 1)) var(--talos-font-mono, monospace);
+    font-variant-numeric: tabular-nums;
+}
+.plan-detail {
+    font-size: calc(0.8125rem * var(--talos-ui-scale, 1));
+    line-height: 1.36;
+    margin-top: 0.18rem;
+}
+.plan-warning {
+    color: color-mix(in srgb, var(--talos-warning, var(--talos-accent)) 45%, var(--talos-text));
+}
+.plan-toggle {
+    background-image: radial-gradient(circle closest-side, color-mix(in srgb, currentColor 8%, transparent) 70%, transparent 73%);
+}
+</style>

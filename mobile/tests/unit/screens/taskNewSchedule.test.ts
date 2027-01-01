@@ -125,7 +125,7 @@ describe('la pianificazione di un\'attività', () => {
         expect(wrapper.find('[data-testid="talos-task-schedule-next"]').text().length).toBeGreaterThan(0)
 
         // «A giorni scelti» senza nessun giorno: incompleta, e lo dice.
-        await wrapper.findComponent({ name: 'TalosThemedSelect' }).vm.$emit('update:modelValue', 'weekly')
+        await wrapper.get('[data-testid="talos-task-kind-weekly"]').setValue(true)
         await flushPromises()
         for (const giorno of [1, 2, 3, 4, 5]) {
             await wrapper.find(`[data-testid="talos-task-schedule-day-${giorno}"]`).trigger('click')

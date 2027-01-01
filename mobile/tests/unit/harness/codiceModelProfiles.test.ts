@@ -64,7 +64,7 @@ describe('caricaProfiliModelloCodice()', () => {
 
         const profili = await caricaProfiliModelloCodice()
 
-        expect(listModelsOpenRouter).toHaveBeenCalledWith({ apiKey: 'sk-or-vera', endpoint: null, timeoutMs: undefined }, { name: 'transport-finto' })
+        expect(listModelsOpenRouter).toHaveBeenCalledWith({ apiKey: 'sk-or-vera', rileggiChiave: expect.any(Function), endpoint: null, timeoutMs: undefined }, { name: 'transport-finto' })
         expect(profili).toHaveLength(1)
         expect(profili[0]).toMatchObject({ id: 'openrouter:z-ai/glm-4.7-flash', provider: 'openrouter', model: 'z-ai/glm-4.7-flash', has_secret: true })
     })

@@ -17,6 +17,7 @@
  * è cambiato.
  */
 import { computed, ref } from 'vue'
+import { CircleCheck, FileUp } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
 import TalosMobileComposerSheet from '@/components/chat/TalosMobileComposerSheet.vue'
 import { Button } from '@/components/ui/button'
@@ -24,11 +25,12 @@ import { validateTalosLocalTool } from '@/lib/tools/dynamic/validator'
 import { installForgeTool } from '@/lib/tools/dynamic/forgeRegistryRepository'
 import type { ForgeDiagnostic, TalosLocalToolManifestV1 } from '@/lib/tools/dynamic/contracts'
 
-const { t } = useTalosI18n()
+const { t, tTesto } = useTalosI18n()
 const emit = defineEmits<{ close: []; imported: [title: string] }>()
 
 const raw = ref('')
 const parseError = ref<string | null>(null)
+const actionError = ref<string | null>(null)
 const diagnostics = ref<ForgeDiagnostic[] | null>(null)
 const candidate = ref<TalosLocalToolManifestV1 | null>(null)
 const busy = ref(false)
@@ -36,12 +38,19 @@ const pickingFile = ref(false)
 
 const errorDiagnostics = computed(() => (diagnostics.value ?? []).filter((entry) => entry.level === 'error'))
 const invalid = computed(() => Boolean(parseError.value) || errorDiagnostics.value.length > 0)
-
-function describeError(cause: unknown): string {
-    return cause instanceof Error && cause.message ? cause.message : String(cause)
-}
+// What the tool can do, said before «Add». The validator computes it from the
+// flow, never from what the file says about itself.
+const powers = computed(() => {
+    if (!candidate.value) return null
+    const { actions } = validateTalosLocalTool(candidate.value)
+    return {
+        actions: actions.map((action) => t(`agentTools.actions.${action}`)).join(' · '),
+        domains: candidate.value.network.domains.join(', '),
+    }
+})
 
 function reset(): void {
+    actionError.value = null
     parseError.value = null
     diagnostics.value = null
     candidate.value = null
@@ -81,7 +90,6 @@ function validate(): void {
  */
 async function importFromFile(): Promise<void> {
     reset()
-    parseError.value = null
     pickingFile.value = true
     try {
         const { createNativeFilePicker } = await import('@/services/nativeFilePicker')
@@ -99,22 +107,26 @@ async function importFromFile(): Promise<void> {
         }
         raw.value = text
         validate()
-    } catch (cause) {
-        parseError.value = describeError(cause)
+    } catch {
+        actionError.value = t('toolForge.readError')
     } finally {
         pickingFile.value = false
     }
 }
 
 async function install(): Promise<void> {
-    if (!candidate.value) return
+    const manifest = candidate.value
+    if (!manifest || busy.value) return
     busy.value = true
-    parseError.value = null
+    actionError.value = null
     try {
-        await installForgeTool(candidate.value)
-        emit('imported', candidate.value.title)
+        await installForgeTool(manifest)
+        emit('imported', manifest.title)
     } catch (cause) {
-        parseError.value = describeError(cause)
+        const code = cause instanceof Error ? cause.message : ''
+        if (code === 'TALOS_FORGE_VERSION_NOT_NEWER') actionError.value = t('toolForge.versionError')
+        else if (code === 'TALOS_FORGE_REGISTRY_FULL') actionError.value = t('toolForge.fullError')
+        else actionError.value = t('toolForge.saveError')
     } finally {
         busy.value = false
     }
@@ -123,70 +135,74 @@ async function install(): Promise<void> {
 
 <template>
     <TalosMobileComposerSheet :title="t('toolForge.importCta')" testid="talos-tool-forge-import-sheet" @close="emit('close')">
-        <div class="flex items-center justify-between gap-2">
-            <label class="text-xs font-semibold uppercase tracking-wide text-[var(--talos-muted)]" for="talos-tool-forge-import-text">
-                {{ t('toolForge.importCta') }}
-            </label>
+        <div class="forge-view forge-import">
             <Button
                 type="button"
                 variant="outline"
-                size="sm"
                 data-testid="talos-tool-forge-import-from-file"
                 :disabled="pickingFile || busy"
                 @click="importFromFile"
             >
-                {{ t('toolForge.importFromFile') }}
+                <FileUp aria-hidden="true" /> {{ t('toolForge.importFromFile') }}
             </Button>
-        </div>
-        <textarea
-            id="talos-tool-forge-import-text"
-            v-model="raw"
-            data-testid="talos-tool-forge-import-text"
-            rows="8"
-            class="mt-1 w-full rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-3 font-mono text-xs leading-5 text-[var(--talos-text)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
-            spellcheck="false"
-            :aria-invalid="invalid"
-            aria-describedby="talos-tool-forge-import-feedback"
-            @input="reset"
-        />
+            <label class="font-semibold" for="talos-tool-forge-import-text">{{ t('toolForge.importHeading') }}</label>
+            <textarea
+                id="talos-tool-forge-import-text"
+                v-model="raw"
+                data-testid="talos-tool-forge-import-text"
+                rows="3"
+                spellcheck="false"
+                autocomplete="off"
+                :disabled="busy || pickingFile"
+                :aria-invalid="invalid"
+                aria-describedby="talos-tool-forge-hint talos-tool-forge-import-feedback"
+                @input="reset"
+            />
+            <p id="talos-tool-forge-hint">{{ t('toolForge.importPlaceholder') }}</p>
 
-        <!-- Sempre nel DOM (non v-if sul contenitore esterno): la ricerca
-             W3C ARIA19 lo richiede perché uno screen reader lo trovi. -->
-        <div id="talos-tool-forge-import-feedback" role="alert" aria-atomic="true">
-            <p v-if="parseError" class="mt-2 text-xs text-[var(--talos-danger,#dc5b5b)]" data-testid="talos-tool-forge-import-error">
-                {{ parseError }}
-            </p>
-
-            <div v-else-if="diagnostics && errorDiagnostics.length" class="mt-2 rounded-xl border border-[var(--talos-danger,#dc5b5b)]/40 bg-[var(--talos-danger-soft)] p-3" data-testid="talos-tool-forge-import-diagnostics">
-                <p class="text-xs font-semibold text-[var(--talos-danger,#dc5b5b)]">
-                    {{ errorDiagnostics.length === 1 ? t('toolForge.importIssuesHeadingOne') : t('toolForge.importIssuesHeading', { n: errorDiagnostics.length }) }}
+            <!-- Keep the alert mounted. A successful validation belongs outside it. -->
+            <div id="talos-tool-forge-import-feedback" role="alert" aria-atomic="true">
+                <p v-if="parseError || actionError" class="forge-error" data-testid="talos-tool-forge-import-error">
+                    {{ parseError || actionError }}
                 </p>
-                <ul class="mt-1.5 flex flex-col gap-1.5">
-                    <li v-for="(entry, index) in errorDiagnostics" :key="index" class="text-xs leading-5 text-[var(--talos-danger,#dc5b5b)]">
-                        <span class="font-mono">{{ entry.code }}</span> — {{ entry.message }}
-                    </li>
-                </ul>
-                <p class="mt-1.5 text-2xs text-[var(--talos-muted)]">{{ t('toolForge.importFixToContinue') }}</p>
+                <div v-else-if="errorDiagnostics.length" class="forge-error" data-testid="talos-tool-forge-import-diagnostics">
+                    <strong>
+                        {{ errorDiagnostics.length === 1 ? t('toolForge.importIssuesHeadingOne') : t('toolForge.importIssuesHeading', { n: errorDiagnostics.length }) }}
+                    </strong>
+                    <ul>
+                        <li v-for="(entry, index) in errorDiagnostics" :key="index">
+                            <code>{{ entry.code }}</code> · {{ entry.message }}
+                        </li>
+                    </ul>
+                </div>
             </div>
 
-            <p v-else-if="candidate" class="mt-2 text-xs text-[var(--talos-accent)]" data-testid="talos-tool-forge-import-valid">
-                {{ t('toolForge.justImported', { title: candidate.title }) }}
-            </p>
-        </div>
+            <div v-if="candidate && !actionError" role="status" class="forge-notice" data-testid="talos-tool-forge-import-valid">
+                <CircleCheck aria-hidden="true" />
+                <div>
+                    <strong>{{ busy ? t('toolForge.saving') : t('toolForge.validated') }}</strong>
+                    <p>{{ candidate.title }} · {{ t('toolForge.versionLabel', { version: candidate.version }) }}</p>
+                    <div v-if="powers" data-testid="talos-tool-forge-import-powers">
+                        <p>{{ powers.actions ? t('toolForge.permissionsUsed', { actions: powers.actions }) : t('chat.plan.risk.R0') }}</p>
+                        <p v-if="powers.domains">{{ tTesto('toolForge.sitesContacted', { domains: powers.domains }) }}</p>
+                        <p>{{ t('toolForge.staysOff') }}</p>
+                    </div>
+                </div>
+            </div>
 
-        <div class="mt-4 flex justify-end gap-2">
-            <Button type="button" variant="ghost" data-testid="talos-tool-forge-import-validate" :disabled="!raw.trim() || busy" @click="validate">
-                {{ t('common.continue') }}
-            </Button>
-            <Button
-                type="button"
-                data-testid="talos-tool-forge-import-install"
-                class="rounded-full"
-                :disabled="!candidate || busy"
-                @click="install"
-            >
-                {{ t('common.add') }}
-            </Button>
+            <div class="forge-buttons">
+                <Button type="button" variant="outline" data-testid="talos-tool-forge-import-validate" :disabled="!raw.trim() || busy || pickingFile" @click="validate">
+                    {{ t('toolForge.importAction') }}
+                </Button>
+                <Button
+                    type="button"
+                    data-testid="talos-tool-forge-import-install"
+                    :disabled="!candidate || busy || pickingFile"
+                    @click="install"
+                >
+                    {{ busy ? t('toolForge.saving') : t('common.add') }}
+                </Button>
+            </div>
         </div>
     </TalosMobileComposerSheet>
 </template>

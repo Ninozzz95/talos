@@ -148,7 +148,8 @@ describe('BACKEND — dove gira il modello', () => {
         const hexagon = vista.get('[data-testid="talos-backend-choice-hexagon"]')
         // Hexagon non e' fra i dispositivi di questa fixture: e' indisponibile.
         expect(hexagon.attributes('disabled')).toBeDefined()
-        expect(hexagon.html()).not.toContain('bg-[var(--talos-accent)]')
+        // PR 96: the accent is the filled check (modelHub.css colors it only on an enabled row).
+        expect(hexagon.find('.lucide-circle-check').exists()).toBe(false)
     })
 
     /** AL CONTRARIO: una riga scelta E disponibile l'accento ce l'ha. */
@@ -156,8 +157,9 @@ describe('BACKEND — dove gira il modello', () => {
         const vista = monta()
         await vista.get('[data-testid="talos-backend-choice-gpu"]').trigger('click')
         await flushPromises()
-        expect(vista.get('[data-testid="talos-backend-choice-gpu"]').html())
-            .toContain('bg-[var(--talos-accent)]')
+        const gpu = vista.get('[data-testid="talos-backend-choice-gpu"]')
+        expect(gpu.attributes('disabled')).toBeUndefined()
+        expect(gpu.find('.lucide-circle-check').exists()).toBe(true)
     })
 
     it('BK-09 col nome del dispositivo lo dice, accanto al motore', () => {

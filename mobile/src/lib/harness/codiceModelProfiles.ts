@@ -60,7 +60,7 @@ export async function caricaProfiliModelloCodice(
         const timeoutSeconds = preferences.provider_runtime[provider]?.timeout_seconds
         const timeoutMs = timeoutSeconds ? timeoutSeconds * 1000 : undefined
         try {
-            const catalogo = await adapter.listModels({ apiKey, endpoint, timeoutMs }, talosMobileHttpTransport)
+            const catalogo = await adapter.listModels({ apiKey, rileggiChiave: () => getProviderKey(provider), endpoint, timeoutMs }, talosMobileHttpTransport)
             modelliScoperti.push(...catalogo.models)
         } catch {
             // Un provider che fallisce non deve svuotare gli altri.

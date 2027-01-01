@@ -7,6 +7,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 vi.mock('@/stores/chatController', () => ({
     useChatController: () => ({
         profiles: { value: [] },
+        profiliCaricati: { value: true },
         secrets: {},
         init: vi.fn().mockResolvedValue(undefined),
     }),

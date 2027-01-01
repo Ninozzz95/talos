@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it } from 'vitest'
+import { h } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import TalosMobileComposerModelPicker from '@/components/chat/TalosMobileComposerModelPicker.vue'
 import type {
@@ -60,9 +61,73 @@ function mountPicker(overrides: Record<string, unknown> = {}) {
 }
 
 describe('TalosMobileComposerModelPicker', () => {
+    it('PICK-B-01 names and public IDs wrap in full, with stable space for selection and no private paths', async () => {
+        const nome = 'Modello con versione e data '.repeat(5).trim()
+        const id = 'provider/' + 'identificativo'.repeat(12)
+        const view = mountPicker({
+            schede: true,
+            modelProfiles: [profile({ display_name: nome, model: id }), profile({ id: 'altro' }),
+                profile({ id: 'locale', provider: 'local', model: '/privato/file.gguf', display_name: 'Locale' }),
+                profile({ id: 'pc:remoto', model: 'id-privato' }), profile({ id: 'r4:remoto', model: 'id-interno' })],
+        })
+        const row = view.get('[data-model-profile-id="profile-openai"]')
+        expect(row.find('.truncate').exists()).toBe(false)
+        expect(row.text()).toContain(nome)
+        expect(row.get('.font-mono').text()).toContain(id)
+        expect(row.get('[data-talos-model-check]').find('svg').exists()).toBe(true)
+        expect(view.get('[data-model-profile-id="altro"] [data-talos-model-check]').find('svg').exists()).toBe(false)
+        expect(view.text()).not.toContain('id-privato')
+        expect(view.text()).not.toContain('id-interno')
+        await row.trigger('click')
+        expect(view.emitted('selectModelProfile')).toEqual([['profile-openai']])
+        await view.setProps({ openingModelProfileId: 'profile-openai' })
+        expect(row.text()).toContain(id)
+        expect(row.attributes('aria-busy')).toBe('true')
+        await view.get('[data-model-profile-id="altro"]').trigger('click')
+        expect(view.emitted('selectModelProfile')).toHaveLength(1)
+        await view.get('[data-scheda="local"]').trigger('click')
+        expect(view.text()).toContain('Locale')
+        expect(view.text()).not.toContain('/privato/')
+    })
+
+    it('PICK-B-02 the executor follows the listbox within the same results scroller', () => {
+        wrapper = mount(TalosMobileComposerModelPicker, {
+            props: { modelProfiles: [profile()], dentroAlFoglio: true, schede: true },
+            slots: {
+                esecutore: () => h(TalosMobileComposerModelPicker, {
+                    modelProfiles: [profile()], dentroAlFoglio: true, modelsSectionLabel: 'Executor models',
+                }),
+            },
+        })
+        const results = wrapper.get('[data-talos-model-results]')
+        const executor = results.get('[data-testid="talos-mobile-composer-model-picker"]')
+        expect(results.get('[role="listbox"]').element.nextElementSibling).toBe(executor.element)
+        expect(executor.find('footer').exists()).toBe(false)
+        expect(executor.find('[data-talos-model-find]').exists()).toBe(false)
+        expect(wrapper.findAll('footer')).toHaveLength(0)
+    })
+
+    it('PICK-B-03 the executor list is labelled by its own unique heading', () => {
+        const view = mountPicker({ modelsSectionLabel: 'Executor models', routingProfiles: [], dentroAlFoglio: true })
+        const heading = view.get('[role="group"] header')
+        expect(heading.text()).toBe('Executor models')
+        expect(heading.attributes('id')).not.toBe('talos-mobile-model-picker-models')
+        expect(view.get('[role="group"]').attributes('aria-labelledby')).toBe(heading.attributes('id'))
+        expect(view.find('footer').exists()).toBe(false)
+    })
+
+    it('PICK-B-04 executor cards also keep the name and public ID fully readable', () => {
+        const view = mountPicker({ modelsSectionLabel: 'Executor models', routingProfiles: [], dentroAlFoglio: true })
+        const card = view.get('[data-model-profile-id="profile-deepseek"]')
+        expect(card.find('.truncate').exists()).toBe(false)
+        expect(card.get('.nome-modello').text()).toBeTruthy()
+        expect(card.get('.id-modello').text()).toBeTruthy()
+    })
+
     it('is a themed listbox with grouped Auto and model rows and no native select', () => {
         const view = mountPicker()
 
+        expect(view.findAll('footer')).toHaveLength(1)
         expect(view.get('[role="listbox"]').attributes('aria-label')).toBe('Model for this conversation')
         expect(view.find('select').exists()).toBe(false)
         expect(view.find('option').exists()).toBe(false)
@@ -363,6 +428,15 @@ describe('TalosMobileComposerModelPicker', () => {
         const detail = view.get('[data-testid="talos-model-discovery-detail"]')
         expect(detail.text()).toBe('/storage/emulated/0/Android/data/ai.talos/files/models')
         expect(detail.text()).not.toContain('&#x2F;')
+        expect(view.text()).not.toContain('open Model Lab to add one')
+    })
+
+    it('PICK-NUCLEO-01 a provider whose list failed is said also with other models present, and Try again reads it again', async () => {
+        const view = mountPicker({ discoveryProblems: [{ message: 'Z.AI has reached its request limit.' }] })
+        expect(view.findAll('[data-model-profile-id]').length).toBeGreaterThan(0)
+        expect(view.get('[data-testid="talos-model-discovery-problem"]').text()).toContain('Z.AI has reached')
+        await view.get('[data-testid="talos-model-discovery-retry"]').trigger('click')
+        expect(view.emitted('refreshModels')).toHaveLength(1)
         expect(view.text()).not.toContain('open Model Lab to add one')
     })
 

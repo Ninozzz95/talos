@@ -40,9 +40,12 @@ describe('TalosMobileLibraryFileRow', () => {
         const row = wrapper.get('[data-talos-library-row]')
         expect(row.attributes('role')).toBe('listitem')
         expect(row.attributes('data-testid')).toBe('canonical-row')
-        expect(row.get('[data-talos-library-thumbnail]').classes()).toContain('size-12')
+        expect(row.get('[data-talos-library-thumbnail]').classes()).toEqual(expect.arrayContaining(['size-[52px]', 'max-[370px]:size-12']))
         expect(row.findAll('button')[1]!.classes()).toContain('min-h-12')
         expect(row.get('[data-talos-library-name]').text()).toBe('strategy.pdf')
+        // a long name stops at two lines, like a saved link; `block` would switch the clamp off
+        expect(row.get('[data-talos-library-name]').classes()).toContain('line-clamp-2')
+        expect(row.get('[data-talos-library-name]').classes()).not.toContain('block')
         expect(row.get('[data-talos-library-icon-kind]').attributes('data-talos-library-icon-kind')).toBe('pdf')
         expect(row.get('[data-talos-library-extension]').text()).toBe('PDF')
         expect(row.text()).toContain('Modified today')

@@ -33,6 +33,12 @@ export type ErroreTerminaleR4 = 'troppe' | string
 
 const idPonte = (terminalId: string) => `term-${terminalId}`
 
+/**
+ * The closes still under way when their screen went away, by their full route: outside the composable, because it is the next screen of
+ * that session that sends them once more. Then the outcome is shown, never a loop.
+ */
+const chiusureInSospeso = new Set<string>()
+
 export function useTerminaleR4({ sessioneId, cliente }: { sessioneId: () => string | null; cliente: ClienteTerminaleR4 }) {
     const schede = ref<SchedaTerminaleR4[]>([])
     const attiva = ref<string | null>(null)
@@ -42,6 +48,8 @@ export function useTerminaleR4({ sessioneId, cliente }: { sessioneId: () => stri
     const schermi = new Map<string, SchermoTerminaleR4>()
     const collegate = new Set<string>()
     let ascolti: Array<{ remove(): Promise<void> }> | null = null
+    const chiusureInCorso = new Set<string>()
+    let distrutto = false
 
     const rotta = () => {
         const id = sessioneId()
@@ -91,9 +99,23 @@ export function useTerminaleR4({ sessioneId, cliente }: { sessioneId: () => stri
         })
     }
 
+    /** `true` when the shell is gone: closed now, or no longer there. */
+    async function chiudiShell(rottaDiChiusura: string): Promise<boolean> {
+        const stato = await cliente.richiesta({ metodo: 'POST', percorso: rottaDiChiusura, corpo: '{}' }).then((r) => r.stato, () => 0)
+        return stato === 200 || stato === 404
+    }
+
+    async function riprendiChiusure(percorso: string): Promise<void> {
+        for (const rottaDiChiusura of [...chiusureInSospeso].filter((c) => c.startsWith(`${percorso}/`))) {
+            chiusureInSospeso.delete(rottaDiChiusura)
+            if (!await chiudiShell(rottaDiChiusura)) { errore.value = 'TERMINAL_CLOSE_FAILED'; erroreDalPonte = false }
+        }
+    }
+
     async function carica(): Promise<void> {
         const percorso = rotta()
         if (!percorso) { schede.value = []; attiva.value = null; return }
+        await riprendiChiusure(percorso)
         const r = await cliente.richiesta({ metodo: 'GET', percorso })
         let corpo: unknown = null
         try { corpo = JSON.parse(r.corpo) } catch { /* risposta storta: elenco vuoto */ }
@@ -148,11 +170,23 @@ export function useTerminaleR4({ sessioneId, cliente }: { sessioneId: () => stri
         const percorso = rotta()
         if (!percorso) return false
         const posizione = schede.value.findIndex((s) => s.terminalId === terminalId)
+        const rottaDiChiusura = `${percorso}/${encodeURIComponent(terminalId)}/close`
+        chiusureInCorso.add(rottaDiChiusura)
         await cliente.chiudiTerminale({ id: idPonte(terminalId) }).catch(() => {})
         collegate.delete(terminalId)
         schermi.delete(terminalId)
-        const r = await cliente.richiesta({ metodo: 'POST', percorso: `${percorso}/${encodeURIComponent(terminalId)}/close`, corpo: '{}' })
-        if (r.stato !== 200 && r.stato !== 404) { errore.value = 'TERMINAL_CLOSE_FAILED'; erroreDalPonte = false; return false }
+        const chiusa = await chiudiShell(rottaDiChiusura)
+        chiusureInCorso.delete(rottaDiChiusura)
+        // Nobody is left to read the notice: the close stays pending for the next screen of this session
+        if (!chiusa && distrutto) return false
+        chiusureInSospeso.delete(rottaDiChiusura)
+        if (!chiusa) {
+            // Il collegamento è già smontato e il ponte può non dirlo: la scheda deve offrire «Ricollega», che riuscito toglie l'avviso
+            staccata(terminalId)
+            errore.value = 'TERMINAL_CLOSE_FAILED'; erroreDalPonte = true
+            return false
+        }
+        if (errore.value === 'TERMINAL_CLOSE_FAILED') { errore.value = null; erroreDalPonte = false }
         schede.value = schede.value.filter((s) => s.terminalId !== terminalId)
         if (attiva.value === terminalId) attiva.value = (schede.value[posizione] ?? schede.value[posizione - 1])?.terminalId ?? null
         return true
@@ -160,6 +194,8 @@ export function useTerminaleR4({ sessioneId, cliente }: { sessioneId: () => stri
 
     /** Si stacca da tutto (ponte e ascoltatori) senza chiudere le shell: r4 le tiene per chi torna. */
     async function distruggi(): Promise<void> {
+        distrutto = true
+        for (const rottaDiChiusura of chiusureInCorso) chiusureInSospeso.add(rottaDiChiusura)
         for (const id of [...collegate]) await cliente.chiudiTerminale({ id: idPonte(id) }).catch(() => {})
         collegate.clear()
         schermi.clear()

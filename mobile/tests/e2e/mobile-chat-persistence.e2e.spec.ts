@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
-import { TALOS_PROVIDER_STATE } from './chatFixtures'
+import { reopenFromResume, TALOS_PROVIDER_STATE } from './chatFixtures'
 import { geminiCompletionFulfill } from './completionMock'
 import { closeToolSheet } from './toolSheet'
 
@@ -38,13 +39,22 @@ test('persists contextual chat sessions through reload, rename, switch and activ
     const completions: Array<Record<string, unknown>> = []
     const pageErrors: string[] = []
     const localDataRequests: string[] = []
+    // The intro fetches its own static frames on every boot. Accept only the
+    // file emitted by this build, never a directory or a general .bin pattern.
+    const manifestUrl = new URL('../../dist/.vite/manifest.json', import.meta.url)
+    const manifest = JSON.parse(readFileSync(manifestUrl, 'utf8'))
+    const frames = manifest['src/assets/intro/poses.bin'].file
+    expect(frames).toMatch(/^assets\/poses-[\w-]+\.bin$/)
 
     page.on('pageerror', (error) => pageErrors.push(error.message))
     page.on('request', (request) => {
         const url = new URL(request.url())
+        const isIntro = request.method() === 'GET' && request.resourceType() === 'fetch'
+            && url.pathname === `/${frames}` && !url.search
         const isLocalDataRequest = url.origin === 'http://127.0.0.1:4173'
             && ['fetch', 'xhr'].includes(request.resourceType())
             && url.pathname !== '/assets/sql-wasm.wasm'
+            && !isIntro
         if (isLocalDataRequest) localDataRequests.push(`${request.method()} ${url.pathname}`)
     })
     await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
@@ -97,6 +107,7 @@ test('persists contextual chat sessions through reload, rename, switch and activ
     await expect(page.getByTestId('talos-mobile-header-title')).toHaveText(secondTitle)
 
     await page.reload()
+    await reopenFromResume(page, secondTitle)
     await expect(page.getByTestId('talos-mobile-header-title')).toHaveText(secondTitle, { timeout: 15_000 })
     await expect(page.getByText('Secondary thread is isolated.', { exact: true })).toBeVisible()
 
@@ -149,6 +160,7 @@ test('persists contextual chat sessions through reload, rename, switch and activ
     await expect(page.getByTestId('talos-mobile-header-title')).toHaveText('Primary evidence')
 
     await page.reload()
+    await reopenFromResume(page, 'Primary evidence')
     await expect(page.getByTestId('talos-mobile-header-title')).toHaveText('Primary evidence', { timeout: 15_000 })
     await expect(page.getByText('The earlier value was alpha.', { exact: true })).toBeVisible()
 
@@ -164,6 +176,7 @@ test('persists contextual chat sessions through reload, rename, switch and activ
     await expect(page.getByText('Secondary thread is isolated.', { exact: true })).toBeVisible()
 
     await page.reload()
+    await reopenFromResume(page, secondTitle)
     await expect(page.getByTestId('talos-mobile-header-title')).toHaveText(secondTitle, { timeout: 15_000 })
     await openChatsPage()
     await expect(page.getByTestId('talos-chats-row').filter({ hasText: 'Primary evidence' })).toHaveCount(0)

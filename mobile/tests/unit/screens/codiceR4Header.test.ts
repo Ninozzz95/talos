@@ -102,15 +102,19 @@ describe('l\'header del Codice su r4 (K3-C1)', () => {
 
     /*
      * Owner 15/10 sera: «compatto solo nella versione telefonino portrait; nel tablet … rimane com'è». Sotto i 640 px «•••» col menu;
-     * da 640 px in su ▷ Riprendi e ⊞ Compatta in vista e niente «•••» (Tailwind `sm:`). jsdom non valuta le media query: si
-     * provano le classi, il resto lo provano le foto in tre viste.
+     * da 640 px in su ▷ Riprendi e ⊞ Compatta in vista e niente «•••». Dalla PR 58 conta la larghezza della testata (624 px, cioè
+     * 640 meno i margini), non quella dello schermo: `.r4-ampia` e `.r4-stretta`. jsdom non valuta le query: si provano le classi e
+     * la regola nel sorgente, il resto lo provano le foto in tre viste.
      */
     it('HDR-06 largo: ▷ e ⊞ in vista e «•••» nascosto; stretto: il contrario', async () => {
         const w = testata()
         const riprendi = w.get('[data-testid="talos-codice-r4-riprendi-in-vista"]')
         const compatta = w.get('[data-testid="talos-codice-r4-compatta-in-vista"]')
-        for (const b of [riprendi, compatta]) expect(b.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline-flex', 'min-h-touch']))
-        expect(w.get('[data-testid="talos-codice-r4-altro"]').classes()).toContain('sm:hidden')
+        for (const b of [riprendi, compatta]) expect(b.classes()).toEqual(expect.arrayContaining(['r4-ampia', 'min-h-touch']))
+        expect(w.get('[data-testid="talos-codice-r4-altro"]').classes()).toContain('r4-stretta')
+        const sorgente = readFileSync(resolve(__dirname, '..', '..', '..', 'src', 'components', 'codice', 'TalosCodiceR4Header.vue'), 'utf8')
+        expect(sorgente).toMatch(/\n\.r4-ampia \{ display: none; \}/u)
+        expect(sorgente).toMatch(/@container r4-testata \(min-width: 624px\) \{\s*\.r4-ampia \{ display: inline-flex; \}\s*\.r4-stretta \{ display: none; \}/u)
         expect(riprendi.attributes('aria-label')).toBe('Resume the session')
         expect(compatta.attributes('aria-label')).toBe('Compact the context')
         await riprendi.trigger('click')
@@ -141,7 +145,7 @@ describe('l\'header del Codice su r4 (K3-C1)', () => {
     it('HDR-08 «Hook del progetto»: voce del menu sul telefono e nel «•••» in vista da 640 px', async () => {
         const w = testata()
         const inVista = w.get('[data-testid="talos-codice-r4-altro-in-vista"]')
-        expect(inVista.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline-flex', 'min-h-touch']))
+        expect(inVista.classes()).toEqual(expect.arrayContaining(['r4-ampia', 'min-h-touch']))
         // K3-C Esporta e Condividi (17/10): il foglio ha anche Esporta e Condividi, quindi si chiama «Altro» come il suo titolo
         expect(inVista.attributes('aria-label')).toBe('More actions')
         expect(inVista.attributes('aria-haspopup')).toBe('dialog')
@@ -165,12 +169,17 @@ describe('l\'header del Codice su r4 (K3-C1)', () => {
         await flushPromises()
         const doctor = document.body.querySelector<HTMLElement>('[data-testid="talos-codice-r4-doctor"]')!
         expect(doctor.textContent).toContain('Doctor')
-        for (const id of ['talos-codice-r4-riprendi', 'talos-codice-r4-compatta'])
-            expect(document.body.querySelector(`[data-testid="${id}"]`)!.closest('li')!.className).toContain('sm:hidden')
+        const giaInVista = ['talos-codice-r4-comandi-menu', 'talos-codice-r4-riprendi', 'talos-codice-r4-compatta']
+        const nelMenu = () => giaInVista.filter((id) => document.body.querySelector(`[data-testid="${id}"]`))
+        expect(nelMenu()).toEqual([])
         doctor.click()
         await flushPromises()
         expect(w.emitted('doctor')).toHaveLength(1)
         expect(document.body.querySelector('[data-testid="talos-codice-r4-azioni"]')).toBeNull()
+        // dalla testata stretta ci sono tutte e tre
+        await w.get('[data-testid="talos-codice-r4-altro"]').trigger('click')
+        await flushPromises()
+        expect(nelMenu()).toEqual(giaInVista)
         w.unmount()
     })
 
@@ -191,12 +200,12 @@ describe('l\'header del Codice su r4 (K3-C1)', () => {
         expect(testata().get('[data-testid="talos-codice-r4-pannello"]').attributes('aria-expanded')).toBe('false')
     })
 
-    // K3-C3a: ⌘ in vista su tutte le larghezze (owner: «Tre in vista + Altro» sul telefono), apre la tavolozza.
-    it('HDR-09 ⌘ in vista sempre, dopo il titolo; apre i comandi', async () => {
+    // K3-C3a: ⌘ apre la tavolozza. Dalla PR 58 sta in vista solo nella testata larga; in quella stretta è la prima voce del «•••»
+    // (prima era in vista su tutte le larghezze, owner 15/10 «Tre in vista + Altro»).
+    it('HDR-09 ⌘ in vista nella testata larga, dopo il titolo; apre i comandi', async () => {
         const w = testata()
         const comandi = w.get('[data-testid="talos-codice-r4-comandi"]')
-        expect(comandi.classes()).toEqual(expect.arrayContaining(['inline-flex', 'min-h-touch']))
-        expect(comandi.classes()).not.toContain('hidden')
+        expect(comandi.classes()).toEqual(expect.arrayContaining(['r4-ampia', 'min-h-touch']))
         expect(comandi.attributes('aria-label')).toBe('Commands')
         expect(comandi.attributes('aria-haspopup')).toBe('dialog')
         await comandi.trigger('click')

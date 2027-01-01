@@ -12,7 +12,7 @@ import type { TalosResearchBranch, TalosResearchDepth } from '@/lib/research/res
  * and a price list baked into an APK is a lie with a release date on it — the
  * rule against static lists exists for exactly this. OpenRouter publishes
  * per-token rates in its own model list, which is a live source we may read;
- * the other providers publish nothing machine-readable at all.
+ * the screen passes the copy the chat keeps of it, when there is one.
  *
  * So the cost has two halves and they are treated differently. The WORK —
  * searches, pages, minutes, tokens — is arithmetic over the plan and is always

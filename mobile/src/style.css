@@ -132,6 +132,36 @@
    the wrong trade; redefining the emitted class is not. Unlayered rules beat
    Tailwind's @layer utilities, so this wins without !important. */
 .text-\[0\.8rem\] { font-size: calc(0.8rem * var(--talos-ui-scale, 1)); }
+/* Keep the upstream Button intact. Only its stock dimensions and corners
+   follow the mobile tokens. A caller's custom height or pill stays intact. */
+:where([data-slot="button"].h-8, [data-slot="button"].h-9[data-size="lg"]) {
+    min-height: var(--talos-touch-target);
+    min-width: var(--talos-touch-target);
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+/* Layered on purpose: unlayered, it would beat any max-w-* set by a caller. */
+@layer base {
+    :where([data-slot="button"].h-8, [data-slot="button"].h-9[data-size="lg"]) { max-width: 100%; }
+}
+:where([data-slot="button"].size-8[data-size="icon"]) {
+    width: var(--talos-touch-target);
+    height: var(--talos-touch-target);
+}
+:where([data-slot="button"].rounded-lg) { border-radius: var(--talos-radius-control); }
+:where([data-slot="button"][data-variant="destructive"].text-destructive) {
+    background-color: var(--talos-danger-soft);
+    border-color: var(--talos-danger-border);
+    color: var(--talos-danger);
+}
+:where([data-slot="button"].transition-all) {
+    transition-property: color, background-color, border-color, opacity, translate, transform;
+    transition-duration: var(--talos-motion-duration-control, 160ms);
+}
+@media (prefers-reduced-motion: reduce) {
+    [data-slot="button"] { transition: none; translate: none; }
+}
 
 :root {
     --talos-z-app-overlay: 120;
@@ -530,6 +560,13 @@
     height: 1.75rem;
     line-height: 1.75rem;
 }
+/* Large text on a narrow phone: the placeholder takes two lines and the fixed height hid the second («Scrivi a»). */
+@supports (field-sizing: content) {
+    .talos-calm-composer.is-compact .talos-calm-prompt:placeholder-shown {
+        field-sizing: content;
+        height: auto;
+    }
+}
 .talos-calm-composer.is-compact { padding-block: var(--talos-space-inline); }
 
 /* ⛔ Owner 2026-09-13, dal Pad: «sono troppo attaccati i due container».
@@ -556,12 +593,16 @@
     color: var(--talos-muted);
 }
 
-.talos-model-chip { flex-wrap: wrap; overflow-wrap: anywhere; text-align: left; }
+.talos-composer-tools .talos-model-chip {
+    gap: .375rem;
+    padding: .25rem .25rem .25rem 0;
+    font: 600 var(--text-xsm)/1.29 "Instrument Sans", var(--talos-font-ui);
+    text-align: start;
+}
 /* Owner 2026-09-13: «la pillola del modello la fai come adesso sotto, ma spostata
    piu' a sinistra». Ora e' la prima della riga (il «+» se n'e' andato accanto al
    campo): senza il passo iniziale si allinea al bordo del compositore. */
 .talos-composer-tools > .talos-model-chip:first-child { padding-inline-start: 0; }
-.talos-model-chip > .talos-model-chip__nome { color: var(--talos-text); font-weight: 500; }
 .talos-model-chip__logo { position: relative; display: inline-flex; width: 1rem; height: 1rem; flex-shrink: 0; }
 .talos-model-chip__piano { position: absolute; right: -2px; bottom: -2px; width: 7px; height: 7px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--talos-composer-surface, var(--talos-panel)); }
 .talos-mode-chip:disabled { opacity: .5; }
@@ -579,22 +620,28 @@
 }
 .talos-composer-tools button:focus-visible { outline: 2px solid var(--talos-ring); outline-offset: 2px; }
 .talos-composer-tools .talos-plus-btn { border-radius: 50%; background: var(--talos-secondary, var(--talos-panel)); }
-/* ⛔ J3 (owner 24/10/2026, `compositore-unico-chat-codice-24-10`): la fila delle pillole non va MAI oltre due righe. Per costruzione:
-   1. riga: il modello e la pillola del ragionamento. Il nome del modello si accorcia coi puntini (il nome intero resta nel nome
-      accessibile e nel suggerimento) e la sua larghezza lascia sempre il posto alla pillola: un elemento flessibile va a capo secondo
-      la sua misura di base, che `max-width` limita (CSS Flexbox §9.3, «hypothetical main size»), quindi la pillola non scende mai.
-   2. riga: tutto il resto (permesso, pastiglia del piano, biblioteca, «Espandi»), che a 360 px ci sta (PILL-RIGHE-01; nel Codice il
-      permesso si accorcia anche lui, `codiceR4.css`).
-   Senza la pillola (il modello non riceve un livello) il modello torna com'era. */
-/* J3-bis (build vc188, tetto del foglio d'avvio): le stesse regole, compattate — una sola per i puntini, niente variabile, la
-   stanza della pillola scritta (9rem; la pillola stessa ha `max-width: 8.75rem` nel suo `style`, come «Controlla azioni degli
-   strumenti (n)», che lascia il posto a biblioteca, pastiglia del piano ~58 px ed «Espandi»). `.talos-model-chip.x` (0,2,0) viene dopo
-   `.talos-composer-tools .talos-model-chip` e ne vince il `max-width: 100%`. Le parti accorciate hanno `overflow: hidden`, quindi il
-   loro minimo automatico di elemento flessibile è già 0. */
-/* ⭐ Owner 27/10/2026, mockup approvato: la fila sta su UNA riga, fra «+» e microfono; il chip cede lo spazio e si accorcia il NOME,
-   coi puntini (per intero nel nome accessibile e nel suggerimento), mai il livello (`shrink-0`). */
+/* Il nome si adatta nello spazio fra i controlli, senza ridurre il bersaglio del tocco o il livello. */
 .talos-composer-tools > .talos-model-chip { flex-wrap: nowrap; min-width: 0; }
-.talos-composer-tools .talos-model-chip__nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talos-composer-tools .talos-model-chip__nome {
+    /* Two lines at most (owner 27/12); the full name stays in the label and in the model sheet. */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+    color: var(--talos-text);
+    font-weight: 600;
+    line-height: 1.29;
+    letter-spacing: -.015em;
+}
+.talos-model-chip__livello { order: 1; }
+@media (max-width: 350px) {
+    .talos-composer-tools .talos-model-chip__nome { font-size: calc((var(--text-xs) + var(--text-xsm)) / 2); }
+    .talos-model-chip__livello svg { width: 1.25rem; height: auto; }
+}
 /* Owner 2026-09-13, dal Pad: «il pulsante microfono deve avere lo stesso border
    radius del container del composer». Quindi la variabile del contenitore, non un
    cerchio: se un preset cambia il raggio delle schede, questo lo segue da solo. */

@@ -14,7 +14,8 @@ import './codiceR4.css'
 
 const props = defineProps<{
     carica: () => Promise<HookDelProgettoR4 | null>
-    fida: (id: string) => Promise<boolean>
+    /** Il sì porta l'impronta mostrata: se l'hook è cambiato intanto, r4 rifiuta. */
+    fida: (id: string, impronta?: string) => Promise<boolean>
     /** ⛔ RA-11 (revisione avversariale R-M4, 21/10/2026): sulla sessione di un PC un hook si fida dal PC; «Fida» spento, col perché. */
     soloDalPc?: string
 }>()
@@ -35,11 +36,12 @@ async function ricarica(): Promise<void> {
     stato.value = 'pronto'
 }
 
-async function fidati(id: string): Promise<void> {
+async function fidati({ id, impronta }: { id: string; impronta?: string }): Promise<void> {
     if (inCorso.value) return
     inCorso.value = id
     try {
-        if (await props.fida(id)) await ricarica()
+        await props.fida(id, impronta)
+        await ricarica() // anche dopo un no: l'hook può essere cambiato, e va mostrato com'è adesso
     } finally {
         inCorso.value = null
     }
@@ -64,7 +66,7 @@ onMounted(ricarica)
                     <Webhook class="talos-codice-r4-azione-icona" aria-hidden="true" />
                     <span class="talos-codice-r4-azione-testo">
                         <strong class="truncate">{{ voce.id }}</strong>
-                        <small>{{ voce.eventi.join(', ') }}</small>
+                        <small>{{ [voce.eventi.join(', '), voce.comando].filter(Boolean).join(' · ') }}</small>
                     </span>
                     <span v-if="voce.fidato" class="shrink-0 text-xs text-[var(--talos-muted)]">{{ $t('harness.r4HookActive') }}</span>
                     <button
@@ -72,7 +74,7 @@ onMounted(ricarica)
                         type="button"
                         class="talos-pressable min-h-touch shrink-0 rounded-full border border-[var(--talos-border)] px-3 text-sm text-[var(--talos-text)]"
                         :disabled="inCorso !== null || Boolean(soloDalPc)"
-                        @click="fidati(voce.id)"
+                        @click="fidati(voce)"
                     >{{ soloDalPc || (inCorso === voce.id ? $t('harness.r4HookTrusting') : $t('harness.r4HookTrust')) }}</button>
                 </div>
             </li>

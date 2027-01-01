@@ -9,9 +9,16 @@ import localLogo from '@/assets/providers/local.svg'
 import ollamaLogo from '@/assets/providers/ollama.svg'
 import openaiLogo from '@/assets/providers/openai.svg?no-inline'
 import openrouterLogo from '@/assets/providers/openrouter.svg'
+// I marchi dei fornitori che la chat non ha sono i file del computer (`loghi-fornitori.js`), non una copia: un marchio, un file.
+// Fuori dal JavaScript li tiene `assetsInlineLimit` in vite.config.ts: qui `?no-inline` è rifiutato, la cartella è fuori dalla radice.
+import huggingfaceLogo from '../../../../harness-ui/frontend/src/assets/loghi-fornitori/Huggingface.svg'
+import kimiLogo from '../../../../harness-ui/frontend/src/assets/loghi-fornitori/Kimi.svg'
+import lmstudioLogo from '../../../../harness-ui/frontend/src/assets/loghi-fornitori/Lmstudio.svg'
+import minimaxLogo from '../../../../harness-ui/frontend/src/assets/loghi-fornitori/Minimax.svg'
+import qwenLogo from '../../../../harness-ui/frontend/src/assets/loghi-fornitori/Qwen.svg'
 import type { TalosMobileProviderId } from '@/components/chat/mobileChatTypes'
 import { talosMobileProviderById } from '@/lib/mobileProviders'
-import { nomeAScermoDelFornitore } from '@/lib/harness/r4/fornitoriR4'
+import { fornitoreDelTelefonoR4, nomeAScermoDelFornitore } from '@/lib/harness/r4/fornitoriR4'
 import { useTalosI18n } from '@/i18n'
 
 const props = defineProps<{
@@ -39,8 +46,21 @@ const providerLogos: Record<TalosMobileProviderId, string> = {
     // N15: il piano ChatGPT porta il segno di OpenAI, come nel mockup approvato.
     chatgpt: openaiLogo,
 }
+// Gli altri del registro. Chi manca qui (Groq, Mistral, xAI, Z.AI…) non ha un marchio nemmeno nel computer: due lettere del nome.
+const altriLoghi: Partial<Record<string, string>> = {
+    kimi: kimiLogo,
+    minimax: minimaxLogo,
+    'minimax-anthropic': minimaxLogo,
+    qwen: qwenLogo,
+    lmstudio: lmstudioLogo,
+    huggingface: huggingfaceLogo,
+    'ollama-cloud': ollamaLogo,
+}
 const logo = computed(() => (
-    provider.value.id === 'unknown' ? null : providerLogos[provider.value.id]
+    provider.value.id === 'unknown' ? altriLoghi[props.provider] ?? null : providerLogos[provider.value.id]
+))
+const lettere = computed(() => (
+    !props.compatto && fornitoreDelTelefonoR4(props.provider) ? nome.value.slice(0, 2).toUpperCase() : null
 ))
 </script>
 
@@ -64,11 +84,12 @@ const logo = computed(() => (
         >
         <!-- anomalia 3 di Marco (24/10/2026): i modelli del PC hanno il portatile, non il punto di domanda dello sconosciuto -->
         <Laptop
-            v-else-if="props.provider === 'computer'"
+            v-else-if="props.provider === 'computer' || props.provider === 'esterno'"
             data-provider-computer
             aria-hidden="true"
             :class="props.compatto ? 'size-3.5' : 'size-5'"
         />
+        <span v-else-if="lettere" data-provider-fallback aria-hidden="true">{{ lettere }}</span>
         <CircleHelp
             v-else
             data-provider-fallback

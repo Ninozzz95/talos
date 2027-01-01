@@ -2,9 +2,7 @@ package ai.talos;
 
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.content.Context;
-import android.content.Intent;
 import android.os.Build;
 
 import androidx.core.app.NotificationCompat;
@@ -67,6 +65,14 @@ public final class TalosNotificationCentre {
         if (CHANNEL_JOBS.equals(channel) || "jobs".equals(channel)) return CHANNEL_JOBS;
         if (CHANNEL_ATTENTION.equals(channel) || "attention".equals(channel)) return CHANNEL_ATTENTION;
         return CHANNEL_TRANSFERS;
+    }
+
+    /** Riga 343: a schermo bloccato si legge solo il genere, cioè il nome del canale nella lingua dell'app. */
+    private static int genereDi(String channelId) {
+        if (CHANNEL_CHAT.equals(channelId)) return R.string.talos_canale_risposte_nome;
+        if (CHANNEL_JOBS.equals(channelId)) return R.string.talos_canale_lavori_nome;
+        if (CHANNEL_ATTENTION.equals(channelId)) return R.string.talos_canale_attenzione_nome;
+        return R.string.talos_canale_trasferimenti_nome;
     }
 
     public static void ensureChannels(Context context) {
@@ -155,39 +161,24 @@ public final class TalosNotificationCentre {
 
         String channelId = channelIdOf(channel);
         int id = idFor(key);
-
-        Intent open = new Intent(context, MainActivity.class);
-        // SINGLE_TOP perché ricreare l'attività butterebbe via la WebView, e con
-        // essa ogni lavoro ancora in volo. La stessa ragione di
-        // `TalosDoneNotification`, e va tenuta identica.
-        open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        if (route != null && !route.isEmpty()) {
-            open.putExtra(TalosDoneNotification.EXTRA_ROUTE, route);
-        }
-
-        PendingIntent pending = PendingIntent.getActivity(
-                context,
-                // Codice di richiesta per id: con uno condiviso, gli extra della
-                // seconda notifica sovrascriverebbero quelli della prima e il
-                // download aprirebbe la ricerca.
-                id,
-                open,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        String[] parole = TalosNotificaAspetto.parole(context, title, body, genereDi(channelId));
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, channelId)
-                .setContentTitle(title)
-                .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
-                .setContentIntent(pending)
+                .setContentTitle(parole[0])
+                .setSmallIcon(TalosNotificaAspetto.ICONA)
+                .setContentIntent(TalosNotificaAspetto.apri(context, id, route, true))
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(TalosNotificaAspetto.pubblica(context, channelId, genereDi(channelId)))
                 .setAutoCancel(true)
                 .setPriority(CHANNEL_ATTENTION.equals(channelId)
                         ? NotificationCompat.PRIORITY_HIGH
                         : NotificationCompat.PRIORITY_DEFAULT);
 
-        if (body != null && !body.isEmpty()) {
-            builder.setContentText(body)
+        if (parole[1] != null && !parole[1].isEmpty()) {
+            builder.setContentText(parole[1])
                     // Il testo lungo si legge espandendo invece di finire in
                     // puntini: un riassunto troncato a metà non riassume niente.
-                    .setStyle(new NotificationCompat.BigTextStyle().bigText(body));
+                    .setStyle(new NotificationCompat.BigTextStyle().bigText(parole[1]));
         }
 
         manager.notify(id, builder.build());

@@ -23,6 +23,7 @@ import {
     type TalosRisultatoAttrezzo,
     talosUscitaSalvataValida,
 } from '@/lib/chat/sequenzaDelTurno'
+import type { TalosAttesaDelPiano } from '@/lib/chatgpt/attesaLimite'
 import { TALOS_METADATA_RISULTATO_DELEGA, vociRisultatoDelegaR4 } from './risultatiDelegaR4'
 import { esitoDellaChiamataR4 } from './esitoAttrezzoR4'
 import { argomentiPerLoSchermoR4 } from './maschereArgomentiR4'
@@ -31,11 +32,19 @@ import { istantaneaR4, type IstantaneaR4 } from './impostazioniDalVivoR4'
 import { TALOS_METADATA_APPROVAZIONE, type VoceApprovazioneR4 } from './approvazioneChiave'
 import { TALOS_METADATA_DOMANDA, type EsitoDomandaR4, type VoceDomandaR4 } from './domandaChiave'
 import { TALOS_METADATA_FERMATO, type VoceFermatoR4 } from './fermatoChiave'
+import { TALOS_METADATA_LETTO, type VoceLettoR4 } from './lettoChiave'
 import { voceFiglieFermateR4 } from './fermaTuttoR4'
 import { TALOS_METADATA_FIGLIE_FERMATE } from './figlieFermateChiave'
+import { TALOS_METADATA_AGENTE_ESTERNO, type VoceAgenteEsternoR4 } from './agenteEsternoChiave'
+import { voceAgenteEsternoR4 } from './agentiEsterniR4'
+import { TALOS_METADATA_AVVISO_NUCLEO, type VoceAvvisoNucleoR4 } from './avvisiNucleoChiave'
+import { siRiscriveR4, voceAvvisoNucleoR4 } from './avvisiNucleoR4'
+import { TALOS_METADATA_SENZA_CARTA, type VoceSenzaCartaR4 } from './senzaCartaChiave'
+import { voceSenzaCartaR4 } from './senzaCartaR4'
 import { FRASI_SOLO_IMMAGINE_R4, bollaPerLaRigiocataR4 } from './allegatiR4'
 import { TALOS_METADATA_PIANO, type PropostaPianoR4, type VocePianoR4 } from './pianoChiave'
 import { leggiEventoPianoR4 } from './pianoEventoR4'
+import { conLeCarteAperte, conIlPermessoAperto } from './carteAperteR4'
 import { fineMutaR4, interpretaCompattazioneR4, type CompattazioneR4, type StatoRigaVivaR4 } from './compattazioneR4'
 import { eventoPerLoSchermoR4 } from './confineDatiR4'
 import { TALOS_METADATA_COMPATTAZIONE, TALOS_METADATA_COMPATTAZIONE_ANNULLATA, TALOS_METADATA_COMPATTAZIONE_FALLITA } from '@/lib/chat/compattazioneChiavi'
@@ -48,9 +57,10 @@ export interface OpzioniEventiR4 {
     testoDelServer?: (chiave: string | null | undefined, params: unknown, riserva: string) => string
     /**
      * Un errore che r4 manda col solo `code` (senza `messageChiave`), detto nella lingua dell'app dal dizionario del telefono
-     * (`messaggioErroreModelloR4`); un codice sconosciuto torna la riserva. Visto sul Pad il 21/10: LOCAL_ENGINE_BUSY in inglese.
+     * (`fraseDelGiroR4`); un codice sconosciuto torna la riserva. Visto sul Pad il 21/10: LOCAL_ENGINE_BUSY in inglese.
+     * Also for an event without a code (empty), and with the `classe` of the fault; `dettaglio` is the original text the sentence replaces.
      */
-    testoDelCodice?: (codice: string, riserva: string) => string
+    testoDelCodice?: (codice: string, riserva: string, classe: string | null) => string | { frase: string; dettaglio: string | null }
     /** K3 piano: la sessione di questa conversazione; un `talos.plan` di un'altra sessione non è suo (`parsePlanEvent`). */
     sessioneId?: string | null
     /** Riga 19 (116 C): una frase del dizionario dell'app per chiave; senza, resta la riserva inglese del server. */
@@ -83,6 +93,8 @@ export interface GiroInCorsoR4 {
 interface GiroInterno {
     runId: string
     at: string
+    /** The model of the turn (`RunStarted.contesto.modello`), when the server says it. */
+    modello?: string
     testo: string
     ragionamento: string
     messaggioId: string | null
@@ -125,6 +137,8 @@ export interface ConversazioneR4 {
     cartelle?: { radice: string; base: string }
     /** Riga 19 (116 C): l'accesso a ChatGPT si rinnova a metà del giro aperto (solo dal vivo, mai nella storia); `dal` in ms. */
     rinnovoAccesso?: { requestId: string; dal: number } | null
+    /** Il piano ChatGPT è finito e r4 aspetta: riprende da solo a `riprendeAlle` (ms assoluti, quindi vale anche dalla storia). */
+    attesaDelPiano?: ({ requestId: string } & TalosAttesaDelPiano) | null
 }
 
 /** I campi degli argomenti che dicono «su che cosa» lavora un attrezzo: il dettaglio della riga. */
@@ -257,6 +271,54 @@ function conCartaNelGiro(c: ConversazioneR4, giro: GiroInterno | null, id: strin
     })
 }
 
+/**
+ * Telefono 0.1.56: l'avviso di un cambio fatto senza carta (`talos.senza-carta`). Una riga per `idAvviso`: l'annullo aggiorna la sua,
+ * dov'è; l'avviso di prima, rigiocato, non cancella l'annullo (`aggiornaRigaAvvisoSenzaCarta` del PC).
+ */
+function conLAvvisoSenzaCarta(c: ConversazioneR4, giro: GiroInterno | null, voce: VoceSenzaCartaR4): ConversazioneR4 {
+    const id = `senza-carta:${voce.idAvviso}`
+    const prima = c.messaggi.find((m) => m.id === id)?.metadata[TALOS_METADATA_SENZA_CARTA] as VoceSenzaCartaR4 | undefined
+    if (!prima) return conCartaNelGiro(c, giro, id, { [TALOS_METADATA_SENZA_CARTA]: voce })
+    if (prima.annullato && !voce.annullato) return c
+    return { ...c, messaggi: c.messaggi.map((m) => (m.id === id ? { ...m, metadata: { ...m.metadata, [TALOS_METADATA_SENZA_CARTA]: voce } } : m)) }
+}
+
+/**
+ * Righe 321 e 322: il compito passato a Claude o Antigravity sul computer. Una riga per compito: `fine` aggiorna quella aperta della
+ * stessa figlia, dov'è; la rigiocata non ne aggiunge una seconda; una figlia ripresa dopo la fine è un compito nuovo.
+ */
+function conLAgenteEsterno(c: ConversazioneR4, giro: GiroInterno | null, voce: VoceAgenteEsternoR4, sequenza: number | null | undefined): ConversazioneR4 {
+    const sue = c.messaggi.filter((m) => (m.metadata[TALOS_METADATA_AGENTE_ESTERNO] as VoceAgenteEsternoR4 | undefined)?.sessioneFiglia === voce.sessioneFiglia)
+    const aperta = sue.find((m) => (m.metadata[TALOS_METADATA_AGENTE_ESTERNO] as VoceAgenteEsternoR4).fase === 'avvio')
+    if (voce.fase === 'fine' && aperta) {
+        return { ...c, messaggi: c.messaggi.map((m) => (m.id === aperta.id ? { ...m, metadata: { ...m.metadata, [TALOS_METADATA_AGENTE_ESTERNO]: voce } } : m)) }
+    }
+    if (voce.fase === 'fine' ? sue.length : aperta) return c
+    const id = `agente-esterno:${voce.sessioneFiglia}:${sequenza ?? sue.length}`
+    return c.messaggi.some((m) => m.id === id) ? c : conCartaNelGiro(c, giro, id, { [TALOS_METADATA_AGENTE_ESTERNO]: voce })
+}
+
+/** Telefono 0.1.57: un avviso del nucleo (`avvisiNucleoR4.ts`). Una riga per chiave: se torna, si riscrive dov'è o non cambia niente. */
+function conLAvvisoDelNucleo(c: ConversazioneR4, giro: GiroInterno | null, voce: VoceAvvisoNucleoR4): ConversazioneR4 {
+    const id = `avviso-nucleo:${voce.tipo}:${voce.chiave}`
+    const prima = c.messaggi.find((m) => m.id === id)?.metadata[TALOS_METADATA_AVVISO_NUCLEO] as VoceAvvisoNucleoR4 | undefined
+    if (!prima) return conCartaNelGiro(c, giro, id, { [TALOS_METADATA_AVVISO_NUCLEO]: voce })
+    if (!siRiscriveR4(prima, voce)) return c
+    return { ...c, messaggi: c.messaggi.map((m) => (m.id === id ? { ...m, metadata: { ...m.metadata, [TALOS_METADATA_AVVISO_NUCLEO]: voce } } : m)) }
+}
+
+/**
+ * Il flusso si riapre con `?after=`: le righe che «aspettano» si tolgono, perché una salvata nel frattempo non lo direbbe più; il server
+ * rimanda quelle che aspettano ancora (`togliNoteInAttesa` del PC). Le «salvate» restano.
+ */
+export function senzaRigheInAttesaR4(c: ConversazioneR4): ConversazioneR4 {
+    const restano = c.messaggi.filter((m) => {
+        const voce = m.metadata[TALOS_METADATA_AVVISO_NUCLEO] as VoceAvvisoNucleoR4 | undefined
+        return voce?.tipo !== 'riga-in-attesa' || voce.salvata
+    })
+    return restano.length === c.messaggi.length ? c : { ...c, messaggi: restano }
+}
+
 /** Un messaggio dentro il giro: la parte già detta diventa un messaggio a sé, sotto viene lui, il giro continua vuoto (K3-RISDEL). */
 function conMessaggioNelGiro(c: ConversazioneR4, giro: GiroInterno | null, messaggio: TalosMobileMessageView): ConversazioneR4 {
     if (!giro || !haDetto(giro)) return { ...c, messaggi: [...c.messaggi, messaggio] }
@@ -276,7 +338,26 @@ function conLaConsegnaDellaPersona(c: ConversazioneR4, giro: GiroInterno | null,
     const runId = giro?.runId ?? 'fuori'
     const id = testo(evento.codaId) ? `coda:${evento.codaId as string}` : `${runId}:coda-${c.messaggi.length}`
     if (c.messaggi.some((m) => m.id === id)) return c
-    return conMessaggioNelGiro(c, giro, { ...bollaDellaPersona(runId, consegna, { immagini: evento.immagini, bolla: evento.bolla }, giro?.at ?? ''), id })
+    const bolla = { ...bollaDellaPersona(runId, consegna, { immagini: evento.immagini, bolla: evento.bolla }, giro?.at ?? ''), id }
+    const alle = oraDellaLettura(evento.timestamp)
+    if (alle === null) return conMessaggioNelGiro(c, giro, bolla)
+    // riga 316, N1f-P4: letti uno dopo l'altro hanno una riga sola, sull'ultimo (`messaggi-in-attesa.js`, `segnaLetto`)
+    const precedente = c.messaggi.at(-1)
+    const segno = giro && haDetto(giro) ? undefined : precedente?.metadata?.[TALOS_METADATA_LETTO] as VoceLettoR4 | undefined
+    const voce: VoceLettoR4 = { alle, quante: (segno?.quante ?? 0) + 1, dalVivo: c.storiaFinita }
+    const prima = segno ? { ...c, messaggi: [...c.messaggi.slice(0, -1), senzaSegnoDiLettura(precedente!)] } : c
+    return conMessaggioNelGiro(prima, giro, { ...bolla, metadata: { ...bolla.metadata, [TALOS_METADATA_LETTO]: voce } })
+}
+
+/** L'ora che il nucleo scrive nella consegna, in millisecondi. Un PC di prima non la manda: niente riga, mai un'ora inventata. */
+function oraDellaLettura(valore: unknown): string | null {
+    if (typeof valore !== 'number' || !(valore > 0)) return null
+    const ora = new Date(valore)
+    return Number.isNaN(ora.getTime()) ? null : ora.toISOString()
+}
+function senzaSegnoDiLettura(m: TalosMobileMessageView): TalosMobileMessageView {
+    const { [TALOS_METADATA_LETTO]: _segno, ...metadata } = m.metadata
+    return { ...m, metadata }
 }
 
 /** ESC-01..03: la parte appena diventata messaggio resta raggiungibile dai risultati che arriveranno dopo (per id del messaggio). */
@@ -376,8 +457,8 @@ export function conRigaVivaAMano(c: ConversazioneR4, aperta: boolean): Conversaz
 }
 
 /** La fine del giro chiude una riga viva rimasta aperta (desktop: la barra si spegne a fine giro). */
-const senzaRigaViva = (c: ConversazioneR4): ConversazioneR4 => (c.rigaViva || c.inSottofondo || c.rinnovoAccesso
-    ? { ...c, rigaViva: null, inSottofondo: false, rinnovoAccesso: null } : c)
+const senzaRigaViva = (c: ConversazioneR4): ConversazioneR4 => (c.rigaViva || c.inSottofondo || c.rinnovoAccesso || c.attesaDelPiano
+    ? { ...c, rigaViva: null, inSottofondo: false, rinnovoAccesso: null, attesaDelPiano: null } : c)
 
 /*
  * Riga 19 dell'audit 0.1.53 (decisione 116 C), come il PC (`provider-retry.js` e `context-separator.js`):
@@ -417,6 +498,28 @@ function conIlRinnovoAccesso(c: ConversazioneR4, giro: GiroInterno | null, valor
     const dal = v.at
     if (v.fase !== 'invio' || !c.storiaFinita || !giro || v.runId !== giro.runId || !Number.isSafeInteger(dal) || (dal as number) < 1) return c
     return { ...c, rinnovoAccesso: { requestId, dal: dal as number } }
+}
+/**
+ * The other channel of `talos.provider-retry`: the ChatGPT plan ran out and the engine waits for it to come back (tablet, 31/12/2026:
+ * 11 minutes of «taking longer than usual»). Attempts are counted as the PC does (`provider-retry.js`): the first call is not one.
+ */
+function conIlLimiteDelPiano(c: ConversazioneR4, giro: GiroInterno | null, valore: unknown): ConversazioneR4 {
+    const v = (valore && typeof valore === 'object' ? valore : {}) as Record<string, unknown>
+    const requestId = testo(v.requestId)
+    if (v.schema !== 'talos.provider-retry.v1' || !requestId) return c
+    if (v.fase !== 'attesa') return c.attesaDelPiano?.requestId === requestId ? { ...c, attesaDelPiano: null } : c
+    if (v.motivo !== 'limite-del-piano' || v.httpStatus !== 429 || !giro || v.runId !== giro.runId) return c
+    const [riprendeAlle, tentativo, massimi] = [v.retryAt, v.tentativo, v.tentativiMassimi] as number[]
+    // Past 8.64e15 a number is not a date: writing its hour would throw inside the page.
+    if (![riprendeAlle, tentativo, massimi].every((n) => Number.isSafeInteger(n) && n > 0) || riprendeAlle > 8.64e15) return c
+    return { ...c, attesaDelPiano: { requestId, riprendeAlle, tentativo: Math.max(1, tentativo - 1), totale: Math.max(1, massimi - 1) } }
+}
+const SETTE_GIORNI_MS = 7 * 24 * 60 * 60_000
+/** The wait on THIS device's clock (the time is the PC's). More than seven days away it is not a wait to announce: the turn shows as usual. */
+export function attesaDelPianoQuiR4(attesa: ConversazioneR4['attesaDelPiano'], oraDelPc: (ms: number) => number = (ms) => ms): ConversazioneR4['attesaDelPiano'] | null {
+    if (!attesa) return null
+    const riprendeAlle = oraDelPc(attesa.riprendeAlle)
+    return Math.abs(riprendeAlle - Date.now()) <= SETTE_GIORNI_MS ? { ...attesa, riprendeAlle } : null
 }
 
 /** L'esito che chiude una carta (`ApprovalResolved`, `UserQuestionResolved`); una richiesta ignota non cambia niente. */
@@ -561,11 +664,13 @@ function fallisci(c: ConversazioneR4, giro: GiroInterno, evento: Record<string, 
     const codice = testo(evento.code) || 'RUN_ERROR'
     const riserva = testo(evento.message) ?? ''
     const chiave = testo(evento.messageChiave)
-    const detto = (chiave
+    // riga 156: senza chiave decide chi legge codice, classe e testo (`fraseDelGiroR4`), anche per un evento senza codice
+    const scritta = chiave
         ? opzioni.testoDelServer?.(chiave, evento.messageParams, riserva) ?? riserva
-        : evento.code ? opzioni.testoDelCodice?.(codice, riserva) ?? riserva : riserva).trim()
+        : opzioni.testoDelCodice?.(testo(evento.code) ?? '', riserva, testo(evento.classe)) ?? riserva
+    const { frase, dettaglio } = typeof scritta === 'string' ? { frase: scritta, dettaglio: null } : scritta
     // senza una frase resta il codice: la scheda della chat lo riconosce e dice la frase del suo livello
-    const message = detto || codice
+    const message = frase.trim() || codice
     const conBolla = giro.testo || giro.ragionamento || giro.confini.length
         ? chiudi(c, giro, { stato: 'failed', errore: { code: testo(evento.code), message: riserva } })
         : conGiro(c, null)
@@ -577,7 +682,8 @@ function fallisci(c: ConversazioneR4, giro: GiroInterno, evento: Record<string, 
         state: 'failed',
         model_profile_id: null,
         run_id: giro.runId,
-        metadata: { origine: 'r4', chat_error: { layer: livelloDelGuasto(testo(evento.classe), codice), code: codice, message } },
+        // `modello_del_giro` stays out of `chat_error`: the card would write it as the provider of the fault
+        metadata: { origine: 'r4', chat_error: { layer: livelloDelGuasto(testo(evento.classe), codice), code: codice, message, ...(dettaglio ? { dettaglio } : {}) }, ...(giro.modello ? { modello_del_giro: giro.modello } : {}) },
         reasoning: null,
     }
     return { ...conBolla, messaggi: [...conBolla.messaggi, riga] }
@@ -645,23 +751,27 @@ export function applicaEventoR4(c: ConversazioneR4, evento: Record<string, unkno
                `input.origine` (delega, workflow, sfondo, obiettivo) non l'ha scritto la persona. */
             const giaUnaBolla = c.messaggi.some((m) => m.role === 'user')
             const dellaPersona = consegna !== null && input?.origine === undefined && (!giaUnaBolla || input?.seguito === true)
-            const messaggi = !dellaPersona ? c.messaggi : [...c.messaggi, bollaDellaPersona(runId, consegna as string, input, at)]
+            // a turn starts: the errors before it are over, and their buttons go away (`chiudiCartaRifiuto` of the desktop)
+            const prima = c.messaggi.map((m) => (m.metadata?.chat_error && !m.metadata.superato ? { ...m, metadata: { ...m.metadata, superato: true } } : m))
+            const messaggi = !dellaPersona ? prima : [...prima, bollaDellaPersona(runId, consegna as string, input, at)]
             // K3 piano: il giro che usa il Piano chiesto dal modello è partito, la fascia «Piano attivo dal prossimo giro» si spegne
             const contesto = evento.contesto as Record<string, unknown> | undefined
             const radice = testo(contesto?.cartella)
             // un giro senza contesto (sessioni salvate prima) lascia quelle già note: `conGiro` copia lo stato
             const cartelle = radice ? { radice, base: testo(contesto?.cartellaBase) ?? radice } : null
-            const aperto = conGiro(c, { runId, at, testo: '', ragionamento: '', messaggioId: null, confini: [], chiamate: {} },
+            const modello = testo(contesto?.modello)
+            const aperto = conGiro(c, { runId, at, testo: '', ragionamento: '', messaggioId: null, confini: [], chiamate: {}, ...(modello ? { modello } : {}) },
                 { messaggi, pianoRichiesto: false, ...(cartelle ? { cartelle } : {}) })
             return conIRisultati(aperto, input, true, at)
         }
         case 'QueuedMessageDelivered': {
             // K3-RISDEL: un risultato consegnato DENTRO il giro. Ciò che il giro ha già detto diventa un messaggio, il giro continua vuoto.
-            if (vociRisultatoDelegaR4(evento, false).length === 0) return conLaConsegnaDellaPersona(c, giro, evento)
-            if (!giro || !haDetto(giro)) return conIRisultati(c, evento, false, giro?.at ?? '')
+            const letti = conLeCarteAperte(c, evento.carteAperte)
+            if (vociRisultatoDelegaR4(evento, false).length === 0) return conLaConsegnaDellaPersona(letti, giro, evento)
+            if (!giro || !haDetto(giro)) return conIRisultati(letti, evento, false, giro?.at ?? '')
             const parte = messaggioDelGiro(giro, { stato: 'persisted' }, giro.messaggioId ?? `${giro.runId}:parte-${c.messaggi.length}`)
-            const riaperto = conGiro(c, { ...giro, testo: '', ragionamento: '', messaggioId: null, confini: [], chiamate: {}, diviso: true, parti: conLaParte(giro, parte.id) },
-                { messaggi: [...c.messaggi, parte] })
+            const riaperto = conGiro(letti, { ...giro, testo: '', ragionamento: '', messaggioId: null, confini: [], chiamate: {}, diviso: true, parti: conLaParte(giro, parte.id) },
+                { messaggi: [...letti.messaggi, parte] })
             return conIRisultati(riaperto, evento, false, giro.at)
         }
         case 'ApprovalRequested': {
@@ -703,10 +813,11 @@ export function applicaEventoR4(c: ConversazioneR4, evento: Record<string, unkno
         }
         case 'CUSTOM': {
             if (evento.name === 'talos.fine-rigiocata') return { ...c, storiaFinita: true }
+            if (evento.name === 'talos.permesso-aperto') return conIlPermessoAperto(c, evento.value)
             if (evento.name === 'talos.plan') return conIlPiano(c, giro, evento.value, opzioni.sessioneId ?? null, sequenza)
             if (evento.name === 'talos.accesso-chatgpt') return conLAccessoChatgpt(c, giro, evento.value, opzioni)
-            if (evento.name === 'talos.provider-retry' && (evento.value as { canale?: unknown } | null | undefined)?.canale === 'rinnovo-accesso') {
-                return conIlRinnovoAccesso(c, giro, evento.value)
+            if (evento.name === 'talos.provider-retry') {
+                return ((evento.value as { canale?: unknown } | null | undefined)?.canale === 'rinnovo-accesso' ? conIlRinnovoAccesso : conIlLimiteDelPiano)(c, giro, evento.value)
             }
             /* ⛔ «Ferma tutto» (owner 29/10/2026, contratto §1, §5 e §6): lo Stop (o il modello) ha fermato N agenti. L'evento è durevole:
                la stessa riga anche alla rigiocata, nel giro come le note del PC (`nellaChat`); una per evento (l'id dalla sequenza). */
@@ -716,6 +827,12 @@ export function applicaEventoR4(c: ConversazioneR4, evento: Record<string, unkno
                 if (c.messaggi.some((m) => m.id === id)) return c
                 return conCartaNelGiro(c, giro, id, { [TALOS_METADATA_FIGLIE_FERMATE]: figlieFermate })
             }
+            const senzaCarta = voceSenzaCartaR4(evento)
+            if (senzaCarta) return conLAvvisoSenzaCarta(c, giro, senzaCarta)
+            const agenteEsterno = voceAgenteEsternoR4(evento)
+            if (agenteEsterno) return conLAgenteEsterno(c, giro, agenteEsterno, sequenza)
+            const avvisoDelNucleo = voceAvvisoNucleoR4(evento)
+            if (avvisoDelNucleo) return conLAvvisoDelNucleo(c, giro, avvisoDelNucleo)
             const compattazione = interpretaCompattazioneR4(evento.name, evento.value)
             if (compattazione) return conLaCompattazione(c, giro, compattazione, sequenza)
             if (evento.name === 'talos.impostazioni-sessione') {

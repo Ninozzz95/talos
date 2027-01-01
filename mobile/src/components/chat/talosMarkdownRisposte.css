@@ -1,0 +1,198 @@
+/* Caricato con il renderer. Solo il testo delle risposte, anche nei passaggi del giro. */
+.talos-calm-thread .assistant-text .talos-message-content {
+    --talos-response-divider: color-mix(in srgb, var(--talos-text) 14%, var(--talos-background));
+    line-height: 1.54;
+    letter-spacing: -.006em;
+    text-wrap: pretty;
+}
+.talos-calm-thread .assistant-text .talos-message-content :is(h2, h3, h4) {
+    line-height: 1.22;
+    letter-spacing: -.028em;
+    font-weight: 600;
+    margin: 1.24em 0 .42em;
+    text-wrap: balance;
+}
+.talos-calm-thread .assistant-text .talos-message-content h2 { font-size: 1.37em; }
+.talos-calm-thread .assistant-text .talos-message-content h3 { font-size: 1.16em; }
+.talos-calm-thread .assistant-text .talos-message-content h4 { font-size: 1.03em; }
+.talos-calm-thread .assistant-text .talos-message-content :is(p, ol, ul, blockquote, .talos-code-block, .talos-message-table-scroll) {
+    margin-block: .72em;
+}
+.talos-calm-thread .assistant-text .talos-message-block:first-child > :first-child { margin-top: 0; }
+.talos-calm-thread .assistant-text .talos-message-block:last-child > :last-child { margin-bottom: 0; }
+.talos-calm-thread .assistant-text .talos-message-content strong { font-weight: 600; }
+.talos-calm-thread .assistant-text .talos-message-content a {
+    color: var(--talos-ink-response);
+    text-decoration-thickness: 1px;
+    text-underline-offset: .16em;
+}
+.talos-calm-thread .assistant-text .talos-message-content :is(ul, ol) { padding-inline-start: 1.35em; }
+.talos-calm-thread .assistant-text .talos-message-content li { padding-inline-start: .2em; }
+.talos-calm-thread .assistant-text .talos-message-content li::marker {
+    font: 600 .94em var(--talos-font-ui);
+    color: var(--talos-ink-response);
+}
+.talos-calm-thread .assistant-text .talos-message-content li:has(> .talos-task-marker) {
+    list-style: none;
+    margin-inline-start: -1.35em;
+    padding-inline-start: 1.48em;
+    position: relative;
+}
+.talos-calm-thread .assistant-text li:has(> .talos-task-marker) > .talos-task-marker {
+    position: absolute;
+    inset-inline-start: 0;
+    top: .02em;
+    font-size: 1.04em;
+    color: var(--talos-ink-response);
+}
+.talos-calm-thread .assistant-text .talos-message-content li + li { margin-top: .34em; }
+.talos-calm-thread .assistant-text .talos-message-content li :is(ul, ol) { margin-block: .4em; }
+.talos-calm-thread .assistant-text .talos-message-content blockquote {
+    border-inline-start: 2px solid var(--talos-accent);
+    padding: .12em .65em .12em .94em;
+    color: color-mix(in srgb, var(--talos-text) 66%, var(--talos-muted));
+}
+.talos-calm-thread .assistant-text .talos-message-content blockquote p { margin-block: 0; }
+.talos-calm-thread .assistant-text .talos-message-content hr {
+    margin-block: 1.25em;
+    border-color: var(--talos-response-divider);
+}
+.talos-calm-thread .assistant-text .talos-message-content :not(pre) > code {
+    color: var(--talos-ink-response);
+    background: color-mix(in srgb, var(--talos-accent) 9%, var(--talos-background));
+    font-family: var(--talos-font-mono);
+    font-size: .85em;
+    line-height: 1.5;
+    letter-spacing: -.025em;
+    border: 0;
+    border-radius: 5px;
+    padding: .11em .32em;
+    overflow-wrap: anywhere;
+    white-space: break-spaces;
+}
+
+/* La testata resta opaca e ferma. Lo scorrimento orizzontale appartiene al pre. */
+.talos-calm-thread .assistant-text .talos-code-block {
+    --talos-code-heading: color-mix(in srgb, var(--talos-text) 7%, var(--talos-code-bg));
+    container-type: inline-size;
+    border-color: var(--talos-response-divider);
+    border-radius: 15px;
+    background: color-mix(in srgb, var(--talos-text) 3.2%, var(--talos-code-bg));
+}
+.talos-calm-thread .assistant-text .talos-code-block-header {
+    background: var(--talos-code-heading);
+    border-left: 0;
+    border-bottom-color: var(--talos-response-divider);
+    padding: 0 2px 0 14px;
+    gap: 2px;
+    color: var(--talos-code-text);
+    font: 600 var(--text-sm)/1.4 var(--talos-font-ui);
+    letter-spacing: 0;
+    text-transform: none;
+}
+.talos-calm-thread .assistant-text .talos-code-block-header > span {
+    display: flex;
+    align-items: center;
+    gap: .48rem;
+    text-transform: capitalize;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    overflow: visible;
+    text-overflow: clip;
+}
+.talos-calm-thread .assistant-text :is([data-talos-copy-code], [data-talos-code-menu]) {
+    min-width: var(--talos-touch-target, 3rem);
+    min-height: var(--talos-touch-target, 3rem);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .48em;
+    border-radius: 10px;
+    font-weight: 500;
+    line-height: 1.2;
+}
+.talos-calm-thread .assistant-text [data-talos-copy-code]:disabled { opacity: .82; color: var(--talos-muted); }
+.talos-calm-thread .assistant-text [data-talos-code-menu] { font-size: 1.36em; font-weight: 600; letter-spacing: 0; }
+
+/* Contano i pixel del blocco, anche in una bolla o nel pannello del tablet. */
+@container (min-width: 286px) {
+    .talos-calm-thread .assistant-text .talos-code-block-header > span::before {
+        content: '</>' / '';
+        color: var(--talos-ink-response);
+        font: 500 .92em/1 var(--talos-font-mono);
+        letter-spacing: -.12em;
+        width: 1.6em;
+        flex: none;
+    }
+    .talos-calm-thread .assistant-text [data-talos-copy-code]:not(:disabled)::before {
+        content: '';
+        width: .78em;
+        height: .85em;
+        border: 1.45px solid currentColor;
+        box-shadow: -.19em -.19em 0 -.075em var(--talos-code-heading), -.19em -.19em 0 .005em currentColor;
+        border-radius: .16em;
+        margin-left: .23em;
+    }
+}
+.talos-calm-thread .assistant-text .talos-code-block pre {
+    font-family: var(--talos-font-mono);
+    font-size: .84em;
+    line-height: 1.6;
+    letter-spacing: -.025em;
+    white-space: pre;
+    tab-size: 4;
+    padding: .8rem .88rem;
+    -webkit-user-select: text;
+    user-select: text;
+}
+.talos-calm-thread .assistant-text [data-talos-code-expand] {
+    min-height: var(--talos-touch-target, 3rem);
+    max-width: 95%;
+    background: var(--talos-code-heading);
+    color: var(--talos-text);
+    border-color: var(--talos-response-divider);
+    font: 600 var(--text-sm)/1.35 var(--talos-font-ui);
+}
+
+.talos-calm-thread .assistant-text :is(.talos-message-table-scroll, .talos-code-block pre) {
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--talos-border-strong) transparent;
+}
+.talos-calm-thread .assistant-text .talos-message-table-scroll {
+    border-color: var(--talos-response-divider);
+    border-radius: 13px;
+}
+.talos-calm-thread .assistant-text .talos-message-table-scroll table {
+    border-collapse: separate;
+    border-spacing: 0;
+    font: 400 .92em/1.42 var(--talos-font-ui);
+    letter-spacing: 0;
+    font-variant-numeric: tabular-nums;
+}
+.talos-calm-thread .assistant-text .talos-message-table-scroll :is(th, td) {
+    padding: .77em .86em;
+    border-color: var(--talos-response-divider);
+    min-width: 7.3rem;
+    background: var(--talos-background);
+    color: var(--talos-text);
+}
+.talos-calm-thread .assistant-text .talos-message-table-scroll th {
+    background: color-mix(in srgb, var(--talos-text) 6%, var(--talos-background));
+    font-weight: 600;
+}
+.talos-calm-thread .assistant-text .talos-message-table-scroll :is(th, td):first-child {
+    min-width: 6.4rem;
+    font-weight: 600;
+    border-right: 1px solid var(--talos-response-divider);
+}
+.talos-calm-thread .assistant-text .talos-message-content .talos-message-table-scroll :is(th, td) code {
+    white-space: inherit;
+    overflow-wrap: normal;
+}
+.talos-calm-thread .assistant-text .talos-prima-colonna-fissa :is(th, td):first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    box-shadow: 3px 0 6px -4px color-mix(in srgb, var(--talos-text) 25%, transparent);
+}

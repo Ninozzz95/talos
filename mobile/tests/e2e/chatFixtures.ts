@@ -42,6 +42,11 @@ const MENU = '[data-testid="talos-shell-menu"]'
 const SIDEBAR = '[data-testid="talos-mobile-sidebar"]'
 const SHEET = '[data-testid="talos-mobile-tool-sheet"]'
 
+/** A fresh start with a chat behind it opens on Resume: the conversation is one tap away. */
+export async function reopenFromResume(page: Page, title: string): Promise<void> {
+    await page.getByTestId('talos-riprendi').getByRole('button', { name: `${title} Chat` }).click()
+}
+
 function geminiResponse(text: string) {
     return {
         modelVersion: 'gemini-live',
@@ -118,7 +123,10 @@ export async function saltaIntroSePresente(page: Page): Promise<void> {
 /** Save a key and pick the model, through the real Settings flow. */
 export async function configureChatProvider(page: Page, key = 'e2e-key'): Promise<void> {
     await saltaIntroSePresente(page)
-    await page.locator(MENU).click()
+    // On a tablet the sidebar is always there and the menu button is not.
+    const fixedSidebar = page.locator(`${SIDEBAR}[data-fixed="true"]`)
+    await expect(page.locator(MENU).or(fixedSidebar)).toBeVisible({ timeout: 15_000 })
+    if (await fixedSidebar.count() === 0) await page.locator(MENU).click()
     await page.locator(`${SIDEBAR} [aria-label="Open Settings"]`).click()
     await expect(page.locator(SHEET)).toBeVisible()
     await page.getByTestId('settings-model-lab-link').click()

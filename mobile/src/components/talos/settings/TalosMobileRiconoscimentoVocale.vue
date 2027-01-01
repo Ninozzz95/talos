@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { Cpu, Download, Trash2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { useTalosI18n } from '@/i18n'
 import { TALOS_MODELLO_PARAKEET } from '@/lib/voice/modelloParakeet'
@@ -35,7 +36,7 @@ const chiedeConferma = ref(false)
 const inCorso = computed(() => ['avvio', 'scarico', 'verifica'].includes(progresso.value?.fase ?? ''))
 const percento = computed(() => {
     const p = progresso.value
-    return p?.fase === 'scarico' && p.totali > 0 ? Math.min(100, Math.floor((p.fatti / p.totali) * 100)) : 0
+    return p?.fase === 'scarico' && p.totali > 0 ? Math.min(100, Math.floor(100 * p.fatti / p.totali)) : 0
 })
 const megabyte = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 0 }).format(Math.round(TALOS_MODELLO_PARAKEET.byteTotali / 1e6)))
 
@@ -62,42 +63,53 @@ async function rimuovi(): Promise<void> {
     progresso.value = null
     await rileggi()
 }
+
+const removeButton = ref<InstanceType<typeof Button> | null>(null)
+const keepButton = ref<InstanceType<typeof Button> | null>(null)
+watch(chiedeConferma, (open) => {
+    const target = open ? keepButton.value : removeButton.value
+    target?.$el.focus()
+}, { flush: 'post' })
 </script>
 
 <template>
-    <div data-testid="talos-voice-recognition" class="mt-4 border-t border-[var(--talos-border)] pt-3">
-        <p class="text-sm font-semibold text-[var(--talos-text)]">{{ t('voiceRecognition.title') }}</p>
-        <p class="mt-1 text-xs leading-5 text-[var(--talos-muted)]">{{ t('voiceRecognition.body') }}</p>
-        <p class="mt-1 text-xs leading-5 text-[var(--talos-muted)]">{{ t('voiceRecognition.cost', { size: megabyte }) }}</p>
-
-        <p data-testid="talos-voice-recognition-status" role="status" class="mt-3 inline-flex items-center gap-1.5 rounded-md bg-[var(--talos-surface-2)] px-2 py-0.5 text-xs text-[var(--talos-text)]">
-            <span class="size-1.5 rounded-full" :class="pronto ? 'bg-[var(--talos-success)]' : 'bg-[var(--talos-muted)]'" aria-hidden="true" />
+    <section data-testid="talos-voice-recognition" class="voice-box">
+        <header><Cpu aria-hidden="true" /><h2>{{ t('voice.localTitle') }}</h2></header>
+        <p>{{ t('voice.localBody') }}</p>
+        <p class="voice-size">{{ t('voice.localCost', { size: megabyte }) }}</p>
+        <p v-if="!inCorso" data-testid="talos-voice-recognition-status" role="status" class="voice-status">
             {{ pronto ? t('voiceRecognition.ready') : pronto === null ? t('voiceRecognition.verifying') : t('voiceRecognition.notInstalled') }}
         </p>
 
-        <template v-if="pronto && chiedeConferma">
-            <div data-testid="talos-voice-recognition-confirm" class="mt-3 flex flex-col gap-[var(--talos-space-control)]">
-                <p class="text-sm text-[var(--talos-text)]">{{ t('voiceRecognition.removeBody', { size: megabyte }) }}</p>
-                <Button data-testid="talos-voice-recognition-remove-yes" variant="destructive" class="min-h-touch w-full" @click="rimuovi">{{ t('voiceRecognition.removeYes') }}</Button>
-                <Button data-testid="talos-voice-recognition-remove-no" variant="outline" class="min-h-touch w-full" @click="chiedeConferma = false">{{ t('voiceRecognition.removeNo') }}</Button>
-            </div>
-        </template>
-        <Button
-            v-else-if="pronto" data-testid="talos-voice-recognition-remove" variant="ghost"
-            class="talos-pressable mt-3 min-h-touch w-full justify-center text-[var(--talos-muted)]" @click="chiedeConferma = true"
-        >{{ t('voiceRecognition.remove') }}</Button>
+        <div v-if="pronto && chiedeConferma" data-testid="talos-voice-recognition-confirm"
+            class="voice-confirm" @keydown.esc.stop="chiedeConferma = false">
+            <p>{{ t('voiceRecognition.removeBody', { size: megabyte }) }}</p>
+            <Button type="button" data-testid="talos-voice-recognition-remove-yes" variant="destructive" @click="rimuovi">
+                {{ t('voiceRecognition.removeYes') }}
+            </Button>
+            <Button ref="keepButton" type="button" data-testid="talos-voice-recognition-remove-no" variant="outline" @click="chiedeConferma = false">
+                {{ t('voiceRecognition.removeNo') }}
+            </Button>
+        </div>
+        <Button v-else-if="pronto" ref="removeButton" type="button" data-testid="talos-voice-recognition-remove"
+            variant="ghost" class="talos-pressable voice-action voice-remove" @click="chiedeConferma = true">
+            <Trash2 aria-hidden="true" />{{ t('voiceRecognition.remove') }}
+        </Button>
         <template v-else-if="pronto === false">
-            <Button
-                data-testid="talos-voice-recognition-download" class="talos-pressable mt-3 min-h-touch w-full rounded-xl"
-                :disabled="inCorso" @click="scarica"
-            >{{ inCorso ? t('voiceRecognition.downloading') : t('voiceRecognition.download', { size: megabyte }) }}</Button>
-            <p v-if="progresso?.fase === 'scarico'" data-testid="talos-voice-recognition-progress" role="status" class="mt-2 text-xs text-[var(--talos-muted)]">
+            <Button type="button" data-testid="talos-voice-recognition-download" class="talos-pressable voice-action"
+                :disabled="inCorso" @click="scarica">
+                <Download aria-hidden="true" />
+                {{ inCorso ? t('voiceRecognition.downloading') : t('voiceRecognition.download', { size: megabyte }) }}
+            </Button>
+            <p v-if="progresso?.fase === 'scarico'" data-testid="talos-voice-recognition-progress" role="status">
                 {{ t('voiceRecognition.progress', { percent: percento }) }}
             </p>
-            <p v-else-if="progresso?.fase === 'verifica'" role="status" class="mt-2 text-xs text-[var(--talos-muted)]">{{ t('voiceRecognition.verifying') }}</p>
-            <p v-else-if="progresso?.fase === 'fallito'" data-testid="talos-voice-recognition-error" role="alert" class="mt-2 text-xs text-[var(--talos-danger)]">
+            <p v-else-if="progresso?.fase === 'verifica'" role="status">{{ t('voiceRecognition.verifying') }}</p>
+            <p v-else-if="progresso?.fase === 'fallito'" data-testid="talos-voice-recognition-error" role="alert">
                 {{ t('voiceRecognition.failed', { reason: progresso.motivo }) }}
             </p>
+            <progress v-if="inCorso" max="100" :aria-label="t('voice.localTitle')"
+                :value="progresso?.fase === 'scarico' && progresso.totali > 0 ? percento : undefined" />
         </template>
-    </div>
+    </section>
 </template>

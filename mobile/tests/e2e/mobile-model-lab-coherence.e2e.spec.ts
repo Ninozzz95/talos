@@ -101,14 +101,14 @@ test('catalog mounts forty profiles, adds forty, and never overflows a phone', a
     const screen = page.getByTestId('settings-models-catalog-screen')
     const cards = screen.locator('[data-model-card]')
     await expect(cards).toHaveCount(40)
-    await expect(screen.getByRole('status')).toContainText(/^40 of \d+ models$/)
+    await expect(page.getByTestId('talos-model-catalog-count')).toContainText(/^40 of \d+ profiles$/)
     const firstIds = await cards.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-model-id')))
     expect(new Set(firstIds).size).toBe(40)
     const initialHeight = await screen.evaluate((node) => node.scrollHeight)
 
     await page.getByTestId('talos-model-catalog-load-more').click()
     await expect(cards).toHaveCount(80)
-    await expect(screen.getByRole('status')).toContainText(/^80 of \d+ models$/)
+    await expect(page.getByTestId('talos-model-catalog-count')).toContainText(/^80 of \d+ profiles$/)
     const nextIds = await cards.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-model-id')))
     expect(new Set(nextIds).size).toBe(80)
     expect(nextIds.slice(0, 40)).toEqual(firstIds)
@@ -118,49 +118,44 @@ test('catalog mounts forty profiles, adds forty, and never overflows a phone', a
 })
 
 test('repository detail owns its URL, reload, README disclosure, and single header Back', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
     await mockRepository(page)
     await openDestination(page, 'Local models')
+    await page.getByTestId('talos-lmp-tab-hub').click()
     await expect(page.getByTestId('talos-models-result')).toHaveCount(1)
+    await expect(page.getByTestId('talos-models-result')).toContainText('Q4_K_M')
 
     await page.getByTestId('talos-models-result').click()
     await expect(page).toHaveURL(/\/settings\/models\/local\/unsloth\/Qwen(?:%20| )Coder/)
-    await expect(page.getByTestId('settings-models-local-repo-screen')).toBeVisible()
-    await expect(page.getByTestId('talos-models-repo-title')).toContainText(REPO_ID)
-    // Restyle Blocco 6: talos-models-set (la riga dell'elenco verticale) è
-    // sparito con l'elenco stesso — una sola scheda sulla rail è l'equivalente.
-    await expect(page.locator('[data-testid="talos-models-variant-rail"] [role="radio"]')).toHaveCount(1)
-    await expect(page.getByTestId('talos-models-readme-summary')).toContainText('long coding sessions')
-    await expect(page.getByTestId('talos-models-readme-full')).toContainText('complete README remains available')
+    const screen = page.getByTestId('settings-models-local-repo-screen')
+    const detail = page.getByTestId('talos-models-repo-detail')
+    const pick = page.getByTestId('talos-lmp-pick')
+    await expect(screen).toBeVisible()
+    await expect(detail).toContainText(REPO_ID)
+    // The repository has a single version: the card judges it, and there is no list of others to open. A browser cannot
+    // measure the memory, so the card names no version here: the name was read on the row above.
+    await expect(pick).toHaveCount(1)
+    await expect(pick.getByTestId('talos-model-fit')).toHaveCount(1)
+    await expect(pick).toContainText('Not measured')
+    await expect(pick).not.toContainText('No version fits this device')
+    await expect(page.getByTestId('talos-lmp-other')).toHaveCount(0)
+    // The page says in one line what the model is for; the whole README is one tap away, with its own way back.
+    await expect(detail).toContainText('long coding sessions')
+    await expect(detail).not.toContainText('complete README remains available')
+    await page.getByTestId('talos-lmp-nav-card').click()
+    await expect(page.getByTestId('talos-lmp-card')).toContainText('complete README remains available')
+    await expect(page.getByTestId('talos-sheet-back')).toHaveCount(1)
+    await page.getByTestId('talos-sheet-back').click()
+    await expect(pick).toBeVisible()
     await expect(page.getByTestId('talos-models-back')).toHaveCount(0)
     await expect(page.getByTestId('talos-model-lab-device')).toHaveCount(0)
     await expect(page.getByTestId('talos-sheet-back')).toHaveCount(1)
     await expect(page.getByTestId('talos-sheet-back')).toHaveAttribute('data-back-target', 'parent')
 
     await page.reload()
-    await expect(page.getByTestId('talos-models-repo-title')).toContainText(REPO_ID)
-    // Restyle Blocco 6: talos-models-set (la riga dell'elenco verticale) è
-    // sparito con l'elenco stesso — una sola scheda sulla rail è l'equivalente.
-    await expect(page.locator('[data-testid="talos-models-variant-rail"] [role="radio"]')).toHaveCount(1)
-    expect(await page.getByTestId('settings-models-local-repo-screen').evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
+    await expect(detail).toContainText(REPO_ID)
+    await expect(pick.getByTestId('talos-model-fit')).toHaveCount(1)
+    await expect(page.getByTestId('talos-lmp-other')).toHaveCount(0)
+    expect(await screen.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
 
     await page.getByTestId('talos-sheet-back').click()
     await expect(page).toHaveURL(/\/settings\/models\/local$/)

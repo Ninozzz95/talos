@@ -138,7 +138,7 @@ export function creaClienteRemoto(
         // registrata prima della risposta: la rigiocata della storia parte subito dopo l'ammissione
         iscrizioni.set(sub, onEvento)
         try {
-            await richiesta('session.events', { sessionId, after, sub })
+            await richiesta('session.events', { sessionId, after, sub, capacita: ['permesso-tardivo'] })
         } catch (e) {
             iscrizioni.delete(sub)
             throw e

@@ -78,4 +78,44 @@ describe('Code screen: the ChatGPT renewal trace (116)', () => {
         expect(w.text()).toContain('ChatGPT sign-in renewed, continuing')
         w.unmount()
     })
+
+    /** Tablet, 31/12/2026: plan used up, and after 11 minutes Code still said only «taking longer than usual». The engine says when it resumes. */
+    it('ACG-SCR-02 plan limit: the card says when it continues, Stop really stops, and it goes when the engine tries again', async () => {
+        const w = mount(CodiceR4Screen, { attachTo: document.body, global: { stubs: { teleport: true } } })
+        await asciuga()
+        const quando = new Date(); quando.setSeconds(0, 0); quando.setMinutes(quando.getMinutes() + 42)
+        const limite = (fase: string) => ({ type: 'CUSTOM', name: 'talos.provider-retry', value: { schema: 'talos.provider-retry.v1', runId: 'r1', threadId: SESSIONE, requestId: 'q1', giro: 1, fase, modello: 'gpt-5.5', tentativo: 2, tentativiMassimi: 6, httpStatus: 429, attesaMs: 42 * 60_000, retryAt: quando.getTime(), motivo: 'limite-del-piano' } })
+        sse({ type: 'CUSTOM', name: 'talos.fine-rigiocata', value: {} }, { type: 'RunStarted', runId: 'r1', threadId: SESSIONE, input: { consegna: 'Prova' } }, limite('attesa'))
+        await asciuga()
+        const carta = w.get('[data-testid="talos-chatgpt-limit"]')
+        expect(carta.text()).toContain(String(quando.getMinutes()).padStart(2, '0'))
+        expect(carta.text()).toContain('attempt 1 of 5')
+        await w.get('[data-testid="talos-chatgpt-limit-stop"]').trigger('click')
+        await asciuga()
+        expect(stato.richieste.some((r) => r.metodo === 'POST' && r.percorso === `/api/v1/sessions/${SESSIONE}/stop`)).toBe(true)
+        sse(limite('invio'))
+        await asciuga()
+        expect(w.find('[data-testid="talos-chatgpt-limit"]').exists()).toBe(false)
+        w.unmount()
+    })
+
+    /** Tablet, 31/12/2026: app closed with the approval card open. Nothing restarts on its own, but one tap asks again. */
+    it('RIP-SCR-01 a request closed by the stop says it was not run, and one tap resumes the turn', async () => {
+        const w = mount(CodiceR4Screen, { attachTo: document.body, global: { stubs: { teleport: true } } })
+        await asciuga()
+        sse({ type: 'RunStarted', runId: 'r1', threadId: SESSIONE, input: { consegna: 'Prova' } },
+            { type: 'ApprovalRequested', runId: 'r1', requestId: 'a1', azione: { tipo: 'shell', comando: 'npm test' } },
+            { type: 'ApprovalResolved', runId: 'r1', requestId: 'a1', approvato: false, motivo: 'fermato' },
+            { type: 'RunError', runId: 'r1', message: 'stopped', code: 'FERMATO' },
+            { type: 'CUSTOM', name: 'talos.fine-rigiocata', value: {} })
+        await asciuga()
+        const riprese = () => stato.richieste.filter((r) => r.metodo === 'POST' && r.percorso === `/api/v1/sessions/${SESSIONE}/resume`)
+        expect(w.text()).toContain('npm test')
+        expect(w.get('[data-parte="non-eseguita"]').text()).toBe('This request was not run.')
+        expect(riprese()).toHaveLength(0)
+        await w.get('[data-parte="chiedi-di-nuovo"]').trigger('click')
+        await asciuga()
+        expect(riprese()).toHaveLength(1)
+        w.unmount()
+    })
 })

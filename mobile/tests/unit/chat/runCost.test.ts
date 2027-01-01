@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { talosOpenRouterCandidates, talosResolveRunCost, type TalosModelPrice } from '@/lib/chat/runCost'
+import { talosModelPriceIn, talosOpenRouterCandidates, talosResolveRunCost, type TalosModelPrice } from '@/lib/chat/runCost'
 import type { TalosRunRecord } from '@/lib/chat/runDetails'
 
 /**
@@ -16,6 +16,16 @@ function run(overrides: Partial<TalosRunRecord>): TalosRunRecord {
     }
 }
 const listino = (voci: Record<string, TalosModelPrice>) => ({ date: '2026-09-13', prices: new Map(Object.entries(voci)) })
+
+describe('talosModelPriceIn', () => {
+    it('trova il modello diretto sotto il suo nome OpenRouter; chi manca e\' null, mai un prezzo', () => {
+        const prezzo = { prompt: 0.00001, completion: 0.00005, cacheRead: null }
+        const { prices } = listino({ 'anthropic/claude-fable-5.1': prezzo })
+        expect(talosModelPriceIn(prices, 'anthropic', 'claude-fable-5-1')).toEqual(prezzo)
+        expect(talosModelPriceIn(prices, 'anthropic', 'claude-mai-visto')).toBeNull()
+        expect(talosModelPriceIn(prices, 'ollama', 'llama3')).toBeNull()
+    })
+})
 
 describe('talosOpenRouterCandidates', () => {
     it('Anthropic: prefisso, versione col punto e data tolta', () => {

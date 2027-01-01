@@ -4,6 +4,11 @@ import { createTalosResearchRuntime } from '@/services/researchRuntime'
 import { talosResearchSpent } from '@/lib/research/researchRun'
 import type { TalosRunKeeper } from '@/services/longRunKeeper'
 
+vi.mock('@/i18n', async (originale) => ({
+    ...await originale<typeof import('@/i18n')>(),
+    talosT: (await import('../../helpers/talosTestI18n')).talosTestT('it'),
+}))
+
 function clock(): () => string {
     let tick = 0
     return () => new Date(Date.UTC(2026, 7, 2, 0, 0, tick++)).toISOString()
@@ -63,7 +68,7 @@ describe('a research run being driven', () => {
 
         expect(held.events.filter((event) => event === 'release')).toHaveLength(1)
         expect(held.events[held.events.length - 1]).toBe('release')
-        expect(held.events[0]).toBe('engage:1/2 · prezzi attuali')
+        expect(held.events[0]).toBe('engage:Passo 1 di 2: prezzi attuali')
     })
 
     it('lets go even when a step throws', async () => {

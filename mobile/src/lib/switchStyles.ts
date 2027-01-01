@@ -41,7 +41,7 @@
  * `elementFromPoint()` sugli angoli del quadrato da 48 — cioe' chiedendo al
  * browser cosa colpirebbe davvero un dito.
  */
-export const TALOS_SWITCH_TRACK_CLASS = 'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-[var(--talos-border)] bg-[var(--talos-input)] transition-colors outline-none before:absolute before:left-1/2 before:top-1/2 before:h-touch before:w-touch before:-translate-x-1/2 before:-translate-y-1/2 before:content-[""] data-[state=checked]:border-[var(--talos-accent)] data-[state=checked]:bg-[var(--talos-accent)] focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--talos-panel)] disabled:cursor-not-allowed disabled:opacity-50 forced-colors:border-[ButtonBorder]'
+export const TALOS_SWITCH_TRACK_CLASS = 'group/switch relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-[var(--talos-muted)] bg-[var(--talos-panel)] transition-colors duration-[var(--talos-motion-duration-control,160ms)] motion-reduce:transition-none outline-none before:absolute before:left-1/2 before:top-1/2 before:h-touch before:w-touch before:-translate-x-1/2 before:-translate-y-1/2 before:content-[""] data-[state=checked]:border-[var(--talos-ring)] data-[state=checked]:bg-[var(--talos-accent)] focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--talos-panel)] disabled:cursor-not-allowed disabled:opacity-50 forced-colors:border-[ButtonBorder]'
 
 /**
  * Il pomello.
@@ -51,4 +51,4 @@ export const TALOS_SWITCH_TRACK_CLASS = 'relative inline-flex h-6 w-11 shrink-0 
  * usciva dal binario. E porta un bordo suo perche' con i colori forzati il
  * riempimento del binario sparisce e l'interruttore deve restare leggibile.
  */
-export const TALOS_SWITCH_THUMB_CLASS = 'pointer-events-none block size-5 translate-x-0.5 rounded-full border border-transparent bg-[var(--talos-card)] shadow-sm transition-transform data-[state=checked]:translate-x-5 forced-colors:border-[ButtonText] forced-colors:bg-[ButtonText] forced-colors:data-[state=checked]:bg-[Highlight]'
+export const TALOS_SWITCH_THUMB_CLASS = 'pointer-events-none block size-5 translate-x-0.5 rounded-full border border-transparent scale-75 bg-[var(--talos-muted)] transition-[translate,scale,background-color] duration-[var(--talos-motion-duration-control,160ms)] motion-reduce:transition-none group-active/switch:scale-90 data-[state=checked]:translate-x-5 data-[state=checked]:scale-100 data-[state=checked]:bg-[var(--talos-accent-text)] forced-colors:border-[ButtonText] forced-colors:bg-[ButtonText] forced-colors:data-[state=checked]:bg-[Highlight]'

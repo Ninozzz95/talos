@@ -33,7 +33,7 @@ async function monta(extra: Record<string, unknown> = {}) {
         },
     })
     await w.get('[data-testid="talos-composer-prompt"]').trigger('focus')
-    // il nome breve arriva da un modulo caricato a parte (tetto dell'avvio, 28/10)
+    // Il modulo di riserva normalizza gli ID se il profilo non ha un nome.
     await vi.dynamicImportSettled()
     await flushPromises()
     return w
@@ -43,8 +43,7 @@ const chip = (v: VueWrapper) => v.get('[data-testid="talos-composer-model-chip"]
 describe('CHIP il chip unico «modello livello»', () => {
     it('CHIP-01 dice il modello e il livello; la pillola del ragionamento non c\'è più', async () => {
         const v = await monta()
-        // PILLOLA-01 (owner 28/10): il nome breve del modello, come il desktop (`nomeModelloUmano`)
-        expect(chip(v).get('.talos-model-chip__nome').text()).toBe('gpt-6-luna')
+        expect(chip(v).get('.talos-model-chip__nome').text()).toBe('GPT-6-Luna')
         expect(chip(v).get('[data-testid="talos-composer-model-level"]').text()).toBe('High')
         expect(v.find('[data-testid="talos-composer-reasoning-pill"]').exists()).toBe(false)
     })
@@ -63,16 +62,44 @@ describe('CHIP il chip unico «modello livello»', () => {
         expect(chip(v).find('[data-testid="talos-composer-model-level"]').exists()).toBe(false)
     })
 
-    it("PILLOLA-01 il logo del fornitore e SOLO il nome del modello; il fornitore mai nel testo, il nome intero nel suggerimento del pulsante", async () => {
-        const v = await monta({
-            modelProfiles: [{ ...luna, id: 'openrouter:z-ai/glm-5.3-flash', provider: 'openrouter', model: 'z-ai/glm-5.3-flash', display_name: 'OpenRouter · Z.ai: GLM 5.3 Flash' }],
-            selectedModelProfileId: 'openrouter:z-ai/glm-5.3-flash',
-        })
+    it('PILLOLA-01 il nome intero del profilo coincide con il testo, il suggerimento e il nome accessibile', async () => {
+        const nome = 'OpenRouter · Z.ai: GLM 5.3 Flash'
+        const profilo = { ...luna, id: 'openrouter:z-ai/glm-5.3-flash', provider: 'openrouter', model: 'z-ai/glm-5.3-flash', display_name: nome }
+        const v = await monta({ modelProfiles: [profilo], selectedModelProfileId: profilo.id })
         expect(chip(v).find('.talos-model-chip__logo').exists()).toBe(true)
-        const nome = chip(v).get('.talos-model-chip__nome')
-        expect(nome.text()).toBe('glm-5.3-flash')
-        expect(chip(v).text()).not.toMatch(/OpenRouter|Z\.ai/u)
-        expect(chip(v).attributes('title')).toBe('OpenRouter · Z.ai: GLM 5.3 Flash')
+        expect(chip(v).get('.talos-model-chip__nome').text()).toBe(nome)
+        expect(chip(v).attributes('title')).toBe(nome)
+        expect(chip(v).attributes('aria-label')).toContain(nome)
+        expect(chip(v).get('[data-testid="talos-composer-model-level"]').text()).toBe('High')
+        // Owner 27/12/2026: two lines at most for every name, so a long one has no layout of its own any more.
+        expect(chip(v).classes()).not.toContain('talos-model-chip--esteso')
+        expect(chip(v).get('.talos-model-chip__logo').element.parentElement).toBe(chip(v).element)
+        await v.setProps({ modelProfiles: [{ ...profilo, display_name: 'GLM 5.3 Flash' }] })
+        expect(chip(v).get('.talos-model-chip__nome').text()).toBe('GLM 5.3 Flash')
+    })
+
+    it('senza nome commerciale ripiega sul modello leggibile, senza profilo invita a scegliere', async () => {
+        const v = await monta({ modelProfiles: [{ ...luna, model: 'z-ai/glm-5.3-flash', display_name: '  ' }] })
+        expect(chip(v).get('.talos-model-chip__nome').text()).toBe('glm-5.3-flash')
+        expect(chip(v).attributes('aria-label')).toContain('glm-5.3-flash')
+        await v.setProps({ selectedModelProfileId: null })
+        expect(chip(v).get('.talos-model-chip__nome').text()).toBe('Choose model')
+    })
+
+    it.each([
+        ['/privato/modelli/Granite-4.2.gguf', 'Il mio Granite', 'Il mio Granite'],
+        ['/privato/modelli/Granite-4.2.gguf', '/privato/modelli/Granite-4.2.gguf', 'Granite 4.2'],
+        ['C:\\privato\\modelli\\model.gguf', 'C:\\privato\\modelli\\model.gguf', 'model'],
+        ['/privato/modelli/Granite-4.2.gguf', 'Granite-4.2.gguf', 'Granite 4.2'],
+        ['/privato/modelli/Granite-4.2.gguf', 'Granite-4.2', 'Granite 4.2'],
+        ['content://privato/modelli/123', 'content://privato/modelli/123', 'On this device'],
+        ['LFM2.5', 'LFM2.5', 'LFM2.5'],
+    ])('un locale conserva gli alias e non mostra mai la cartella di %s (%s)', async (model, display_name, nome) => {
+        const v = await monta({ modelProfiles: [{ ...locale, model, display_name }], selectedModelProfileId: locale.id })
+        expect(chip(v).get('.talos-model-chip__nome').text()).toBe(nome)
+        expect(chip(v).attributes('title')).toBe(nome)
+        expect(chip(v).attributes('aria-label')).toContain(nome)
+        expect(chip(v).html()).not.toContain('privato')
     })
 
     /*
@@ -93,6 +120,8 @@ describe('CHIP il chip unico «modello livello»', () => {
         const v = await monta({ routingProfiles: [{ id: 'r1', name: 'Automatico', status: 'enabled', lane_count: 2 }], selectedRoutingProfileId: 'r1' })
         expect(chip(v).find('.talos-model-chip__logo').exists()).toBe(false)
         expect(chip(v).get('.talos-model-chip__nome').text()).toBe('Automatico')
+        expect(chip(v).attributes('aria-label')).toContain('Automatico')
+        expect(chip(v).attributes('aria-label')).not.toContain(luna.display_name)
     })
 
     it('CHIP-04 il chip apre «Modello e ragionamento»; il livello scelto nel piede risale dal compositore', async () => {

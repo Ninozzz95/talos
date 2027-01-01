@@ -79,8 +79,8 @@ function clip(text: string): string {
  */
 export function talosWebFailureCode(error: unknown): string | null {
     const message = error instanceof Error ? error.message : String(error)
-    // I nostri viaggiano interi: si riconoscono per nome.
-    const nostro = /TALOS_WEB_[A-Z_]+/.exec(message)
+    // I nostri viaggiano interi: si riconoscono per nome. Anche i rifiuti della ricerca del fornitore (`providerSearchRuntime.ts`).
+    const nostro = /TALOS_(?:WEB_[A-Z_]+|NETWORK_UNAVAILABLE|SEARCH_PROVIDER_[A-Z_]+)|^CHATGPT_[A-Z_]+(?=:)/.exec(message)
     if (nostro) return nostro[0]
     /*
      * MISURATO (Pad 08/12/2026, riga 300 N3, foto 12): «TALOS_SEARCH_BLOCKED: DuckDuckGo refused the request (HTTP 202) …» —
@@ -119,6 +119,16 @@ function archiveLine(report: TalosWebArchiveReport): string {
         return `Library: ${report.saved} source link${report.saved === 1 ? '' : 's'} saved to the Library.`
     }
     return 'Library: no new source links were saved; all results were duplicates or invalid web addresses.'
+}
+
+/**
+ * 31/12/2026: il motore ha detto no a NOI, non a questa domanda; riformularla non serve e allunga il blocco (4-5 rifiuti
+ * nello stesso turno sul telefono dell'owner). Gli altri guasti restano com'erano: lì un'altra domanda può riuscire.
+ */
+function nonRiprovare(code: string | null): string {
+    if (!/^TALOS_SEARCH_(?:BLOCKED|RATE_LIMITED|KEY_REJECTED)\b/u.test(code ?? '')) return ''
+    return ' Do not call web_search again in this message, not even with different words: it would be refused again. '
+        + 'Answer now from what you know and from the user\'s Library, and say clearly that you could not verify it on the web.'
 }
 
 /** Anything not http(s) is not a web page; it is a way into the device. */
@@ -197,8 +207,8 @@ export function createTalosWebTools(sources: TalosWebToolSources): TalosToolDefi
                         content: 'No network: the web could not be reached from this device. Answer from what you know and from the user\'s Library, and say that you could not check online.',
                     }
                 }
-                const detail = error instanceof Error ? error.message : String(error)
-                return { ok: false, content: `The search failed: ${detail}`, code: talosWebFailureCode(error) }
+                const detail = error instanceof Error ? error.message : String(error), code = talosWebFailureCode(error)
+                return { ok: false, content: `The search failed: ${detail}${nonRiprovare(code)}`, code }
             }
 
             if (results.length === 0) {

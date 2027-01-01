@@ -178,7 +178,22 @@ export type TalosOpenAiStreamEvent =
      * `response.output_item.added` porta il nome subito; `response.function_call_arguments.delta` i pezzi degli argomenti.
      */
     | { kind: 'tool-draft', index: number, name?: string, chars: number }
+    /**
+     * 0156 (Pad, 19/12/2026): the service can refuse INSIDE a 200 stream — `error`, then `response.failed` — and the plan's
+     * usage limit arrives exactly so. Ignoring them turned the refusal into «malformed». Codex makes both an API error
+     * (`codex-api/src/sse/responses.rs:402` `"error"`, `:467` `"response.failed"`).
+     */
+    | { kind: 'failed', error: TalosOpenAiStreamFailure }
     | { kind: 'ignore' }
+
+/** What the service said when it refused inside the stream; every field may be missing. */
+export interface TalosOpenAiStreamFailure { code: string | null, message: string | null, type: string | null, param: string | null }
+
+function guastoDelFlusso(grezzo: unknown): TalosOpenAiStreamFailure {
+    const e = (grezzo && typeof grezzo === 'object' ? grezzo : {}) as Record<string, unknown>
+    const testo = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
+    return { code: testo(e.code), message: testo(e.message), type: testo(e.type), param: testo(e.param) }
+}
 
 export function talosReadOpenAiResponsesEvent(payload: unknown): TalosOpenAiStreamEvent {
     const event = (payload ?? {}) as { type?: unknown, delta?: unknown, item?: unknown, response?: unknown, output_index?: unknown }
@@ -207,6 +222,13 @@ export function talosReadOpenAiResponsesEvent(payload: unknown): TalosOpenAiStre
     if (event.type === 'response.completed') {
         const response = (event.response ?? {}) as { usage?: unknown }
         return { kind: 'done', usage: talosOpenAiResponsesUsage(response.usage) }
+    }
+    if (event.type === 'error') {
+        const piatto = event as { error?: unknown, code?: unknown, message?: unknown }
+        return { kind: 'failed', error: guastoDelFlusso(piatto.error ?? { code: piatto.code, message: piatto.message }) }
+    }
+    if (event.type === 'response.failed') {
+        return { kind: 'failed', error: guastoDelFlusso((event.response as { error?: unknown } | undefined)?.error) }
     }
     return { kind: 'ignore' }
 }

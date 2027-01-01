@@ -56,7 +56,7 @@ vi.mock('vue-router', async () => {
     return { useRoute: () => rotta, useRouter: () => ({ push: (r: unknown) => { stato.spinte.push(r) }, replace: vi.fn() }) }
 })
 vi.mock('@/lib/harness/terminalePonte', () => ({ talosR4Pronto: async () => ({ disponibile: true, acceso: true, porta: 4178, cartella: '/data/w' }) }))
-vi.mock('@/services/secureKeyStore', () => ({ getProviderKey: async (p: string) => stato.chiavi[p] ?? null, hasProviderKey: async (p: string) => p in stato.chiavi }))
+vi.mock('@/services/secureKeyStore', () => ({ getProviderKey: async (p: string) => { if (stato.chiavi[p] === 'GUASTO') throw new Error('KeyStore busy'); return stato.chiavi[p] ?? null }, hasProviderKey: async (p: string) => p in stato.chiavi }))
 vi.mock('@/services/chatgptAccesso', () => ({
     talosChatgpt: () => ({
         accessoValido: async (o: { almenoMs: number; forzaRinnovo?: boolean }) => {
@@ -141,6 +141,9 @@ async function asciuga() { for (let i = 0; i < 5; i++) { await flushPromises(); 
 async function schermata(profili: TalosMobileModelProfileView[] = [DEEPSEEK, GLM, LOCALE, PIANO]) {
     stato.chat!.profiles.value = profili
     const w = mount(CodiceR4Screen, { attachTo: document.body, global: { stubs: { teleport: true } } })
+    await asciuga()
+    // come il PC: la storia finisce, e solo allora un invio sa se ci sono foto da chiedere
+    for (const f of stato.flussi) for (const a of stato.ascoltatori.r4Pezzo ?? []) a({ id: f.id, testo: 'data: {"type":"CUSTOM","name":"talos.fine-rigiocata","value":{}}\n\n' })
     await asciuga()
     return w
 }
@@ -264,6 +267,18 @@ describe('la scelta del modello nel Codice su r4 (K3-C)', () => {
             `/api/v1/sessions/${SESSIONE}/resume {"messaggio":"Esegui i test"}`,
         ])
         expect(w.get('[data-testid="talos-codice-r4-errore"]').text()).toBe('The DeepSeek key is missing: connect it from the provider settings.')
+        w.unmount()
+    })
+
+    it('CMO-05b il portachiavi non risponde: non vale «nessuna chiave», quella del motore resta, l’invio non parte e la riga lo dice', async () => {
+        stato.chiavi = { deepseek: 'GUASTO' }
+        stato.fornitori = [vere.dopoChiave]
+        const w = await schermata()
+        await w.get('[data-testid="talos-composer-prompt"]').setValue('Esegui i test')
+        compositore(w).vm.$emit('send')
+        await asciuga()
+        expect(scritte()).toEqual([])
+        expect(w.get('[data-testid="talos-codice-r4-errore"]').text()).toMatch(/key.*could not be read|could not read.*key/i)
         w.unmount()
     })
 

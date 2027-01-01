@@ -119,13 +119,13 @@ describe('la coda del Codice su r4 (K3-C Accoda)', () => {
         w.unmount()
     })
 
-    it('CCO-02 la striscia della chat dalla coda di r4: «2 in coda», «Indirizza ora» a giro vivo → `POST /queue/invia {id}`', async () => {
+    it('CCO-02 la striscia della chat dalla coda di r4: «2 in coda», «Invia ora» a giro vivo → `POST /queue/invia {id}`', async () => {
         const w = await schermata()
         await consegna(fino(DUE_IN_CODA))
         expect(w.get('[data-testid="talos-queue-count"]').text()).toBe('2 queued')
         expect(w.find(`[data-testid="talos-queue-item-${V1}"]`).exists()).toBe(true)
         const principale = w.get(`[data-testid="talos-queue-primary-${V1}"]`)
-        expect(principale.attributes('aria-label') ?? principale.text()).toBe('Steer now')
+        expect(principale.attributes('aria-label') ?? principale.text()).toBe('Send now')
         await principale.trigger('click')
         await asciuga()
         expect(posti('/queue/invia')).toEqual([{ id: V1 }])
@@ -145,6 +145,29 @@ describe('la coda del Codice su r4 (K3-C Accoda)', () => {
         // la bozza già scritta non si perde: il testo riportato va davanti
         expect(prompt(w)).toBe('Controlla anche i test\n\nbozza mia')
         w.unmount()
+    })
+
+    // riga 316, N1f: col PC nuovo la voce si riscrive sul posto (il resto in `codiceR4CodaModifica.test.ts`)
+    it('CCO-03b il PC manda `revisione`: `POST /queue/modifica`; letto intanto ⇒ il testo sotto la bozza anche a coda vuota; uscendo la presa si lascia', async () => {
+        const voce = (id: string, testo: string) => ({ id, testo, immagini: 0 })
+        const annuncio = (voci: unknown[], revisione: number) => `data: ${JSON.stringify({ type: 'CUSTOM', name: 'talos.coda', value: { voci, inPausa: false, revisione } })}`
+        stato.rispondi = (r) => (r.percorso.endsWith('/queue/modifica')
+            ? { stato: 200, corpo: JSON.stringify({ ok: true, data: { coda: { voci: [voce('a', 'uno'), voce('b', 'due')], inPausa: false, revisione: 3 }, segno: 'S' } }) }
+            : null)
+        const w = await schermata()
+        await consegna([annuncio([voce('a', 'uno')], 3)])
+        await w.get('[data-testid="talos-composer-prompt"]').setValue('bozza mia')
+        await menu(w, 'a', 'edit')
+        await w.get('[data-testid="talos-queue-edit-field-a"]').setValue('uno riscritto')
+        await consegna([annuncio([], 4)])
+        expect(prompt(w)).toBe('bozza mia\nuno riscritto')
+        expect(w.find('[data-testid="talos-queue-strip"]').exists()).toBe(false)
+        await consegna([annuncio([voce('b', 'due')], 5)])
+        await menu(w, 'b', 'edit')
+        w.unmount()
+        await asciuga()
+        expect(posti('/queue/modifica').map((c) => [c.id, c.azione, c.segno])).toEqual([['a', 'apri', undefined], ['a', 'annulla', 'S'], ['b', 'apri', undefined], ['b', 'annulla', 'S']])
+        expect(posti('/queue/annulla')).toEqual([])
     })
 
     it('CCO-04 lo Stop mette la coda in pausa: «1 in pausa» e «Riprendi la coda», che la fa partire (`/queue/invia` della prima voce)', async () => {

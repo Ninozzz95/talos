@@ -92,7 +92,7 @@ describe('SettingsScreen (functional)', () => {
         const wrapper = mount(SettingsModelsProvidersScreen)
         await wrapper.get('[aria-label="Anthropic API key"]').setValue('sk-ant-xyz')
         await wrapper.get('[aria-label="Save Anthropic key"]').trigger('click')
-        expect(controller.saveKey).toHaveBeenCalledWith('anthropic', 'sk-ant-xyz')
+        expect(controller.saveKey).toHaveBeenCalledWith('anthropic', 'sk-ant-xyz', expect.any(Function))
     })
 
     it('shows a "Key saved" badge and a remove control when the provider has a key', () => {
@@ -115,51 +115,8 @@ describe('SettingsScreen (functional)', () => {
         expect(wrapper.text()).toContain('2 models available')
     })
 
-    /**
-     * Rimossi con la sezione che verificavano.
-     *
-     * Owner 2026-08-03: «puoi levare la sezione in alto del modello predefinito,
-     * è inutile». Il selettore non esiste più QUI — la scelta resta nel
-     * selettore rapido del composer e nella linguetta Locale.
-     *
-     * `skip` invece di cancellare, e per una ragione che vale più della
-     * simmetria col commento nel componente: il secondo di questi due asserisce
-     * un contratto reale — un modello nascosto o non supportato resta VISIBILE e
-     * disabilitato invece di sparire — e quel contratto non è stato riasserito
-     * altrove. Cancellarli lo farebbe sparire senza che nessuno se ne accorga.
-     * Chi rimette il selettore, o lo riasserisce sul composer, li riaccende.
-     */
-    it.skip('selects the default model through the controller', async () => {
-        const controller = makeController({ secret: true })
-        mockState.controller = controller
-        const wrapper = mount(SettingsModelsProvidersScreen)
-        expect(wrapper.find('[data-model-id]').exists()).toBe(false)
-        const select = wrapper.findAllComponents({ name: 'TalosThemedSelect' })
-            .find((candidate) => candidate.props('ariaLabel') === 'Default chat model')
-        expect(select).toBeDefined()
-        select?.vm.$emit('update:modelValue', 'claude-opus')
-        await wrapper.vm.$nextTick()
-        expect(controller.selectModel).toHaveBeenCalledWith('claude-opus')
-    })
-
-    it.skip('keeps hidden or unsupported models discoverable but disabled in the Model Lab picker', () => {
-        const controller = makeController({ secret: true })
-        controller.profiles.value.push({
-            id: 'gemini:gemini-embed', provider: 'gemini', model: 'gemini-embed', display_name: 'Gemini Embed',
-            status: 'disabled', has_secret: true, effort_levels: [], supports_thinking: false,
-            show_in_composer: false, capabilities: null, probe_ok: null,
-        })
-        mockState.controller = controller
-        const wrapper = mount(SettingsModelsProvidersScreen)
-        const select = wrapper.findAllComponents({ name: 'TalosThemedSelect' })
-            .find((candidate) => candidate.props('ariaLabel') === 'Default chat model')
-
-        expect(select?.props('items')).toContainEqual({
-            value: 'gemini:gemini-embed',
-            label: 'Google Gemini - Gemini Embed',
-            disabled: true,
-        })
-    })
+    // Il modello di serie non si sceglie più QUI (owner 2026-08-03): si sceglie nel catalogo e nel compositore. Le sue prove,
+    // compresa quella sui modelli nascosti o non supportati, stanno in `models/TalosMobileModelCatalog.test.ts`.
 
     it('shows provider discovery errors and retries without reloading Settings', async () => {
         const controller = makeController()

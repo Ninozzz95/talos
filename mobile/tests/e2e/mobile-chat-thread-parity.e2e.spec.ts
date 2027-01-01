@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { TALOS_PROVIDER_STATE } from './chatFixtures'
+import { reopenFromResume, TALOS_PROVIDER_STATE } from './chatFixtures'
 import { geminiCompletionFulfill } from './completionMock'
 
 /**
@@ -161,7 +161,9 @@ test('renders and operates a durable safe thread through the final mobile UI', a
     await expect(fault).toContainText('HTTP 429')
     await expect(fault).toContainText('Retry available')
 
+    // The last turn failed, so the app opens on Resume: the chat is one tap away.
     await page.reload()
+    await reopenFromResume(page, initialPrompt)
     await expect(page.getByRole('heading', { name: 'Verified result' })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('heading', { name: 'Resent response' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Retried response' })).toBeVisible()

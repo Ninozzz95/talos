@@ -93,7 +93,10 @@ function costLabel(cost: TalosRunCost | undefined): string {
                 </div>
                 <div class="talos-run-row" data-testid="talos-run-cost" :data-cost="props.cost?.kind ?? 'loading'">
                     <dt class="talos-run-tool">{{ $t('chat.runCost') }}</dt>
-                    <dd class="talos-run-value">{{ costLabel(props.cost) }}</dd>
+                    <dd class="talos-run-value">
+                        {{ costLabel(props.cost) }}
+                        <small v-if="props.run.searches" class="talos-run-note" data-testid="talos-run-searches">{{ $t(props.cost?.kind === 'real' ? 'chat.runSearchesIncluded' : 'chat.runSearchesExtra', props.run.searches) }}</small>
+                    </dd>
                 </div>
             </dl>
         </section>

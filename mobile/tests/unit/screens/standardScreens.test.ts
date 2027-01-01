@@ -16,6 +16,8 @@ function makeContextController() {
         // R-1: the station now drives real runs, so the double has to answer
         // the two questions it asks on mount.
         catalogs: { local: { models: [], configured: true, status: 'idle', error: null, errorDetail: null } },
+        selectedProfile: ref(null),
+        selectedProviderModel: ref(null),
         research: {
             list: vi.fn().mockResolvedValue([]),
             unfinished: vi.fn().mockResolvedValue([]),
@@ -87,8 +89,8 @@ describe('standard tab screens (verbatim desktop parity, step-1 empty states)', 
 
         expect(w.find('[data-testid="talos-research-plan"]').exists()).toBe(true)
         expect(w.get('[data-testid="talos-research-totals"]').text()).toContain('pages')
-        // The money is refused, not invented: no provider price is wired yet.
-        expect(w.get('[data-testid="talos-research-cost"]').text()).toContain('cannot be worked out')
+        // The money is refused, not invented: no model is chosen, so no price is known.
+        expect(w.get('[data-testid="talos-research-cost"]').text()).toBe('We do not know the price of this model.')
         expect(w.get<HTMLButtonElement>('[data-testid="talos-research-start"]').element.disabled).toBe(false)
     })
 

@@ -5,4 +5,8 @@
     <exclude domain="file" path="talos-vault/" />
     <!-- M8: long tool outputs saved by the r4 kernel stay on this device (they can hold private text). -->
     <exclude domain="file" path="codice-r4/state/sessions-store/uscite/" />
+    <!-- Exports of the chat database: one still being moved, and earlier ones put aside. -->
+    <exclude domain="file" path="talos-db-migration.json" />
+    <exclude domain="file" path="talos-db-migration.json.tmp" />
+    <exclude domain="file" path="talos-db-kept/" />
 </full-backup-content>

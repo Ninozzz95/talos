@@ -25,6 +25,49 @@ function ponte(risposte: Risposte) {
 const fornitore = (id: string, extra: Record<string, unknown> = {}) => ({ id, label: id.toUpperCase(), requiresKey: true, keyConfigured: false, ...extra })
 const errore = (code: string) => Object.assign(new Error(code), { code })
 
+/*
+ * Righe 321 e 322 (owner 30/12/2026; contratto `FORMA-AGENTI-ESTERNI-321-322.md`): Claude e Antigravity girano sul computer col suo
+ * accesso; il dispositivo li sceglie soltanto, e per quelli che non può scegliere dice perché.
+ */
+describe('gli agenti sul computer nel selettore', () => {
+    const agente = (id: string, extra: Record<string, unknown> = {}) => ({ id, nome: id, modello: id === 'claude' ? 'esterno:abbonamento-claude' : `esterno:${id}`, stato: 'installato', acceso: true, accesso: 'collegato', ...extra })
+    const leggi = async (items: unknown[]) => leggiModelliDelPc(ponte({ '/api/v1/providers': { items: [] }, '/api/v1/external-agents': { items } }).p)
+
+    it('AGE-01 installati e accesi si scelgono, col nome umano e il modello che torna al PC', async () => {
+        const { profili, problemi } = await leggi([agente('claude'), agente('antigravity', { accesso: undefined })])
+        expect(profili.map((p) => [p.id, p.provider, p.model, p.display_name, p.status, p.unavailable_key])).toEqual([
+            ['pc:esterno:abbonamento-claude', 'esterno', 'esterno:abbonamento-claude', 'Claude', 'untested', undefined],
+            ['pc:esterno:antigravity', 'esterno', 'esterno:antigravity', 'Antigravity', 'untested', undefined],
+        ])
+        expect(problemi).toEqual([])
+    })
+
+    it('AGE-02 gli altri si vedono col motivo e non si scelgono; da soli non nascondono «nessun fornitore»', async () => {
+        const motivo = async (extra: Record<string, unknown>) => {
+            const { profili, problemi } = await leggi([agente('claude', extra)])
+            expect([profili[0]!.status, problemi.length]).toEqual(['disabled', 1])
+            return profili[0]!.unavailable_key
+        }
+        expect(await motivo({ stato: 'assente', acceso: false, accesso: false })).toBe('chat.computerAgentMissing')
+        expect(await motivo({ acceso: false, accesso: false })).toBe('chat.computerAgentOff')
+        expect(await motivo({ accesso: 'manca' })).toBe('chat.computerAgentSignIn')
+        expect(await motivo({ accesso: 'mancante' })).toBe('chat.computerAgentSignIn')
+        expect(await motivo({ accesso: false })).toBe('chat.computerAgentSignIn')
+        // un campo che manca non accende niente
+        expect(await motivo({ acceso: undefined })).toBe('chat.computerAgentOff')
+        expect(await motivo({ stato: undefined })).toBe('chat.computerAgentMissing')
+    })
+
+    it('AGE-03 un computer vecchio (403, 404 o un errore) non mostra il gruppo e non dà errori; una voce che non è un agente non entra', async () => {
+        const lista = { '/api/v1/providers': { items: [] }, '/api/v1/local-models': { items: [{ id: 'q', nome: 'Q', modello: 'local:q' }] } }
+        for (const extra of [{}, { '/api/v1/external-agents': errore('UNKNOWN_OPERATION') }, { '/api/v1/external-agents': { items: [{ id: 'x', modello: 'openai:gpt', stato: 'installato', acceso: true }, null, { id: 'y' }] } }]) {
+            const { profili, problemi } = await leggiModelliDelPc(ponte({ ...lista, ...extra }).p)
+            expect(profili.map((p) => p.model)).toEqual(['local:q'])
+            expect(problemi).toEqual([])
+        }
+    })
+})
+
 describe('i modelli del PC per il selettore del telefono', () => {
     it('MDP-01 solo i fornitori che il PC sa usare (chiave collegata, o nessuna chiave chiesta); mai «esterno»; id = modello di r4', async () => {
         const { p, chieste } = ponte({

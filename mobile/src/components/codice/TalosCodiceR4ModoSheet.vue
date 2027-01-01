@@ -8,13 +8,15 @@
  * Scarti dal desktop (ledger): il modo è spento durante un giro, con la frase del desktop scritta sotto; gli esiti stanno in una riga
  * del foglio invece che in un toast; il suggerimento del chip (un `title`, che sul telefono nessuno vede) sta in cima.
  */
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import TalosMobileComposerSheet from '@/components/chat/TalosMobileComposerSheet.vue'
 import { useTalosI18n } from '@/i18n'
 import { testoPianoR4 } from '@/lib/harness/r4/pianoR4'
 import { livelliPermessoR4, type RiassuntoPermessoR4 } from '@/lib/harness/r4/permessiR4'
 import { testoAutomazioniR4, testoPluraleAutomazioniR4 } from '@/lib/harness/r4/automazioniR4'
 import { TETTO_AVVII_DA_SOLO_R4 } from '@/lib/harness/r4/coordinazioneR4'
+import { parolaDellaCodaR4 } from '@/lib/harness/r4/codaR4'
+import type { MessaggiDuranteIlLavoroR4, QuandoLeggeR4 } from '@/lib/harness/r4/messaggiDuranteIlLavoroR4'
 
 type Esito = { ok: true } | { ok: false; messaggio: string }
 const props = defineProps<{
@@ -27,6 +29,8 @@ const props = defineProps<{
     /** K3 Coordinazione (`#veloPermessiCoordinazione` del desktop): lo stato della catena, e se la conversazione è partita. */
     coordinazione?: { accesa: boolean; delega: boolean; conosciuta: boolean; sessione: boolean }
     scegliCoordinazione?: (accesa: boolean) => Promise<Esito>
+    /** Riga 316, N1f-P4: «Messaggi mentre TALOS lavora», la scelta del PC. Senza, o se il PC non la dice, il gruppo non c'è. */
+    durante?: MessaggiDuranteIlLavoroR4
 }>()
 const emit = defineEmits<{ close: [] }>()
 const { locale } = useTalosI18n()
@@ -76,6 +80,20 @@ async function coordinazioneTocca(): Promise<void> {
     inVolo.value = false
     esito.value = r.ok ? { tipo: 'ok', testo: tc(accesa ? 'app.permissions.coordinationOn' : 'app.permissions.coordinationOff') }
         : { tipo: 'no', testo: `${tr('app.permissions.choiceNotApplied')}: ${r.messaggio}` }
+}
+
+/* ---- Riga 316, N1f-P4: «Messaggi mentre TALOS lavora», come la pagina del PC (`messaggi-durante-il-lavoro.js`) ---- */
+const td = (k: Parameters<typeof parolaDellaCodaR4>[0]) => parolaDellaCodaR4(k, locale.value)
+const QUANDO = [
+    { valore: 'subito' as const, chiave: 'messageDuringRun.subito' as const },
+    { valore: 'fine' as const, chiave: 'messageDuringRun.fine' as const },
+]
+const quandoLegge = computed(() => props.durante?.scelta.value ?? null)
+onMounted(() => { void props.durante?.leggi() })
+async function scegliQuando(valore: QuandoLeggeR4): Promise<void> {
+    const r = await props.durante?.scegli(valore)
+    if (r === 'salvata') esito.value = null // la scelta accesa lo dice già
+    else if (r === 'non-salvata') esito.value = { tipo: 'no', testo: td('messageDuringRun.notSaved') }
 }
 
 /** Frecce dentro un gruppo radio: il fuoco passa alla riga vicina (la scelta resta un gesto esplicito: Invio o Spazio). */
@@ -171,6 +189,34 @@ async function frecce(evento: KeyboardEvent): Promise<void> {
                         <span data-parte="sotto" class="block text-xs leading-4 text-[var(--talos-muted)]">{{ coordSotto }}</span>
                     </span>
                 </button>
+            </section>
+
+            <section v-if="durante && quandoLegge" data-parte="messaggi-durante">
+                <h3 id="talos-codice-r4-durante-titolo" class="text-sm font-medium leading-5">{{ td('messageDuringRun.title') }}</h3>
+                <p id="talos-codice-r4-durante-aiuto" class="text-xs leading-5 text-[var(--talos-muted)]">{{ td('messageDuringRun.help') }}</p>
+                <div
+                    role="radiogroup"
+                    aria-labelledby="talos-codice-r4-durante-titolo"
+                    aria-describedby="talos-codice-r4-durante-aiuto"
+                    :aria-busy="durante.inCorso.value ? 'true' : 'false'"
+                    class="mt-1.5 flex flex-col gap-1.5"
+                    @keydown="frecce"
+                >
+                    <button
+                        v-for="q in QUANDO"
+                        :key="q.valore"
+                        type="button"
+                        role="radio"
+                        :data-quando="q.valore"
+                        :aria-checked="quandoLegge === q.valore ? 'true' : 'false'"
+                        :tabindex="quandoLegge === q.valore ? 0 : -1"
+                        class="talos-codice-r4-modo__riga"
+                        @click="scegliQuando(q.valore)"
+                    >
+                        <span class="talos-codice-r4-domanda__segno" data-forma="tondo" aria-hidden="true" />
+                        <span class="text-sm leading-5">{{ td(q.chiave) }}</span>
+                    </button>
+                </div>
             </section>
 
             <p v-if="esito?.tipo === 'ok'" role="status" data-parte="esito" class="text-xs leading-5 text-[var(--talos-success)]">{{ esito.testo }}</p>

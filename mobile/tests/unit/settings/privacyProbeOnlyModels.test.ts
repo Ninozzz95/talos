@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { ref } from 'vue'
-import { __resetSettingsStoreForTests } from '@/stores/settings'
+import { __resetSettingsStoreForTests, useSettingsStore } from '@/stores/settings'
 import Privacy from '@/components/talos/settings/TalosMobileSettingsPrivacyPanel.vue'
 
 /*
@@ -85,5 +85,55 @@ describe('Privacy panel: the manual probe measures a model, never a dictation fi
         const panel = await runProbe([...parakeet, projector])
         expect(engine.qualify).not.toHaveBeenCalled()
         expect(panel.get('[data-testid="talos-local-engine-probe-no-model"]').exists()).toBe(true)
+    })
+})
+
+describe('B20 · explicit consent and actual measurement are distinct', () => {
+    it('keeps the automatic test notice visible before a consent decision', () => {
+        wrapper = mount(Privacy, { global: { stubs: { RouterLink: true } } })
+        expect(wrapper.findAll('h3').filter(h => h.text() === 'Device access')).toHaveLength(1)
+        expect(wrapper.text()).toMatch(/automatically.*local model.*unless you.*declined/i)
+        expect(engine.qualify).not.toHaveBeenCalled()
+    })
+
+    it('keeps the engine row in setup and associates the consequence with the action', async () => {
+        const store = useSettingsStore()
+        await store.setLocalEngineProbeConsent({ consent: 'declined' })
+        wrapper = mount(Privacy, { props: { onboarding: true }, global: { stubs: { RouterLink: true } } })
+        expect(wrapper.find('[data-testid="privacy-content-preferences"]').exists()).toBe(false)
+        expect(wrapper.findAll('h3').some(h => h.text() === 'Device access')).toBe(false)
+        const button = wrapper.get('[data-testid="talos-local-engine-probe-run"]')
+        expect(button.attributes('aria-describedby')).toContain('probe-consequence')
+        const note = wrapper.get('[id$="probe-consequence"]')
+        expect(note.text()).toMatch(/even if you previously declined/i)
+        expect(note.element.compareDocumentPosition(button.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        expect(store.state.local_engine_probe.consent).toBe('declined')
+        expect(engine.qualify).not.toHaveBeenCalled()
+    })
+
+    it('does not imply a new consent if there is no model', async () => {
+        const store = useSettingsStore()
+        await store.setLocalEngineProbeConsent({ consent: 'declined' })
+        const panel = await runProbe([])
+        const result = panel.get('[data-testid="talos-local-engine-probe-no-model"]')
+        expect(result.attributes('role')).toBe('status')
+        expect(result.text()).toMatch(/consent is unchanged/i)
+        expect(store.state.local_engine_probe.consent).toBe('declined')
+    })
+
+    it.each([true, false])('reflects consent when no backend was measured, ran=%s', async (ran) => {
+        const store = useSettingsStore()
+        await store.setLocalEngineProbeConsent({ consent: 'declined' })
+        engine.qualify.mockResolvedValueOnce({
+            ran, reason: null, probedCpu: false, cpuInconclusive: false, probedGpu: false,
+            gpuInconclusive: false, probedNpu: false, npuInconclusive: false,
+            decisionBackend: 'cpu', decisionReason: null,
+        })
+        const panel = await runProbe([qwen])
+        const result = panel.get('[data-testid="talos-local-engine-probe-result"]')
+        expect(result.attributes('role')).toBe('status')
+        expect(result.text()).toMatch(ran ? /no engine was measured/i : /did not run/i)
+        expect(store.state.local_engine_probe.consent).toBe(ran ? 'granted' : 'declined')
+        expect(panel.find('[id$="probe-consequence"]').exists()).toBe(!ran)
     })
 })

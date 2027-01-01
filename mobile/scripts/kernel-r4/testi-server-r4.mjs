@@ -6,7 +6,7 @@
  *
  * K3-C2b: anche le chiavi `doctor.*` dell'area `varie` (i testi del Doctor), filtrate per prefisso; il prefisso entra nella provenienza.
  *
- * Uso: node scripts/kernel-r4/testi-server-r4.mjs --r4 <checkout r4> --commit <sha> --uscita <file.json> [--area server|varie-doctor|processi-inspector|varie-pannello|modello-inspector|processi-scheda|kernel-prova|errori-processi|agenti-scheda|varie-attrezzi|app-risultato-delega|chat-risultato-delega|errori-punti|app-file|errori-file|app-terminale|processi-terminale|modello-viste|app-approvazione|chat-approvazione|kernel-approvazione|chat-permessi|chat-domande|errori-domande|chat-coda|agenti-coda|errori-fermato|chat-nota|errori-modello|app-allegati|app-trascrizione|errori-motivi|chat-piano|app-piano|modello-permessi|errori-piano|errori-generici|varie-esiti|app-esiti|app-impostazioni|errori-remoti|sezioni-automazioni|app-coordinazione|varie-fornitori|errori-sessioni|errori-chatgpt|errori-locale|errori-kernel|errori-turno-no|chat-comando|app-attivita|fornitori|chat-fiducia]
+ * Uso: node scripts/kernel-r4/testi-server-r4.mjs --r4 <checkout r4> --commit <sha> --uscita <file.json> [--area server|varie-doctor|processi-inspector|varie-pannello|modello-inspector|processi-scheda|kernel-prova|errori-processi|agenti-scheda|varie-attrezzi|app-risultato-delega|chat-risultato-delega|errori-punti|app-file|errori-file|app-terminale|processi-terminale|modello-viste|app-approvazione|chat-approvazione|chat-proposto|kernel-approvazione|chat-permessi|chat-domande|errori-domande|chat-coda|agenti-coda|errori-fermato|chat-nota|errori-modello|app-allegati|app-trascrizione|errori|chat-piano|app-piano|modello-permessi|errori-piano|errori-generici|varie-esiti|app-esiti|app-impostazioni|sezioni-automazioni|app-coordinazione|varie-fornitori|errori-sessioni|errori-chatgpt|errori-locale|errori-kernel|errori-turno-no|chat-comando|app-attivita|fornitori|chat-fiducia|server-permessi|errori-rifiuti|errori-invio|errori-browser]
  *
  * ⛔ Riga 281 (owner v3058, giudice v3059): `--area fornitori` scrive `fornitori-r4.json`, i fornitori del telefono dal registro di r4
  * (`provider-registry.mjs` al commit: il segno `telefono` di ogni record e `ID_DESTINAZIONE_CHAT`), coi nomi tradotti del dizionario
@@ -19,7 +19,7 @@ import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, posix, resolve } from 'node:path'
+import { basename, dirname, join, posix, resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -32,14 +32,25 @@ export const PERCORSO_TESTI_ERRORI = 'harness-ui/frontend/src/i18n/testi/errori.
 export const PERCORSO_TESTI_AGENTI = 'harness-ui/frontend/src/i18n/testi/agenti.js'
 export const PERCORSO_TESTI_APP = 'harness-ui/frontend/src/i18n/testi/app.js'
 export const PERCORSO_TESTI_CHAT = 'harness-ui/frontend/src/i18n/testi/chat.js'
+export const PERCORSO_TESTI_APP_SETTINGS = 'harness-ui/frontend/src/i18n/testi/app-settings.js'
+export const PERCORSO_TESTI_IMPOSTAZIONI = 'harness-ui/frontend/src/i18n/testi/impostazioni.js'
 /** I nomi e i campi di `workflow_run` e `workflow_guide`: un file piccolo che `testi/index.js` del PC unisce alle aree app e varie. */
 export const PERCORSO_TESTI_FLUSSI = 'harness-ui/frontend/src/i18n/testi/attrezzi-flussi.js'
+/** The words of the one card with several reasons (row 135): `testi/index.js` of the PC joins them to the area app. */
+export const PERCORSO_TESTI_PIU_MOTIVI = 'harness-ui/frontend/src/i18n/testi/several-areas.js'
+export const PERCORSO_TESTI_SENZA_CARTA = 'harness-ui/frontend/src/i18n/testi/senza-carta.js'
+export const PERCORSO_TESTI_PERMESSI = 'harness-ui/frontend/src/i18n/testi/permessi.js'
+export const PERCORSO_TESTI_ERRORI_RIFIUTI = 'harness-ui/frontend/src/i18n/testi/errori-rifiuti.js'
+export const PERCORSO_TESTI_ERRORI_INVIO = 'harness-ui/frontend/src/i18n/testi/errori-invio.js'
+export const PERCORSO_TESTI_ERRORI_BROWSER = 'harness-ui/frontend/src/i18n/testi/errori-browser.js'
 export const PERCORSO_TESTI_SEZIONI = 'harness-ui/frontend/src/i18n/testi/sezioni.js'
 /** Le regole che riconoscono i messaggi del kernel (`MESSAGGI_DEL_KERNEL`): codice, non dizionario. */
 export const PERCORSO_REGOLE_ERRORI = 'harness-ui/frontend/src/components/errori.js'
 /** Il registro dei fornitori di r4: il telefono ne legge il segno `telefono` (riga 281). */
 export const PERCORSO_REGISTRO_FORNITORI = 'harness-ui/src/provider-registry.mjs'
 export const SCHEMA_FORNITORI_R4 = 'talos.mobile.fornitori-r4.v1'
+/** The chat turns of the engine (`/api/v1/chat-turns`): an engine without this file cannot answer the chat of the phone. */
+export const PERCORSO_TURNI_CHAT = 'harness-ui/src/turni-chat.mjs'
 export const PERCORSO_PERCORSI_SEGRETI = 'harness-ui/src/percorsi-segreti.mjs'
 export const SCHEMA_PERCORSI_SEGRETI_R4 = 'talos.mobile.percorsi-segreti-r4.v1'
 
@@ -70,7 +81,7 @@ const AREE = {
     'processi-terminale': { percorso: PERCORSO_TESTI_PROCESSI, prefisso: 'terminal.' },
     'modello-viste': { percorso: PERCORSO_TESTI_MODELLO, prefisso: ['chat.chat', 'chat.terminal'] },
     // K3-AP1, la carta delle approvazioni: le parole della carta, dell'esito, del contenuto sospetto e dei nomi dei permessi
-    'app-approvazione': { percorso: PERCORSO_TESTI_APP, prefisso: 'approval.' },
+    'app-approvazione': { percorso: PERCORSO_TESTI_APP, prefisso: 'approval.', anche: PERCORSO_TESTI_PIU_MOTIVI },
     'chat-approvazione': { percorso: PERCORSO_TESTI_CHAT, prefisso: ['approval.', 'common.approved', 'common.fromAnotherWindow'] },
     'kernel-approvazione': { percorso: PERCORSO_TESTI_KERNEL, prefisso: ['luogo.', 'motivo.', 'contenutoSospetto.'] },
     'chat-permessi': { percorso: PERCORSO_TESTI_CHAT, prefisso: ['foot.permission.', 'foot.activeOf'] }, // K3 automazioni: anche il nome umano dei modelli (`nomeModelloUmano`)
@@ -82,8 +93,16 @@ const AREE = {
     // K3 Stop come il desktop (owner 16/10): la nota d'accento «Hai fermato il giro.» (`errori.js` famiglia `fermato`, `creaNotaErrore`)
     'errori-fermato': { percorso: PERCORSO_TESTI_ERRORI, prefisso: ['turno.fermato.', 'turno.vestizione.fermato.'] },
     'chat-nota': { percorso: PERCORSO_TESTI_CHAT, prefisso: 'note.serverText' },
+    // Telefono 0.1.56: l'avviso dopo un cambio senza carta (`avviso-senza-carta.js`), e il «Dettagli» che lo apre
+    'senza-carta': { percorso: PERCORSO_TESTI_SENZA_CARTA, prefisso: ['row.', 'details.', 'undo.'] },
+    'chat-separatore': { percorso: PERCORSO_TESTI_CHAT, prefisso: 'context.separator.details' },
+    // The core notices of `avvisiNucleoR4.ts`: write check off, computer use files, repaired journal; and the branch a sub-agent left to merge
+    'chat-avvisi': { percorso: PERCORSO_TESTI_CHAT, prefisso: ['writeCheck.', 'computerUseFiles.', 'context.recovery.'] },
+    'app-worktree': { percorso: PERCORSO_TESTI_APP, prefisso: 'worktree.toMerge' },
     // Riga 70 (owner 11/11 13:30 e 16:35): la carta «Ti fidi di questa cartella?» del Codice remoto, con le parole del PC (`fiducia-cartella.js`)
     'chat-fiducia': { percorso: PERCORSO_TESTI_CHAT, prefisso: 'trust.' },
+    // Riga 290: il testo proposto dal modello sulla carta di un file segreto (`testoPropostoR4.ts`); prima nessuna area lo scriveva
+    'chat-proposto': { percorso: PERCORSO_TESTI_CHAT, prefisso: 'approval.proposed' },
     // K3-C Scelta del modello: i rifiuti di `/settings` e dell'invio senza chiave, con le parole del desktop (`testoErroreServer`)
     // K3-C Allegati A2/A3: le parole degli allegati e le frasi per il modello (`allegaFile`, `testoConAllegati`, `perIlModello`)
     'app-allegati': { percorso: PERCORSO_TESTI_APP, prefisso: 'attachments.' },
@@ -92,9 +111,11 @@ const AREE = {
     'errori-modello': { percorso: PERCORSO_TESTI_ERRORI, prefisso: ['CONFIG_INVALID.message', 'CONFIG_INVALID.provider_key_missing', 'CONFIG_INVALID.provider_unavailable', 'MODEL_ID_INVALID.message', 'REASONING_INVALID.message', 'PROVIDER_INVALID.message'] },
     // il perché di una risposta rifiutata (`POST /question`), con le parole del desktop (`errori.js`, `<CODICE>.message`)
     'errori-domande': { percorso: PERCORSO_TESTI_ERRORI, prefisso: ['QUESTION_NOT_PENDING.message', 'QUESTION_ANSWER_FORBIDDEN.message', 'QUESTION_ANSWER_NEEDS_DETAILS.message', 'QUESTION_ANSWER_NOT_SAVED.message', 'QUERY_INVALID.message', 'NOT_FOUND.message'] },
-    // K3 pin r4 701c6c0d2: la frase del MOTIVO che il server pubblica per la persona (`fraseDelMotivo` di `errori.js`; i motivi di
-    // `public-problem.mjs` MOTIVI_CON_FRASE_PER_LA_PERSONA: i rifiuti dell'albero, la chiave che manca, i terminali senza sessione)
-    'errori-motivi': { percorso: PERCORSO_TESTI_ERRORI, prefisso: ['QUERY_INVALID.', 'CONFIG_INVALID.provider_key_missing', 'TERMINAL_LIMIT_REACHED.standalone_terminals_in_use'] },
+    // the button of the card of a refusal by the model (`carta-rifiuto.js`)
+    'errori-rifiuto': { percorso: PERCORSO_TESTI_ERRORI, prefisso: 'turno.rifiuto.scegli' },
+    // every sentence a refusal of the PC can say: all the reasons and all the `<CODE>.message` of `errori.js`, never a hand-picked list
+    // (a missing key left the server's English on the phone). The card parts (title, explanation, action) stay out: the phone does not draw them
+    errori: { percorso: PERCORSO_TESTI_ERRORI, prefisso: null, filtro: 'motivi-e-message' },
     // K3 piano (ledger `LEDGER-K3-PIANO-2026-10-17.md`): la carta del piano (`plan-artifact.js`), la fascia e l'avviso
     // (`index.template.html:623-632`), il modo di lavoro e il foglio dei permessi (`legacy/app.js:9955`, `#veloPermessi`), gli
     // errori della scelta (`testoErroreServer`: le voci dei motivi e del codice, confrontate sull'inglese del server)
@@ -123,20 +144,14 @@ const AREE = {
     'app-revisione': { percorso: PERCORSO_TESTI_APP, prefisso: ['review.', 'common.pathCopied', 'common.copyFailed'] },
     'errori-piano': { percorso: PERCORSO_TESTI_ERRORI, prefisso: ['PLAN_', 'NOT_FOUND.', 'ORIGIN_FORBIDDEN.', 'INTERNAL_ERROR.', 'QUERY_INVALID.message'] },
     // revisione del blocco 10, F-R1: codici del PC che arrivavano al telefono in inglese (r4 1c547775e; estratti a r4 c5ce4e453, i loro .message arrivano col blocco 11)
-    'errori-generici': { percorso: PERCORSO_TESTI_ERRORI, prefisso: ['PROVIDER_KEY_MISSING.', 'DELEGATION_READ_ONLY.', 'FORGE_INVALID.', 'HISTORY_RECOVERY_AMBIGUOUS.', 'START_OPERATION_CONFLICT.'] },
+    'errori-generici': { percorso: PERCORSO_TESTI_ERRORI, prefisso: ['PROVIDER_KEY_MISSING.', 'DELEGATION_READ_ONLY.', 'FORGE_INVALID.', 'HISTORY_RECOVERY_AMBIGUOUS.', 'START_OPERATION_CONFLICT.',
+        // row 133: the refusals of a yes and of an automation, which reached the phone with the server's English words
+        'MCP_CHANGED.', 'HOOK_CHANGED.', 'AUTOMATION_OF_ANOTHER_DEVICE.', 'TRUST_PROJECT_UNRESOLVED.', 'TRUST_FILE_UNAVAILABLE.'] },
     // ESITO-RIGA (Pad, 27/10/2026, parità col PC): le parole di una riga d'attrezzo non riuscita (`riassuntoAttrezzoConcluso`, `app.js:16140`)
     'varie-esiti': { percorso: PERCORSO_TESTI_VARIE, prefisso: ['tools.kind.reading.failedOne', 'tools.kind.search.failedOne', 'tools.kind.listing.failedOne', 'tools.kind.writing.failedOne', 'tools.kind.command.failedOne', 'tools.kind.page.failedOne'] },
     'app-esiti': { percorso: PERCORSO_TESTI_APP, prefisso: ['activity.stepFailed', 'activity.duplicateSkipped'] },
     // IMPOSTAZIONE-RIFIUTATA (Desktop 27/10/2026): l'avviso di una scelta delle impostazioni che il PC non ha salvato (`sincronizzaImpostazioniSessione`)
     'app-impostazioni': { percorso: PERCORSO_TESTI_APP, prefisso: ['settings.preferenceNotSaved'] },
-    // CENSIMENTO G (b), FRASI-UNICHE (Desktop 27/10/2026): i codici che le scritture remote rendono e che arrivavano in inglese; gli ultimi otto
-    // li ha aggiunti il Desktop (r4 79ea996de, ramo cura/blocco-11), ogni voce inglese è il testo LETTERALE del server
-    'errori-remoti': { percorso: PERCORSO_TESTI_ERRORI, prefisso: ['APPROVAL_ANSWER_FORBIDDEN.', 'APPROVAL_NOT_PENDING.', 'NOT_ALLOWED_REMOTELY.', 'RUNTIME_NOT_AVAILABLE.',
-        'SESSION_CHANGED_ELSEWHERE.', 'SESSION_LEASED.', 'SESSION_STORE_AMBIGUOUS.', 'SESSION_STORE_WRITE_FAILED.', 'CONSENT_NOT_PENDING.', 'REMOTE_CONSENTS_UNREADABLE.',
-        'OUTPUT_SESSION_BUSY.', 'WORKFLOW_STORE_IO.', 'OPERATION_FAILED.', 'BAD_MESSAGE.', 'TOO_LARGE.', 'UNKNOWN_OPERATION.', 'VERSION_UNSUPPORTED.', 'REMOTE_FOLDERS_FILE.',
-        // blocco 11 del Desktop (r4 6a4fc5e2b): le voci col testo LETTERALE delle rotte del ponte remoto (guardia dei letterali, 27/10)
-        'CONSENT_REQUIRED.', 'FILE_GONE.', 'FOLDER_NOT_LISTED.', 'REMOTE_UNAVAILABLE.', 'REMOTE_STORE_BUSY.',
-        'NOT_FOUND.device_session_not_found', 'NOT_FOUND.consent_request_not_found', 'NOT_FOUND.bridge_route'] },
     // ELENCO-R4 (ledger `LEDGER-ELENCO-SESSIONI-R4-2026-10-18.md`): il perché di una rinomina o di un'eliminazione rifiutata dall'elenco
     // delle sessioni. La busta di r4 porta un `message` generico («Invalid query», «Operation failed», misurato sul Pad): conta il motivo.
     'errori-sessioni': { percorso: PERCORSO_TESTI_ERRORI, prefisso: ['SESSION_STILL_RUNNING.', 'WORKFLOW_RUN_NOT_FINISHED.', 'SESSION_NOT_READY.',
@@ -162,13 +177,43 @@ const AREE = {
     // telefono non sapeva dire (P018: lo strumento di un connettore, di un plugin, di Tool Forge; le cancellazioni critiche). SOLO le
     // chiavi nuove, dal commit del nucleo: ciò che sta già negli altri dizionari resta del suo commit (niente aggiornamento in massa).
     'server-carte': { percorso: PERCORSO_TESTI_SERVER, prefisso: ['approval.mcpTool', 'approval.pluginTool', 'approval.forgeTool', 'approval.criticalDelete.'] },
+    // the short phrases of the permission cards (`frasi-della-carta.mjs` sends `server.perm.<name>`): `testi/index.js` of the PC joins them to the area server
+    'server-permessi': { percorso: PERCORSO_TESTI_PERMESSI, prefisso: 'perm.' },
+    // why a turn ended with an error: the PC's rules (its whole list, in its order) and the words of the families the phone did not say
+    'errori-giro': {
+        percorso: PERCORSO_TESTI_ERRORI,
+        prefisso: ['modelloNonDisponibile', 'tuttiEsclusi', 'restrizioneConto', 'chiaveMancante', 'motoreLocaleAssente', 'contestoPieno',
+            'rispostaVuotaDopoTentativi', 'rispostaVuota', 'giriEsauriti', 'rispostaInterrotta', 'credenzialeRifiutata', 'creditoInsufficiente',
+            'limiteSpesaChiave', 'rete', 'quota'].flatMap((f) => [`turno.${f}.cosa`, `turno.${f}.perche`]),
+        regoleDelGiro: { percorso: PERCORSO_REGOLE_ERRORI, tabella: 'REGOLE' },
+    },
+    // the refusals that did not fit in `errori.js`: `testi/index.js` of the PC joins these three small files to the area errori
+    'errori-rifiuti': { percorso: PERCORSO_TESTI_ERRORI_RIFIUTI, prefisso: null, filtro: 'motivi-e-message' },
+    'errori-invio': { percorso: PERCORSO_TESTI_ERRORI_INVIO, prefisso: null, filtro: 'motivi-e-message' },
+    'errori-browser': { percorso: PERCORSO_TESTI_ERRORI_BROWSER, prefisso: null, filtro: 'motivi-e-message' },
+    // the card of `app_settings` (`impostazioni-dalla-chat.js`): its own words, then the words the PC already has for the value of each setting
+    'app-settings-carta': { percorso: PERCORSO_TESTI_APP_SETTINGS, prefisso: ['card.', 'scope.', 'price.', 'effort.', 'value.none'] },
+    'impostazioni-scelte': { percorso: PERCORSO_TESTI_IMPOSTAZIONI, prefisso: null, filtro: 'scelte-dei-campi' },
+    'app-valori': { percorso: PERCORSO_TESTI_APP, prefisso: ['settings.facts.yes', 'settings.facts.no', 'modelPicker.effort.', 'sheets.permissions.where.'] },
+    'modello-valori': { percorso: PERCORSO_TESTI_MODELLO, prefisso: ['permissions.automatic', 'settings.customEndpoint'] },
+    'varie-valori': { percorso: PERCORSO_TESTI_VARIE, prefisso: ['compaction.card.sameAsConversation', 'compaction.card.noBackup', 'compaction.card.conversationModelOption', 'localWindow.choice.'] },
+    'sezioni-valori': { percorso: PERCORSO_TESTI_SEZIONI, prefisso: 'searchSource.noSearch' },
     'app-carte': { percorso: PERCORSO_TESTI_APP, prefisso: ['approval.wantsUseConnectorTool', 'approval.wantsUsePluginTool', 'approval.wantsUseForgeTool',
         'approval.badgeConnector', 'approval.badgePlugin', 'approval.badgeForge'] },
 }
 
+/** `<CODE>.message` and `<CODE>.<reason>`, as `chiaviDeiMotivi` of the PC reads them: two pieces, and not a part of the error card. */
+export const FILTRI = {
+    'motivi-e-message': (chiave) => /^[A-Z][A-Z0-9_]*\.(?!(?:title|explanation|action)$)[^.]+$/u.test(chiave),
+    // `field.<field>.option.<value>`: the word of each choice of the Settings, never its title or its help
+    'scelte-dei-campi': (chiave) => /^field\.[A-Za-z0-9]+\.option\.[^.]+$/u.test(chiave),
+}
+
 /** Un dizionario d'area di r4 a quel commit (`export default { it: {…}, en: {…} }`), letto come modulo; con `prefisso` (uno o più), solo quelle chiavi.
- *  Con `anche`, le voci di un secondo file con gli stessi prefissi: la loro provenienza va in `origineVoci`. Una chiave in tutti e due è un errore. */
-export async function estraiTestiR4({ r4, commit, percorso, prefisso = null, anche = null }) {
+ *  Con `anche`, le voci di un secondo file con gli stessi prefissi: la loro provenienza va in `origineVoci`. Una chiave in tutti e due è un errore.
+ *  With `filtro`, the named rule of `FILTRI` chooses the keys instead of a prefix, and its name goes into the provenance. */
+export async function estraiTestiR4({ r4, commit, percorso, prefisso = null, anche = null, filtro = null }) {
+    if (filtro && !Object.hasOwn(FILTRI, filtro)) throw new Error(`unknown filter: ${filtro}`)
     if (anche) {
         const base = await estraiTestiR4({ r4, commit, percorso, prefisso })
         const { origine, it, en } = await estraiTestiR4({ r4, commit, percorso: anche, prefisso })
@@ -189,8 +234,9 @@ export async function estraiTestiR4({ r4, commit, percorso, prefisso = null, anc
         const { default: testi } = await import(pathToFileURL(file).href)
         if (!testi || typeof testi.it !== 'object' || typeof testi.en !== 'object') throw new Error(`${percorso}: forma inattesa`)
         const prefissi = prefisso === null ? null : [].concat(prefisso)
-        const filtra = (voci) => (prefissi ? Object.fromEntries(Object.entries(voci).filter(([k]) => prefissi.some((p) => k.startsWith(p)))) : voci)
-        const origine = { commit: completo, percorso, sha256: createHash('sha256').update(sorgente).digest('hex') }
+        const tieni = filtro ? FILTRI[filtro] : prefissi && ((k) => prefissi.some((p) => k.startsWith(p)))
+        const filtra = (voci) => (tieni ? Object.fromEntries(Object.entries(voci).filter(([k]) => tieni(k))) : voci)
+        const origine = { commit: completo, percorso, sha256: createHash('sha256').update(sorgente).digest('hex'), ...(filtro ? { filtro } : {}) }
         return { origine: prefisso ? { ...origine, prefisso } : origine, it: filtra(testi.it), en: filtra(testi.en) }
     } finally {
         rmSync(cartella, { recursive: true, force: true })
@@ -225,6 +271,52 @@ export function estraiRegoleR4({ r4, commit, percorso, tabella }) {
         if (typeof v?.chiave !== 'string' || v.re !== true) throw new Error(`${percorso}: ${tabella}[${i}] senza chiave o re`)
         return { chiave: v.chiave, sorgente: v.sorgente, flag: v.flag, parametri: v.parametri }
     })
+    return { origine: { commit: completo, percorso, tabella, sha256: createHash('sha256').update(sorgente).digest('hex') }, regole }
+}
+
+/**
+ * The rules with which the PC recognises why a turn ended (`const REGOLE = [ { id, riconosce, spiega } ]`), as DATA and in the PC's order.
+ * `riconosce` is a function, so it is read by its BEHAVIOUR: every quoted word of the file is tried as a code, and `RegExp.test` is
+ * watched to learn which expressions the function asks. For each rule: `voce` (the family of its words), `codici`, `prefissi` (a code
+ * that starts so), `testi` (one of these expressions on «code message»), `insieme` when the code AND the expression are both needed.
+ * A rule that can only be told by the origin of the turn (`reindirizzato`) has nothing to read here and stays out; any other rule
+ * that gives nothing stops the script, so a new shape on the PC is seen. Everything runs inside the context, as in `estraiRegoleR4`.
+ */
+export function estraiRegoleDelGiroR4({ r4, commit, percorso, tabella }) {
+    const completo = execFileSync('git', ['-C', r4, 'rev-parse', '--verify', `${commit}^{commit}`], { encoding: 'utf8' }).trim()
+    const sorgente = execFileSync('git', ['-C', r4, 'show', `${completo}:${percorso}`], { encoding: 'utf8' })
+    if (!sorgente.includes(`const ${tabella} = [`)) throw new Error(`${percorso}: manca ${tabella}`)
+    const senzaModuli = sorgente.replace(/^import\s[^;]*;.*$/gmu, '').replace(/^export (?:default )?/gmu, '')
+    const candidati = [...new Set([...sorgente.matchAll(/'([A-Za-z][\w-]{3,})'/gu)].map((m) => m[1]))]
+    const comeDati = `${senzaModuli}
+;JSON.stringify(${tabella}.map((r) => {
+    const vera = RegExp.prototype.test
+    const chiedi = (testo, codice, esito) => {
+        const testi = []
+        RegExp.prototype.test = function () { testi.push({ sorgente: this.source, flag: this.flags }); return esito }
+        try { return { si: r.riconosce(testo, codice) === true, testi } } finally { RegExp.prototype.test = vera }
+    }
+    const soloCodice = candidati.filter((c) => chiedi('x', c, false).si)
+    const aperti = soloCodice.filter((c) => chiedi('x', c + '~', false).si)
+    const prefissi = aperti.filter((c) => !aperti.some((p) => p !== c && c.startsWith(p)))
+    const codici = soloCodice.filter((c) => !prefissi.some((p) => c.startsWith(p)))
+    const conTesto = chiedi('x', '~', true).si ? [] : candidati.filter((c) => !soloCodice.includes(c) && chiedi('x', c, true).si)
+    const testi = conTesto.length ? chiedi('x', conTesto[0], false).testi : chiedi('x', '~', false).testi
+    const voce = /^errori\\.(turno\\..+)\\.cosa/.exec(r.spiega('', codici[0] || conTesto[0] || prefissi[0] || '', {}).cosa)
+    return { id: r.id, voce: voce && voce[1], codici: conTesto.length ? conTesto : codici, prefissi, testi, insieme: conTesto.length > 0,
+        origine: /\\borigine\\b/.test(String(r.riconosce)) }
+}))`
+    const nulla = () => null
+    const finti = {
+        candidati, t: (chiave) => chiave, interpola: (testo) => testo, linguaCorrenteDiT: () => 'it', TESTI: { it: {}, en: {} },
+        schedaPerCodice: nulla, oscuraFormeDiSegreto: (testo) => testo, conToken: String,
+    }
+    const regole = JSON.parse(runInNewContext(comeDati, finti, { timeout: 5000 })).filter((v) => {
+        const niente = !v.codici.length && !v.prefissi.length && !v.testi.length
+        if ((niente && !v.origine) || !v.voce) throw new Error(`${percorso}: ${tabella}, la regola «${v.id}» non si legge come dati`)
+        return !niente
+    }).map(({ origine: _origine, prefissi, insieme, ...v }) => ({ ...v, ...(prefissi.length ? { prefissi } : {}), ...(insieme ? { insieme } : {}) }))
+    if (regole.length === 0) throw new Error(`${percorso}: ${tabella} vuota`)
     return { origine: { commit: completo, percorso, tabella, sha256: createHash('sha256').update(sorgente).digest('hex') }, regole }
 }
 
@@ -308,6 +400,7 @@ export async function estraiFornitoriR4({ r4, commit }) {
         return {
             schema: SCHEMA_FORNITORI_R4,
             origine: { commit: completo, percorso: PERCORSO_REGISTRO_FORNITORI, sha256: createHash('sha256').update(sorgente).digest('hex') },
+            chatTurns: execFileSync('git', ['-C', r4, 'ls-tree', '--full-tree', '--name-only', completo, PERCORSO_TURNI_CHAT], { encoding: 'utf8' }).trim() !== '',
             ...fornitoriDalRegistro(registro, testi),
         }
     } finally {
@@ -351,6 +444,21 @@ export async function estraiPercorsiSegretiR4({ r4, commit }) {
     }
 }
 
+/** The entries the phone says in its own way (`vociDelTelefono`, each with its reason) stay when their file is regenerated. */
+export function conVociDelTelefono(testi, prima) {
+    if (!prima.vociDelTelefono) return testi
+    const { it: ita, en, ...resto } = testi
+    const sue = (lingua) => Object.fromEntries(Object.keys(prima.vociDelTelefono).map((k) => [k, prima[lingua][k]]))
+    return { ...resto, vociDelTelefono: prima.vociDelTelefono, it: { ...ita, ...sue('it') }, en: { ...en, ...sue('en') } }
+}
+
+/** The phone's copy of that name at HEAD, from git like every other source here; `{}` when the phone has none yet. */
+export function copiaDelTelefono(nome) {
+    const cartella = join(dirname(fileURLToPath(import.meta.url)), '..', '..'), file = `src/lib/harness/r4/testi/${nome}`
+    const git = (...args) => execFileSync('git', ['-C', cartella, ...args], { encoding: 'utf8' })
+    return git('ls-tree', '--name-only', 'HEAD', '--', file) ? JSON.parse(git('show', `HEAD:./${file}`)) : {}
+}
+
 function argomento(nome, riserva) {
     const i = process.argv.indexOf(`--${nome}`)
     if (i < 0 || !process.argv[i + 1]) {
@@ -375,12 +483,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     const area = AREE[argomento('area', 'server')]
     if (!area) throw new Error(`area sconosciuta: ${argomento('area')}`)
-    const { regole: tabellaRegole, ...dizionario } = area
+    const { regole: tabellaRegole, regoleDelGiro, ...dizionario } = area
     const testi = await estraiTestiR4({ r4: argomento('r4'), commit: argomento('commit'), ...dizionario })
-    if (tabellaRegole) {
-        const { origine, regole } = estraiRegoleR4({ r4: argomento('r4'), commit: argomento('commit'), ...tabellaRegole })
+    if (tabellaRegole ?? regoleDelGiro) {
+        const estrai = tabellaRegole ? estraiRegoleR4 : estraiRegoleDelGiroR4
+        const { origine, regole } = estrai({ r4: argomento('r4'), commit: argomento('commit'), ...(tabellaRegole ?? regoleDelGiro) })
         Object.assign(testi, { origineRegole: origine, regole })
     }
-    writeFileSync(argomento('uscita'), `${JSON.stringify(testi, null, 2)}\n`)
+    const uscita = argomento('uscita')
+    writeFileSync(uscita, `${JSON.stringify(conVociDelTelefono(testi, copiaDelTelefono(basename(uscita))), null, 2)}\n`)
     console.log(`${Object.keys(testi.it).length} voci da ${testi.origine.commit.slice(0, 9)} (sha256 ${testi.origine.sha256.slice(0, 12)}…)`)
 }

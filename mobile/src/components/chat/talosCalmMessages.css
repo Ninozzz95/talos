@@ -1,24 +1,33 @@
 /* Fase 4: geometria del Calm Finale, colori e movimento della TALOS reale. */
 .talos-calm-thread { --talos-assistant: var(--talos-panel-soft); }
-.talos-calm-thread .chat-message { margin-bottom: 1.8rem; color: var(--talos-text); }
+.talos-calm-thread .chat-message { margin-bottom: var(--talos-space-page); color: var(--talos-text); }
+.talos-calm-thread .user-message { margin-bottom: .375rem; }
 /* Owner 12/09: la bolla della domanda è SEMPRE del colore dell'accento (il grigio `--talos-user` del mockup è stato visto e scartato). */
-.talos-calm-thread .user-bubble { margin-left: auto; width: fit-content; max-width: 83%; background: var(--talos-accent); color: var(--talos-accent-text); border: 1px solid transparent; border-radius: var(--talos-radius-card); padding: var(--talos-space-card) var(--talos-space-page); line-height: 1.65; }
+.talos-calm-thread .user-bubble {
+    margin-inline-start: auto;
+    width: fit-content;
+    max-width: 83%;
+    background: var(--talos-accent);
+    color: var(--talos-accent-text);
+    border-radius: var(--talos-radius-card);
+    border-end-end-radius: calc(var(--talos-radius-card) / 3);
+    padding: var(--talos-space-inline) var(--talos-space-card);
+    line-height: 1.55;
+}
 /* Owner 12/09: in Aspetto → «sezioni» la risposta NON sta in un contenitore: tutta larghezza, senza fondo né bordo. In «bolle» è una bolla (sotto). */
-.talos-calm-thread .assistant-text { width: 100%; background: transparent; padding: 0; border-radius: 0; line-height: 1.85; }
+.talos-calm-thread .assistant-text { width: 100%; background: transparent; padding: 0; border-radius: 0; line-height: 1.6; }
 /* ⛔ DISS-01 (dal vivo, 28/10): la dissolvenza solo sul corpo che sta ARRIVANDO. Sul messaggio finito ripartiva da opacità 0 mentre
    sostituiva lo streaming già visibile, e la risposta lampeggiava (contratto owner 27/07: «fading again once it has arrived is the bug»). */
 .talos-calm-thread .talos-streaming-body.assistant-text { animation: talos-answer-fade var(--talos-motion-calm-answer, 184ms) ease-out; }
 .talos-calm-thread .assistant-bubble { max-width: 92%; background: var(--talos-assistant); padding: var(--talos-space-page); border-radius: var(--talos-radius-card); border: 1px solid var(--talos-border); }
 .talos-calm-thread .talos-message-content { line-height: inherit; }
-.assistant-header { display: flex; align-items: center; width: 100%; gap: .55rem; font-size: var(--text-xs); margin-bottom: .75rem; }
-.assistant-header small { margin-left: auto; min-width: 0; overflow-wrap: anywhere; text-align: right; opacity: .65; font-size: var(--text-3xs); }
+.assistant-header { display: flex; align-items: center; width: 100%; gap: .5rem; font-size: var(--text-xs); margin-bottom: .5rem; }
+.assistant-header > .talos-orb + span { font-family: Orbitron, var(--talos-font-display); font-weight: 600; text-transform: uppercase; }
+.assistant-header small { margin-inline-start: auto; min-width: 0; overflow-wrap: anywhere; text-align: end; color: var(--talos-muted); font-size: var(--text-xs); }
 /* ⛔ Giudice v2245: la testa si toglie ai lati lo spazio della barra (variabili di TalosMobileImmersiveChrome, in px dal bordo del
    riquadro della barra, che ne pubblica anche la larghezza; la colonna è `max-w-[820px] px-3` centrata in quel riquadro). Il nome si
-   tronca coi puntini prima della capsula; sotto i 6 caratteri (+1,5ch del « · ») va a capo su una seconda riga nascosta.
-   Giudice v2261 (foto vere dell'APK): (1) sul tablet il riquadro non è lo schermo (c'è il pannello), quindi la larghezza viene dalla
-   barra e non da 100vw; (2) la soglia sta nella BASE `7.5ch`, che `max-width: max-content` riduce al nome corto: un `min-width: 7.5ch`
-   vinceva sul massimo e lasciava un buco fra «gpt-5 ·» e l'ora. Prove: nomeDelModelloPrimaDellaCapsula.test.ts (unità) e
-   tests/e2e/mobile-barra-capsula.e2e.spec.ts (rettangoli veri, 4 misure × 2 temi). */
+   sposta sotto l’autore se non entra accanto all’ora. La larghezza viene dalla barra, perché sul tablet il pannello laterale
+   può occupare parte dello schermo. Prove in mobile-barra-capsula e mobile-testa-allineata. */
 /* ⛔ Giudice, giro 285 (09/12, foto 103-111 dell'APK 0.1.53 in verticale): il rientro valeva SEMPRE, anche con la testa ben sotto la
    barra, e «Talos» stava ~120 px (del Pad) più in dentro del testo e delle bolle, in Chat e nel Codice. La regola resta, ma vale solo
    mentre la testa sta DAVVERO sotto la barra: `--talos-sotto-la-barra` è 0 a riposo e 1 da quando il bordo alto della testa passa il
@@ -29,10 +38,32 @@
 @property --talos-sotto-la-barra { syntax: '<number>'; inherits: false; initial-value: 0; }
 @keyframes talos-testa-sotto-la-barra { from, to { --talos-sotto-la-barra: 1; } }
 .assistant-header { --talos-bordo-colonna: calc(max(0px, (var(--talos-barra-larghezza, 100vw) - 820px) / 2) + .75rem); padding-inline: calc(var(--talos-sotto-la-barra) * max(0px, calc(var(--talos-barra-sinistra, 0px) - var(--talos-bordo-colonna)))) calc(var(--talos-sotto-la-barra) * max(0px, calc(var(--talos-barra-destra, 0px) - var(--talos-bordo-colonna)))); animation: talos-testa-sotto-la-barra 1ms linear forwards; animation-timeline: view(block var(--talos-barra-fondo, 0px) 0px); animation-range: exit 0% exit 100%; }
-.talos-meta-riga { display: flex; flex-flow: row-reverse wrap; line-height: 1.5; max-height: 1.5em; overflow: hidden; }
-.talos-meta-riga > * { flex: none; white-space: pre; }
-.talos-meta-riga > .talos-meta-modello { order: 1; display: flex; flex: 1 1 7.5ch; min-width: 0; max-width: max-content; }
-.talos-meta-nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Il glifo ha la propria colonna. Autore e ora occupano i due estremi della prima riga.
+   Il nome passa intero alla riga successiva prima di spezzarsi, anche nei codici senza spazi. */
+.talos-firma { display: flow-root; flex: 1; min-width: 0; line-height: 1.45; }
+.talos-autore {
+    float: inline-start;
+    margin-inline-end: .625em;
+    font-family: Orbitron, var(--talos-font-display);
+    font-weight: 600;
+    text-transform: uppercase;
+}
+.talos-firma small.talos-message-meta {
+    display: block;
+    font-size: inherit;
+    text-align: end;
+    color: var(--talos-muted);
+    opacity: 1;
+}
+.talos-meta-riga { display: block; text-align: start; }
+.talos-meta-tempo:not(:empty) {
+    float: inline-end;
+    margin-inline-start: .625em;
+    max-width: calc(100% - .625em);
+    overflow-wrap: anywhere;
+    text-align: end;
+}
+.talos-meta-modello { display: inline-block; vertical-align: top; max-width: 100%; overflow-wrap: anywhere; }
 .talos-orb { position: relative; width: 2.25rem; height: 2.25rem; flex: none; border: 1px solid var(--talos-accent-soft); border-radius: 50%; display: grid; place-items: center; color: var(--talos-accent); }
 /*
  * Owner 02/10: il logo «tre quarti del cerchio», in attesa e in testa alle risposte. Conta il DISEGNO, non l'elemento:
@@ -43,7 +74,8 @@
 .talos-orb .talos-short-logo { width: 100%; height: 100%; }
 .talos-orb .talos-short-logo-mark { width: 100%; height: 100%; mask-size: 114%; -webkit-mask-size: 114%; }
 .talos-orb.working::after { content: ''; position: absolute; inset: -3px; border: 1px solid transparent; border-top-color: var(--talos-accent); border-radius: 50%; animation: talos-orb-spin max(1ms, var(--talos-motion-calm-orb, 1500ms)) linear infinite; animation-play-state: var(--talos-motion-calm-orb-state, running); }
-.message-actions { display: flex; gap: 0; margin-top: .25rem; }
+.message-actions { display: flex; flex-wrap: wrap; max-width: 100%; gap: 0; margin-top: .125rem; color: var(--talos-muted); }
+.message-actions button[aria-pressed="true"] { background: var(--talos-active); color: var(--talos-text); }
 .message-actions.user-actions { justify-content: flex-end; }
 .advanced.reasoning { width: 100%; margin-bottom: .75rem; color: var(--talos-muted); font-size: var(--text-xs); }
 /* Owner 15/10/2026 «compattale»: dentro il giro (ragionamento → attrezzi → testo) le righe stanno vicine; il bersaglio di tocco
@@ -57,5 +89,5 @@
 .talos-calm-thread .live-cursor { display: inline-block; width: 2px; height: 1em; margin-left: 2px; border-radius: 0; background: var(--talos-accent); animation: none; }
 @keyframes talos-answer-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes talos-orb-spin { to { transform: rotate(360deg); } }
-@media (max-width: 520px) { .talos-calm-thread .user-bubble { max-width: 92%; } }
+@media (max-width: 520px) { .talos-calm-thread .user-bubble { max-width: 88%; } }
 @media (prefers-reduced-motion: reduce) { .talos-calm-thread .talos-streaming-body.assistant-text, .talos-orb.working::after { animation: none; } }

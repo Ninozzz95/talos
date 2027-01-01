@@ -128,6 +128,16 @@ describe('il dettaglio di un computer', () => {
         expect(replace).toHaveBeenCalledWith({ name: 'computer' })
     })
 
+    it('CIS-18 un PC che ha già tolto questo dispositivo ⇒ «Dimentica» usa la stessa frase dell\'elenco, non quella che promette di toglierlo', async () => {
+        plugin.collega = vi.fn(async () => { throw Object.assign(new Error('x'), { code: 'REVOKED' }) })
+        const v = await monta()
+        await v.get('[data-testid="talos-computer-forget"]').trigger('click')
+        await flushPromises()
+        expect(document.body.textContent).toContain('computer.forgetRemovedBody')
+        expect(document.body.textContent).not.toContain('computer.forgetBody')
+        v.unmount()
+    })
+
     it('CIS-05 il PC spento non riceve «Dimentica»: le chiavi si cancellano lo stesso, e un avviso dice di revocarlo dal PC', async () => {
         plugin.collega = vi.fn(async () => { throw Object.assign(new Error('x'), { code: 'CONNECT_FAILED' }) })
         const v = await monta()

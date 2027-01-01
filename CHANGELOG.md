@@ -6,6 +6,205 @@ signed APK under [Releases](https://github.com/Ninozzz95/talos/releases).
 
 Numbers in this file are measured on a device unless a version says otherwise.
 
+## mobile-v0.1.56
+
+A calmer phone interface, a Code screen that keeps up with the computer, and stricter rules for actions that a model only
+writes as text. Waiting messages can be edited and reordered from the phone, and a permission can be answered late. A reply
+survives when Android closes the app, a backup restored with "Replace" really replaces what is on the device, and your
+choices hold the same in the app and in the assistant bar. There was no public 0.1.55.
+
+### Before you update
+
+- **An action written as text no longer runs.** This applies to Ollama and to models on the device that have a native tool
+  format. If the model writes a call in its text, TALOS asks it once to make a real call. If it does not, the chat says that
+  nothing was done. A model that can only write its calls as text can no longer act through Ollama.
+- **Models without native tools ask before every action.** Some models on the device can only write an action as text. TALOS
+  now shows a permission card for each action, even with "allow" or a saved "always", and each yes counts once. Only tools
+  that read or list go ahead without a card. Tools that can send data out, and those that read private data of the device
+  such as location, notifications or mail, still ask.
+
+### Added
+
+- **Edit and reorder waiting messages in Code.** A queued message keeps its place while you edit it, and "Move up" and
+  "Move down" change the order. If TALOS has already read the message, your text goes to the composer and is not lost.
+  An older computer app keeps the previous behavior.
+- **Messages while TALOS is working.** The mode sheet lets you choose when Code reads the messages you send during a run.
+  A message read in the middle of the work shows the time at which it was read.
+- **Late permissions and plans.** A request can stay open while TALOS does other work, and the card says so. Such a late
+  request offers only "allow once" and "deny". If files changed in the meantime, TALOS may ask a second time and the new
+  card says why.
+- **A card for settings changes.** When TALOS asks to change a setting, the card shows its name, the value before and the
+  value after. A value that looks like a secret stays masked.
+- **"Choose another model" on a refused answer.** The error card of the last refusal opens the model sheet directly.
+- **Resume screen.** It lists your recent work, so you can continue from where you left off.
+- **Claude and Google Antigravity from the phone.** This needs TALOS 0.2.11 on your computer, the next version of the
+  computer app. When Code runs there, you can choose the agents installed on it, with your own plan, and the chat says when
+  one starts, how it ended and how many tokens it used.
+  They are turned on and off only from the computer. An agent that you cannot choose stays in the list with the reason.
+- **Save or share a file of the computer.** A file that you open from a Code conversation on your computer now has "Save" and
+  "Share", also when the phone cannot show it, such as a PDF or a spreadsheet. You see the progress and can cancel. Packages
+  and programs can only be saved.
+- **Unlock with the device when the PIN cannot be read.** If the saved PIN is damaged and "Retry" does not help, the
+  unlock of the device opens the app for that time. You can then set a new PIN in Settings. A device without a screen lock
+  offers only "Retry". If the chats cannot be opened, their screens say so instead of looking empty.
+- **Ask TALOS to use its own buttons.** In the chat you can ask for what you would do by hand, such as changing a setting,
+  scheduling a task, managing chats, memory and Forge tools, or checking for updates. The usual permission cards apply. The model
+  never gives itself permissions and never reads or writes a key: for those it opens the right place and you decide.
+- **Notices of the core in Code.** The chat now says when a write was not checked, when changed computer use settings were put
+  back, when a sub-agent left a branch to merge, when a late line is waiting and when a damaged chat was recovered.
+
+### Changed
+
+- **Web search uses the provider of your model.** With OpenAI, a ChatGPT plan, Anthropic or OpenRouter, the provider that
+  answers also does the search, and the chat shows the sources. The provider may charge for it, and TALOS says so the first
+  time. DuckDuckGo stays for models without a search of their own, or when you choose it in Settings.
+- **Code runs on the core of the computer app 0.2.10.** Phone 0.1.54 ran on the core of 0.2.9.
+- **Full access asks less in Code.** At this level there is no card before changing git hooks, git configuration or TALOS
+  settings. When Code runs on your computer, this is only for a folder you trust. Critical deletions and credentials still
+  ask, and the other access levels ask as before.
+- **A notice when Full access skips a card.** Code tells you when git settings or computer use settings changed without
+  asking. For git, "Undo" puts the previous files back, as long as TALOS still has them and they did not change again. It
+  also tells you when extensions of a project need your approval again.
+- **Permission cards from the computer say the action and its object.** The card names what TALOS wants to do, and on what,
+  instead of a general sentence. This now covers the library, notes, tasks, memory, research, images, workflows, local
+  models, undo, paired devices, remote control and files sent to a device.
+- **The engine of Code rests when nobody uses it.** After ten idle minutes the engine on the device stops, to save battery,
+  and starts again at the next use. It stays on while a chat, a task or a call to it is running.
+- **Code, computers, browser and terminal.** Search, tabs and filters sit together, and every row says where the session
+  runs. Pairing a computer starts with short instructions. Browser activity is one list, with a gallery and zoom.
+- **Chats and sidebar.** Recent chats come before the tools. Search shows the number of results and the matched text.
+  Long titles stop at two lines, with the full title in the chat menu.
+- **Model selector.** Long model names wrap instead of being cut on the first line, and search stays on top while the
+  results scroll. The model and the time stay readable above each reply.
+- **Replies.** Code blocks and tables fit the screen better, and the reply actions are easier to touch.
+- **Library, media and export.** The Library, the media panel, the viewers and the export sheet have a new layout. One
+  confirmation shows the name of the copy to delete and every link the Library has to it.
+- **Permission, image, plan and recovery sheets.** They have a new layout and follow the text size. "Always" opens a second
+  step that says what it covers, and a sheet says when its preview is cut.
+- **Deep research.** New screens for the plan, the report, its claims and its sources. They show which sources disagree and
+  whether a source is intact, changed or unreachable.
+- **Memory, Notes and Tasks.** New screens, with checklists in notes and tasks. Before you save, a task says if the change
+  removes its schedule. Pause keeps the time and the instruction.
+- **Models and providers.** The model page shows free memory, free storage and the local engine. Before a deletion it lists
+  the files and the space they free. Each provider shows its own errors next to its key and timeout, and removing a key asks
+  you to confirm.
+- **One list for all 26 providers.** "Providers and access" had the eight providers of Chat and a separate section for the
+  others. Now there is one list with the same card for each, and the ones you have set up come first. The number has not
+  changed, and Chat still uses the same eight. The others are marked "Used only by Code", except LM Studio, which works only
+  on the computer.
+- **Settings.** The settings list, appearance, voice, search and AI defaults have a new layout. After "Forget the key" the
+  app checks the store again and says if the key is gone, still saved or could not be checked.
+- **Tools, device control, Doctor and problem report.** These screens have a new layout. Before you add an imported tool,
+  TALOS shows the permissions it uses and the sites it declares. The tool stays off until you turn it on.
+- **First start, app lock, backup, privacy, licenses and updates.** They have a new layout and clearer texts. The updates page
+  says when the last check ran. The licenses list now names components that were missing, such as Pocket TTS.
+- **Temporary chat.** TALOS asks before you leave a temporary chat that has messages, a draft or attachments.
+- **Text size and touch.** Step summaries and the classic Code view follow the chosen text size. The appearance and voice
+  sliders and the PIN field are 48 px high, and the PIN sheet scrolls on low screens.
+- **Notifications of the chat.** The title is the name of the chat and the text is the start of the last reply, without
+  formatting marks. A tap opens that chat, also when the app was closed. TALOS also tells you when a reply fails, in plain
+  words, and when a permission waits for you while the app is in the background. After "Stop" there is no "reply ready". If
+  your device hides private content on the lock screen, the text of the chat is not shown there.
+- **Startup.** The logo is there from the first moment, with no empty screen before it, and its new animation starts at once,
+  in the colors of your theme. It lasts about two seconds and is shown whole at every opening while the app loads behind it.
+  With the app lock on, the PIN and the fingerprint prompt wait for the end of the animation.
+- **Code moves like the rest of the app.** Its panels, tabs, file tree and cards open and close with the same transitions.
+  With reduced motion they change at once.
+
+### Fixed
+
+- **The stop button goes back to play.** When TALOS read a reply aloud sentence by sentence, the button stayed on Stop after
+  the voice had ended. It now goes back to play by itself. A stop is for the whole reply: the sentences still waiting are
+  not read, also when the reply is still arriving. In the assistant bar the button shows Stop while TALOS reads by itself.
+  Stopping a reply that is still being written also stops the voice.
+- **Very long messages can be read aloud.** Android refuses a text over 4,000 characters, so the reading did not start. TALOS
+  now reads such a message in pieces.
+- **Scheduled tasks really start.** The Schedule button only wrote a row and Android never received it. A task now starts at
+  its time and keeps its result, a missed start is marked instead of running late, and a refusal of Android is shown. Tasks
+  scheduled with 0.1.54 or earlier must be scheduled again. While the app lock is on, scheduled tasks do not start.
+- Back no longer swings between two screens: it walks the way you came and reaches the chat.
+- A usage limit or a refusal sent inside a reply now shows its real reason instead of "malformed response", and a reply
+  cut by such a refusal is no longer shown as complete.
+- Refusals and errors of a reply in Code appear in the language of the app. An error that TALOS does not know keeps its
+  original text.
+- If Android closes the app while a reply arrives, the text saved so far stays in the chat, marked as interrupted. TALOS saves
+  it every few seconds.
+- A message written for Code on a computer stays on the device until the computer confirms it. It is never sent again by
+  itself.
+- Restoring a backup with "Replace" no longer stops at the first item that is already on the device. Messages written after
+  the backup are kept, and the plan says what a backup does not bring back.
+- A restore that stops halfway names the section where it stopped. A wrong passphrase or a damaged file is explained in the
+  language of the app.
+- An update of the chat database that is cut halfway no longer puts your chats at risk or keeps the app from opening. If TALOS
+  sets an earlier copy aside, Diagnostics shows its date.
+- A Library file that was cut short is no longer offered as complete.
+- An attachment missing from an old message no longer blocks the next messages of that chat.
+- One saved model that cannot be read no longer erases the preferences of all the others.
+- A permission answered in the app or in the assistant bar continues the reply only once. If your answer could not be saved,
+  the card comes back and says so.
+- The attachments menu of the assistant bar scrolls when the screen is too low.
+- Stop also holds the queue when a model on the device is answering, and the partial answer is marked as interrupted.
+- Tool calls written by local models no longer stay in the finished reply, in copies, in exports or when read aloud.
+- "Delete" on selected chats removes only the chats that are visible on the screen.
+- A local model that is already open is no longer marked "Does not fit". If memory cannot be measured, the app says so.
+- With no key, address or model saved, the composer asks you to set up a profile instead of refreshing the catalog.
+- The dictation language is kept on devices that list a language without a region.
+- The deep research plan shows a known price with its date, or says that the price is not known.
+- Long questions in the deep research plan wrap instead of being cut to their first words.
+- The PDF of a research report names the right source for each claim. In 0.1.54 it named the next one in the list.
+- A research report exported to PDF or Markdown follows the language of the app. In 0.1.54 its fixed text was only in Italian.
+- A note or a task that could not be read can no longer be overwritten by saving the empty form.
+- The context panel shows the real working window, also when the phone drives a computer.
+- A terminal tab that could not be closed is tried again and no longer comes back in silence.
+- Chat and file names with characters such as ">" or "&" are shown and read aloud as they were written.
+- A message with an attachment is no longer refused in a temporary chat.
+- A photo in your message is no longer lost when you approve an action after TALOS was restarted. If the photo cannot be read
+  again, or may not leave the device, the model is told.
+- The result of a model probe is kept also for a ChatGPT plan and for models on the device.
+- The wait after wrong PINs ends also when the clock of the device was wrong for a while.
+- The problem report sheet says when its text contains the path of a folder, which may include your name.
+
+### Security
+
+- A shell command that gives trust, and a command or a file write that names the saved trust of connectors, hooks and
+  extensions, now asks a person every time, also in Full access. "Always allow" does not cover it.
+- Trust for a hook counts for one project at a time. The hook sheet shows the command, and a hook that changed after it was
+  shown is refused.
+- A permission card lists every reason for the request, not only the first one, and names the machine that runs the
+  command.
+- A command known to show a saved credential says so on its permission card.
+- More forms of secrets are hidden on cards, in command logs and in problem reports.
+- Your choices hold in both the app and the assistant bar: saving in one no longer undoes what you chose in the other. If both
+  change the same permission, the more careful choice stays.
+- If your saved choices cannot be read, permissions, images and Library start off, and TALOS asks you to choose again. A
+  browser mode that cannot be read becomes read only.
+- Your choice about sending images now also covers the assistant bar, a message you resend or retry, and the tools of Chat
+  that would send an image to a provider. In Chat, a yes for one provider does not count for another.
+- That choice also covers the photos already in a Code chat. If TALOS cannot check them, the message does not leave, your text
+  stays and the chat says why.
+- The app lock is stricter when it cannot read what it saved, and it tells you.
+- "No" wins over a "Yes" given on the other screen until the action has started. After a "No", that tool asks again until the
+  end of the reply, even with a saved "Always".
+- "Revoke saved authorizations" also closes the plans you approved in Chat, in the app and in the assistant bar. The step in
+  progress finishes, then TALOS asks again. The approval of a plan covers only the steps you kept.
+- The extra care after TALOS reads outside content is the same in the app and in the assistant bar.
+- Permission cards show the names of imported and created tools more safely.
+- A double tap can no longer give the consent to autonomy by accident.
+
+### Known limits
+
+- **A call written as text can show while the reply arrives.** With some local models you may see JSON scroll on the screen.
+  When the reply is finished TALOS removes it. An example inside an explanation stays, and it does not run.
+- **Some values stay readable on the secret-file card.** When a value also contains a variable, the card shows it whole, to let you
+  see what will run. This is by design.
+- **The cover on the results of tools does not know every secret.** An ordinary file can still show, for example, a short
+  password, a password made only of letters or the password of a `curl -u` command.
+- **A backup does not bring everything back.** Settings, the links between files and messages, and research runs whose steps
+  are not in the backup are not restored. If a restore stops halfway, part of the data is already written: you can run it
+  again.
+- **Artifacts need Android System WebView 152 or later.** On an older version the artifact window stays closed until
+  you update it from the Play Store.
+
 ## mobile-v0.1.54
 
 Safer artifacts and safer permission cards. The artifact window blocks WebRTC connections with Android System WebView

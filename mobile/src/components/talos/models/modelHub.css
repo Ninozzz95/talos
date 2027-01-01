@@ -1,0 +1,241 @@
+/* B18. Both the station and its catalog can open in a narrow sheet on a tablet. */
+.model-hub,
+.model-catalog {
+    container: model-hub / inline-size;
+    width: 100%;
+    max-width: 53.125rem;
+    margin-inline: auto;
+    font-size: var(--text-base);
+    line-height: 1.45;
+    color: var(--talos-text);
+    overflow-wrap: anywhere;
+}
+.model-hub,
+.model-hub-links,
+.model-catalog,
+.model-catalog-grid,
+.model-catalog-cell,
+.model-catalog-details,
+.model-capacity,
+.model-engine,
+.model-engine-choice,
+.model-catalog-profile {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .9375rem;
+    align-items: start;
+}
+.model-hub-card,
+.model-capacity,
+.model-engine,
+.model-catalog-profile {
+    border: 1px solid var(--talos-border);
+    border-radius: 1.125rem;
+    padding: 1rem;
+    background: var(--talos-panel);
+}
+.model-hub :is(button, a, [role=radio]),
+.model-catalog :is(button:not([role=switch]), summary, input),
+.model-hub-options [role=option] {
+    min-height: 48px;
+    min-width: 48px;
+}
+:is(.model-hub, .model-catalog) :is(button, a, summary, input):focus-visible {
+    outline: 2px solid var(--talos-ring);
+    outline-offset: 2px;
+}
+:is(.model-hub, .model-catalog) button:disabled { opacity: .6; }
+:is(.model-hub, .model-catalog) [role=alert],
+.model-catalog-profile [data-result=failed] { color: var(--talos-danger); }
+.model-hub-card,
+.model-engine-choice button,
+.model-capacity header,
+.model-catalog-profile header,
+.model-catalog-profile summary,
+.model-catalog-actions,
+.model-catalog-actions label {
+    display: flex;
+    gap: .75rem;
+    align-items: center;
+    justify-content: space-between;
+    text-align: start;
+}
+.model-hub-card {
+    padding: .9375rem;
+    background: linear-gradient(112deg, var(--talos-panel), color-mix(in srgb, var(--talos-panel) 95%, var(--talos-accent)));
+}
+.model-hub-mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 42px;
+    height: 42px;
+    background: var(--talos-active);
+    border-radius: .875rem;
+}
+.model-hub-card svg,
+.model-engine-choice svg,
+.model-capacity svg,
+.model-hub-action svg,
+.model-catalog-profile summary svg {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex: none;
+}
+.model-hub-caption, .model-engine-choice button span {
+    display: flex;
+    flex-direction: column;
+    gap: .25rem;
+    min-width: 0;
+    flex: 1;
+}
+.model-hub-caption strong, .model-engine-choice button strong {
+    color: var(--talos-text);
+    font-size: calc(1.04rem * var(--talos-ui-scale, 1));
+    font-weight: 600;
+    line-height: 1.24;
+    letter-spacing: -.01em;
+}
+.model-hub-caption > span, .model-engine p, .model-engine small,
+.model-capacity p, .model-catalog p, .model-catalog-profile {
+    font-size: calc(.89rem * var(--talos-ui-scale, 1));
+    color: var(--talos-muted);
+}
+.model-hub-card svg, .model-hub-caption span:last-child, .model-capacity button,
+.model-engine-choice button[aria-checked=true]:enabled svg, .model-catalog-profile header strong,
+.model-catalog-profile [data-result=healthy] {
+    color: var(--talos-accent);
+}
+.model-hub-caption span:last-child { font-weight: 550; margin-top: .1875rem; }
+.model-capacity,
+.model-engine,
+.model-engine-choice { gap: .75rem; }
+.model-capacity {
+    padding-top: .5625rem;
+    background: linear-gradient(120deg, var(--talos-active), var(--talos-panel));
+    border-color: color-mix(in srgb, var(--talos-accent) 23%, var(--talos-border));
+}
+.model-capacity h2, .model-engine h2, .model-catalog-profile h2 {
+    font-size: calc(1.16rem * var(--talos-ui-scale, 1));
+    font-weight: 625;
+    letter-spacing: -.02em;
+    line-height: 1.26;
+    color: var(--talos-text);
+}
+.model-capacity button { display: grid; place-items: center; flex: none; border-radius: 50%; }
+.model-capacity dl, .model-catalog-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .875rem;
+}
+.model-capacity dl > div + div {
+    border-inline-start: 1px solid var(--talos-border);
+    padding-inline-start: .8125rem;
+}
+.model-capacity dt { font-size: var(--text-sm); color: var(--talos-muted); }
+.model-capacity dd {
+    font-size: calc(1.33rem * var(--talos-ui-scale, 1));
+    letter-spacing: -.04em;
+    line-height: 1.15;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    margin-block-start: .3125rem;
+}
+.model-engine h3 { font-size: var(--text-md); font-weight: 600; }
+.model-engine-choice [role=radiogroup] {
+    border-radius: 1.125rem;
+    border: 1px solid var(--talos-border);
+    overflow: hidden;
+}
+.model-engine-choice [role=radio] { padding: .9375rem; width: 100%; color: var(--talos-muted); }
+.model-engine-choice [role=radio] + [role=radio] { border-top: 1px solid var(--talos-border); }
+.model-engine-choice [role=radio]:focus-visible { outline-offset: -3px; border-radius: .875rem; }
+.model-engine-choice [aria-checked=true]:enabled { background: var(--talos-active); }
+.model-hub-action {
+    display: inline-flex;
+    gap: .5rem;
+    align-items: center;
+    justify-content: center;
+    max-width: 100%;
+    padding: .625rem .75rem;
+    border-radius: .75rem;
+    border: 1px solid var(--talos-border);
+    color: var(--talos-text);
+    font-size: calc(.9rem * var(--talos-ui-scale, 1));
+    font-weight: 550;
+}
+.model-hub-action > span { min-width: 0; }
+.model-engine .model-hub-action { margin-top: .5rem; }
+.model-hub-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .375rem;
+    min-width: 0;
+    color: var(--talos-muted);
+    font-size: calc(.92rem * var(--talos-ui-scale, 1));
+    font-weight: 520;
+}
+.model-hub-field :is(input, [role=combobox]) {
+    background: var(--talos-background);
+    border-radius: .75rem;
+    border: 1px solid var(--talos-border);
+    padding: .625rem .75rem;
+    width: 100%;
+    color: var(--talos-text);
+    font-weight: 400;
+    min-height: 50px;
+}
+.model-hub-field [role=combobox] span { display: block; overflow: visible; }
+.model-catalog-filters { align-items: end; }
+.model-catalog-profile { gap: .4375rem; }
+.model-catalog-profile header {
+    flex-wrap: wrap;
+    font-size: calc(.83rem * var(--talos-ui-scale, 1));
+    gap: .375rem;
+}
+.model-catalog-profile header strong { display: flex; align-items: center; gap: .375rem; }
+.model-catalog-profile code {
+    font-family: var(--talos-font-mono);
+    font-size: calc(.84rem * var(--talos-ui-scale, 1));
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.model-catalog-actions { flex-wrap: wrap; margin-block: .5rem; }
+.model-catalog-actions label { flex: 1; min-width: 7rem; min-height: 48px; padding-inline: .125rem; }
+.model-hub-action[aria-pressed=true] {
+    background: var(--talos-active);
+    border-color: transparent;
+    color: var(--talos-accent);
+}
+.model-catalog-profile details { border-top: 1px solid var(--talos-border); }
+.model-catalog-profile summary { padding-top: .625rem; cursor: pointer; }
+.model-catalog-profile summary::-webkit-details-marker { display: none; }
+.model-catalog-profile details[open] summary svg { transform: rotate(180deg); }
+.model-catalog-details { padding-top: .75rem; }
+.model-catalog-details ul { display: flex; flex-wrap: wrap; gap: .25rem .5rem; }
+.model-catalog-details li + li::before { content: '· '; }
+.model-catalog-empty {
+    display: grid;
+    justify-items: center;
+    text-align: center;
+    padding: 3rem 1.25rem;
+    gap: .875rem;
+}
+.model-catalog-empty svg { width: 3rem; height: 3rem; color: var(--talos-accent); }
+@media (hover: hover) {
+    .model-hub-card:hover, .model-capacity button:enabled:hover,
+    .model-engine-choice button:enabled:hover, .model-hub-action:enabled:hover { background: var(--talos-active); }
+}
+@container model-hub (max-width: 345px) {
+    .model-catalog-filters { grid-template-columns: minmax(0, 1fr); }
+    .model-hub-card { padding: .75rem; gap: .5625rem; }
+}
+@container model-hub (min-width: 620px) {
+    .model-catalog-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .model-hub-links { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
+    .model-hub-card { flex-direction: column; align-items: flex-start; position: relative; }
+    .model-hub-caption { width: 100%; }
+    .model-hub-caption span + span { margin-top: auto; padding-top: .625rem; }
+    .model-hub-caption > span { margin-block-start: .3125rem; }
+    .model-hub-card > svg { position: absolute; inset-inline-end: .8125rem; top: 1.5rem; }
+}

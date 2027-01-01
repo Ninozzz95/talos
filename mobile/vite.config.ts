@@ -1,8 +1,9 @@
 import { execSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 
 import path from 'node:path'
 
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 
 import vue from '@vitejs/plugin-vue'
 
@@ -29,6 +30,46 @@ function talosBuildId(): string {
 }
 
 
+
+// L'intro parte prima dell'app (`src/avvio/intro.ts`): un file suo, chiesto appena la pagina si apre, e il primo disegno scritto
+// dentro la pagina. Vite metterebbe tutti i moduli della pagina in un file solo, e l'intro aspetterebbe di nuovo l'app intera.
+const INTRO = 'src/avvio/intro.ts'
+const POSTER = '/src/assets/intro/poster.webp'
+const FONT = 'orbitron-latin-600-normal'
+function introPrima(): Plugin[] {
+    let costruisce = false
+    return [
+        {
+            name: 'talos-intro-disegno',
+            transformIndexHtml: {
+                order: 'pre',
+                handler: (html) => html.replace(POSTER, () => `data:image/webp;base64,${readFileSync(path.join(__dirname, POSTER)).toString('base64')}`),
+            },
+        },
+        {
+            name: 'talos-intro-prima',
+            configResolved(config) { costruisce = config.command === 'build' },
+            buildStart() {
+                if (costruisce) this.emitFile({ type: 'chunk', id: path.resolve(__dirname, INTRO), name: 'intro' })
+            },
+            transformIndexHtml: {
+                order: 'post',
+                handler(html, { bundle }) {
+                    const file = Object.values(bundle ?? {})
+                    const suo = file.find((x) => x.type === 'chunk' && x.facadeModuleId?.replaceAll('\\', '/').endsWith(INTRO))
+                    const font = file.find((x) => x.fileName.includes(FONT) && x.fileName.endsWith('.woff2'))
+                    if (bundle && !suo) throw new Error('TALOS_INTRO_MISSING: the intro has no file of its own')
+                    // `blocking="render"`: il primo fotogramma ha già il tema dell'app, senza un lampo di quello del dispositivo
+                    const righe = [
+                        font && `<link rel="preload" as="font" type="font/woff2" crossorigin href="/${font.fileName}">`,
+                        `<script type="module" async blocking="render" crossorigin src="/${suo?.fileName ?? INTRO}"></script>`,
+                    ].filter(Boolean).join('\n        ')
+                    return html.replace('</title>', () => `</title>\n        ${righe}`)
+                },
+            },
+        },
+    ]
+}
 
 // https://vite.dev/config/
 
@@ -63,6 +104,7 @@ export default defineConfig({
         vue(),
 
         tailwindcss(),
+        introPrima(),
 
         // Product review 2026-07-25: @fontsource ships .woff next to .woff2 and
 
@@ -128,6 +170,9 @@ export default defineConfig({
     build: {
 
         manifest: true,
+
+        // I marchi del computer (fuori dalla radice, dove Vite rifiuta `?no-inline`) restano file: mai dentro il JavaScript dell'elenco Chat.
+        assetsInlineLimit: (file) => (file.replaceAll('\\', '/').includes('/loghi-fornitori/') ? false : undefined),
 
     },
 

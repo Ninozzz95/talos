@@ -1,13 +1,20 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, useId } from 'vue'
+import { createReusableTemplate, usePreferredDark } from '@vueuse/core'
+import './settingsAppearance.css'
 import { useTalosI18n } from '@/i18n'
-import { Check, RotateCcw, SlidersHorizontal } from '@lucide/vue'
+import {
+    Activity, ChartSpline, Check, ChevronDown, Gauge, Image, Layers, MessagesSquare,
+    MessageSquareText, Palette, PanelsTopLeft, RotateCcw, Scan, SlidersHorizontal,
+    Sparkles, SunMoon, TextCursor, Type, Wind,
+} from '@lucide/vue'
 import { RadioGroupItem, RadioGroupRoot, TabsContent } from 'reka-ui'
 import TalosThemedSelect from '@/components/talos/ui/TalosThemedSelect.vue'
 import TalosThemedSwitch from '@/components/talos/ui/TalosThemedSwitch.vue'
 import TalosThemedTabs from '@/components/talos/ui/TalosThemedTabs.vue'
 import {
     TALOS_THEME_PRESETS,
+    effectiveTalosThemeMode,
     type TalosThemeId,
     type TalosThemeMode,
 } from '@/lib/talosThemes'
@@ -16,6 +23,8 @@ import {
 } from '@/lib/talosThemeOptions'
 import {
     TALOS_CHAT_BUBBLE_SCALE_OPTIONS,
+    TALOS_CHAT_TEXT_SCALE_REM,
+    talosChatTextSize,
     TALOS_CHAT_MESSAGE_STYLE_OPTIONS,
     TALOS_MOBILE_WINDOW_PRESENTATION_OPTIONS,
 } from '@/lib/talosChatLayout'
@@ -29,7 +38,7 @@ import {
     TALOS_MOTION_SCENE_IDS,
     type TalosMotionSceneId,
 } from '@/motion-v6/contracts'
-import type { TalosFontScale } from '@/lib/talosFontScale'
+import { talosFontScaleFactor, type TalosFontScale } from '@/lib/talosFontScale'
 import { TALOS_FONT_SCALE_OPTIONS } from '@/lib/talosFontScaleOptions'
 import { useSettingsStore, type TalosMotionPreferencePatch } from '@/stores/settings'
 import { useThemeStore } from '@/stores/theme'
@@ -37,7 +46,11 @@ import { talosRememberView, talosRememberedView } from '@/lib/navigation/remembe
 
 const theme = useThemeStore()
 const settings = useSettingsStore()
-const { t } = useTalosI18n()
+const { t, locale } = useTalosI18n()
+const controlId = useId()
+const [DefinePreview, ScenePreview] = createReusableTemplate<{ secondary?: boolean }>({ inheritAttrs: false })
+const prefersDark = usePreferredDark()
+const motion = computed(() => settings.state.motion_v6)
 
 const themeItems = computed(() => TALOS_THEME_PRESETS.map((preset) => ({
     value: preset.id,
@@ -70,10 +83,11 @@ const qualityItems = computed(() => TALOS_MOTION_QUALITY_LEVELS.map((quality) =>
     label: t(`appearance.qualityLevels.${quality}`),
 })))
 const fpsItems = computed(() => TALOS_MOTION_FPS_CAPS.map((value) => ({
-    value: String(value), label: t('appearance.framesPerSecond', { count: value }),
+    value: String(value), label: `${value} fps`,
 })))
 const dprItems = computed(() => TALOS_MOTION_DPR_CAPS.map((value) => ({
-    value: String(value), label: t(`appearance.resolutionLevels.${String(value).replace('.', '_')}`),
+    value: String(value),
+    label: t(`appearance.resolutionLevels.${String(value).replace('.', '_')}`) + ' · ' + value.toLocaleString(locale.value) + '×',
 })))
 function setPerformanceLimit(key: 'fps_cap' | 'dpr_cap', value: string): void {
     const limit = Number(value)
@@ -96,11 +110,11 @@ const messageStyleItems = computed(() => TALOS_CHAT_MESSAGE_STYLE_OPTIONS.map((o
 })))
 const fontScaleItems = computed(() => TALOS_FONT_SCALE_OPTIONS.map((option) => ({
     value: option.value,
-    label: t(`appearance.fontScales.${option.value}`),
+    label: t(`appearance.fontScales.${option.value}`) + ' · ' + Math.round(100 * talosFontScaleFactor(option.value)) + '%',
 })))
 const bubbleScaleItems = computed(() => TALOS_CHAT_BUBBLE_SCALE_OPTIONS.map((option) => ({
     value: option.value,
-    label: t(`appearance.bubbleScales.${option.value}`),
+    label: t(`appearance.bubbleScales.${option.value}`) + ' · ' + 16 * TALOS_CHAT_TEXT_SCALE_REM[option.value] + ' px',
 })))
 const windowPresentationItems = computed(() => TALOS_MOBILE_WINDOW_PRESENTATION_OPTIONS.map((option) => ({
     value: option.value,
@@ -110,7 +124,36 @@ const windowPresentationItems = computed(() => TALOS_MOBILE_WINDOW_PRESENTATION_
 
 const activePreset = computed(() => TALOS_THEME_PRESETS.find((preset) => preset.id === theme.state.theme) ?? TALOS_THEME_PRESETS[0])
 const activePresetLabel = computed(() => t(`appearance.themeLabels.${activePreset.value.id}`))
-const activePresetDescription = computed(() => t(`appearance.themeDescriptions.${activePreset.value.id}`))
+const activeScene = computed(() => motion.value.scene_override ?? activePreset.value.id)
+const sceneLabel = computed(() => t(`appearance.themeLabels.${activeScene.value}`))
+const sceneMode = computed(() => motion.value.background_enabled ? motion.value.mode : 'off')
+const sceneCaption = computed(() => {
+    if (sceneMode.value === 'off') return t('appearance.sceneOff')
+    if (motion.value.scene_override) {
+        return t('appearance.sceneSummary', { theme: activePresetLabel.value, scene: sceneLabel.value })
+    }
+    return t('appearance.sceneOverrideBody')
+})
+const colorLabel = computed(() => {
+    const { theme: id, mode } = theme.state
+    const resolved = effectiveTalosThemeMode(id, mode, prefersDark.value)
+    const label = t(`appearance.themeModes.${resolved}`)
+    return mode === 'system' ? t('appearance.themeModes.system') + ' · ' + label : label
+})
+
+// The selected scene shapes the sample. Its colors always come from the active
+// palette, even when the background was borrowed from a different theme.
+const relief = computed(() => {
+    const index = TALOS_MOTION_SCENE_IDS.indexOf(activeScene.value)
+    const x = 11 + (index % 7) * 13
+    const paths = Array.from({ length: 16 }, (_, line) => {
+        const shift = line * 3
+        const base = (index % 2 ? 34 : 0) + shift
+        const y = 8 + Math.round(11 * Math.sin(index * 0.8 + line * 0.24)) + shift
+        return `M-25 ${base} Q${x} ${y - 24} 80 ${22 + shift} T205 ${y} T390 ${base}`
+    })
+    return { cx: 212 + (index % 5) * 11, paths }
+})
 
 function changeTheme(value: unknown): void {
     if (typeof value !== 'string' || !TALOS_THEME_PRESETS.some((preset) => preset.id === value)) return
@@ -190,10 +233,6 @@ const interfaceControls = computed(() => [
 ] as const)
 const interfaceCategories = ['windows', 'surfaces', 'navigation', 'composer', 'messages', 'feedback'] as const
 
-const selectLabelClass = 'text-xs font-semibold uppercase text-[var(--talos-muted)]'
-const switchRowClass = 'flex min-h-14 cursor-pointer items-start justify-between gap-3 border-t border-[var(--talos-border)] py-3'
-const rangeClass = 'mt-2 h-2 w-full cursor-pointer accent-[var(--talos-accent)]'
-
 /**
  * The section list, its order, its default, the swipe that steps through it and
  * the ARIA it needs are no longer written here: they come from the register, via
@@ -209,150 +248,179 @@ function chooseSection(section: string): void {
     activeSection.value = section
     talosRememberView('appearance', section)
 }
-
-/**
- * Owner 2026-07-24: the section tabs stay PINNED while the panel scrolls. The
- * swipe that used to live beside this now belongs to the shared strip; pinning
- * is layout, so it stays with the screen.
- *
- * `sticky` overrides the strip's own `relative` because Tailwind emits the
- * position utilities in a fixed order and sticky is the later one — and sticky
- * establishes the containing block the indicator needs just as well, so nothing
- * else has to change. Kept here rather than as a template comment: a comment
- * beside the root element makes the component a fragment, and then a pointer
- * event dispatched at the component root lands on the comment instead of on the
- * strip. Which is exactly how the swipe test caught it.
- */
-const stickyListClass = 'sticky top-0 z-10 -mx-4 bg-[var(--talos-window-bg,var(--talos-background))] px-4 pb-2 pt-3'
 </script>
 
 <template>
     <TalosThemedTabs
         surface="appearance"
+        class="appearance-pane"
         :model-value="activeSection"
         :aria-label="t('appearance.sectionsLabel')"
-        :list-class="stickyListClass"
+        list-class="sticky top-0 appearance-tabs"
         @update:model-value="chooseSection"
     >
-        <TabsContent
-            value="design"
-            data-appearance-section="design"
-            class="talos-motion-tab-panel pt-4 outline-none"
-        >
-            <!-- Owner 2026-08-02: twelve settings on one plane. The five people
-                 actually come here for stay in the open; the rest go behind a
-                 disclosure — the same `<details>` the Model Lab already uses for
-                 its manual models, so this is not a sixth way of hiding things. -->
-            <div class="grid gap-4 sm:grid-cols-2">
-                <div class="theme-picker sm:col-span-2">
-                    <span :class="selectLabelClass">{{ t('appearance.themePreset') }}</span>
-                    <RadioGroupRoot
-                        data-testid="talos-theme-grid"
-                        class="theme-grid mt-2"
-                        :model-value="theme.state.theme"
-                        :aria-label="t('appearance.themePreset')"
-                        @update:model-value="changeTheme"
-                    >
-                        <RadioGroupItem
-                            v-for="preset in themeItems"
-                            :key="preset.value"
-                            :value="preset.value"
-                            :data-theme-choice="preset.value"
-                            class="theme-choice talos-pressable"
-                        >
-                            <span class="swatches" aria-hidden="true">
-                                <i :style="{ background: preset.preview.background }" />
-                                <i :style="{ background: preset.preview.accent }" />
-                            </span>
-                            <span>{{ preset.label }}</span>
-                            <Check v-if="theme.state.theme === preset.value" class="ml-auto size-4 shrink-0" aria-hidden="true" />
-                        </RadioGroupItem>
-                    </RadioGroupRoot>
-                </div>
-                <label class="block">
-                    <span :class="selectLabelClass">{{ t('appearance.colorMode') }}</span>
-                    <TalosThemedSelect
-                        class="mt-2"
-                        :model-value="theme.state.mode"
-                        :items="modeItems"
-                        :aria-label="t('appearance.themeColorMode')"
-                        @update:model-value="changeMode"
-                    />
-                </label>
-                <label class="block sm:col-span-2">
-                    <span :class="selectLabelClass">{{ t('appearance.sceneOverride') }}</span>
-                    <TalosThemedSelect
-                        class="mt-2"
-                        data-testid="talos-scene-override-select"
-                        :model-value="settings.state.motion_v6.scene_override ?? ''"
-                        :items="sceneOverrideItems"
-                        :none-label="t('appearance.sceneOverrideFollowTheme')"
-                        :aria-label="t('appearance.sceneOverrideAria')"
-                        @update:model-value="setSceneOverride"
-                    />
-                    <span class="mt-1 block text-xs leading-5 text-[var(--talos-muted)]">
-                        {{ t('appearance.sceneOverrideBody') }}
+        <template #tab-leading="{ view }">
+            <component :is="view.id === 'design' ? Palette : Activity" aria-hidden="true" />
+        </template>
+
+        <DefinePreview v-slot="{ secondary }">
+            <div
+                :data-testid="secondary ? 'talos-appearance-split-preview' : 'talos-appearance-preview'"
+                :data-scene="activeScene"
+                :data-motion="sceneMode"
+                :aria-hidden="secondary ? 'true' : undefined"
+                class="appearance-sample"
+                :style="{
+                    '--sample-speed': 1200 / motion.speed + 's',
+                    '--sample-contrast': motion.contrast / 130,
+                    '--sample-glow': motion.glow_intensity / 100,
+                }"
+            >
+                <svg
+                    v-if="sceneMode !== 'off'"
+                    data-scene-art
+                    viewBox="0 0 300 92"
+                    fill="none"
+                    preserveAspectRatio="xMidYMid slice"
+                    aria-hidden="true"
+                >
+                    <circle fill="currentColor" :cx="relief.cx" cy="27" r="13" />
+                    <g stroke="currentColor" stroke-width=".95">
+                        <path v-for="line in relief.paths" :key="line" :d="line" />
+                    </g>
+                </svg>
+                <div class="appearance-caption">
+                    <span>
+                        <i class="talos-short-logo-mark" aria-hidden="true" />
+                        {{ activeSection === 'design' ? colorLabel : t('appearance.sceneOverride') + ' · ' + sceneLabel }}
                     </span>
-                </label>
-                <label class="block">
-                    <span :class="selectLabelClass">{{ t('appearance.fontSize') }}</span>
-                    <TalosThemedSelect
-                        class="mt-2"
-                        data-testid="talos-font-scale-select"
-                        :model-value="settings.state.shell.ui_font_scale"
-                        :items="fontScaleItems"
-                        :aria-label="t('appearance.fontSize')"
-                        @update:model-value="settings.setShell({ ui_font_scale: $event as TalosFontScale })"
-                    />
-                    <span class="mt-1 block text-xs leading-5 text-[var(--talos-muted)]">
-                        {{ t('appearance.fontSizeBody') }}
-                    </span>
-                </label>
-                <label class="block">
-                    <span :class="selectLabelClass">{{ t('appearance.chatMessageSize') }}</span>
-                    <TalosThemedSelect
-                        class="mt-2"
-                        data-testid="talos-chat-font-scale-select"
-                        :model-value="settings.state.chat_layout.bubble_scale"
-                        :items="bubbleScaleItems"
-                        :aria-label="t('appearance.chatMessageSize')"
-                        @update:model-value="setChatLayout('bubble_scale', $event)"
-                    />
-                </label>
-                <!-- «Forma della barra» e «Il + apre» sono usciti il 12/09: il compositore Calm
-                     mostra sempre la stessa forma e lo stesso «+» (ChatScreen), e un controllo
-                     che non decide niente e' un controllo finto (regola di casa). Le chiavi
-                     composer_shape/composer_plus restano leggibili per compatibilita'. -->
-                <div class="border-t border-[var(--talos-border)] pt-3 text-xs leading-5 text-[var(--talos-muted)] sm:col-span-2">
-                    <div class="flex items-center gap-2">
-                        <span class="h-4 w-4 rounded-sm border border-[var(--talos-border)]" :style="{ background: activePreset.preview.background }" />
-                        <span class="h-4 w-4 rounded-sm" :style="{ background: activePreset.preview.accent }" />
-                        <span class="h-4 w-4 rounded-sm" :style="{ background: activePreset.preview.secondary }" />
-                        <strong class="text-[var(--talos-text)]">{{ activePresetLabel }}</strong>
-                    </div>
-                    <p class="mt-2">{{ activePresetDescription }}</p>
+                    <strong v-if="activeSection === 'design'">{{ activePresetLabel }}</strong>
+                    <strong v-else>{{ sceneMode === 'off' ? t('appearance.backgroundOff') : t(`appearance.rendererModes.${sceneMode}`) }}</strong>
                 </div>
             </div>
+        </DefinePreview>
 
-            <details data-testid="talos-appearance-advanced" class="mt-4 rounded-md border border-[var(--talos-border)] bg-[var(--talos-background)] p-3">
-                <summary class="flex min-h-touch cursor-pointer items-center gap-2 text-sm font-semibold text-[var(--talos-text)]">
-                    <SlidersHorizontal class="size-4 text-[var(--talos-accent)]" aria-hidden="true" /> {{ t('appearance.advanced') }}
-                </summary>
-                <div class="mt-3 grid gap-4 sm:grid-cols-2">
-                    <label class="block">
-                        <span :class="selectLabelClass">{{ t('appearance.chatMessageStyle') }}</span>
+        <TabsContent value="design" data-appearance-section="design" class="talos-motion-tab-panel appearance-content">
+            <ScenePreview />
+            <section>
+                <div class="appearance-heading">
+                    <h3>{{ t('appearance.themePreset') }}</h3>
+                    <span class="appearance-dots" aria-hidden="true">
+                        <i :style="{ background: activePreset.preview.background }" />
+                        <i :style="{ background: activePreset.preview.accent }" />
+                        <i :style="{ background: activePreset.preview.secondary }" />
+                    </span>
+                </div>
+                <RadioGroupRoot
+                    data-testid="talos-theme-grid"
+                    class="theme-grid"
+                    :model-value="theme.state.theme"
+                    :aria-label="t('appearance.themePreset')"
+                    @update:model-value="changeTheme"
+                >
+                    <RadioGroupItem
+                        v-for="preset in themeItems"
+                        :key="preset.value"
+                        :value="preset.value"
+                        :data-theme-choice="preset.value"
+                        class="theme-choice talos-pressable"
+                    >
+                        <span class="swatches" aria-hidden="true">
+                            <i :style="{ background: preset.preview.background }" />
+                            <i :style="{ background: preset.preview.accent }" />
+                            <i :style="{ background: preset.preview.secondary }" />
+                        </span>
+                        <span>{{ preset.label }}</span>
+                        <Check v-if="theme.state.theme === preset.value" aria-hidden="true" />
+                    </RadioGroupItem>
+                </RadioGroupRoot>
+            </section>
+
+            <section class="appearance-card">
+                <div class="appearance-fields">
+                    <label class="appearance-field">
+                        <SunMoon aria-hidden="true" />
+                        <span>{{ t('appearance.colorMode') }}</span>
                         <TalosThemedSelect
-                            class="mt-2"
+                            :model-value="theme.state.mode"
+                            :items="modeItems"
+                            :aria-label="t('appearance.themeColorMode')"
+                            @update:model-value="changeMode"
+                        />
+                    </label>
+                    <label class="appearance-field">
+                        <Image aria-hidden="true" />
+                        <span>{{ t('appearance.sceneOverride') }}</span>
+                        <TalosThemedSelect
+                            data-testid="talos-scene-override-select"
+                            :model-value="motion.scene_override ?? ''"
+                            :items="sceneOverrideItems"
+                            :none-label="t('appearance.sceneOverrideFollowTheme')"
+                            :aria-label="t('appearance.sceneOverrideAria')"
+                            @update:model-value="setSceneOverride"
+                        />
+                    </label>
+                </div>
+                <p data-testid="talos-appearance-scene-caption" role="status">{{ sceneCaption }}</p>
+                <ScenePreview v-if="motion.scene_override && sceneMode !== 'off'" :secondary="true" />
+            </section>
+
+            <section class="appearance-card">
+                <h3>{{ t('appearance.textSizes') }}</h3>
+                <div data-testid="talos-appearance-chat-preview" class="appearance-chat" :data-style="settings.state.chat_layout.message_style">
+                    <span><i class="talos-short-logo-mark" aria-hidden="true" />{{ t('appearance.chatPreview') }}</span>
+                    <p :style="{ fontSize: talosChatTextSize(settings.state.chat_layout.bubble_scale) }">
+                        {{ t('appearance.chatSample') }}
+                    </p>
+                </div>
+                <div class="appearance-fields">
+                    <label class="appearance-field">
+                        <Type aria-hidden="true" />
+                        <span>{{ t('appearance.fontSize') }}</span>
+                        <TalosThemedSelect
+                            data-testid="talos-font-scale-select"
+                            :model-value="settings.state.shell.ui_font_scale"
+                            :items="fontScaleItems"
+                            :aria-label="t('appearance.fontSize')"
+                            @update:model-value="settings.setShell({ ui_font_scale: $event as TalosFontScale })"
+                        />
+                    </label>
+                    <label class="appearance-field">
+                        <MessagesSquare aria-hidden="true" />
+                        <span>{{ t('appearance.chatMessageSize') }}</span>
+                        <TalosThemedSelect
+                            data-testid="talos-chat-font-scale-select"
+                            :model-value="settings.state.chat_layout.bubble_scale"
+                            :items="bubbleScaleItems"
+                            :aria-label="t('appearance.chatMessageSize')"
+                            @update:model-value="setChatLayout('bubble_scale', $event)"
+                        />
+                    </label>
+                </div>
+                <p>{{ t('appearance.textSizesHelp') }}</p>
+            </section>
+
+            <details data-testid="talos-appearance-advanced" class="appearance-card">
+                <summary>
+                    <SlidersHorizontal aria-hidden="true" />
+                    <span>{{ t('appearance.advanced') }}</span>
+                    <ChevronDown aria-hidden="true" />
+                </summary>
+                <div class="appearance-fields">
+                    <label class="appearance-field">
+                        <MessageSquareText aria-hidden="true" />
+                        <span>{{ t('appearance.chatMessageStyle') }}</span>
+                        <TalosThemedSelect
                             :model-value="settings.state.chat_layout.message_style"
                             :items="messageStyleItems"
                             :aria-label="t('appearance.chatMessageStyle')"
                             @update:model-value="setChatLayout('message_style', $event)"
                         />
                     </label>
-                    <label class="block">
-                        <span :class="selectLabelClass">{{ t('appearance.answerAnimation') }}</span>
+                    <label class="appearance-field">
+                        <TextCursor aria-hidden="true" />
+                        <span>{{ t('appearance.answerAnimation') }}</span>
                         <TalosThemedSelect
-                            class="mt-2"
                             data-testid="talos-streaming-animation-select"
                             :model-value="settings.state.shell.streaming_animation"
                             :items="streamingAnimations"
@@ -360,123 +428,248 @@ const stickyListClass = 'sticky top-0 z-10 -mx-4 bg-[var(--talos-window-bg,var(-
                             @update:model-value="settings.setShell({ streaming_animation: $event as 'typewriter' | 'fade' })"
                         />
                     </label>
-                    <label class="block sm:col-span-2">
-                        <span :class="selectLabelClass">{{ t('appearance.mobileToolWindows') }}</span>
+                    <label class="appearance-field">
+                        <PanelsTopLeft aria-hidden="true" />
+                        <span>{{ t('appearance.mobileToolWindows') }}</span>
                         <TalosThemedSelect
-                            class="mt-2"
                             :model-value="settings.state.chat_layout.mobile_window_presentation"
                             :items="windowPresentationItems"
                             :aria-label="t('appearance.mobileToolWindowsAria')"
                             @update:model-value="setChatLayout('mobile_window_presentation', $event)"
                         />
                     </label>
-                    <!-- The last two hand-drawn switches in this panel. The motion
-                         tab moved to the shared one on 2026-08-02; these were
-                         missed, which is exactly why "one switch app-wide" is a
-                         claim worth re-checking rather than repeating. -->
-                    <div :class="switchRowClass" class="sm:col-span-2">
-                        <span><span class="block text-sm font-semibold text-[var(--talos-text)]">{{ t('appearance.immersiveHeader') }}</span><span class="mt-1 block text-xs text-[var(--talos-muted)]">{{ t('appearance.immersiveHeaderBody') }}</span></span>
-                        <TalosThemedSwitch class="mt-1" :aria-label="t('appearance.immersiveHeader')" :model-value="settings.state.shell.immersive_header" @update:model-value="settings.setShell({ immersive_header: $event })" />
-                    </div>
-                    <div :class="switchRowClass" class="sm:col-span-2">
-                        <span><span class="block text-sm font-semibold text-[var(--talos-text)]">{{ t('appearance.launcherFollowsTheme') }}</span><span class="mt-1 block text-xs text-[var(--talos-muted)]">{{ t('appearance.launcherFollowsThemeBody') }}</span></span>
-                        <TalosThemedSwitch class="mt-1" :aria-label="t('appearance.launcherFollowsTheme')" :model-value="settings.state.shell.launcher_icon_follows_theme" @update:model-value="settings.setShell({ launcher_icon_follows_theme: $event })" />
-                    </div>
                 </div>
+                <label class="appearance-toggle">
+                    <span>
+                        <strong>{{ t('appearance.immersiveHeader') }}</strong>
+                        <small :id="controlId + '-immersive'">{{ t('appearance.immersiveHeaderBody') }}</small>
+                    </span>
+                    <TalosThemedSwitch
+                        :aria-label="t('appearance.immersiveHeader')"
+                        :aria-describedby="controlId + '-immersive'"
+                        :model-value="settings.state.shell.immersive_header"
+                        @update:model-value="settings.setShell({ immersive_header: $event })"
+                    />
+                </label>
+                <label class="appearance-toggle">
+                    <span>
+                        <strong>{{ t('appearance.launcherFollowsTheme') }}</strong>
+                        <small :id="controlId + '-launcher'">{{ t('appearance.launcherFollowsThemeBody') }}</small>
+                    </span>
+                    <TalosThemedSwitch
+                        :aria-label="t('appearance.launcherFollowsTheme')"
+                        :aria-describedby="controlId + '-launcher'"
+                        :model-value="settings.state.shell.launcher_icon_follows_theme"
+                        @update:model-value="settings.setShell({ launcher_icon_follows_theme: $event })"
+                    />
+                </label>
             </details>
         </TabsContent>
 
-        <TabsContent
-            value="motion"
-            data-appearance-section="motion"
-            class="talos-motion-tab-panel space-y-4 pt-4 outline-none"
-        >
-            <div class="flex items-start justify-between gap-3">
-                <div>
-                    <h4 class="text-sm font-semibold text-[var(--talos-text)]">{{ t('appearance.motionEngine') }}</h4>
-                    <p class="mt-1 text-xs leading-5 text-[var(--talos-muted)]">{{ t('appearance.motionEngineBody') }}</p>
+        <TabsContent value="motion" data-appearance-section="motion" class="talos-motion-tab-panel appearance-content">
+            <section class="appearance-lead">
+                <div class="appearance-heading">
+                    <h3>{{ t('appearance.motionEngine') }}</h3>
+                    <button
+                        type="button"
+                        data-testid="talos-motion-reset"
+                        :aria-label="t('appearance.resetMotion')"
+                        :aria-describedby="controlId + '-reset'"
+                        @click="settings.resetMotionPreferences()"
+                    >
+                        <RotateCcw aria-hidden="true" />
+                    </button>
                 </div>
-                <button type="button" :aria-label="t('appearance.resetMotion')" class="inline-flex min-h-touch min-w-touch items-center justify-center rounded-md border border-[var(--talos-border)] text-[var(--talos-muted)]" @click="settings.resetMotionPreferences()">
-                    <RotateCcw class="h-4 w-4" aria-hidden="true" />
-                </button>
-            </div>
+                <p :id="controlId + '-reset'">{{ t('appearance.resetHelp') }}</p>
+            </section>
+            <ScenePreview />
 
-            <div class="grid gap-4 sm:grid-cols-2">
-                <label class="block">
-                    <span :class="selectLabelClass">{{ t('appearance.rendererMode') }}</span>
-                    <TalosThemedSelect class="mt-2" :model-value="settings.state.motion_v6.mode" :items="rendererItems" :aria-label="t('appearance.rendererModeAria')" @update:model-value="setMotionSelect('mode', $event)" />
-                </label>
-                <label class="block">
-                    <span :class="selectLabelClass">{{ t('appearance.quality') }}</span>
-                    <TalosThemedSelect class="mt-2" :model-value="settings.state.motion_v6.quality" :items="qualityItems" :aria-label="t('appearance.qualityAria')" @update:model-value="setMotionSelect('quality', $event)" />
-                </label>
-            </div>
-
-            <div data-testid="talos-motion-performance" class="grid gap-4 sm:grid-cols-2">
-                <label class="block">
-                    <span :class="selectLabelClass">{{ t('appearance.frameLimit') }}</span>
-                    <TalosThemedSelect data-testid="talos-motion-fps-limit" class="mt-2" :model-value="String(settings.state.motion_v6.fps_cap)" :items="fpsItems" :aria-label="t('appearance.frameLimit')" @update:model-value="setPerformanceLimit('fps_cap', $event)" />
-                </label>
-                <label class="block">
-                    <span :class="selectLabelClass">{{ t('appearance.resolutionLimit') }}</span>
-                    <TalosThemedSelect data-testid="talos-motion-dpr-limit" class="mt-2" :model-value="String(settings.state.motion_v6.dpr_cap)" :items="dprItems" :aria-label="t('appearance.resolutionLimit')" @update:model-value="setPerformanceLimit('dpr_cap', $event)" />
-                </label>
-                <p class="text-xs leading-5 text-[var(--talos-muted)] sm:col-span-2">{{ t('appearance.performanceLimitsBody') }}</p>
-            </div>
-
-            <div :class="switchRowClass">
-                <span><span class="block text-sm font-semibold text-[var(--talos-text)]">{{ t('appearance.backgroundMotion') }}</span><span class="mt-1 block text-xs text-[var(--talos-muted)]">{{ t('appearance.backgroundMotionBody') }}</span></span>
-                <TalosThemedSwitch class="mt-1" :aria-label="t('appearance.backgroundMotion')" :model-value="settings.state.motion_v6.background_enabled && settings.state.motion_v6.mode !== 'off'" @update:model-value="setMotionBoolean('background_enabled', $event)" @click.stop />
-            </div>
-            <div :class="switchRowClass">
-                <span><span class="block text-sm font-semibold text-[var(--talos-text)]">{{ t('appearance.interfaceMotion') }}</span><span class="mt-1 block text-xs text-[var(--talos-muted)]">{{ t('appearance.interfaceMotionBody') }}</span></span>
-                <TalosThemedSwitch class="mt-1" :aria-label="t('appearance.interfaceMotion')" :model-value="settings.state.motion_v6.interface_enabled" @update:model-value="setMotionBoolean('interface_enabled', $event)" @click.stop />
-            </div>
-
-            <div class="grid gap-4 sm:grid-cols-2">
-                <label v-for="control in motionControls" :key="control.key" class="block">
-                    <span class="flex items-center justify-between text-xs font-semibold uppercase text-[var(--talos-muted)]">
-                        {{ control.label }} <output>{{ settings.state.motion_v6[control.key as keyof typeof settings.state.motion_v6] }}</output>
+            <section class="appearance-card">
+                <div class="appearance-fields">
+                    <label class="appearance-field">
+                        <Wind aria-hidden="true" />
+                        <span>{{ t('appearance.rendererMode') }}</span>
+                        <TalosThemedSelect
+                            :model-value="motion.mode"
+                            :items="rendererItems"
+                            :aria-label="t('appearance.rendererModeAria')"
+                            @update:model-value="setMotionSelect('mode', $event)"
+                        />
+                    </label>
+                    <label class="appearance-field">
+                        <Sparkles aria-hidden="true" />
+                        <span>{{ t('appearance.quality') }}</span>
+                        <TalosThemedSelect
+                            :model-value="motion.quality"
+                            :items="qualityItems"
+                            :aria-label="t('appearance.qualityAria')"
+                            @update:model-value="setMotionSelect('quality', $event)"
+                        />
+                    </label>
+                </div>
+                <label class="appearance-toggle">
+                    <span>
+                        <strong>{{ t('appearance.backgroundMotion') }}</strong>
+                        <small :id="controlId + '-background'">
+                            {{ motion.mode === 'off' ? t('appearance.enableSimple') : t('appearance.backgroundMotionBody') }}
+                        </small>
                     </span>
-                    <input type="range" :min="control.min" :max="control.max" :value="settings.state.motion_v6[control.key as keyof typeof settings.state.motion_v6] as number" :aria-label="control.label" :class="rangeClass" @input="setMotionNumber(control.key as 'speed' | 'intensity' | 'glow_intensity' | 'density' | 'depth' | 'trails' | 'contrast' | 'parallax', $event)">
+                    <TalosThemedSwitch
+                        :aria-label="t('appearance.backgroundMotion')"
+                        :aria-describedby="controlId + '-background'"
+                        :model-value="sceneMode !== 'off'"
+                        @update:model-value="setMotionBoolean('background_enabled', $event)"
+                        @click.stop
+                    />
                 </label>
-            </div>
-
-            <div class="grid gap-4 border-t border-[var(--talos-border)] pt-4 sm:grid-cols-2">
-                <label class="block"><span :class="selectLabelClass">{{ t('appearance.interfaceProfile') }}</span><TalosThemedSelect class="mt-2" :model-value="settings.state.motion_v6.interface.profile" :items="interfaceProfileItems" :aria-label="t('appearance.interfaceProfileAria')" @update:model-value="setInterfaceSelect('profile', $event)" /></label>
-                <label class="block"><span :class="selectLabelClass">{{ t('appearance.interfaceEasing') }}</span><TalosThemedSelect class="mt-2" :model-value="settings.state.motion_v6.interface.easing" :items="easingItems" :aria-label="t('appearance.interfaceEasingAria')" @update:model-value="setInterfaceSelect('easing', $event)" /></label>
-                <label v-for="control in interfaceControls" :key="control.key" class="block">
-                    <span class="flex items-center justify-between text-xs font-semibold uppercase text-[var(--talos-muted)]">{{ control.label }} <output>{{ settings.state.motion_v6.interface[control.key as keyof typeof settings.state.motion_v6.interface] }}</output></span>
-                    <input type="range" :min="control.min" :max="control.max" :value="settings.state.motion_v6.interface[control.key as keyof typeof settings.state.motion_v6.interface] as number" :aria-label="control.label" :class="rangeClass" @input="setInterfaceNumber(control.key as 'duration_scale' | 'intensity' | 'stagger', $event)">
+                <label class="appearance-toggle">
+                    <span>
+                        <strong>{{ t('appearance.interfaceMotion') }}</strong>
+                        <small :id="controlId + '-interface'">{{ t('appearance.interfaceMotionBody') }}</small>
+                    </span>
+                    <TalosThemedSwitch
+                        :aria-label="t('appearance.interfaceMotion')"
+                        :aria-describedby="controlId + '-interface'"
+                        :model-value="motion.interface_enabled"
+                        @update:model-value="setMotionBoolean('interface_enabled', $event)"
+                        @click.stop
+                    />
                 </label>
-            </div>
+            </section>
 
-            <fieldset class="border-t border-[var(--talos-border)] pt-3">
-                <legend class="text-xs font-semibold uppercase text-[var(--talos-muted)]">{{ t('appearance.interfaceCategories') }}</legend>
-                <div class="mt-2 grid gap-2 sm:grid-cols-2">
-                    <div v-for="key in interfaceCategories" :key="key" class="flex min-h-touch items-center justify-between gap-3 border-b border-[var(--talos-border)] px-1 text-sm capitalize text-[var(--talos-text)]">
-                        {{ t(`appearance.categories.${key}`) }}
-                        <TalosThemedSwitch class="mt-1" :aria-label="t('appearance.categoryMotion', { category: t(`appearance.categories.${key}`) })" :model-value="settings.state.motion_v6.interface.categories[key]" @update:model-value="setInterfaceCategory(key, $event)" @click.stop />
+            <section data-testid="talos-motion-performance" class="appearance-card">
+                <h3>{{ t('appearance.backgroundLimits') }}</h3>
+                <div class="appearance-fields">
+                    <label class="appearance-field">
+                        <Gauge aria-hidden="true" />
+                        <span>{{ t('appearance.frameLimit') }}</span>
+                        <TalosThemedSelect
+                            data-testid="talos-motion-fps-limit"
+                            :model-value="String(motion.fps_cap)"
+                            :items="fpsItems"
+                            :aria-label="t('appearance.frameLimit')"
+                            @update:model-value="setPerformanceLimit('fps_cap', $event)"
+                        />
+                    </label>
+                    <label class="appearance-field">
+                        <Scan aria-hidden="true" />
+                        <span>{{ t('appearance.resolutionLimit') }}</span>
+                        <TalosThemedSelect
+                            data-testid="talos-motion-dpr-limit"
+                            :model-value="String(motion.dpr_cap)"
+                            :items="dprItems"
+                            :aria-label="t('appearance.resolutionLimit')"
+                            @update:model-value="setPerformanceLimit('dpr_cap', $event)"
+                        />
+                    </label>
+                </div>
+                <p>{{ t('appearance.performanceLimitsBody') }}</p>
+            </section>
+
+            <section class="appearance-card">
+                <h3>{{ t('appearance.backgroundControls') }}</h3>
+                <div class="appearance-ranges">
+                    <div v-for="control in motionControls" :key="control.key" class="appearance-range">
+                        <label :for="controlId + '-bg-' + control.key">{{ control.label }}</label>
+                        <output :for="controlId + '-bg-' + control.key">{{ motion[control.key] }}</output>
+                        <input
+                            :id="controlId + '-bg-' + control.key"
+                            type="range"
+                            :min="control.min"
+                            :max="control.max"
+                            :value="motion[control.key]"
+                            :aria-label="control.label"
+                            @input="setMotionNumber(control.key, $event)"
+                        >
                     </div>
+                </div>
+            </section>
+
+            <section class="appearance-card">
+                <h3>{{ t('appearance.interfaceTiming') }}</h3>
+                <div class="appearance-fields">
+                    <label class="appearance-field">
+                        <Layers aria-hidden="true" />
+                        <span>{{ t('appearance.interfaceProfile') }}</span>
+                        <TalosThemedSelect
+                            :model-value="motion.interface.profile"
+                            :items="interfaceProfileItems"
+                            :aria-label="t('appearance.interfaceProfileAria')"
+                            @update:model-value="setInterfaceSelect('profile', $event)"
+                        />
+                    </label>
+                    <label class="appearance-field">
+                        <ChartSpline aria-hidden="true" />
+                        <span>{{ t('appearance.interfaceEasing') }}</span>
+                        <TalosThemedSelect
+                            :model-value="motion.interface.easing"
+                            :items="easingItems"
+                            :aria-label="t('appearance.interfaceEasingAria')"
+                            @update:model-value="setInterfaceSelect('easing', $event)"
+                        />
+                    </label>
+                </div>
+                <div class="appearance-ranges">
+                    <div v-for="control in interfaceControls" :key="control.key" class="appearance-range">
+                        <label :for="controlId + '-ui-' + control.key">{{ control.label }}</label>
+                        <output :for="controlId + '-ui-' + control.key">{{ motion.interface[control.key] }}</output>
+                        <input
+                            :id="controlId + '-ui-' + control.key"
+                            type="range"
+                            :min="control.min"
+                            :max="control.max"
+                            :value="motion.interface[control.key]"
+                            :aria-label="control.label"
+                            @input="setInterfaceNumber(control.key, $event)"
+                        >
+                    </div>
+                </div>
+            </section>
+
+            <fieldset class="appearance-card">
+                <legend>{{ t('appearance.interfaceCategories') }}</legend>
+                <div class="appearance-categories">
+                    <label v-for="key in interfaceCategories" :key="key" class="appearance-toggle">
+                        <strong>{{ t(`appearance.categories.${key}`) }}</strong>
+                        <TalosThemedSwitch
+                            :aria-label="t('appearance.categoryMotion', { category: t(`appearance.categories.${key}`) })"
+                            :model-value="motion.interface.categories[key]"
+                            @update:model-value="setInterfaceCategory(key, $event)"
+                            @click.stop
+                        />
+                    </label>
                 </div>
             </fieldset>
 
-            <div :class="switchRowClass"><span><span class="block text-sm font-semibold text-[var(--talos-text)]">{{ t('appearance.pauseWhenHidden') }}</span><span class="mt-1 block text-xs text-[var(--talos-muted)]">{{ t('appearance.pauseWhenHiddenBody') }}</span></span><TalosThemedSwitch class="mt-1" :aria-label="t('appearance.pauseWhenHiddenAria')" :model-value="settings.state.motion_v6.pause_when_hidden" @update:model-value="setMotionBoolean('pause_when_hidden', $event)" @click.stop /></div>
-            <div :class="switchRowClass"><span><span class="block text-sm font-semibold text-[var(--talos-text)]">{{ t('appearance.respectDataSaver') }}</span><span class="mt-1 block text-xs text-[var(--talos-muted)]">{{ t('appearance.respectDataSaverBody') }}</span></span><TalosThemedSwitch class="mt-1" :aria-label="t('appearance.respectDataSaver')" :model-value="settings.state.motion_v6.respect_data_saver" @update:model-value="setMotionBoolean('respect_data_saver', $event)" @click.stop /></div>
+            <section class="appearance-card">
+                <h3>{{ t('appearance.powerAndData') }}</h3>
+                <label class="appearance-toggle">
+                    <span>
+                        <strong>{{ t('appearance.pauseWhenHidden') }}</strong>
+                        <small :id="controlId + '-pause'">{{ t('appearance.pauseWhenHiddenBody') }}</small>
+                    </span>
+                    <TalosThemedSwitch
+                        :aria-label="t('appearance.pauseWhenHiddenAria')"
+                        :aria-describedby="controlId + '-pause'"
+                        :model-value="motion.pause_when_hidden"
+                        @update:model-value="setMotionBoolean('pause_when_hidden', $event)"
+                        @click.stop
+                    />
+                </label>
+                <label class="appearance-toggle">
+                    <span>
+                        <strong>{{ t('appearance.respectDataSaver') }}</strong>
+                        <small :id="controlId + '-saver'">{{ t('appearance.respectDataSaverBody') }}</small>
+                    </span>
+                    <TalosThemedSwitch
+                        :aria-label="t('appearance.respectDataSaver')"
+                        :aria-describedby="controlId + '-saver'"
+                        :model-value="motion.respect_data_saver"
+                        @update:model-value="setMotionBoolean('respect_data_saver', $event)"
+                        @click.stop
+                    />
+                </label>
+            </section>
         </TabsContent>
     </TalosThemedTabs>
 </template>
-
-<style scoped>
-.theme-picker { container-type: inline-size; }
-.theme-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--talos-space-inline); }
-.theme-choice { display: flex; align-items: center; gap: var(--talos-space-inline); min-height: 2.75rem; min-width: 0; border: 1px solid var(--talos-border); border-radius: var(--talos-radius-control); padding: var(--talos-space-inline); font-size: var(--text-xs); text-align: left; }
-.theme-choice > span:not(.swatches) { min-width: 0; overflow-wrap: anywhere; }
-.theme-choice[aria-checked="true"] { background: var(--talos-active); border-color: var(--talos-accent-border); }
-.theme-choice:focus-visible { outline: 2px solid var(--talos-ring); outline-offset: 2px; }
-.swatches { display: flex; gap: 3px; flex-shrink: 0; }
-.swatches i { width: 12px; height: 22px; border-radius: 2px; }
-@container (max-width: 19rem) { .theme-grid { grid-template-columns: minmax(0, 1fr); } }
-@container (min-width: 31rem) { .theme-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@container (min-width: 42rem) { .theme-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-</style>

@@ -126,7 +126,9 @@ async function protectExistingDatabase(pin: string): Promise<TalosProtectionOutc
         if (!runtime?.adoptManagedSecret) {
             throw new Error('TALOS_DB_PROTECT_UNAVAILABLE: the database runtime is not ready.')
         }
-        const key = mintTalosDatabaseKey()
+        // Already in the device store, as PENDING: a kill from here on leaves a
+        // journal that the next launch can still open.
+        const key = await mintTalosDatabaseKey()
         await runtime.adoptManagedSecret(key)
         // Only now is the key real: it opens the database that exists on disk.
         await commitTalosDatabaseKey(key)

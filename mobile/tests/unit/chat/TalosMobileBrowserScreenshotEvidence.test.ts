@@ -39,8 +39,7 @@ describe('TalosMobileBrowserScreenshotEvidence', () => {
         await flushPromises()
 
         expect(wrapper.findAll('[data-browser-artifact-id="artifact-1"]')).toHaveLength(1)
-        expect(wrapper.get('figure').classes()).toContain('max-w-full')
-        expect(wrapper.get('img').classes()).toContain('object-contain')
+        expect(wrapper.get('img').classes()).toEqual(expect.arrayContaining(['w-full', 'max-w-full', 'object-contain']))
         expect(wrapper.get('img').attributes('src')).toBe('data:image/png;base64,iVBORw0KGgo=')
     })
 

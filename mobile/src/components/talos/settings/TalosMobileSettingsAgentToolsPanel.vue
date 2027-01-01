@@ -2,7 +2,10 @@
 import { computed, ref } from 'vue'
 import { Button } from '@/components/ui/button'
 import TalosMobileConfirmDialog from '@/components/shell/TalosMobileConfirmDialog.vue'
-import { ChevronRight, ShieldCheck } from '@lucide/vue'
+import {
+    Blocks, BookOpen, Check, ChevronRight, Clock, Cpu, Globe, Library, Pencil,
+    PenTool, RotateCcw, Share2, ShieldCheck, SlidersHorizontal, Smartphone,
+} from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
 import { useSettingsStore } from '@/stores/settings'
 import TalosThemedSwitch from '@/components/talos/ui/TalosThemedSwitch.vue'
@@ -14,11 +17,12 @@ import {
 } from '@/lib/tools/toolControlCatalog'
 import type { TalosAgentToolControl } from '@/lib/tools/toolControlCatalog'
 import type { TalosAgentToolId } from '@/lib/tools/toolControls'
+import { talosPianoAttivo, talosRevocaPiani, talosTogliDaiPiani } from '@/lib/tools/planStore'
 import { useTalosHeightDisclosure } from '@/composables/useTalosHeightDisclosure'
 
 const vHeightDisclosure = useTalosHeightDisclosure()
 
-const { t } = useTalosI18n()
+const { t, tTesto } = useTalosI18n()
 const settings = useSettingsStore()
 /*
  * ⛔ L'INTERFACCIA, non `typeof CATALOGO[number]`.
@@ -62,6 +66,9 @@ function mancaIlRequisito(tool: AgentToolControl): boolean {
 // realmente usati. Qui era un elenco privato che nessuno poteva controllare, e
 // un gruppo dimenticato non rompeva niente: faceva solo sparire i suoi tool
 // dalla pagina — tool che il modello può usare e che nessuno può spegnere.
+const groupIcons = {
+    library: Library, personal: Pencil, web: Globe, create: PenTool, models: Cpu, device: Smartphone,
+}
 const groups = computed(() => TALOS_AGENT_TOOL_GROUP_ORDER.map((id) => ({
     id,
     tools: TALOS_AGENT_TOOL_CONTROLS.filter((tool) => tool.group === id),
@@ -133,6 +140,11 @@ const enabledCount = computed(() => TALOS_AGENT_TOOL_CONTROLS.filter(
 // Moved here from AI defaults on 2026-08-02, owner-approved: how far the
 // model may go without asking is the frame around WHICH tools it may use,
 // so it belongs above the list rather than at the foot of another screen.
+const rules = [
+    { action: 'read', label: 'agentTools.readThings', permission: 'agentTools.readPermission', icon: BookOpen },
+    { action: 'write', label: 'agentTools.writeThings', permission: 'agentTools.writePermission', icon: Pencil },
+    { action: 'outbound', label: 'agentTools.outboundThings', permission: 'agentTools.outboundPermission', icon: Share2 },
+] as const
 const toolChoices = computed<TalosThemedSelectItem[]>(() => [
     { value: 'allow', label: t('agentTools.alwaysAllow') },
     { value: 'ask', label: t('agentTools.askEveryTime') },
@@ -155,7 +167,7 @@ async function setPlanScope(value: string): Promise<void> {
     try {
         await settings.setShell({ plan_scope: value })
     } catch {
-        saveError.value = t('agentTools.scopeSaveFailed')
+        saveError.value = { text: t('agentTools.scopeSaveFailed'), scope: true }
     } finally {
         scopeSaving.value = false
     }
@@ -165,17 +177,23 @@ const revokingAll = ref(false)
 const confirmRevokeAll = ref(false)
 // Saved grants can also belong to user-created tools outside the built-in catalog.
 const savedTools = computed(() => Object.keys(settings.state.tool_authorizations.grants))
+// ⛔ Il pulsante resta usabile anche senza niente da mostrare: un piano approvato nella barra da qui non si vede, e si chiude lo stesso.
+const onlyPlan = computed(() => !savedTools.value.length)
+const revokeBody = computed(() => onlyPlan.value
+    ? t('agentTools.closePlansBody')
+    : t('agentTools.revokeAllAndPlansBody', { count: savedTools.value.length }))
 async function revokeAllAuthorizations(): Promise<void> {
     if (revokingAll.value || savingTool.value !== null || revokingTool.value !== null) return
     const tools = [...savedTools.value]
-    if (!tools.length) return
     revokingAll.value = true
-    let failed = false
+    const guasti = new Set<string>()
     try {
+        // Prima di scrivere le Impostazioni: vale anche se una scrittura fallisce, e un rifiuto non ferma le altre.
+        await talosRevocaPiani().then(() => { pianiDaRitentare.value = new Set() }, () => guasti.add(t('agentTools.plansFailed')))
         for (const tool of tools) {
-            if (!await revokeAuthorization(tool)) failed = true
+            if (!await revokeAuthorization(tool)) guasti.add(t('agentTools.revokeAllFailed'))
         }
-        saveError.value = failed ? t('agentTools.revokeAllFailed') : null
+        saveError.value = guasti.size ? { text: [...guasti].join(' ') } : null
         confirmRevokeAll.value = false
     } finally {
         revokingAll.value = false
@@ -184,7 +202,13 @@ async function revokeAllAuthorizations(): Promise<void> {
 
 const savingTool = ref<TalosAgentToolId | null>(null)
 const revokingTool = ref<string | null>(null)
-const saveError = ref<string | null>(null)
+const locked = computed(() => savingTool.value !== null || revokingTool.value !== null || revokingAll.value)
+// Keep the error next to its control, with a fallback if the group was closed while saving.
+const saveError = ref<{ text: string; tool?: AgentToolControl; scope?: boolean } | null>(null)
+const visibleErrorTool = computed(() => {
+    const tool = saveError.value?.tool
+    return tool && aperte.value.has(tool.group) ? tool.id : null
+})
 
 function title(tool: AgentToolControl): string {
     return t(`agentTools.tools.${tool.id}.title`)
@@ -206,7 +230,7 @@ async function setEnabled(tool: AgentToolControl, enabled: boolean): Promise<voi
     try {
         await settings.setAgentToolEnabled(tool.id, enabled)
     } catch {
-        saveError.value = t('agentTools.saveFailed', { tool: title(tool) })
+        saveError.value = { text: tTesto('agentTools.saveFailed', { tool: title(tool) }), tool }
     } finally {
         savingTool.value = null
     }
@@ -216,19 +240,32 @@ function hasSavedAuthorization(tool: AgentToolControl): boolean {
     return settings.state.tool_authorizations.grants[tool.id] !== undefined
 }
 
+/** Strumenti col permesso già revocato e il segno sui piani non scritto: il pulsante resta, per riprovare. */
+const pianiDaRitentare = ref(new Set<string>())
+
 async function revokeAuthorization(tool: AgentToolControl | string): Promise<boolean> {
     if (revokingTool.value !== null || savingTool.value !== null) return false
     const id = typeof tool === 'string' ? tool : tool.id
     revokingTool.value = id
     saveError.value = null
+    // Tutte e due sempre: un disco che rifiuta il segno sui piani non deve lasciare in piedi il permesso salvato, e viceversa.
+    const salvata = settings.state.tool_authorizations.grants[id] !== undefined
     try {
-        await settings.revokeToolAuthorization(id)
-        return true
-    } catch {
-        saveError.value = typeof tool === 'string'
-            ? t('agentTools.revokeAllFailed')
-            : t('agentTools.revokeFailed', { tool: title(tool) })
-        return false
+        const [piani, permesso] = await Promise.allSettled([
+            revokingAll.value ? undefined : talosTogliDaiPiani(id),
+            salvata ? settings.revokeToolAuthorization(id) : undefined,
+        ])
+        if (piani.status === 'rejected') pianiDaRitentare.value.add(id)
+        else if (!revokingAll.value) pianiDaRitentare.value.delete(id)
+        // «Revoca tutto» dice da sé com'è andata, una volta sola per tutti.
+        if (typeof tool !== 'string') {
+            const guasti = [
+                permesso.status === 'rejected' && tTesto('agentTools.revokeFailed', { tool: title(tool) }),
+                piani.status === 'rejected' && t('agentTools.plansFailed'),
+            ].filter(Boolean)
+            if (guasti.length) saveError.value = { text: guasti.join(' '), tool }
+        }
+        return piani.status === 'fulfilled' && permesso.status === 'fulfilled'
     } finally {
         revokingTool.value = null
     }
@@ -238,227 +275,378 @@ async function revokeAuthorization(tool: AgentToolControl | string): Promise<boo
 <template>
     <section
         data-testid="talos-settings-agent-tools"
-        class="flex flex-col gap-4"
-        :aria-busy="savingTool !== null || revokingTool !== null || revokingAll || scopeSaving"
+        class="agent-tools"
+        :aria-busy="locked || scopeSaving"
     >
-        <div class="flex items-start gap-2">
-            <ShieldCheck class="mt-0.5 size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
-            <div class="min-w-0">
-                <p class="text-xs leading-5 text-[var(--talos-muted)]">{{ t('agentTools.intro') }}</p>
-                <p class="mt-1 text-2xs leading-4 text-[var(--talos-muted)]">{{ t('agentTools.policyNote') }}</p>
-            </div>
+        <div class="intro">
+            <ShieldCheck aria-hidden="true" />
+            <p>{{ t('agentTools.intro') }} {{ t('agentTools.policyNote') }}</p>
         </div>
 
-        <!-- Owner 2026-07-25: what the model may do on its own. Moved out of AI
-             defaults 2026-08-02: trust first, then the eighteen capacities. -->
-        <section data-testid="talos-tool-permissions">
-            <h3 class="text-sm font-semibold text-[var(--talos-text)]">{{ t('agentTools.autonomousTitle') }}</h3>
-            <p class="mt-1 text-xs leading-5 text-[var(--talos-muted)]">
-                {{ t('agentTools.autonomousBody') }}
-            </p>
-
-            <label class="mt-3 block">
-                <span class="block text-xs font-medium text-[var(--talos-muted)]">{{ t('agentTools.readThings') }}</span>
-                <TalosThemedSelect
-                    class="mt-1"
-                    data-testid="talos-tool-permission-read"
-                    :model-value="permessiEffettivi.read"
-                    :items="toolChoices"
-                    :aria-label="t('agentTools.readPermission')"
-                    @update:model-value="setToolPermission('read', $event)"
-                />
-            </label>
-
-            <label class="mt-3 block">
-                <span class="block text-xs font-medium text-[var(--talos-muted)]">{{ t('agentTools.writeThings') }}</span>
-                <TalosThemedSelect
-                    class="mt-1"
-                    data-testid="talos-tool-permission-write"
-                    :model-value="permessiEffettivi.write"
-                    :items="toolChoices"
-                    :aria-label="t('agentTools.writePermission')"
-                    @update:model-value="setToolPermission('write', $event)"
-                />
-            </label>
-
-            <label class="mt-3 block">
-                <span class="block text-xs font-medium text-[var(--talos-muted)]">{{ t('agentTools.outboundThings') }}</span>
-                <TalosThemedSelect
-                    class="mt-1"
-                    data-testid="talos-tool-permission-outbound"
-                    :model-value="permessiEffettivi.outbound"
-                    :items="toolChoices"
-                    :aria-label="t('agentTools.outboundPermission')"
-                    @update:model-value="setToolPermission('outbound', $event)"
-                />
-                <span class="mt-1 block text-2xs leading-4 text-[var(--talos-muted)]">
-                    {{ t('agentTools.outboundBody') }}
-                </span>
-            </label>
+        <section class="panel" data-testid="talos-tool-permissions">
+            <h3>
+                <span class="icon"><SlidersHorizontal aria-hidden="true" /></span>
+                {{ t('agentTools.autonomousTitle') }}
+            </h3>
+            <p>{{ t('agentTools.autonomousBody') }}</p>
+            <div>
+                <div v-for="rule in rules" :key="rule.action" class="field">
+                    <div class="field-label">
+                        <component :is="rule.icon" aria-hidden="true" />
+                        {{ t(rule.label) }}
+                    </div>
+                    <TalosThemedSelect
+                        :data-testid="`talos-tool-permission-${rule.action}`"
+                        :model-value="permessiEffettivi[rule.action]"
+                        :items="toolChoices"
+                        :aria-label="t(rule.permission)"
+                        @update:model-value="setToolPermission(rule.action, $event)"
+                    />
+                </div>
+            </div>
+            <p>{{ t('agentTools.outboundBody') }}</p>
         </section>
 
-        <label class="block">
-            <span class="block text-xs font-medium text-[var(--talos-text)]">{{ t('agentTools.approvalDuration') }}</span>
-            <TalosThemedSelect
-                data-testid="talos-plan-scope"
-                class="mt-2"
-                :model-value="settings.state.shell?.plan_scope ?? 'turn'"
-                :items="scopeChoices"
-                :aria-label="t('agentTools.approvalDuration')"
-                :disabled="scopeSaving"
-                @update:model-value="setPlanScope"
-            />
-            <span class="mt-1 block text-xs leading-5 text-[var(--talos-muted)]">{{ t('agentTools.scopeBody') }}</span>
-        </label>
+        <section class="panel" :aria-busy="scopeSaving">
+            <div class="field">
+                <h3 class="field-label">
+                    <Clock aria-hidden="true" />
+                    {{ t('agentTools.approvalDuration') }}
+                </h3>
+                <TalosThemedSelect
+                    data-testid="talos-plan-scope"
+                    :model-value="settings.state.shell?.plan_scope ?? 'turn'"
+                    :items="scopeChoices"
+                    :aria-label="t('agentTools.approvalDuration')"
+                    :disabled="scopeSaving"
+                    @update:model-value="setPlanScope"
+                />
+            </div>
+            <p>{{ t('agentTools.scopeBody') }}</p>
+            <p v-if="scopeSaving" role="status">{{ t('agentTools.saving') }}</p>
+            <p v-if="saveError?.scope" data-testid="agent-tools-save-error" role="alert">{{ saveError.text }}</p>
+        </section>
 
-        <div data-testid="agent-tools-toolbar" class="flex flex-wrap items-center justify-between gap-2">
-            <p class="text-xs font-medium text-[var(--talos-text)]" aria-live="polite">
-                {{ t('agentTools.enabledCount', { enabled: enabledCount, total: TALOS_AGENT_TOOL_CONTROLS.length }) }}
+        <section data-testid="agent-tools-toolbar" class="panel grants">
+            <div class="count" aria-live="polite">
+                <h3>
+                    <span class="icon"><Blocks aria-hidden="true" /></span>
+                    {{ t('agentTools.toolHeading') }}
+                </h3>
+                <span class="badge">{{ t('agentTools.enabledCount', { enabled: enabledCount, total: TALOS_AGENT_TOOL_CONTROLS.length }) }}</span>
+            </div>
+            <p v-if="savedTools.length" id="agent-tools-grants">
+                {{ savedTools.length === 1 ? t('agentTools.oneGrant') : t('agentTools.manyGrants', { count: savedTools.length }) }}
+                {{ t('agentTools.grantHint') }}
             </p>
             <Button
                 type="button"
                 variant="outline"
+                class="revoke-all"
                 data-testid="agent-tools-revoke-all"
-                :disabled="!savedTools.length || revokingAll || savingTool !== null || revokingTool !== null"
-                :aria-describedby="!savedTools.length ? 'agent-tools-no-authorizations' : undefined"
+                :disabled="locked"
+                :aria-describedby="savedTools.length ? 'agent-tools-grants' : talosPianoAttivo ? 'agent-tools-active-plan' : 'agent-tools-no-authorizations'"
                 @click="confirmRevokeAll = true"
-            >{{ t('agentTools.revokeAll') }}</Button>
-            <!-- R1-1: la conferma e' la stessa di tutta l'app (TalosMobileConfirmDialog, z 85 sopra
-                 il foglio delle Impostazioni a 70), non il Dialog di reka in quarantena. Mentre
-                 revoca, la finestra non si chiude: la chiusura si ignora finche' non ha finito. -->
+            >
+                <RotateCcw aria-hidden="true" />
+                <span>{{ t('agentTools.revokeAll') }}</span>
+            </Button>
+            <p v-if="talosPianoAttivo" id="agent-tools-active-plan">{{ t('agentTools.activePlan') }}</p>
+            <p v-if="!savedTools.length && !talosPianoAttivo" id="agent-tools-no-authorizations" data-testid="agent-tools-no-authorizations">
+                {{ t('agentTools.noSavedAuthorizations') }}
+            </p>
+            <p v-if="saveError && !saveError.scope && !visibleErrorTool" data-testid="agent-tools-save-error" role="alert">
+                {{ saveError.text }}
+            </p>
             <TalosMobileConfirmDialog
                 v-if="confirmRevokeAll"
-                data-testid="agent-tools-revoke-dialog"
-                :title="t('agentTools.revokeAll')"
-                :description="t('agentTools.revokeAllBody', { count: savedTools.length })"
+                :title="onlyPlan ? t('agentTools.closePlans') : t('agentTools.revokeAll')"
+                :description="revokeBody"
                 @close="revokingAll || (confirmRevokeAll = false)"
             >
+                <p v-if="revokingAll" role="status">{{ t('agentTools.revoking') }}</p>
                 <template #footer>
-                    <Button type="button" variant="outline" data-testid="agent-tools-revoke-cancel" :disabled="revokingAll" @click="confirmRevokeAll = false">{{ t('common.cancel') }}</Button>
-                    <Button type="button" data-testid="agent-tools-revoke-confirm" :disabled="revokingAll || !savedTools.length" @click="revokeAllAuthorizations">{{ t('agentTools.revokeAllConfirm') }}</Button>
+                    <div data-testid="agent-tools-revoke-dialog" class="flex flex-wrap justify-end gap-2">
+                        <Button type="button" variant="outline" data-testid="agent-tools-revoke-cancel" :disabled="revokingAll" @click="confirmRevokeAll = false">{{ t('common.cancel') }}</Button>
+                        <Button type="button" data-testid="agent-tools-revoke-confirm" :disabled="revokingAll" @click="revokeAllAuthorizations">{{ onlyPlan ? t('agentTools.closePlans') : t('agentTools.revokeAllConfirm') }}</Button>
+                    </div>
                 </template>
             </TalosMobileConfirmDialog>
-            <p v-if="!savedTools.length" id="agent-tools-no-authorizations" data-testid="agent-tools-no-authorizations" class="w-full text-xs text-[var(--talos-muted)]">{{ t('agentTools.noSavedAuthorizations') }}</p>
-        </div>
+        </section>
 
-        <p
-            v-if="saveError"
-            data-testid="agent-tools-save-error"
-            role="alert"
-            class="rounded-xl border border-[var(--talos-danger)]/35 bg-[var(--talos-danger)]/10 px-3 py-2 text-xs leading-5 text-[var(--talos-danger)]"
-        >{{ saveError }}</p>
-
-        <section v-for="group in groups" :key="group.id">
-            <!--
-                ⛔ La testata è il TETTO della scheda, non un titolo sopra di
-                essa. Visto nello scatto del 2026-08-08 col viewport
-                telefono: a categorie chiuse restavano sei scritte
-                galleggianti su un fondo vuoto, e la pagina sembrava
-                incompiuta — mentre da aperta il contenuto aveva la sua
-                cornice e la testata no. Chiusa si arrotonda tutta; aperta
-                perde il bordo di sotto e si attacca al corpo, così le due
-                parti sono una cosa sola invece di due.
-            -->
+        <section v-for="group in groups" :key="group.id" class="panel tool-group">
             <button
                 type="button"
-                class="talos-pressable flex min-h-touch w-full items-center gap-2 rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)]/70 px-3 text-left"
-                :class="aperte.has(group.id) ? 'rounded-b-none border-b-0' : ''"
+                class="talos-pressable group-header"
                 :data-agent-tool-group="group.id"
                 :aria-expanded="aperte.has(group.id)"
+                :aria-controls="`agent-tools-group-${group.id}`"
                 @click="commuta(group.id)"
             >
-                <ChevronRight
-                    class="size-3.5 shrink-0 text-[var(--talos-muted)] transition-transform motion-reduce:transition-none"
-                    :class="aperte.has(group.id) ? 'rotate-90' : ''"
-                    aria-hidden="true"
-                />
-                <h4 class="text-3xs font-semibold uppercase tracking-wide text-[var(--talos-muted)]">
-                    {{ t(`agentTools.groups.${group.id}`) }}
-                </h4>
-                <!-- ⛔ Il conto si legge anche da CHIUSA: nascondere lo stato di
-                     un permesso sarebbe peggio di una pagina lunga. -->
-                <span class="ml-auto text-3xs tabular-nums text-[var(--talos-muted)]">
-                    {{ t('agentTools.groupCount', {
-                        enabled: accesiIn(group.tools),
-                        total: group.tools.length,
-                    }) }}
+                <span class="icon"><component :is="groupIcons[group.id]" aria-hidden="true" /></span>
+                <span class="min-w-0 flex-1">
+                    <strong>{{ t(`agentTools.groups.${group.id}`) }}</strong>
+                    <small>{{ t('agentTools.groupCount', { enabled: accesiIn(group.tools), total: group.tools.length }) }}</small>
                 </span>
+                <ChevronRight class="chevron" :class="{ 'rotate-90': aperte.has(group.id) }" aria-hidden="true" />
             </button>
             <div
+                :id="`agent-tools-group-${group.id}`"
                 v-height-disclosure="aperte.has(group.id)"
                 :aria-hidden="!aperte.has(group.id) || undefined"
                 :data-agent-tool-group-body="group.id"
-                class="divide-y divide-[var(--talos-border)] overflow-hidden rounded-xl rounded-t-none border border-t-0 border-[var(--talos-border)] bg-[var(--talos-panel)]/70">
-                <div
-                    v-for="tool in group.tools"
-                    :key="tool.id"
-                    :data-agent-tool="tool.id"
-                    class="relative flex min-h-14 items-center gap-3 px-3 py-2.5"
-                >
+            >
+                <article v-for="tool in group.tools" :key="tool.id" :data-agent-tool="tool.id" class="tool">
                     <button
                         type="button"
                         :data-agent-tool-label="tool.id"
                         tabindex="-1"
                         aria-hidden="true"
-                        class="absolute inset-0 z-0 cursor-pointer"
-                        :disabled="savingTool !== null || revokingTool !== null || revokingAll"
+                        class="absolute inset-0 cursor-pointer"
+                        :disabled="locked"
                         @click="setEnabled(tool, !settings.state.agent_tools[tool.id])"
                     ></button>
-                    <span class="pointer-events-none relative z-10 min-w-0 flex-1">
-                        <span class="block text-sm font-semibold text-[var(--talos-text)]">{{ title(tool) }}</span>
-                        <span class="mt-0.5 block text-xs leading-4 text-[var(--talos-muted)]">{{ description(tool) }}</span>
-                        <span class="mt-1.5 flex flex-wrap gap-1" aria-hidden="true">
-                            <span
-                                v-for="action in tool.actions"
-                                :key="action"
-                                :data-agent-tool-action="action"
-                                class="rounded-md border border-[var(--talos-border)] px-1.5 py-0.5 text-3xs uppercase tracking-wide text-[var(--talos-muted)]"
-                            >{{ t(`agentTools.actions.${action}`) }}</span>
-                        </span>
-                        <span
-                            v-if="hasSavedAuthorization(tool)"
-                            class="mt-1.5 inline-flex rounded-full bg-[var(--talos-accent)]/12 px-2 py-0.5 text-3xs font-medium text-[var(--talos-accent)]"
-                        >{{ t('agentTools.alwaysAllowed') }}</span>
-                        <!-- ⛔ Acceso NON basta: manca il pezzo a monte, e la
-                             riga lo dice invece di lasciarlo dedurre. -->
-                        <span
-                            v-if="mancaIlRequisito(tool)"
-                            :data-agent-tool-missing="tool.id"
-                            class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1"
-                        >
-                            <span class="text-2xs leading-4 text-[var(--talos-warning)]">
-                                {{ t('agentTools.needsSearchEngine') }}
+                    <div class="details">
+                        <h4>{{ title(tool) }}</h4>
+                        <p :id="`agent-tool-info-${tool.id}`">{{ description(tool) }}</p>
+                        <div class="tags">
+                            <span v-for="action in tool.actions" :key="action" :data-agent-tool-action="action">
+                                {{ t(`agentTools.actions.${action}`) }}
                             </span>
-                            <button
-                                type="button"
-                                data-agent-tool-fix="search-source"
-                                class="talos-pressable pointer-events-auto relative z-30 min-h-8 rounded-full border border-[var(--talos-border)] px-2 text-2xs font-medium text-[var(--talos-accent)]"
-                                @click="emit('vaiAlMotore')"
-                            >{{ t('agentTools.chooseSearchEngine') }}</button>
-                        </span>
-                    </span>
-                    <span class="relative z-20 flex shrink-0 flex-col items-end gap-1">
+                        </div>
+                    </div>
+                    <div class="switch">
+                        <TalosThemedSwitch
+                            :id="`talos-agent-tool-${tool.id}`"
+                            :data-agent-tool-switch="tool.id"
+                            :aria-label="tTesto('agentTools.enableAria', { tool: title(tool) })"
+                            :aria-describedby="`agent-tool-info-${tool.id}` + (mancaIlRequisito(tool) ? ` agent-tool-source-${tool.id}` : '')"
+                            :model-value="settings.state.agent_tools[tool.id] === true"
+                            :disabled="locked"
+                            @update:model-value="setEnabled(tool, $event)"
+                        />
+                    </div>
+                    <div v-if="hasSavedAuthorization(tool) || pianiDaRitentare.has(tool.id)" class="grant">
+                        <span v-if="hasSavedAuthorization(tool)" class="badge"><Check aria-hidden="true" />{{ t('agentTools.alwaysAllowed') }}</span>
                         <button
-                            v-if="hasSavedAuthorization(tool)"
                             type="button"
                             :data-agent-tool-revoke="tool.id"
-                            class="talos-pressable min-h-8 rounded-full px-2 text-2xs font-medium text-[var(--talos-accent)]"
-                            :disabled="revokingTool !== null || savingTool !== null || revokingAll"
+                            class="talos-pressable link"
+                            :aria-label="tTesto('agentTools.askAgainFor', { tool: title(tool) })"
+                            :disabled="locked"
                             @click="revokeAuthorization(tool)"
                         >{{ t('agentTools.askAgain') }}</button>
-                        <div class="flex min-h-touch items-center">
-                            <TalosThemedSwitch
-                                :id="`talos-agent-tool-${tool.id}`"
-                                :data-agent-tool-switch="tool.id"
-                                :aria-label="t('agentTools.enableAria', { tool: title(tool) })"
-                                :model-value="settings.state.agent_tools[tool.id]"
-                                :disabled="savingTool !== null || revokingTool !== null || revokingAll"
-                                @update:model-value="setEnabled(tool, $event)"
-                            />
-                        </div>
-                    </span>
-                </div>
+                    </div>
+                    <div
+                        v-if="mancaIlRequisito(tool)"
+                        :id="`agent-tool-source-${tool.id}`"
+                        :data-agent-tool-missing="tool.id"
+                        class="missing"
+                    >
+                        <Globe aria-hidden="true" />
+                        <span>{{ settings.state.agent_tools[tool.id] ? t('agentTools.needsSearchEngine') : t('agentTools.missingWhileOff') }}</span>
+                        <button
+                            type="button"
+                            data-agent-tool-fix="search-source"
+                            class="talos-pressable link"
+                            :aria-label="tTesto('agentTools.chooseFor', { tool: title(tool) })"
+                            @click="emit('vaiAlMotore')"
+                        >{{ t('agentTools.chooseSearchEngine') }}<ChevronRight aria-hidden="true" /></button>
+                    </div>
+                    <p v-if="savingTool === tool.id || (!revokingAll && revokingTool === tool.id)" role="status">
+                        {{ t(savingTool ? 'agentTools.saving' : 'agentTools.revoking') }}
+                    </p>
+                    <p v-if="saveError && visibleErrorTool === tool.id" data-testid="agent-tools-save-error" role="alert">
+                        {{ saveError.text }}
+                    </p>
+                </article>
             </div>
         </section>
     </section>
 </template>
+
+<style scoped>
+.agent-tools {
+    --line: color-mix(in srgb, var(--talos-text) 14%, transparent);
+    --accent: color-mix(in srgb, var(--talos-accent) 46%, var(--talos-text));
+    --tint: color-mix(in srgb, var(--talos-accent) 14%, transparent);
+    --secondary-text: color-mix(in srgb, var(--talos-text) 27%, var(--talos-muted));
+    --wash: color-mix(in srgb, var(--talos-text) 6%, transparent);
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+    font-size: var(--text-md);
+    line-height: 1.43;
+    color: var(--talos-text);
+    overflow-wrap: anywhere;
+}
+.panel {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 10px;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 15px;
+    background: color-mix(in srgb, var(--talos-background) 95%, var(--talos-text));
+}
+h3, h4, strong { line-height: 1.28; font-weight: 600; letter-spacing: -.018em; }
+h3 { font-size: var(--text-lg); }
+p, small {
+    font-size: var(--text-xsm);
+    line-height: 1.48;
+    color: var(--secondary-text);
+}
+svg { flex: none; width: 20px; height: 20px; color: var(--accent); }
+.intro, h3, .group-header, .field-label, .count, .grant {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.intro { align-items: flex-start; padding: 2px 3px; }
+.icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    background: var(--tint);
+}
+.field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding-block: 12px;
+}
+.field:first-child { padding-top: 0; }
+.field:last-child, .field:only-of-type { padding-bottom: 0; }
+.field + .field { border-top: 1px solid var(--line); }
+.field-label {
+    font-size: var(--text-md);
+    font-weight: 600;
+    line-height: 1.27;
+}
+.field-label svg { width: 18px; height: 18px; }
+.field :deep([role="combobox"]) {
+    padding: 9px 13px;
+    min-height: var(--talos-touch-target, 48px);
+    border: 1px solid var(--line);
+    background: var(--talos-background);
+    border-radius: 12px;
+    color: var(--accent);
+    font-size: var(--text-md);
+    line-height: 1.25;
+    font-weight: 600;
+}
+.field :deep(.line-clamp-2) { display: block; overflow: visible; -webkit-line-clamp: unset; }
+.count, .grant {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    row-gap: 4px;
+}
+.badge, .tags span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: 8px;
+    padding: 4px 8px;
+    font-size: var(--text-xsm);
+    font-weight: 600;
+    line-height: 1.32;
+}
+.badge { color: var(--accent); background: var(--tint); font-variant-numeric: tabular-nums; }
+.badge svg { width: 16px; height: 16px; }
+.revoke-all {
+    height: auto;
+    min-height: var(--talos-touch-target, 48px);
+    gap: 8px;
+    white-space: normal;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--wash);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    line-height: 1.25;
+    padding: 10px;
+}
+.revoke-all svg { color: inherit; }
+.tool-group { padding: 0; gap: 0; }
+.group-header {
+    text-align: start;
+    width: 100%;
+    padding: 14px 15px;
+    border-radius: 17px;
+}
+.group-header strong { font-size: var(--text-base); }
+.group-header small { display: block; margin-top: 3px; }
+.chevron { color: var(--secondary-text); }
+@media (prefers-reduced-motion: no-preference) {
+    .chevron { transition: rotate var(--talos-motion-duration-control, 160ms) ease; }
+}
+.tool {
+    position: relative;
+    display: grid;
+    align-items: start;
+    grid-template-columns: minmax(0, 1fr) 48px;
+    gap: 9px 10px;
+    padding: 15px;
+    border-top: 1px solid var(--line);
+}
+.details { display: grid; gap: 5px; pointer-events: none; }
+.tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
+.tags span { background: var(--wash); color: var(--secondary-text); font-weight: 500; }
+.switch {
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-height: var(--talos-touch-target, 48px);
+}
+.grant, .missing, [role="status"], [role="alert"] { grid-column: 1/-1; }
+.link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: var(--talos-touch-target, 48px);
+    position: relative;
+    font-weight: 600;
+    font-size: var(--text-sm);
+    padding: 6px;
+    color: var(--accent);
+    border-radius: 10px;
+}
+.link:disabled { opacity: .5; }
+.missing, [role="status"], [role="alert"] {
+    padding: 11px 12px;
+    border-radius: 12px;
+    font-size: var(--text-sm);
+    background: var(--tint);
+    color: var(--talos-text);
+}
+.missing {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 10px;
+}
+.missing .link { grid-column: 2; justify-self: start; margin-inline-start: -6px; }
+[role="alert"] {
+    background: color-mix(in srgb, var(--talos-danger) 10%, transparent);
+    color: color-mix(in srgb, var(--talos-danger) 46%, var(--talos-text));
+}
+button:focus-visible { outline: 2px solid var(--talos-ring); outline-offset: -2px; }
+@container (min-width: 510px) {
+    .field { grid-template-columns: minmax(0, 1fr) minmax(210px, 46%); gap: 16px; align-items: center; }
+    .field :deep([role="combobox"]) { font-size: var(--text-sm); }
+    .tool { grid-template-columns: minmax(0, 1fr) 56px; }
+    .revoke-all { align-self: flex-start; }
+}
+@container (min-width: 680px) {
+    .panel:not(.tool-group), .group-header, .tool { padding: 18px 20px; }
+    .grants { display: grid; grid-template-columns: minmax(0, 1fr) minmax(224px, 42%); align-items: center; gap: 8px 18px; }
+    .grants .revoke-all { grid-area: 1 / 2 / 3 / 3; align-self: center; }
+    .grant { justify-content: flex-start; column-gap: 22px; }
+}
+</style>

@@ -1,7 +1,9 @@
 import type { TalosChatRepository } from '@/repositories/chatRepository'
-import type { TalosRunKeeper } from '@/services/longRunKeeper'
+import type { TalosOpzioniCustode, TalosRunKeeper } from '@/services/longRunKeeper'
+import { talosT } from '@/i18n'
 import {
     talosResearchApply,
+    talosResearchFoundNothing,
     talosResearchIsResting,
     talosResearchIsTerminal,
     talosResearchProgressOf,
@@ -45,7 +47,7 @@ export interface TalosResearchRuntimeDeps {
     readonly repository: Pick<TalosChatRepository,
         'appendResearchEvent' | 'readResearchJournal' | 'upsertResearchRun' | 'listResearchRuns' | 'deleteResearchRun'>
     /** The foreground service, borrowed rather than rebuilt — see longRunKeeper. */
-    readonly keeper: (title: string) => TalosRunKeeper
+    readonly keeper: (title: string, opzioni?: TalosOpzioniCustode) => TalosRunKeeper
     readonly now: () => string
     readonly perform: (branch: TalosResearchBranch, run: TalosResearchRun) => Promise<TalosResearchStepOutcome>
     /**
@@ -134,7 +136,24 @@ export type TalosResearchStop = 'pause' | 'cancel'
 
 /** One name for the last step, so a resumed run recognises it as already done. */
 export const SYNTHESIS_STEP_ID = 'synthesis'
-const SYNTHESIS_LABEL = 'sintesi'
+
+/**
+ * What the journal must say before a drive somebody asked for goes on.
+ *
+ * Picking a paused research back up is an EVENT, not a silent change of mind:
+ * without it the journal would show a run that collected sources while claiming
+ * to be resting, and the ledger of what happened is the one thing here that has
+ * to be true.
+ *
+ * Branches that all came back without a source are reopened only here: a search
+ * that keeps finding nothing is never repeated on its own.
+ */
+function pickUpEvents(run: TalosResearchRun, at: string): TalosResearchEvent[] {
+    const events: TalosResearchEvent[] = []
+    if (talosResearchIsResting(run.status)) events.push({ kind: 'run_resumed', at })
+    if (talosResearchFoundNothing(run)) events.push({ kind: 'branches_reopened', at })
+    return events
+}
 
 export function createTalosResearchRuntime(deps: TalosResearchRuntimeDeps) {
     /**
@@ -208,16 +227,12 @@ export function createTalosResearchRuntime(deps: TalosResearchRuntimeDeps) {
         if (talosResearchIsTerminal(run.status)) return run
 
         let seq = loaded.length
-        const keeper = deps.keeper(run.title ?? run.question)
+        const keeper = deps.keeper(run.title ?? run.question, { rotta: `/research/${encodeURIComponent(runId)}` })
         driving.add(runId)
 
         try {
-            // Picking a paused research back up is an EVENT, not a silent
-            // change of mind: without it the journal would show a run that
-            // collected sources while claiming to be resting, and the ledger of
-            // what happened is the one thing here that has to be true.
-            if (talosResearchIsResting(run.status)) {
-                run = await append(deps, run, { kind: 'run_resumed', at: deps.now() }, seq++)
+            for (const event of pickUpEvents(run, deps.now())) {
+                run = await append(deps, run, event, seq++)
             }
             /**
              * "Drain then checkpoint", asked at every point where NOTHING is in
@@ -265,7 +280,7 @@ export function createTalosResearchRuntime(deps: TalosResearchRuntimeDeps) {
 
                 const branch = left[0]!
                 const stepId = talosResearchStepIdFor(branch.id, 'search')
-                keeper.engage(`${progress.done + 1}/${progress.total} · ${branch.question}`)
+                keeper.engage(talosT('workNotification.researchStep', { n: progress.done + 1, total: progress.total, question: branch.question }))
 
                 run = await append(deps, run, {
                     kind: 'step_started',
@@ -311,7 +326,7 @@ export function createTalosResearchRuntime(deps: TalosResearchRuntimeDeps) {
                      * debug non prod ready». Half of that was this — there was
                      * nothing to draw a bar FROM.
                      */
-                    keeper.engage(SYNTHESIS_LABEL)
+                    keeper.engage(talosT('workNotification.researchWriting'))
                     run = await append(deps, run, {
                         kind: 'step_started',
                         at: deps.now(),

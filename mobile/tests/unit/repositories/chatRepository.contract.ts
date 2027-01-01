@@ -1,5 +1,5 @@
 import { expect } from 'vitest'
-import type { TalosChatRepository } from '@/repositories/chatRepository'
+import { composerAsideScope, type TalosChatRepository } from '@/repositories/chatRepository'
 
 export async function exerciseChatRepositoryContract(repository: TalosChatRepository): Promise<void> {
     await repository.initialize()
@@ -307,7 +307,10 @@ export async function exerciseChatRepositoryContract(repository: TalosChatReposi
     expect((await repository.listSessions()).find((session) => session.id === alpha.id)?.surface)
         .toBe('browse')
 
+    await repository.saveComposerDraft(composerAsideScope(alpha.id), 'Kept apart')
+    expect((await repository.listSessions()).find((session) => session.id === alpha.id)?.has_draft).toBe(true)
     await repository.deleteSession(alpha.id)
+    expect(await repository.loadComposerDraft(composerAsideScope(alpha.id))).toBe('')
     expect(await repository.getActiveSessionId()).toBe(beta.id)
     expect(await repository.listMessages(alpha.id)).toEqual([])
     expect(await repository.getVaultFile(vaultFile.id)).toMatchObject({ id: vaultFile.id })
@@ -449,6 +452,21 @@ export async function exerciseChatRepositoryContract(repository: TalosChatReposi
     expect(soloTitolo.paused).toBe(true)
     const ripresa = await repository.updateTask('task-1', { paused: false })
     expect(ripresa.paused).toBe(false)
+    // Il solo istante di un giro periodico non conclude l’attività. Il solo
+    // segnale, senza un nuovo istante nella stessa scrittura, non basta.
+    const periodica = {
+        schedule_json: JSON.stringify({ kind: 'daily', at: '09:00', last: { ok: true, text: 'Prima' } }),
+        last_run_at: '2026-07-24T09:00:00.000Z',
+    }
+    expect(await repository.updateTask('task-1', periodica)).toMatchObject({ ...periodica, status: 'doing' })
+    expect(await repository.updateTask('task-1', { completaEsecuzione: true })).toMatchObject({ ...periodica, status: 'doing' })
+    const singola = {
+        schedule_json: JSON.stringify({ last: { ok: true, text: 'Ultima' } }),
+        last_run_at: '2026-07-25T09:00:00.000Z',
+    }
+    const conclusa = await repository.updateTask('task-1', { ...singola, completaEsecuzione: true })
+    expect(conclusa).toMatchObject({ ...singola, status: 'done' })
+    expect((await repository.listTasks()).find(row => row.id === 'task-1')).toMatchObject({ ...singola, status: 'done' })
     await repository.deleteTask('task-2')
     expect((await repository.listTasks()).map((entry) => entry.id)).toEqual(['task-1'])
     await expect(repository.setTaskStatus('task-2', 'done')).rejects.toThrow('TALOS_TASK_NOT_FOUND')

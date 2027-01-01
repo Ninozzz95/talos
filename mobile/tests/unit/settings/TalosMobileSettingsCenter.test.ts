@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import centerSource from '@/components/talos/settings/TalosMobileSettingsCenter.vue?raw'
+
+const centerSource = readFileSync(resolve(__dirname, '../../../src/components/talos/settings/settingsCenter.css'), 'utf8')
 
 /**
  * Harness UI (Codex, 24/8) — solo il link, non un mock dell'intero
@@ -106,7 +109,7 @@ describe('TalosMobileSettingsCenter — on the phone, it is navigation', () => {
         const modelLab = wrapper.get('[data-testid="settings-model-lab-link"]')
         expect(modelLab.classes()).toContain('settings-row')
         expect(modelLab.get('small').text()).toBe('Services, catalog and on-device models')
-        expect(centerSource).toMatch(/min-height: 4rem/)
+        expect(centerSource).toMatch(/\.settings-row \{[^}]*min-height: 3rem;[^}]*padding: \.875rem;/)
         expect(modelLab.element.parentElement?.classList).toContain('settings-group-list')
         expect(wrapper.findAll('[data-testid="settings-group-heading"]').every((heading) => heading.element.tagName === 'H3')).toBe(true)
     })
@@ -322,13 +325,13 @@ describe('TalosMobileSettingsCenter md breakpoint', () => {
         wrapper.unmount()
     })
 
-    it('TABLET-SETTINGS-SCROLL-01 makes the category rail a bounded structural flex column', () => {
+    it('TABLET-SETTINGS-SCROLL-01 makes the category rail a bounded column', () => {
         const wrapper = mountCenter()
         const categories = wrapper.get('[data-testid="settings-category-pane"]')
 
         expect(categories.classes()).toContain('settings-menu')
         expect(centerSource).toMatch(/\.settings-menu \{ height: 100%; min-height: 0;/)
-        expect(centerSource).toMatch(/\.settings-category-list \{\s*display: flex;\s*flex-direction: column;/)
+        expect(centerSource).toMatch(/\.settings-category-list \{[^}]*height: 100%;/)
         wrapper.unmount()
     })
 
@@ -342,7 +345,7 @@ describe('TalosMobileSettingsCenter md breakpoint', () => {
         expect(categories.classes()).not.toContain('md:overflow-y-auto')
         expect(categories.classes()).not.toContain('md:overscroll-contain')
         expect(tablist.classes()).toContain('settings-category-list')
-        expect(centerSource).toMatch(/\.settings-category-list \{[^}]*min-height: 0;[^}]*overflow-y: auto;[^}]*overscroll-behavior: contain;/)
+        expect(centerSource).toMatch(/\.settings-category-list \{[^}]*overflow-y: auto;[^}]*overscroll-behavior: contain;/)
         wrapper.unmount()
     })
 
@@ -355,7 +358,7 @@ describe('TalosMobileSettingsCenter md breakpoint', () => {
         expect(categories.classes()).toContain('settings-menu')
         expect(centerSource).toContain('grid-template-columns: 16rem minmax(0, 1fr)')
         expect(centerSource).toContain('grid-template-columns: 13rem minmax(0, 1fr)')
-        expect(centerSource).toContain('max-width: 49rem')
+        expect(centerSource).toContain('max-width: 49.375rem')
         expect(centerSource).not.toContain('--talos-tablet-sidebar-width')
         wrapper.unmount()
     })

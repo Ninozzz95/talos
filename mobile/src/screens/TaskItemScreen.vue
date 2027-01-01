@@ -40,10 +40,10 @@
  * si vedono due righe, la conferma è invece una finestra vera — stessa regola
  * delle note, stessi due posti.
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-    CalendarClock, CheckSquare, Clock, Download, SquarePen, Trash2,
+    CalendarClock, CheckSquare, Download, SquarePen, Trash2,
 } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
 import { useChatController } from '@/stores/chatController'
@@ -51,6 +51,7 @@ import { Button } from '@/components/ui/button'
 import { TALOS_DANGER_ACTION_CLASS } from '@/lib/dangerAction'
 import { talosNotify } from '@/stores/notificationCentre'
 import { useTalosTouchWave } from '@/composables/useTalosTouchWave'
+import '@/components/talos/tasks/taskViews.css'
 import TalosMobileTaskCheck from '@/components/talos/tasks/TalosMobileTaskCheck.vue'
 import TalosMobileTaskChecklist from '@/components/talos/tasks/TalosMobileTaskChecklist.vue'
 import TalosMobileTaskState from '@/components/talos/tasks/TalosMobileTaskState.vue'
@@ -62,18 +63,33 @@ import {
     talosTaskState,
     talosTaskToggleCheck,
 } from '@/components/talos/tasks/taskShape'
-import { talosParseSchedule } from '@/lib/tasks/schedule'
+import { talosNextRunAt, talosParseSchedule } from '@/lib/tasks/schedule'
+import { talosTasksRestarted } from '@/services/taskRuns'
+import { talosTaskLastRun } from '@/services/taskSchedules'
 import type { TalosLocalTask, TalosTaskPriority, TalosTaskStatus } from '@/repositories/chatRepository'
 
 const route = useRoute()
 const router = useRouter()
-const { t, locale } = useTalosI18n()
+const { t, tTesto, locale } = useTalosI18n()
 const controller = useChatController()
 
 const item = ref<TalosLocalTask | null>(null)
 const loading = ref(true)
+/** Le partenze si erano rotte e sono state rimesse in ordine. Il telefono risponde sì una volta sola, a un'attività che parte. */
+const ripartite = ref(false)
+let uscita = false
+onBeforeUnmount(() => { uscita = true })
 const salvando = ref(false)
 const confirming = ref(false)
+const exportError = ref<string | null>(null)
+const deleteError = ref<string | null>(null)
+
+function setConfirmation(open: boolean): void {
+    exportError.value = null
+    deleteError.value = null
+    confirming.value = open
+}
+
 const error = ref<string | null>(null)
 
 const id = computed(() => String(route.params.id ?? ''))
@@ -84,7 +100,7 @@ const pianificata = computed(() => (item.value ? talosTaskIsScheduled(item.value
 const schedule = computed(() => (item.value ? talosParseSchedule(item.value.schedule_json) : null))
 
 const ricorrenza = computed(() => (item.value
-    ? talosTaskScheduleSummary(item.value, {
+    ? talosTaskScheduleSummary({ ...item.value, paused: false }, {
         none: t('tasks.scheduleNone'),
         paused: t('tasks.state.paused'),
         everyMinutes: (minutes: number) => t('tasks.scheduleEvery', { minutes }),
@@ -94,6 +110,30 @@ const ricorrenza = computed(() => (item.value
     : ''))
 
 const stato = computed(() => (item.value ? talosTaskState(item.value) : 'todo'))
+
+/** Perché non parte più, e che cosa ha risposto l'ultima volta: si leggono qui anche se la notifica è già sparita. */
+const fermata = computed(() => (item.value && !item.value.paused && item.value.status !== 'done' ? schedule.value?.stopped ?? null : null))
+const ultima = computed(() => (item.value ? talosTaskLastRun(item.value) ?? null : null))
+const ultimaData = computed(() => (ultima.value
+    ? new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(ultima.value.at) : ''))
+
+/** Con l'ora già passata, o senza più il suo modello, riprovare uguale non basta: si apre il modulo. */
+async function pianificaDiNuovo(): Promise<void> {
+    const corrente = item.value
+    const piano = schedule.value
+    if (!corrente || !piano) return
+    const adesso = Date.now()
+    if (piano.stopped === 'model' || (piano.kind === 'once' && (talosNextRunAt(piano, adesso) ?? 0) <= adesso)) {
+        await router.push({ name: 'task-edit', params: { id: corrente.id } })
+        return
+    }
+    error.value = null
+    try {
+        item.value = await controller.tasks.update(corrente.id, { paused: false })
+    } catch (cause) {
+        error.value = describeError(cause)
+    }
+}
 
 function describeError(cause: unknown): string {
     return cause instanceof Error && cause.message ? cause.message : String(cause)
@@ -124,6 +164,8 @@ onMounted(async () => {
     } finally {
         loading.value = false
     }
+    // Chi è già uscito non lo leggerebbe, e il telefono non lo ripete.
+    if (!uscita && schedule.value && !item.value?.paused && item.value?.status !== 'done') ripartite.value = await talosTasksRestarted()
 })
 
 /** La casella in testa: completa in un tocco, e riapre con lo stesso tocco. */
@@ -214,6 +256,7 @@ async function alternaPunto(index: number): Promise<void> {
 async function esporta(): Promise<void> {
     const corrente = item.value
     if (!corrente) return
+    exportError.value = null
     try {
         const esito = await exportTalosTaskText(corrente, t('tasks.exportText'))
         // Il foglio di Android l'ha già visto: ridirglielo sarebbe rumore. Il
@@ -231,7 +274,7 @@ async function esporta(): Promise<void> {
             at: Date.now(),
         })
     } catch {
-        error.value = t('tasks.exportFailed')
+        exportError.value = t('tasks.exportFailed')
     }
 }
 
@@ -244,11 +287,12 @@ async function esporta(): Promise<void> {
 async function elimina(): Promise<void> {
     const corrente = item.value
     if (!corrente) return
+    deleteError.value = null
     try {
         await controller.tasks.remove(corrente.id)
         await router.replace({ name: 'tasks' })
     } catch (cause) {
-        error.value = describeError(cause)
+        deleteError.value = describeError(cause)
     }
 }
 
@@ -266,107 +310,63 @@ function modifica(): void {
 const onda = useTalosTouchWave()
 </script>
 
+
 <template>
-    <div
-        data-testid="talos-task-item"
-        class="mx-auto flex w-full max-w-[46rem] flex-col px-[var(--talos-space-page)] pb-[max(var(--talos-space-page),env(safe-area-inset-bottom))] pt-[var(--talos-space-section)]"
-    >
-        <p v-if="loading" data-testid="talos-task-item-loading" class="py-6 text-center text-sm text-[var(--talos-muted)]">
+    <div data-testid="talos-task-item" class="task-view task-detail">
+        <header class="task-detail-nav">
+            <button type="button" class="talos-pressable talos-wave-host" data-testid="talos-task-item-back"
+                @click="router.push({ name: 'tasks' })" @pointerdown="onda.onPointerDown">
+                <CheckSquare class="size-4" aria-hidden="true" />
+                {{ t('navigation.tasks') }}
+            </button>
+            <Button v-if="item" type="button" variant="ghost" data-testid="talos-task-item-edit"
+                class="talos-pressable talos-wave-host" @click="modifica" @pointerdown="onda.onPointerDown">
+                <SquarePen class="size-4" aria-hidden="true" />
+                {{ t('tasks.edit') }}
+            </Button>
+        </header>
+        <p v-if="loading" data-testid="talos-task-item-loading" class="task-hint" role="status">
             {{ t('common.loading') }}
         </p>
-
-        <!-- L'attività può essere stata cancellata da un'altra parte, o
-             l'indirizzo copiato a mano. Si dice, invece di mostrare una pagina
-             vuota che sembra un guasto. -->
-        <p
-            v-else-if="!item"
-            data-testid="talos-task-item-missing"
-            class="py-6 text-center text-sm text-[var(--talos-muted)]"
-        >
+        <p v-else-if="!item && !error" data-testid="talos-task-item-missing" class="task-hint">
             {{ t('tasks.itemMissing') }}
         </p>
-
-        <template v-else>
-            <!-- Dove sono, e quando riparte. Il nome della stazione è un bottone
-                 vero: è la via di ritorno che si vede, oltre a Indietro. -->
-            <div class="mb-[var(--talos-space-section)] flex min-h-touch flex-wrap items-center gap-[var(--talos-space-inline)] text-xs text-[var(--talos-muted)]">
-                <CheckSquare class="size-4 shrink-0" aria-hidden="true" />
-                <button
-                    type="button"
-                    data-testid="talos-task-item-back"
-                    class="talos-pressable talos-wave-host min-h-touch max-w-[80%] rounded-[var(--talos-radius-control)] text-left leading-[1.5] text-[var(--talos-text)]"
-                    @click="router.push({ name: 'tasks' })"
-                    @pointerdown="onda.onPointerDown"
-                >
-                    {{ t('navigation.tasks') }}
-                </button>
-                <span class="ml-auto text-2xs">{{ ricorrenza }}</span>
-            </div>
-
-            <article
-                class="overflow-hidden rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-card,var(--talos-panel))]"
-                :data-task-state="stato"
-            >
-                <header class="flex flex-wrap items-start gap-[var(--talos-space-card)] p-[calc(var(--talos-space-page)*1.5)]">
+        <p v-if="error && !exportError && !deleteError" role="alert" data-testid="talos-task-item-error" class="task-error">{{ error }}</p>
+        <article v-if="item" :data-task-state="stato" class="task-columns">
+            <section class="task-fields">
+                <header class="task-lead">
                     <TalosMobileTaskCheck
                         :done="item.status === 'done'"
-                        :label="t('tasks.completeNamed', { title: item.title })"
+                        :label="tTesto(item.status === 'done' ? 'tasks.reopenNamed' : 'tasks.completeNamed', { title: item.title })"
                         test-id="talos-task-item-check"
                         @toggle="alternaCompletata"
                     />
-                    <div class="min-w-0 flex-1">
-                        <TalosMobileTaskState :state="stato" :label="t(`tasks.state.${stato}`)" test-id="talos-task-item-state" />
-                        <h1
-                            class="mt-[var(--talos-space-control)] text-2xl font-medium leading-[1.35] tracking-[-0.025em] [overflow-wrap:anywhere]"
-                            :class="item.status === 'done'
-                                ? 'text-[var(--talos-muted)] line-through decoration-[var(--talos-border-strong)] decoration-1'
-                                : 'text-[var(--talos-text)]'"
-                        >{{ item.title }}</h1>
+                    <div class="min-w-0">
+                        <TalosMobileTaskState :state="stato" :label="t('tasks.state.' + stato)" test-id="talos-task-item-state" />
+                        <h1 class="talos-title" :class="{ 'line-through': item.status === 'done' }">{{ item.title }}</h1>
                     </div>
-                    <Button
-                        type="button"
-                        variant="outline"
-                        data-testid="talos-task-item-edit"
-                        class="talos-pressable talos-wave-host ml-auto min-h-touch rounded-[var(--talos-radius-control)] text-xs"
-                        @click="modifica"
-                        @pointerdown="onda.onPointerDown"
-                    >
-                        <SquarePen class="size-4" aria-hidden="true" />
-                        {{ t('tasks.edit') }}
-                    </Button>
                 </header>
-
-                <!-- Il corpo: le caselle se ce ne sono, altrimenti la
-                     descrizione. `whitespace-pre-line` perché gli a capo che una
-                     persona ha scritto sono parte di quello che ha scritto. -->
-                <div class="px-[calc(var(--talos-space-page)*1.5)] pb-[calc(var(--talos-space-page)*1.5)]">
+                <div v-if="checklist.length">
+                    <p role="status" data-testid="talos-task-item-progress" class="task-progress">
+                        {{ t('tasks.checkState', { done: fatti, total: checklist.length }) }}
+                    </p>
                     <TalosMobileTaskChecklist
-                        v-if="checklist.length > 0"
                         :description="item.description ?? ''"
                         :busy="salvando"
                         :state-label="t('tasks.checkState', { done: fatti, total: checklist.length })"
                         @toggle="alternaPunto"
                     />
-                    <p
-                        v-else
-                        data-testid="talos-task-item-description"
-                        class="whitespace-pre-line text-sm leading-[1.8] text-[var(--talos-text)]"
-                    >{{ item.description || t('tasks.noDescription') }}</p>
                 </div>
-
-                <!-- Le proprietà: due scelte fra alternative e un fatto.
-                     ⛔ Due `select` nativi e non sei bottoni: sono scelte fra
-                     alternative, e sul telefono aprono la ruota di Android, che
-                     è il controllo che la persona conosce già. È anche il
-                     mockup, che per la priorità fa esattamente questo. -->
-                <div class="grid grid-cols-1 gap-[var(--talos-space-section)] border-t border-[var(--talos-border)] bg-[var(--talos-panel)] p-[var(--talos-space-section)] sm:grid-cols-2">
-                    <label class="flex flex-col gap-[var(--talos-space-control)]">
-                        <span class="text-xs text-[var(--talos-muted)]">{{ t('tasks.propertyStatus') }}</span>
+                <p v-else data-testid="talos-task-item-description" class="task-prose">{{ item.description || t('tasks.noDescription') }}</p>
+            </section>
+            <div class="task-fields">
+                <div class="task-properties">
+                    <label class="task-field">
+                        {{ t('tasks.propertyStatus') }}
                         <select
                             :value="item.status"
                             data-testid="talos-task-item-status"
                             :aria-label="t('tasks.propertyStatus')"
-                            class="min-h-touch rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-background)] px-3 text-sm text-[var(--talos-text)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
                             @change="cambiaStato(($event.target as HTMLSelectElement).value as TalosTaskStatus)"
                         >
                             <option value="todo">{{ t('tasks.state.todo') }}</option>
@@ -374,14 +374,12 @@ const onda = useTalosTouchWave()
                             <option value="done">{{ t('tasks.state.done') }}</option>
                         </select>
                     </label>
-
-                    <label class="flex flex-col gap-[var(--talos-space-control)]">
-                        <span class="text-xs text-[var(--talos-muted)]">{{ t('tasks.propertyPriority') }}</span>
+                    <label class="task-field">
+                        {{ t('tasks.propertyPriority') }}
                         <select
                             :value="item.priority"
                             data-testid="talos-task-item-priority"
                             :aria-label="t('tasks.propertyPriority')"
-                            class="min-h-touch rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-background)] px-3 text-sm text-[var(--talos-text)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
                             @change="cambiaPriorita(($event.target as HTMLSelectElement).value as TalosTaskPriority)"
                         >
                             <option value="low">{{ t('tasks.priorityLow') }}</option>
@@ -389,110 +387,67 @@ const onda = useTalosTouchWave()
                             <option value="high">{{ t('tasks.priorityHighShort') }}</option>
                         </select>
                     </label>
-
-                    <div class="flex flex-col gap-[var(--talos-space-control)]">
-                        <span class="text-xs text-[var(--talos-muted)]">{{ t('tasks.propertyRecurrence') }}</span>
-                        <strong class="flex items-center gap-[var(--talos-space-inline)] text-sm font-medium leading-[1.7] text-[var(--talos-text)]">
-                            <component :is="pianificata ? Clock : CalendarClock" class="size-4 shrink-0" aria-hidden="true" />
-                            <span data-testid="talos-task-item-recurrence">{{ ricorrenza }}</span>
-                        </strong>
-                        <small class="text-2xs leading-[1.7] text-[var(--talos-muted)]">
-                            {{ pianificata ? t('tasks.recurrenceRuns') : t('tasks.recurrenceSetWithEdit') }}
-                        </small>
-                    </div>
                 </div>
-
-                <!-- L'istruzione: cosa TALOS farà quando parte. Si mostra solo
-                     se c'è una ricorrenza, perché senza non verrebbe mai
-                     eseguita e leggerla sarebbe una promessa che nessuno
-                     mantiene. -->
-                <div v-if="pianificata" class="border-t border-[var(--talos-border)] p-[var(--talos-space-section)] text-sm">
-                    <span class="mb-[var(--talos-space-control)] block text-xs text-[var(--talos-muted)]">
-                        {{ t('tasks.instructionLabel') }}
-                    </span>
-                    <p data-testid="talos-task-item-instruction" class="leading-[1.8] text-[var(--talos-text)]">
-                        {{ item.instruction || t('tasks.instructionNone') }}
+                <section class="task-panel task-fields">
+                    <h2><CalendarClock aria-hidden="true" />{{ t('tasks.propertyRecurrence') }}</h2>
+                    <strong data-testid="talos-task-item-recurrence">{{ ricorrenza }}</strong>
+                    <p v-if="ripartite" role="status" data-testid="talos-task-item-restarted">{{ t('tasks.why.restarted') }}</p>
+                    <template v-if="fermata">
+                        <p role="status" data-testid="talos-task-item-stopped">{{ t('tasks.why.' + fermata) }}</p>
+                        <Button v-if="fermata !== 'locked'" type="button" variant="outline" data-testid="talos-task-item-again"
+                            class="talos-pressable talos-wave-host" @click="pianificaDiNuovo" @pointerdown="onda.onPointerDown">
+                            {{ t('tasks.startAgain') }}
+                        </Button>
+                    </template>
+                    <p v-else class="task-hint" data-testid="talos-task-item-foot">
+                        {{ !pianificata ? t('tasks.recurrenceSetWithEdit') : item.paused ? t('tasks.pausedFoot') : t('tasks.timingHint') }}
                     </p>
-                    <small class="mt-[var(--talos-space-card)] block text-xs text-[var(--talos-muted)]">
-                        {{ schedule?.onlyIfChanged === false ? t('tasks.notifyAlways') : t('tasks.notifyOnlyIfChanged') }}
-                    </small>
-                </div>
-
-                <!-- Il piede: una frase che dice a che punto è la ricorrenza, e
-                     l'unico bottone che la cambia. ⛔ «Simula esecuzione» del
-                     mockup non c'è: era una demo, e un bottone che finge è
-                     peggio di un bottone che manca. -->
-                <div class="flex flex-wrap items-center justify-between gap-[var(--talos-space-inline)] border-t border-[var(--talos-border)] px-[var(--talos-space-section)] py-[var(--talos-space-control)] text-2xs text-[var(--talos-muted)]">
-                    <span data-testid="talos-task-item-foot">
-                        {{ item.paused && pianificata
-                            ? t('tasks.pausedFoot')
-                            : pianificata ? t('tasks.scheduledFoot') : t('tasks.localFoot') }}
-                    </span>
-                    <Button
-                        v-if="pianificata"
-                        type="button"
-                        variant="outline"
-                        data-testid="talos-task-item-pause"
-                        class="talos-pressable talos-wave-host min-h-touch rounded-[var(--talos-radius-control)] text-xs"
-                        @click="alternaPausa"
-                        @pointerdown="onda.onPointerDown"
-                    >
-                        {{ item.paused ? t('tasks.resume') : t('tasks.pause') }}
+                    <template v-if="pianificata">
+                        <div>
+                            <h3>{{ t('tasks.instructionLabel') }}</h3>
+                            <p data-testid="talos-task-item-instruction" class="task-prose">{{ item.instruction || t('tasks.instructionNone') }}</p>
+                        </div>
+                        <p class="task-hint" data-testid="talos-task-notifications">
+                            {{ schedule?.onlyIfChanged === true ? t('tasks.notifyOn')
+                                : schedule?.onlyIfChanged === false ? t('tasks.notifyOff') : t('tasks.notifyDefault') }}
+                        </p>
+                        <Button type="button" variant="outline" data-testid="talos-task-item-pause"
+                            class="talos-pressable talos-wave-host" @click="alternaPausa" @pointerdown="onda.onPointerDown">
+                            {{ item.paused ? t('tasks.resume') : t('tasks.pause') }}
+                        </Button>
+                    </template>
+                    <div v-if="ultima" data-testid="talos-task-item-last">
+                        <h3>{{ t('tasks.lastResult') }}</h3>
+                        <p class="task-hint">{{ ultimaData }}</p>
+                        <p class="task-prose">{{ ultima.ok ? ultima.text : t('tasks.why.' + (ultima.why ?? 'failed')) }}</p>
+                    </div>
+                </section>
+                <p v-if="!confirming && exportError" role="alert" data-testid="talos-task-item-error" class="task-error">{{ exportError }}</p>
+                <div v-if="!confirming" class="task-links">
+                    <Button type="button" variant="ghost" data-testid="talos-task-item-export"
+                        class="talos-pressable talos-wave-host" @click="esporta" @pointerdown="onda.onPointerDown">
+                        <Download class="size-4" aria-hidden="true" />
+                        {{ t('tasks.exportText') }}
                     </Button>
-                </div>
-            </article>
-
-            <p v-if="error" role="alert" data-testid="talos-task-item-error" class="mt-[var(--talos-space-card)] text-xs text-[var(--talos-danger)]">
-                {{ error }}
-            </p>
-
-            <!-- Due azioni, mai di più affiancate: quella che porta l'attività
-                 fuori e quella che la toglie di mezzo, agli estremi opposti
-                 della riga perché non si tocchi l'una per l'altra. -->
-            <div v-if="!confirming" class="mt-[var(--talos-space-section)] flex flex-wrap items-center justify-between gap-[var(--talos-space-inline)]">
-                <Button
-                    type="button"
-                    variant="outline"
-                    data-testid="talos-task-item-export"
-                    class="talos-pressable talos-wave-host min-h-touch rounded-[var(--talos-radius-control)] text-xs"
-                    @click="esporta"
-                    @pointerdown="onda.onPointerDown"
-                >
-                    <Download class="size-4" aria-hidden="true" />
-                    {{ t('tasks.exportText') }}
-                </Button>
-                <Button
-                    type="button"
-                    variant="ghost"
-                    data-testid="talos-task-item-delete"
-                    class="talos-pressable talos-wave-host min-h-touch text-xs text-[var(--talos-muted)]"
-                    @click="confirming = true"
-                    @pointerdown="onda.onPointerDown"
-                >
-                    <Trash2 class="size-4" aria-hidden="true" />
-                    {{ t('common.delete') }}
-                </Button>
-            </div>
-            <!-- Mentre si decide, la riga dice UNA cosa sola: la domanda e le
-                 due risposte. Lasciarci anche «Esporta» vorrebbe dire tre
-                 bottoni in fila su una domanda che ne ammette due. -->
-            <div v-else class="mt-[var(--talos-space-section)] flex flex-wrap items-center justify-between gap-[var(--talos-space-inline)]">
-                <p class="min-w-0 text-xs text-[var(--talos-text)]">{{ t('tasks.deleteTitle') }}</p>
-                <div class="flex items-center gap-[var(--talos-space-inline)]">
-                    <Button type="button" variant="ghost" class="min-h-touch text-xs" @click="confirming = false">
-                        {{ t('common.cancel') }}
-                    </Button>
-                    <Button
-                        type="button"
-                        variant="destructive"
-                        data-testid="talos-task-item-delete-confirm"
-                        :class="['min-h-touch text-xs', TALOS_DANGER_ACTION_CLASS]"
-                        @click="elimina"
-                    >
+                    <Button type="button" variant="ghost" data-testid="talos-task-item-delete"
+                        class="talos-pressable talos-wave-host task-danger" @click="setConfirmation(true)" @pointerdown="onda.onPointerDown">
+                        <Trash2 class="size-4" aria-hidden="true" />
                         {{ t('common.delete') }}
                     </Button>
                 </div>
+                <div v-else class="task-fields task-confirm">
+                    <h2>{{ t('tasks.deleteTitle') }}</h2>
+                    <p class="task-hint">{{ tTesto('tasks.deleteDescription', { title: item.title }) }}</p>
+                    <p v-if="deleteError" role="alert" data-testid="talos-task-item-error" class="task-error">{{ deleteError }}</p>
+                    <div class="task-actions">
+                        <Button type="button" variant="ghost" @click="setConfirmation(false)">{{ t('common.cancel') }}</Button>
+                        <Button type="button" variant="destructive" data-testid="talos-task-item-delete-confirm"
+                            :class="TALOS_DANGER_ACTION_CLASS" @click="elimina">
+                            {{ t('common.delete') }}
+                        </Button>
+                    </div>
+                </div>
             </div>
-        </template>
+        </article>
     </div>
 </template>

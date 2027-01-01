@@ -30,6 +30,30 @@ const applica = (eventi: Record<string, unknown>[], opzioni: OpzioniEventiR4 = {
     eventi.reduce((c, e) => applicaEventoR4(c, e, opzioni), da ?? conversazioneDaEventi([]))
 const quiete = (c: ConversazioneR4) => c.messaggi.filter((m) => m.id.startsWith('accesso-chatgpt:'))
 
+describe('the ChatGPT plan limit in Code: the engine waits, and says until when', () => {
+    const limite = (fase: string, campi: Record<string, unknown> = {}) => ({
+        type: 'CUSTOM', name: 'talos.provider-retry',
+        value: { schema: 'talos.provider-retry.v1', runId: RUN, threadId: 't1', requestId: 'q1', giro: 1, fase, modello: 'gpt-5.5', tentativo: 2, tentativiMassimi: 6, httpStatus: 429, attesaMs: 60_000, retryAt: 1_798_722_000_000, motivo: 'limite-del-piano', ...campi },
+    })
+    const attesa = { requestId: 'q1', riprendeAlle: 1_798_722_000_000, tentativo: 1, totale: 5 }
+
+    it('ACG-L1 set while it waits, from the history too, and gone when it tries again or the turn ends', () => {
+        expect(applica([avvio, limite('attesa')]).attesaDelPiano).toEqual(attesa)
+        expect(applica([avvio, limite('attesa'), fine]).attesaDelPiano).toEqual(attesa)
+        for (const dopo of [limite('invio'), limite('fine'), { type: 'RunFinished', runId: RUN }]) {
+            expect(applica([avvio, fine, limite('attesa'), dopo]).attesaDelPiano ?? null).toBeNull()
+        }
+        expect(applica([avvio, limite('attesa'), limite('fine', { requestId: 'altra' })]).attesaDelPiano).toEqual(attesa)
+    })
+
+    it('ACG-L2 another reason, a time that is not one, or no open turn: nothing invented', () => {
+        for (const campi of [{ motivo: undefined }, { httpStatus: 503 }, { retryAt: 'presto' }, { retryAt: null }, { retryAt: 9e15 }, { schema: 'altro' }, { runId: 'r9' }]) {
+            expect(applica([avvio, fine, limite('attesa', campi)]).attesaDelPiano ?? null).toBeNull()
+        }
+        expect(applica([fine, limite('attesa')]).attesaDelPiano ?? null).toBeNull()
+    })
+})
+
 describe('the ChatGPT renewal trace in Code (116)', () => {
     it('ACG-01 the quiet row: one line, from the history too, once per `at`, in the app language through its key', () => {
         const chiavi: string[] = []

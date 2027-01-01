@@ -48,7 +48,7 @@ const MODELS = [
         }],
     },
     {
-        id: 'another/Chat-Coder-3B-GGUF',
+        id: 'another/Chat-Coder-7B-GGUF',
         sha: REVISION,
         downloads: 20_000,
         downloadsAllTime: 80_000,
@@ -56,10 +56,11 @@ const MODELS = [
         pipeline_tag: 'text-generation',
         tags: ['gguf', 'conversational', 'code-generation', 'license:mit'],
         cardData: { license: 'mit' },
-        gguf: { total: 3_000_000_000, chat_template: '{{ messages }}' },
+        // Sette miliardi di parametri: è la sola cosa che la fascia «1-4» lascia fuori.
+        gguf: { total: 7_000_000_000, chat_template: '{{ messages }}' },
         siblings: [{
-            rfilename: 'Chat-Coder-3B-Q8_0.gguf',
-            lfs: { size: 3_200_000_000, oid: 'e'.repeat(64) },
+            rfilename: 'Chat-Coder-7B-Q4_K_M.gguf',
+            lfs: { size: 4_200_000_000, oid: 'e'.repeat(64) },
         }],
     },
 ] as const
@@ -83,97 +84,64 @@ test.beforeEach(async ({ page }) => {
     await mockHub(page)
 })
 
-test('combined Hugging Face facets are ANDed on one horizontally scrollable phone rail', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
+test('combined Hugging Face facets are ANDed and every chip stays reachable at phone width', async ({ page }) => {
     await openModelLab(page, 'Local models')
-    await expect(page.getByTestId('talos-models-result')).toHaveCount(MODELS.length)
+    await page.getByTestId('talos-lmp-tab-hub').click()
 
-    const filters = page.getByTestId('talos-models-filters')
-    await expect(filters).toContainText('Code-oriented')
-    await expect(filters).toContainText('Declared permissive licence')
-    for (const id of ['chat', 'code', 'q4', 'open-licence']) {
-        await page.getByTestId(`talos-models-filter-${id}`).click()
+    const results = page.getByTestId('talos-models-result')
+    const repos = async () => (await results.evaluateAll((rows) =>
+        rows.map((row) => row.getAttribute('data-model-repo') ?? ''))).sort()
+    const [qwen, plainChat, codeOnly, chatCoder] = MODELS.map((model) => model.id)
+    await expect(results).toHaveCount(MODELS.length)
+
+    const filters = page.getByRole('group', { name: 'Filters', exact: true })
+    const chip = (id: string) => page.getByTestId(`talos-lmp-filter-${id}`)
+    await expect(chip('code')).toHaveText('Code')
+    await expect(chip('open-licence')).toHaveText('Open licence')
+
+    // Da solo, ogni filtro lascia fuori un modello diverso.
+    for (const [id, kept] of [
+        ['chat', [qwen, plainChat, chatCoder]],
+        ['code', [qwen, codeOnly, chatCoder]],
+        ['open-licence', [qwen, codeOnly, chatCoder]],
+    ] as const) {
+        await chip(id).click()
+        await expect(chip(id)).toHaveAttribute('aria-pressed', 'true')
+        await expect.poll(repos).toEqual([...kept].sort())
+        await chip(id).click()
+        await expect(chip(id)).toHaveAttribute('aria-pressed', 'false')
+        await expect(results).toHaveCount(MODELS.length)
     }
 
-    await expect(page.getByTestId('talos-models-result')).toHaveCount(1)
-    await expect(page.getByTestId('talos-models-result')).toContainText('unsloth/Qwen-Coder-3B-GGUF')
-    await expect(page.getByTestId('talos-models-result')).toContainText('last 30 days')
-    await expect(page.getByText('1 result')).toBeVisible()
+    // Insieme valgono tutti: resta solo chi li passa uno per uno.
+    for (const id of ['chat', 'code', 'open-licence']) await chip(id).click()
+    await expect.poll(repos).toEqual([qwen, chatCoder].sort())
+    await page.getByTestId('talos-lmp-weight').selectOption('1-4')
+    await expect.poll(repos).toEqual([qwen])
+    await expect(results).toContainText('Qwen Coder 3B')
+    await expect(results).toContainText('unsloth')
+    await expect(results).toContainText('downloads')
+    for (const id of ['chat', 'code', 'open-licence']) {
+        await expect(chip(id)).toHaveAttribute('aria-pressed', 'true')
+    }
 
-    const rail = await filters.evaluate((node) => ({
-        clientWidth: node.clientWidth,
-        scrollWidth: node.scrollWidth,
-        clientHeight: node.clientHeight,
-        scrollHeight: node.scrollHeight,
-        buttonTops: [...node.querySelectorAll('button')]
-            .map((button) => Math.round(button.getBoundingClientRect().top)),
+    // I filtri oggi vanno a capo: nessuno deve restare tagliato fuori dal bordo.
+    const box = await filters.evaluate((node) => ({
+        overflow: node.scrollWidth - node.clientWidth,
+        chips: [...node.querySelectorAll('button')].map((button) => {
+            const rect = button.getBoundingClientRect()
+            return { left: rect.left, right: rect.right, height: rect.height }
+        }),
     }))
-    expect(rail.scrollWidth).toBeGreaterThan(rail.clientWidth)
-    expect(rail.scrollHeight).toBeLessThanOrEqual(rail.clientHeight + 1)
-    expect(new Set(rail.buttonTops).size).toBe(1)
-    for (const chip of await filters.getByRole('button').all()) {
-        expect(await chip.evaluate((node) => node.getBoundingClientRect().height)).toBeGreaterThanOrEqual(48)
+    expect(box.overflow).toBeLessThanOrEqual(0)
+    expect(box.chips).toHaveLength(3)
+    for (const rect of box.chips) {
+        expect(rect.left).toBeGreaterThanOrEqual(0)
+        expect(rect.right).toBeLessThanOrEqual(360)
+        expect(rect.height).toBeGreaterThanOrEqual(48)
     }
-    await filters.evaluate((node) => node.scrollTo({ left: node.scrollWidth }))
-    expect(await filters.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth))
         .toBe(true)
-})
-
-test('an empty publisher intersection keeps its controls and reset recovers', async ({ page }) => {
-    /*
-     * ⛔⛔ DEBITO DICHIARATO — 2026-08-18, non un test che nessuno guarda.
-     *
-     * Questa suite era ROTTA A META e nessuno lo sapeva: la CI non eseguiva
-     * i test nel browser. Riacceso il cancello, i rossi erano 54 su 101.
-     * Ventotto sono stati chiusi risolvendo QUATTRO cause comuni — i semi
-     * dell'intro, il gesto sdoppiato del ⋮, un selettore diventato ambiguo,
-     * le impostazioni diventate lista lunga.
-     *
-     * ⛔ I restanti non hanno una causa comune: vogliono un'indagine a testa.
-     * VERIFICATO sull'app viva che le funzioni che toccano ci sono e
-     * rispondono — chip del modello, allega, Model Lab, categorie — quindi
-     * NON e una regressione: e questo test fermo a un'app che e cambiata.
-     *
-     * ⇒ `fixme` e non cancellare: resta scritto, resta contato nel rapporto,
-     * e ogni test NUOVO che si rompe fa rosso invece di sparire in mezzo a
-     * un cancello gia rosso — che e il modo in cui questa suite era morta.
-     */
-    test.fixme()
-    await openModelLab(page, 'Local models')
-    await expect(page.getByTestId('talos-models-result')).toHaveCount(MODELS.length)
-
-    const publisher = page.getByTestId('talos-models-provider-filter')
-    await publisher.getByRole('combobox').click()
-    await page.locator('[data-testid="talos-themed-select-item"][data-value="bartowski"]').click()
-    await expect(publisher.getByRole('combobox')).toContainText('bartowski (1)')
-
-    await page.getByTestId('talos-models-filter-code').click()
-    await expect(page.getByTestId('talos-models-filter-empty')).toContainText('0 results')
-    await expect(publisher).toBeVisible()
-    await expect(publisher.getByRole('combobox')).toContainText('bartowski (1)')
-
-    await page.getByTestId('talos-models-filter-reset').click()
-    await expect(page.getByTestId('talos-models-result')).toHaveCount(MODELS.length)
-    await expect(publisher.getByRole('combobox')).toContainText('Every publisher')
 })
 
 test('Hugging Face has one empty secret control only on Providers and access', async ({ page }) => {

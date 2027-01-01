@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { Clock, RotateCw, X } from '@lucide/vue'
+import { useTalosModalSurface } from '@/composables/useTalosModalSurface'
+import './settingsAppearance.css'
 import { useTalosI18n } from '@/i18n'
 import { Button } from '@/components/ui/button'
 import { useLauncherIconController } from '@/services/launcherIcon'
@@ -17,6 +20,9 @@ const controller = useLauncherIconController()
 const { t } = useTalosI18n()
 const pending = computed(() => controller.state.pending)
 const preset = computed(() => (pending.value ? talosThemePreset(pending.value.target) : null))
+const dialog = ref<HTMLElement | null>(null)
+const keepButton = ref<HTMLButtonElement | null>(null)
+const { trapTab } = useTalosModalSurface(dialog, { active: computed(() => Boolean(pending.value && preset.value)) })
 const adaptiveTransform = [
     `translate(${finalFrame.adaptive.pivotX} ${finalFrame.adaptive.pivotY})`,
     `scale(${finalFrame.adaptive.scale})`,
@@ -29,17 +35,20 @@ const markTransform = `translate(${finalFrame.mark.translateX} ${finalFrame.mark
     <Teleport to="body">
         <div
             v-if="pending && preset"
+            ref="dialog"
+            tabindex="-1"
             data-testid="talos-launcher-icon-dialog"
             role="dialog"
             aria-modal="true"
             aria-labelledby="talos-launcher-icon-title"
-            class="fixed inset-0 z-[86] flex items-end justify-center bg-black/50 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-6 sm:items-center"
+            aria-describedby="talos-launcher-icon-detail"
+            class="launcher-overlay"
+            @keydown="trapTab"
+            @keydown.shift.tab.self.prevent="keepButton?.focus()"
             @click.self="controller.dismiss()"
-            @keydown.escape="controller.dismiss()"
+            @keydown.escape.stop="controller.dismiss()"
         >
-            <div
-                class="w-full max-w-sm rounded-3xl border border-[var(--talos-border)] bg-[var(--talos-window-bg,var(--talos-background))] p-6 text-[var(--talos-text)] shadow-2xl"
-            >
+            <div class="launcher-panel">
                 <div class="flex flex-col items-center text-center">
                     <!-- Live preview of the target launcher icon. -->
                     <span
@@ -115,36 +124,40 @@ const markTransform = `translate(${finalFrame.mark.translateX} ${finalFrame.mark
                     </span>
 
                     <h2 id="talos-launcher-icon-title" class="mt-4 text-lg font-semibold">{{ t('launcher.updateTitle') }}</h2>
-                    <p class="mt-1 text-sm leading-5 text-[var(--talos-muted)]">
-                        {{ t('launcher.restartDetail', { theme: preset.shortLabel }) }}
+                    <p id="talos-launcher-icon-detail">
+                        {{ t('launcher.restartDetail', { theme: t(`appearance.themeLabels.${preset.id}`) }) }}
                     </p>
                 </div>
 
-                <div class="mt-6 flex flex-col gap-2">
+                <div class="launcher-actions">
                     <Button
                         type="button"
                         data-testid="talos-launcher-icon-restart"
-                        class="talos-pressable min-h-touch w-full rounded-full bg-[var(--talos-accent,var(--primary))] text-sm text-[var(--talos-accent-contrast,var(--primary-foreground))]"
+                        class="talos-pressable launcher-primary"
                         @click="controller.confirmNow()"
                     >
-                        {{ t('launcher.restartNow') }}
+                        <RotateCw aria-hidden="true" />
+                        <span>{{ t('launcher.restartNow') }}</span>
                     </Button>
                     <Button
                         type="button"
                         variant="outline"
                         data-testid="talos-launcher-icon-later"
-                        class="talos-pressable min-h-touch w-full rounded-full text-sm"
+                        class="talos-pressable"
                         @click="controller.later()"
                     >
-                        {{ t('launcher.later') }}
+                        <Clock aria-hidden="true" />
+                        <span>{{ t('launcher.later') }}</span>
                     </Button>
                     <button
                         type="button"
+                        ref="keepButton"
                         data-testid="talos-launcher-icon-dismiss"
-                        class="talos-pressable mt-1 min-h-9 text-xs text-[var(--talos-muted)]"
+                        class="talos-pressable"
                         @click="controller.dismiss()"
                     >
-                        {{ t('launcher.keepCurrent') }}
+                        <X aria-hidden="true" />
+                        <span>{{ t('launcher.keepCurrent') }}</span>
                     </button>
                 </div>
             </div>

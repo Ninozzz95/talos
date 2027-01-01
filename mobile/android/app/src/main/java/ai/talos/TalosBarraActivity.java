@@ -191,6 +191,17 @@ public class TalosBarraActivity extends MainActivity {
         super.setTheme(R.style.TalosBarra);
     }
 
+    /**
+     * La barra apre la stessa pagina dell'app, che comincia col logo dell'intro: qui non ci va. La pagina lo sa PRIMA di caricarsi da
+     * questo nome (`src/avvio/intro.ts`); l'oggetto è vuoto e non offre niente.
+     */
+    @Override
+    protected void load() {
+        final android.webkit.WebView vista = findViewById(com.getcapacitor.android.R.id.webview);
+        if (vista != null) vista.addJavascriptInterface(new Object(), "TalosSonoLaBarra");
+        super.load();
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         /*

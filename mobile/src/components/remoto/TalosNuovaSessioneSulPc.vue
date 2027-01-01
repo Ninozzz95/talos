@@ -10,6 +10,7 @@
  */
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { ArrowRight, Check, Folder, Loader2, LockKeyhole, RefreshCw, WifiOff } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
 import { Button } from '@/components/ui/button'
 import TalosMobileConfirmDialog from '@/components/shell/TalosMobileConfirmDialog.vue'
@@ -23,6 +24,7 @@ const { t, tTesto } = useTalosI18n()
 const router = useRouter()
 const remoti = useComputerRemoti()
 
+const contenuto = ref<HTMLDivElement | null>(null)
 const cartelle = ref<CartellaDelPc[] | null>(null)
 const cartellaScelta = ref<string | null>(null)
 const errore = ref<string | null>(null)
@@ -44,19 +46,39 @@ const fraseDelGuasto = (code: string) => (code === 'TIMEOUT' ? 'computer.errors.
 async function leggi(): Promise<void> {
     if (!remoti) return
     errore.value = null
+    cartelle.value = null
+    cartellaScelta.value = null
     const esito = await entroIlTetto(remoti.cartelle(props.pcId))
     if (!esito.ok) {
         errore.value = fraseDelGuasto(esito.code)
         return
     }
     cartelle.value = esito.cartelle
-    // una cartella bloccata non si sceglie, nemmeno se la sessione più recente era lì
-    cartellaScelta.value = esito.cartelle.find((c) => !c.bloccata && c.nome === props.progettoRecente)?.id ?? null
+    // una cartella bloccata non si sceglie, nemmeno se la sessione più recente era lì; con due cartelle omonime sceglie la persona
+    const recenti = esito.cartelle.filter((c) => !c.bloccata && c.nome === props.progettoRecente)
+    cartellaScelta.value = recenti.length === 1 ? recenti[0]!.id : null
 }
 onMounted(leggi)
 
+// Il pulsante di aggiornamento scompare durante la lettura. Non sottrarre il fuoco a chi è passato ad Annulla.
+async function aggiorna(): Promise<void> {
+    const avevaFuoco = contenuto.value?.contains(document.activeElement)
+    await leggi()
+    await nextTick()
+    if (avevaFuoco && document.activeElement === document.body) {
+        contenuto.value?.querySelector<HTMLButtonElement>('button[role="radio"][tabindex="0"], button:not([role])')?.focus()
+    }
+}
+
 /** La prima riga che si può scegliere: è lei a prendere il fuoco quando non c'è ancora una scelta. */
 const primaLibera = computed(() => cartelle.value?.find((c) => !c.bloccata)?.id ?? null)
+
+const tutteBloccate = computed(() => Boolean(cartelle.value?.length) && !primaLibera.value)
+// Il riepilogo identifica il progetto per nome. Due omonime non identificano la cartella usata.
+const recente = computed(() => {
+    const candidate = cartelle.value?.filter((c) => c.nome === props.progettoRecente)
+    return candidate?.length === 1 ? candidate[0]?.id : null
+})
 
 function apri(): void {
     if (!cartellaScelta.value) return
@@ -64,90 +86,143 @@ function apri(): void {
     emit('chiudi')
 }
 
-/** Frecce dentro il gruppo (come `TalosCodiceR4ModoSheet`): il fuoco passa alla riga vicina, la scelta resta un tocco o Invio/Spazio. */
+/** Il gruppo cambia selezione senza aprire la bozza. Solo i pulsanti liberi sono raggiungibili. */
 async function frecce(evento: KeyboardEvent): Promise<void> {
-    if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'].includes(evento.key)) return
-    const righe = [...(evento.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('[role="radio"]')]
-    const i = righe.indexOf(document.activeElement as HTMLButtonElement)
+    if (evento.ctrlKey || evento.altKey || evento.metaKey) return
+    const tasto = evento.key
+    if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(tasto)) return
+    const righe = Array.from((evento.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('button[role="radio"]'))
+    const i = righe.findIndex((riga) => riga === evento.target)
     if (i < 0) return
     evento.preventDefault()
+    evento.stopPropagation()
+    const passo = tasto === 'ArrowDown' || tasto === 'ArrowRight' ? 1 : -1
+    const indice = tasto === 'Home' ? 0 : tasto === 'End' ? righe.length - 1 : (i + passo + righe.length) % righe.length
+    const prossima = righe[indice]
+    if (!prossima) return
+    prossima.click()
     await nextTick()
-    righe[(i + (evento.key === 'ArrowDown' || evento.key === 'ArrowRight' ? 1 : -1) + righe.length) % righe.length].focus()
+    prossima.focus()
 }
 </script>
 
 <template>
     <TalosMobileConfirmDialog :title="tTesto('harness.newSessionOn', { name: nome })" @close="emit('chiudi')">
-        <div data-testid="talos-computer-new-session-sheet">
-            <p v-if="errore" role="status" class="text-sm text-[var(--talos-muted)]">{{ t(errore) }}</p>
-            <p v-else-if="cartelle === null" role="status" class="text-sm text-[var(--talos-muted)]">{{ t('computer.checking') }}</p>
-            <p v-else-if="!cartelle.length" role="status" class="text-sm text-[var(--talos-muted)]">{{ t('computer.noFolders') }}</p>
+        <div ref="contenuto" data-testid="talos-computer-new-session-sheet" class="talos-cartelle min-w-0">
+            <p v-if="errore" role="alert" class="flex items-start gap-2 text-sm text-[var(--talos-text)]">
+                <WifiOff class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <span>{{ t(errore) }}</span>
+            </p>
+            <p v-else-if="cartelle === null" role="status" class="flex items-center gap-2 text-sm text-[var(--talos-muted)]">
+                <Loader2 class="size-4 shrink-0 text-[var(--talos-accent)] animate-spin" aria-hidden="true" />{{ t('computer.checking') }}
+            </p>
+            <p v-else-if="!cartelle.length" role="status" class="text-sm leading-relaxed text-[var(--talos-muted)]">{{ t('computer.noFolders') }}</p>
             <template v-else>
-                <h3 id="talos-computer-folders-title" class="text-sm font-medium text-[var(--talos-text)]">{{ t('computer.folders') }}</h3>
-                <div role="radiogroup" aria-labelledby="talos-computer-folders-title" class="mt-1.5 flex flex-col gap-1.5" @keydown="frecce">
+                <h3 id="talos-computer-folders-title" class="text-sm font-medium text-[var(--talos-muted)]">{{ t('computer.folders') }}</h3>
+                <div role="radiogroup" aria-labelledby="talos-computer-folders-title" class="mt-2 flex flex-col gap-1.5" @keydown="frecce">
                     <template v-for="c in cartelle" :key="c.id">
-                    <!-- Cartelle bloccate (owner 27/10/2026, contratto rev.1): si vede perché la persona la ritrovi, ma non si sceglie e non ha azioni -->
-                    <div
-                        v-if="c.bloccata"
-                        data-testid="talos-computer-folder-blocked"
-                        aria-disabled="true"
-                        class="flex min-h-touch w-full items-center gap-2.5 rounded-md border border-[var(--talos-border)] bg-[var(--talos-panel)] px-2.5 py-2 text-left text-sm text-[var(--talos-muted)]"
-                    >
-                        <span class="inline-flex size-[1.125rem] shrink-0" aria-hidden="true" />
-                        <span class="flex min-w-0 flex-1 flex-col">
-                            <span class="truncate">{{ c.nome }} <span v-if="c.dettaglio">{{ c.dettaglio }}</span></span>
-                            <span class="text-xs leading-5">{{ t('computer.consent.blocked') }}</span>
-                        </span>
-                    </div>
-                    <button
-                        v-else
-                        type="button"
-                        role="radio"
-                        data-testid="talos-computer-folder"
-                        :aria-checked="cartellaScelta === c.id ? 'true' : 'false'"
-                        :tabindex="cartellaScelta === c.id || (!cartellaScelta && c.id === primaLibera) ? 0 : -1"
-                        class="talos-pressable flex min-h-touch w-full items-center gap-2.5 rounded-md border px-2.5 py-2 text-left text-sm text-[var(--talos-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--talos-ring)]"
-                        :class="cartellaScelta === c.id ? 'border-[var(--talos-accent)] bg-[color-mix(in_srgb,var(--talos-accent)_14%,var(--talos-panel))]' : 'border-[var(--talos-border)] bg-[var(--talos-panel)]'"
-                        @click="cartellaScelta = c.id"
-                    >
-                        <span
-                            class="inline-flex size-[1.125rem] shrink-0 rounded-full border"
-                            :class="cartellaScelta === c.id ? 'border-[var(--talos-accent)] bg-[var(--talos-accent)] shadow-[inset_0_0_0_3px_var(--talos-panel)]' : 'border-[var(--talos-border)]'"
-                            aria-hidden="true"
-                        />
-                        <!-- D-MOCK-12, tavola 4: la cartella madre solo fra due nomi uguali; la nota solo se il PC non l'ha ancora consentita -->
-                        <span class="flex min-w-0 flex-1 flex-col">
-                            <span class="truncate">{{ c.nome }} <span v-if="c.dettaglio" class="text-[var(--talos-muted)]">{{ c.dettaglio }}</span></span>
-                            <span v-if="!c.consentita" data-testid="talos-computer-folder-first-time" class="text-xs leading-5 text-[var(--talos-muted)]">{{ t('computer.consent.firstTime') }}</span>
-                        </span>
-                    </button>
+                        <!-- Cartelle bloccate (owner 27/10/2026, contratto rev.1): si vede perché la persona la ritrovi, ma non si sceglie: nessun radio -->
+                        <div
+                            v-if="c.bloccata"
+                            aria-disabled="true"
+                            data-testid="talos-computer-folder-blocked"
+                            class="talos-cartella min-h-touch text-[var(--talos-muted)]"
+                        >
+                            <LockKeyhole class="size-5 shrink-0" aria-hidden="true" />
+                            <span class="flex min-w-0 flex-1 flex-col gap-0.5 wrap-anywhere">
+                                <span class="line-clamp-2 font-medium" :title="c.dettaglio ? `${c.nome} · ${c.dettaglio}` : c.nome">{{ c.nome }} <span v-if="c.dettaglio">· {{ c.dettaglio }}</span></span>
+                                <span class="text-xs leading-relaxed">{{ t('computer.consent.blocked') }}</span>
+                            </span>
+                        </div>
+                        <button
+                            v-else
+                            type="button"
+                            role="radio"
+                            data-testid="talos-computer-folder"
+                            :aria-checked="cartellaScelta === c.id ? 'true' : 'false'"
+                            :tabindex="cartellaScelta === c.id || (!cartellaScelta && c.id === primaLibera) ? 0 : -1"
+                            class="talos-cartella talos-pressable min-h-touch text-[var(--talos-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--talos-ring)]"
+                            @click="cartellaScelta = c.id"
+                        >
+                            <Folder class="size-5 shrink-0" aria-hidden="true" />
+                            <span class="flex min-w-0 flex-1 flex-col gap-0.5 wrap-anywhere">
+                                <span class="line-clamp-2 font-semibold" :title="c.dettaglio ? `${c.nome} · ${c.dettaglio}` : c.nome">{{ c.nome }} <span v-if="c.dettaglio" class="font-normal text-[var(--talos-muted)]">· {{ c.dettaglio }}</span></span>
+                                <span v-if="!c.consentita" data-testid="talos-computer-folder-first-time" class="text-xs leading-relaxed text-[var(--talos-muted)]">{{ t('computer.consent.firstTime') }}</span>
+                                <span v-else class="text-xs leading-relaxed text-[var(--talos-muted)]">{{ t(c.id === recente ? 'computer.recentFolder' : 'computer.folderAllowed') }}</span>
+                            </span>
+                            <span class="talos-cartella-segno" aria-hidden="true">
+                                <Check v-if="cartellaScelta === c.id" class="size-3.5" />
+                            </span>
+                        </button>
                     </template>
                 </div>
+                <p v-if="tutteBloccate" role="status" class="mt-3 text-sm text-[var(--talos-muted)]">{{ t('computer.foldersBlocked') }}</p>
             </template>
             <Button
-                v-if="errore"
+                v-if="errore || (cartelle && (!cartelle.length || tutteBloccate))"
                 type="button"
                 variant="outline"
                 data-testid="talos-computer-folders-retry"
                 class="talos-pressable mt-[var(--talos-space-inline)] min-h-touch"
-                @click="leggi()"
+                @click="aggiorna"
             >
-                {{ t('computer.retry') }}
+                <RefreshCw class="size-4" aria-hidden="true" />{{ t(errore ? 'computer.retry' : 'chat.refresh') }}
             </Button>
         </div>
         <template #footer>
-            <!-- ⛔ RA-13 (revisione avversariale R-M4, 21/10/2026): «Annulla» anche senza cartelle, se no la persona restava bloccata -->
             <Button type="button" variant="ghost" data-testid="talos-computer-folders-cancel" class="min-h-touch" @click="emit('chiudi')">{{ t('common.cancel') }}</Button>
             <Button
-                v-if="cartelle?.length"
+                v-if="cartelle?.length && !tutteBloccate"
                 type="button"
                 data-testid="talos-computer-open-session"
                 class="min-h-touch"
                 :disabled="!cartellaScelta"
                 @click="apri()"
             >
-                {{ t('computer.openSession') }}
+                {{ t('computer.openDraft') }}<ArrowRight class="size-4" aria-hidden="true" />
             </Button>
         </template>
     </TalosMobileConfirmDialog>
 </template>
+
+<style scoped>
+.talos-cartelle {
+    container: cartelle / inline-size;
+}
+.talos-cartella {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    gap: 0.75rem;
+    padding: 0.75rem;
+    font-size: calc(0.875rem * var(--talos-ui-scale, 1));
+    text-align: start;
+    border-radius: var(--talos-radius-control);
+    border: 1px solid var(--talos-border);
+    background-color: var(--talos-panel);
+}
+.talos-cartella[aria-checked="true"] {
+    border-color: var(--talos-accent);
+    background-color: color-mix(in srgb, var(--talos-accent) 10%, var(--talos-panel));
+}
+.talos-cartella-segno {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 50%;
+    border: 1px solid var(--talos-muted);
+}
+[aria-checked="true"] .talos-cartella-segno {
+    color: var(--talos-accent-text);
+    border-color: var(--talos-accent);
+    background-color: var(--talos-accent);
+}
+@container cartelle (max-width: 16rem) {
+    .talos-cartella {
+        gap: 0.5rem;
+        padding-inline: 0.5rem;
+    }
+}
+</style>

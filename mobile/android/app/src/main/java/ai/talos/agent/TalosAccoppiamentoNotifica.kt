@@ -229,7 +229,7 @@ object TalosAccoppiamentoNotifica {
         val inSospeso = PendingIntent.getBroadcast(context, ID_NOTIFICA, intento, bandiere)
 
         val costruttore = Notification.Builder(context, CANALE)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(ai.talos.TalosNotificaAspetto.ICONA)
             .setContentTitle(titolo)
             .setContentText(testo)
             .setStyle(Notification.BigTextStyle().bigText(testo))

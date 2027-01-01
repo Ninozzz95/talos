@@ -9,8 +9,7 @@ import type { TalosLocalVaultFile } from '@/repositories/chatRepository'
 import { TALOS_EMPTY_TOOL_AUTHORIZATIONS } from '@/lib/tools/toolAuthorizations'
 import { talosPlanFor, talosPlanForTurn, talosResetPlans, talosSetPlan } from '@/lib/tools/planStore'
 import { talosBuildPlan } from '@/lib/tools/plan'
-import { talosChainFor } from '@/lib/tools/chainStore'
-import { TALOS_TOOL_SECURITY_FALLBACK } from '@/lib/tools/security'
+import { TALOS_EMPTY_CHAIN, TALOS_TOOL_SECURITY_FALLBACK } from '@/lib/tools/security'
 import { talosConsegnaLaSessione } from '@/lib/barra/consegna'
 
 /**
@@ -420,8 +419,9 @@ describe('Riga 224 — niente di un messaggio o di una chat passa al successivo 
         await uno.selectModel('openai:calm-test')
         return uno
     }
+    const NESSUNA_REVOCA = { tutti: null, strumenti: new Map<string, string | null>() }
     const pianoDelTurno = (chat: string) => ({ ...talosBuildPlan('p1', [{ id: 's1', tool: 'document_create', title: 'doc', input: {}, digest: '',
-        security: TALOS_TOOL_SECURITY_FALLBACK, actions: ['write'], allowed: true, asks: true, critical: false }], talosChainFor(chat), 'turn'),
+        security: TALOS_TOOL_SECURITY_FALLBACK, actions: ['write'], allowed: true, asks: true, critical: false }], TALOS_EMPTY_CHAIN, 'turn'),
     state: 'approved' as const, matchArguments: false })
 
     it('R224-CH-10 (E5) «Per questa richiesta» a una di due richieste sorelle, l’altra in attesa: il messaggio dopo chiede di nuovo', async () => {
@@ -446,12 +446,15 @@ describe('Riga 224 — niente di un messaggio o di una chat passa al successivo 
         const uno = await pronto()
         await uno.send('Prima conversazione.')
         const chatA = uno.chat.activeSession.value!.id
+        let nato = false
         provider.complete.mockReset().mockImplementation(async () => {
-            talosSetPlan(chatA, pianoDelTurno(chatA))
+            talosSetPlan(chatA, pianoDelTurno(chatA), NESSUNA_REVOCA)
+            nato = talosPlanFor(chatA) !== null
             throw new Error('Il fornitore non risponde')
         })
         await uno.send('Questo giro cade.').catch(() => undefined)
         await asciuga()
+        expect(nato).toBe(true)
         expect(talosPlanFor(chatA), 'il piano del turno è sopravvissuto al giro in errore').toBeNull()
     })
 
@@ -501,8 +504,9 @@ describe('Riga 224 — niente di un messaggio o di una chat passa al successivo 
         expect(pianoVisto, 'il piano approvato non era in vigore nel giro dopo').not.toBeNull()
         const piano = pianoVisto as unknown as NonNullable<ReturnType<typeof talosPlanFor>>
         expect(piano.turnSendId, 'il piano del foglio non è legato al messaggio').toEqual(expect.any(String))
-        talosSetPlan(chatA, piano)
-        expect(talosPlanForTurn(chatA, 'un-altro-messaggio'), 'il piano del foglio vale per un altro messaggio').toBeNull()
+        talosSetPlan(chatA, piano, NESSUNA_REVOCA)
+        expect(talosPlanFor(chatA)).not.toBeNull()
+        expect(await talosPlanForTurn(chatA, 'un-altro-messaggio'), 'il piano del foglio vale per un altro messaggio').toBeNull()
     }, 20_000)
 
     it('R224-CH-18 (Q8-2) un piano «turn» rimasto aperto (giro interrotto) si chiude quando parte un messaggio nuovo', async () => {
@@ -510,7 +514,8 @@ describe('Riga 224 — niente di un messaggio o di una chat passa al successivo 
         await uno.send('Prima conversazione.')
         const chatA = uno.chat.activeSession.value!.id
         // Un piano del turno senza messaggio legato, come lo lascia un giro interrotto prima della sua fine
-        talosSetPlan(chatA, pianoDelTurno(chatA))
+        talosSetPlan(chatA, pianoDelTurno(chatA), NESSUNA_REVOCA)
+        expect(talosPlanFor(chatA)).not.toBeNull()
         provider.complete.mockReset().mockResolvedValueOnce(scritture('b1')).mockResolvedValue(fine)
         await uno.send('Scrivi un documento.')
         await asciuga()

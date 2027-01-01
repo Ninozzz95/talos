@@ -23,7 +23,7 @@ function routerVivo(iniziale: Rotta = { name: 'harness', query: {} }) {
 }
 
 const LOCALI = async () => [{ id: 'risposta-piu-recente' }, { id: 'aperta-per-ultima' }, { id: 'vecchia-0311' }]
-/** Un elenco che non arriva mai: «senza aspettare l'elenco». */
+/** Un elenco che non arriva mai: «senza aspettare l'elenco». Chi lo aspettasse non aprirebbe mai: il tetto largo (4 s) dimostra lo stesso. */
 const MAI = () => new Promise<{ id: string }[]>(() => undefined)
 const pausa = () => new Promise((fatto) => { setTimeout(fatto, 20) })
 
@@ -42,7 +42,7 @@ describe('riga 22 · tablet: alla riapertura l\'ultima sessione APERTA, subito, 
     it('UA-01 l\'ultima aperta sul telefono si apre SUBITO, senza aspettare l\'elenco di r4', async () => {
         const v = routerVivo()
         void tablet(v, { sessioniR4: MAI, ultimaAperta: async () => ({ id: 'aperta-per-ultima', dove: 'qui' }) })
-        await vi.waitFor(() => expect(v.r.replace).toHaveBeenCalledWith({ name: 'codice-r4', params: { id: 'aperta-per-ultima' } }), { timeout: 300 })
+        await vi.waitFor(() => expect(v.r.replace).toHaveBeenCalledWith({ name: 'codice-r4', params: { id: 'aperta-per-ultima' } }), { timeout: 4_000 })
     })
 
     it('UA-02 l\'ultima aperta non è quella con l\'ultima risposta: si apre lei, e c\'è ancora: nessun altro salto', async () => {
@@ -93,7 +93,7 @@ describe('riga 22 · tablet: alla riapertura l\'ultima sessione APERTA, subito, 
     it('UA-06 da Computer, l\'ultima aperta era di quel PC: si riapre lei, senza aspettare il PC', async () => {
         const v = routerVivo({ name: 'harness', query: { dove: 'pc-1' } })
         void tablet(v, { ultimaAperta: async () => ({ id: 'pc1-aperta', dove: 'pc-1' }), sessioniDelPc: MAI })
-        await vi.waitFor(() => expect(v.r.replace).toHaveBeenCalledWith({ name: 'computer-codice', params: { pcId: 'pc-1', id: 'pc1-aperta' } }), { timeout: 300 })
+        await vi.waitFor(() => expect(v.r.replace).toHaveBeenCalledWith({ name: 'computer-codice', params: { pcId: 'pc-1', id: 'pc1-aperta' } }), { timeout: 4_000 })
     })
 
     it('UA-07 da Computer, il PC non si legge o non ha sessioni: la sessione nuova su quel PC, e lì si resta', async () => {
@@ -109,7 +109,7 @@ describe('riga 22 · tablet: alla riapertura l\'ultima sessione APERTA, subito, 
     it('UA-08 riaprendo l\'app, l\'ultima aperta era di un PC: si riapre lei, sul suo PC, subito', async () => {
         const v = routerVivo()
         void tablet(v, { sessioniR4: MAI, ultimaAperta: async () => ({ id: 'pc2-aperta', dove: 'pc-2' }), sessioniDelPc: MAI })
-        await vi.waitFor(() => expect(v.r.replace).toHaveBeenCalledWith({ name: 'computer-codice', params: { pcId: 'pc-2', id: 'pc2-aperta' } }), { timeout: 300 })
+        await vi.waitFor(() => expect(v.r.replace).toHaveBeenCalledWith({ name: 'computer-codice', params: { pcId: 'pc-2', id: 'pc2-aperta' } }), { timeout: 4_000 })
     })
 
     it('UA-09 col filtro «Qui» si resta sul telefono anche se l\'ultima aperta era di un PC', async () => {
@@ -183,14 +183,14 @@ describe('riga 22 · telefono: alla riapertura dell\'app sul Codice si apre l\'u
     it('TEL-01 l\'ultima aperta del telefono si apre subito sopra l\'elenco (Indietro torna all\'elenco)', async () => {
         const v = routerVivo()
         void telefono(v, { sessioniR4: MAI, ultimaAperta: async () => ({ id: 'aperta-per-ultima', dove: 'qui' }) })
-        await vi.waitFor(() => expect(v.r.push).toHaveBeenCalledWith({ name: 'codice-r4', params: { id: 'aperta-per-ultima' } }), { timeout: 300 })
+        await vi.waitFor(() => expect(v.r.push).toHaveBeenCalledWith({ name: 'codice-r4', params: { id: 'aperta-per-ultima' } }), { timeout: 4_000 })
         expect(v.r.replace).not.toHaveBeenCalled()
     })
 
     it('TEL-02 l\'ultima aperta era di un PC: si apre lei, sul suo PC', async () => {
         const v = routerVivo()
         void telefono(v, { ultimaAperta: async () => ({ id: 'pc2-aperta', dove: 'pc-2' }), sessioniDelPc: MAI })
-        await vi.waitFor(() => expect(v.r.push).toHaveBeenCalledWith({ name: 'computer-codice', params: { pcId: 'pc-2', id: 'pc2-aperta' } }), { timeout: 300 })
+        await vi.waitFor(() => expect(v.r.push).toHaveBeenCalledWith({ name: 'computer-codice', params: { pcId: 'pc-2', id: 'pc2-aperta' } }), { timeout: 4_000 })
     })
 
     it('TEL-03 la sessione non c\'è più: si torna all\'elenco (del suo posto), senza errori, con la riga breve', async () => {

@@ -79,7 +79,13 @@
     <string name="talos_download_fine_irraggiungibile">Server non raggiungibile: riprova più tardi</string>
     <string name="talos_download_fine_spazio">Spazio libero insufficiente</string>
     <string name="talos_download_fine_pausa">In pausa: riprende da dove si era fermato</string>
-    <string name="talos_download_fine_fermato">Fermato: %1$s</string>
+    <string name="talos_download_fine_fermato">Fermato prima della fine. Apri TALOS per riprovare.</string>
+    <string name="talos_attivita_non_partita">Non è partita alla sua ora. Tocca per ripianificarla</string>
+    <string name="talos_attivita_senza_modello">Il suo modello non è più sul dispositivo. Tocca per sceglierne un altro</string>
+    <string name="talos_attivita_non_riuscita">Non è riuscita. Tocca per aprirla</string>
+    <string name="talos_attivita_errore_pubblica">Attività finita con un errore</string>
+    <string name="talos_attivita_mancata_pubblica">Attività non partita</string>
+    <string name="talos_attivita_senza_titolo">Attività pianificata</string>
     <plurals name="talos_download_attivi">
         <item quantity="one">%d download in corso</item>
         <item quantity="other">%d download in corso</item>

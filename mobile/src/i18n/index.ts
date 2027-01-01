@@ -114,6 +114,11 @@ export function talosT(key: string, parameters?: TalosMessageParameters): string
     return plugin?.global.t(key, parameters) ?? key
 }
 
+/** Come `tTesto` qui sotto, fuori da un componente: SOLO per testo che lo schermo mostra come testo, mai dentro `v-html`. */
+export function talosTTesto(key: string, parameters: TalosMessageParameters = {}): string {
+    return plugin?.global.t(key, parameters, { escapeParameter: false }) ?? key
+}
+
 /** La lingua dell'interfaccia adesso, per chi formatta numeri fuori da un componente. Senza plugin (test) e' l'inglese. */
 export function talosCurrentLocale(): string {
     return plugin?.global.locale.value ?? 'en'

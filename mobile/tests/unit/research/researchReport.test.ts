@@ -1,8 +1,15 @@
-import { describe, expect, it } from 'vitest'
+// @vitest-environment jsdom
+import { beforeAll, describe, expect, it } from 'vitest'
+import { createTalosI18n, useTalosLocalization } from '@/i18n'
 import { talosResearchParseReport, talosResearchReportDocument } from '@/lib/research/researchReport'
 import { talosResearchJudgeOrder } from '@/lib/research/researchVerification'
 import type { TalosResearchVerifiedClaim } from '@/lib/research/researchVerification'
 import type { TalosResearchSource } from '@/lib/research/researchCollector'
+
+beforeAll(async () => {
+    await createTalosI18n()
+    await useTalosLocalization().setMode('it')
+})
 
 const SOURCES: readonly TalosResearchSource[] = [
     {

@@ -96,6 +96,30 @@ describe('la sequenza del turno nello store (N13)', () => {
         ])
     })
 
+    /** Il blocco grezzo della chiamata non è più testo: uno Stop dopo la sola chiamata non deve far sparire riga e «Interrotta». */
+    it('SEQ-STORE-06 — lo Stop dopo una sola chiamata, senza testo, salva la riga dello strumento; prima della chiamata non salva niente', async () => {
+        for (const chiama of [true, false]) {
+            const store = await storeCon((_turns, stream) => new Promise((_resolve, reject) => {
+                if (chiama) stream?.onToolRound?.(ricerca)
+                stream?.signal?.addEventListener('abort', () => {
+                    const errore = new Error('aborted')
+                    errore.name = 'AbortError'
+                    reject(errore)
+                })
+            }))
+            const invio = store.send('cerca')
+            await vi.waitFor(() => expect(store.state.streamingConfini?.length ?? 0).toBe(chiama ? 1 : 0))
+            store.stopStreaming()
+            await invio
+            const risposte = store.messages.filter((message) => message.role === 'assistant')
+            expect(risposte).toHaveLength(chiama ? 1 : 0)
+            if (!chiama) continue
+            expect(risposte[0]!.content).toBe('')
+            expect(risposte[0]!.metadata.interrupted).toBe(true)
+            expect(risposte[0]!.metadata.talos_sequenza).toEqual([{ tipo: 'attrezzi', attrezzi: ricerca }])
+        }
+    })
+
     it('SEQ-STORE-05 — anche la ripresa dopo un permesso (continueFromCheckpoint) salva la sequenza', async () => {
         const repository = createMemoryChatRepository()
         const store = createLocalizedChatStore(async (_turns, stream) => {

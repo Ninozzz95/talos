@@ -5,8 +5,8 @@
  * schede come il desktop (`legacy/app.js:15783-16260` @ `2161afb32`). xterm si carica solo qui (import dinamico): il pacchetto
  * d'avvio non lo porta. Una xterm per scheda, creata la prima volta che la scheda diventa attiva e tenuta finché la scheda c'è.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Plus, RefreshCw, X } from '@lucide/vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Plus, RefreshCw, SquareTerminal, X } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
 import type { ClienteTerminaleR4, SchedaTerminaleR4 } from '@/composables/useTerminaleR4'
 import { useTerminaleR4 } from '@/composables/useTerminaleR4'
@@ -25,12 +25,27 @@ import type { Terminal } from '@xterm/xterm'
 import type { FitAddon } from '@xterm/addon-fit'
 
 const props = defineProps<{ sessioneId: string; cliente: ClienteTerminaleR4 }>()
-const { locale } = useTalosI18n()
+const { locale, t: traduci } = useTalosI18n()
 const tr = (chiave: string, valori?: Record<string, unknown>) => testoTerminaleR4(chiave, locale.value, valori)
 
 const t = useTerminaleR4({ sessioneId: () => props.sessioneId, cliente: props.cliente })
 const schede = t.schede
 const attiva = t.attiva
+const idTerminale = useId()
+const linguette = ref<HTMLElement | null>(null)
+
+// Attivazione manuale. Esplorare le linguette non deve collegare nuove shell o sottrarre tasti a xterm.
+function tastoScheda(evento: KeyboardEvent, indice: number) {
+    if (evento.altKey || evento.ctrlKey || evento.metaKey) return
+    const n = schede.value.length
+    const verso: Record<string, number> = { ArrowRight: indice + 1, ArrowLeft: indice - 1, Home: 0, End: n - 1 }
+    if (!Object.hasOwn(verso, evento.key)) return
+    evento.preventDefault()
+    linguette.value?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[(verso[evento.key] + n) % n]?.focus()
+}
+watch(attiva, () => {
+    linguette.value?.querySelector('[data-attiva="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+}, { flush: 'post' })
 
 interface Schermo { term: Terminal; fit: FitAddon; cols: number; rows: number; scrittaUscita: boolean; staccaIme: () => void }
 const schermi = new Map<string, Schermo>()
@@ -75,14 +90,19 @@ function ridimensionaAttiva() {
 async function prepara(terminalId: string) {
     let s = schermi.get(terminalId)
     if (!s) {
-        const { Terminal: T, FitAddon: F } = await caricaXterm()
+        // Misurare col font di ripiego taglia le ultime righe quando arriva quello del tema.
+        const fontSize = 13
+        const colori = tema()
+        const [{ Terminal: T, FitAddon: F }] = await Promise.all([
+            caricaXterm(),
+            document.fonts?.load(`${fontSize}px ${colori.fontFamily}`).catch(() => undefined),
+        ])
         await nextTick()
         const el = contenitori.get(terminalId)
         if (!el || schermi.has(terminalId)) return
-        const colori = tema()
         const term = new T({
             fontFamily: colori.fontFamily,
-            fontSize: 13,
+            fontSize,
             cursorBlink: true,
             scrollback: 5000,
             theme: { background: colori.background, foreground: colori.foreground, cursor: colori.cursor, selectionBackground: colori.selectionBackground },
@@ -120,11 +140,17 @@ function tasto(id: string) {
 
 async function nuova() { await t.nuova() }
 async function chiudi(id: string) {
+    const dalPulsante = area.value?.parentElement?.querySelector('.talos-codice-r4-terminale-chiudi:focus')
     const s = schermi.get(id)
     s?.staccaIme()
     s?.term.dispose()
     schermi.delete(id)
-    await t.chiudi(id)
+    if (!await t.chiudi(id) || !dalPulsante) return
+    await nextTick()
+    // Non sottrarre il fuoco a xterm o a un altro controllo scelto durante la richiesta.
+    if (document.activeElement === document.body) {
+        area.value?.parentElement?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], .talos-codice-r4-terminale-nuova')?.focus()
+    }
 }
 function ricollega() { if (attiva.value) void prepara(attiva.value) }
 
@@ -167,6 +193,20 @@ const piede = computed(() => {
     return [tr('processi.terminal.openedByYou'), cartella, stato].filter(Boolean).join(' · ')
 })
 const puoAprire = computed(() => schede.value.length < SCHEDE_MASSIME_R4)
+const limiteSchede = computed(() => tr('processi.terminal.tooManyTabs', { n: SCHEDE_MASSIME_R4 }))
+const tastiBloccati = computed(() => corrente.value?.stato === 'disconnesso' || corrente.value?.stato === 'terminato')
+const indiceTasto = ref(0)
+
+// Solo la barra ausiliaria gestisce la navigazione a frecce. xterm riceve i suoi tasti come prima.
+function muoviFuocoTasti(evento: KeyboardEvent, indice: number) {
+    if (evento.ctrlKey || evento.altKey || evento.metaKey || evento.shiftKey || evento.isComposing) return
+    const n = TASTI_TERMINALE_R4.length
+    const posizioni: Record<string, number> = { ArrowRight: indice + 1, ArrowLeft: indice - 1, Home: 0, End: n - 1 }
+    if (!Object.hasOwn(posizioni, evento.key)) return
+    evento.preventDefault()
+    const barra = (evento.currentTarget as HTMLButtonElement).parentElement
+    barra?.querySelectorAll('button')[(posizioni[evento.key] + n) % n]?.focus()
+}
 /** J3 (24/10/2026): l'errore del Terminale (un «+» rifiutato, il ponte che non si apre, una chiusura fallita) si vede, anche senza schede. */
 const erroreTerminale = computed(() => (t.errore.value ? fraseErroreTerminaleR4(t.errore.value, locale.value) : ''))
 
@@ -188,24 +228,57 @@ onBeforeUnmount(() => {
 defineExpose({ ridimensionaAttiva })
 </script>
 
+<style scoped>
+.talos-codice-r4-terminale { overflow-y: auto; overscroll-behavior: contain; }
+.talos-codice-r4-terminale :is(.talos-codice-r4-terminale-testa, .talos-codice-r4-tasti, .talos-codice-r4-terminale-piede) { flex-shrink: 0; }
+.talos-codice-r4-terminale button { min-width: max(48px, var(--talos-touch-target, 3rem)); min-height: max(48px, var(--talos-touch-target, 3rem)); }
+.talos-codice-r4-terminale button:focus-visible { outline: 2px solid var(--talos-ring); outline-offset: -3px; }
+.talos-codice-r4-terminale-testa { padding-block: 0.25rem; }
+.talos-codice-r4-terminale-linguetta[data-attiva="true"] { border-color: transparent; background: var(--talos-accent-soft); border-radius: 0.875rem; }
+.talos-codice-r4-terminale-linguetta[data-attiva="true"] .talos-codice-r4-terminale-scheda { font-weight: 650; }
+.talos-codice-r4-terminale-area { min-height: 5rem; overflow: hidden; }
+.talos-codice-r4-terminale-vuoto { overflow-y: auto; justify-content: safe center; }
+.talos-codice-r4-terminale-limite { margin: 0; padding: 0.5rem 0.875rem; color: var(--talos-text); font-size: calc(0.875rem * var(--talos-ui-scale, 1)); background: var(--talos-panel-soft); }
+.talos-codice-r4-terminale-piede { padding-block: 0.375rem; font-size: calc(0.875rem * var(--talos-ui-scale, 1)); line-height: 1.4; }
+.talos-codice-r4-terminale-piede > span { white-space: normal; overflow-wrap: anywhere; }
+.talos-codice-r4-terminale-ricollega { flex-shrink: 0; max-width: 50%; font-weight: 600; color: var(--talos-text); text-decoration: underline; text-underline-offset: 0.2em; }
+.talos-codice-r4-tasto { border-radius: 0.6875rem; flex-grow: 1; }
+.talos-codice-r4-tasto[aria-pressed="true"] { font-weight: 700; box-shadow: inset 0 -3px currentColor; }
+.talos-codice-r4-tasto:disabled { opacity: 0.5; }
+@media (max-height: 430px) {
+    .talos-codice-r4-terminale .talos-codice-r4-terminale-testa,
+    .talos-codice-r4-terminale .talos-codice-r4-tasti,
+    .talos-codice-r4-terminale .talos-codice-r4-terminale-piede { padding-block: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .talos-codice-r4-terminale button { transition: none; }
+    .talos-codice-r4-tasti { scroll-behavior: auto; }
+}
+</style>
+
 <template>
     <section data-testid="talos-codice-r4-terminale" class="talos-codice-r4-terminale">
-        <div class="talos-codice-r4-terminale-testa">
-            <div class="talos-codice-r4-terminale-schede" role="tablist" :aria-label="tr('mobile.schede.label')">
+        <div v-if="schede.length" class="talos-codice-r4-terminale-testa">
+            <div ref="linguette" class="talos-codice-r4-terminale-schede" role="tablist" :aria-label="tr('mobile.schede.label')">
                 <div
-                    v-for="s in schede"
+                    v-for="(s, i) in schede"
                     :key="s.terminalId"
                     class="talos-codice-r4-terminale-linguetta"
                     :data-attiva="s.terminalId === attiva"
                 >
                     <button
+                        :id="`${idTerminale}-scheda-${s.terminalId}`"
                         type="button"
                         role="tab"
                         data-testid="talos-codice-r4-terminale-scheda"
                         :data-stato="s.stato"
                         :aria-selected="s.terminalId === attiva"
+                        :aria-label="`${titoloSchedaR4(s, schede, locale)} · ${tr(ETICHETTA_STATO[s.stato])}`"
+                        :aria-controls="`${idTerminale}-schermo-${s.terminalId}`"
+                        :tabindex="s.terminalId === attiva ? 0 : -1"
                         class="talos-codice-r4-terminale-scheda"
                         @click="attiva = s.terminalId"
+                        @keydown="tastoScheda($event, i)"
                     >
                         <span class="talos-codice-r4-terminale-pallino" :data-stato="s.stato" aria-hidden="true" />
                         <span class="truncate">{{ titoloSchedaR4(s, schede, locale) }}</span>
@@ -214,6 +287,7 @@ defineExpose({ ridimensionaAttiva })
                         type="button"
                         :data-testid="`talos-codice-r4-terminale-chiudi-${s.terminalId}`"
                         class="talos-codice-r4-terminale-chiudi"
+                        :title="traduci('harness.terminalCloseHint')"
                         :aria-label="`${tr('processi.terminal.close')}: ${titoloSchedaR4(s, schede, locale)}`"
                         @click="void chiudi(s.terminalId)"
                     >
@@ -222,21 +296,22 @@ defineExpose({ ridimensionaAttiva })
                 </div>
             </div>
             <button
-                v-if="schede.length"
                 type="button"
                 data-testid="talos-codice-r4-terminale-piu"
                 class="talos-codice-r4-terminale-piu"
                 :disabled="!puoAprire"
-                :aria-label="puoAprire ? tr('processi.terminal.newTab') : tr('processi.terminal.tooManyTabs', { n: SCHEDE_MASSIME_R4 })"
+                :aria-label="puoAprire ? tr('processi.terminal.newTab') : limiteSchede"
                 @click="void nuova()"
             >
                 <Plus class="size-4" aria-hidden="true" />
             </button>
         </div>
 
+        <p v-if="!puoAprire" class="talos-codice-r4-terminale-limite" role="status">{{ limiteSchede }}</p>
         <div ref="area" class="talos-codice-r4-terminale-area">
             <div v-if="!schede.length" data-testid="talos-codice-r4-terminale-vuoto" class="talos-codice-r4-terminale-vuoto">
-                <p class="font-medium text-[var(--talos-text)]">{{ tr('processi.terminal.noTabs') }}</p>
+                <SquareTerminal class="talos-codice-r4-terminale-simbolo" aria-hidden="true" />
+                <h3>{{ tr('processi.terminal.noTabs') }}</h3>
                 <p>{{ tr('app.terminal.pressNew') }}</p>
                 <button type="button" data-testid="talos-codice-r4-terminale-nuova" class="talos-codice-r4-terminale-nuova" @click="void nuova()">
                     <Plus class="size-4" aria-hidden="true" /> {{ tr('processi.terminal.new') }}
@@ -247,6 +322,8 @@ defineExpose({ ridimensionaAttiva })
                 v-show="s.terminalId === attiva"
                 :key="s.terminalId"
                 :ref="(el) => registra(s.terminalId, el)"
+                :id="`${idTerminale}-schermo-${s.terminalId}`"
+                :aria-labelledby="`${idTerminale}-scheda-${s.terminalId}`"
                 role="tabpanel"
                 class="talos-codice-r4-terminale-schermo"
             />
@@ -261,7 +338,8 @@ defineExpose({ ridimensionaAttiva })
             class="mb-2 rounded-md border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] p-3 text-sm text-[var(--talos-danger)]"
         >{{ erroreTerminale }}</div>
         <p v-if="corrente" data-testid="talos-codice-r4-terminale-piede" class="talos-codice-r4-terminale-piede" role="status">
-            <span class="min-w-0 truncate">{{ piede }}</span>
+            <span class="talos-codice-r4-terminale-pallino" :data-stato="corrente.stato" aria-hidden="true" />
+            <span class="min-w-0 flex-1">{{ piede }}</span>
             <button
                 v-if="corrente.stato === 'disconnesso'"
                 type="button"
@@ -275,11 +353,15 @@ defineExpose({ ridimensionaAttiva })
 
         <div v-if="corrente" class="talos-codice-r4-tasti" role="toolbar" :aria-label="tr('mobile.tasti.label')">
             <button
-                v-for="k in TASTI_TERMINALE_R4"
+                v-for="(k, indice) in TASTI_TERMINALE_R4"
                 :key="k.id"
                 type="button"
                 :data-testid="`talos-codice-r4-tasto-${k.id}`"
                 class="talos-codice-r4-tasto"
+                :tabindex="indiceTasto === indice ? 0 : -1"
+                :disabled="tastiBloccati"
+                @focus="indiceTasto = indice"
+                @keydown="muoviFuocoTasti($event, indice)"
                 :aria-label="tr(`mobile.tasti.${k.id}`)"
                 :aria-pressed="k.modificatore ? modificatori[k.id as 'ctrl' | 'alt'] : undefined"
                 :title="k.modificatore ? tr('mobile.tasti.premuto', { tasto: k.etichetta }) : undefined"
@@ -292,3 +374,73 @@ defineExpose({ ridimensionaAttiva })
         </div>
     </section>
 </template>
+
+<style scoped>
+.talos-codice-r4-terminale {
+    min-width: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    --bersaglio: max(48px, var(--talos-touch-target, 3rem));
+}
+.talos-codice-r4-terminale button { min-width: var(--bersaglio); min-height: var(--bersaglio); }
+.talos-codice-r4-terminale button:focus-visible { outline: 2px solid var(--talos-ring); outline-offset: -2px; }
+.talos-codice-r4-terminale-testa, .talos-codice-r4-tasti, .talos-codice-r4-terminale-piede { flex: none; }
+.talos-codice-r4-terminale-schede, .talos-codice-r4-tasti {
+    scroll-padding-inline: 0.375rem;
+    overscroll-behavior-x: contain;
+}
+.talos-codice-r4-terminale-linguetta { position: relative; }
+.talos-codice-r4-terminale-scheda { padding-inline: 0.625rem 0.25rem; gap: 0.5rem; border-radius: 0.625rem; }
+.talos-codice-r4-terminale-scheda[aria-selected="true"] { font-weight: 650; }
+.talos-codice-r4-terminale-pallino { width: 0.4375rem; height: 0.4375rem; }
+.talos-codice-r4-terminale-piu { color: var(--talos-text); }
+.talos-codice-r4-terminale-area { min-height: 5rem; }
+.talos-codice-r4-terminale-vuoto {
+    justify-content: flex-start;
+    overflow-y: auto;
+    padding: 1.125rem 1.375rem;
+    background: var(--talos-window-bg);
+    text-wrap: pretty;
+    line-height: 1.5;
+}
+.talos-codice-r4-terminale-simbolo {
+    flex: none;
+    margin: auto 0 0.375rem;
+    width: 3.125rem;
+    height: 3.125rem;
+    padding: 0.75rem;
+    border-radius: 1rem;
+    background: var(--talos-accent-soft);
+    color: var(--talos-text);
+}
+.talos-codice-r4-terminale-vuoto h3 {
+    font-size: calc(1.125rem * var(--talos-ui-scale, 1));
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+    color: var(--talos-text);
+}
+.talos-codice-r4-terminale-vuoto p { max-width: 36ch; }
+.talos-codice-r4-terminale-nuova {
+    justify-content: center;
+    margin: 0.75rem 0 auto;
+    border: 0;
+    border-radius: 0.875rem;
+    background: var(--talos-accent);
+    color: var(--talos-accent-contrast, var(--primary-foreground));
+    font-weight: 600;
+}
+.talos-codice-r4-terminale-piede {
+    padding-block: 0.375rem;
+    overflow-wrap: anywhere;
+    line-height: 1.45;
+}
+.talos-codice-r4-terminale-ricollega { max-width: 50%; }
+.talos-codice-r4-tasti { gap: 0.375rem; padding: 0.375rem 0.5rem; }
+.talos-codice-r4-tasto { border-radius: 0.6875rem; font-weight: 550; }
+.talos-codice-r4-tasto[aria-pressed="true"] { box-shadow: inset 0 -3px var(--talos-accent); }
+@media (prefers-reduced-motion: reduce) {
+    .talos-codice-r4-terminale-schede, .talos-codice-r4-tasti { scroll-behavior: auto; }
+    .talos-codice-r4-terminale button { transition: none; }
+}
+</style>

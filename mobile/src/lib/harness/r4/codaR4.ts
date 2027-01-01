@@ -9,6 +9,7 @@
  */
 import chat from './testi/chat-coda-r4.json'
 import agenti from './testi/agenti-coda-r4.json'
+import delTelefono from './testi/carte-del-telefono.json'
 import { descriviRisultatoDelegaR4 } from './risultatiDelegaR4'
 import { comandoPerLoSchermoR4 } from './maschereArgomentiR4'
 import type { TalosCodaVoce } from '@/lib/chat/codaDelGiro'
@@ -24,18 +25,65 @@ function t(chiave: string, lingua: string, valori?: Record<string, unknown>): st
     return valori ? frase.replace(/\{([a-zA-Z0-9_]+)\}/g, (tutto, k: string) => (k in valori ? String(valori[k]) : tutto)) : frase
 }
 
+/** Le origini di cui il telefono sa comporre la frase dai fatti (il nucleo fino alla 0.2.9 conosce solo queste). */
+const ORIGINI_CON_FRASE = ['delega', 'agent-dialogue', 'workflow', 'sfondo'] as const
+/**
+ * Riga 316, N1f: origini il cui `testo` è scritto per il MODELLO e non va mai a schermo. `ignota` è ogni origine che il telefono non
+ * conosce ancora: il nucleo la omette solo per la persona (`statoCodaDi`), quindi una presente, anche nuova, non è mai della persona.
+ */
+const RISPOSTE_IN_RITARDO = ['risposta-domanda', 'risposta-permesso', 'risposta-piano'] as const
+type RispostaInRitardo = typeof RISPOSTE_IN_RITARDO[number]
+type OrigineRiservata = RispostaInRitardo | 'ignota'
+type OrigineCodaR4 = typeof ORIGINI_CON_FRASE[number] | OrigineRiservata
+
+function origineDi(valore: unknown): OrigineCodaR4 | null {
+    if (valore === undefined || valore === null || valore === '') return null
+    return ORIGINI_CON_FRASE.find((o) => o === valore) ?? RISPOSTE_IN_RITARDO.find((o) => o === valore) ?? 'ignota'
+}
+const eInRitardo = (o: OrigineCodaR4 | null | undefined): o is RispostaInRitardo => RISPOSTE_IN_RITARDO.some((r) => r === o)
+const eRiservata = (o: OrigineCodaR4 | null | undefined): o is OrigineRiservata => o === 'ignota' || eInRitardo(o)
+const testoLeggibile = (valore: unknown) => (typeof valore === 'string' && valore.trim() !== '' ? valore : null)
+
+/** La `bolla` se c'è, altrimenti l'etichetta: `consegnata` toglie «è in attesa», che dopo la consegna sarebbe falso. */
+function fraseRiservata(origine: OrigineRiservata, mostra: string | null | undefined, lingua: string, consegnata: boolean): string {
+    if (mostra) return accorcia(mostra, LUNGHEZZA_TITOLO)
+    const frasi = italiano(lingua) ? delTelefono.it : delTelefono.en
+    if (origine === 'ignota') return frasi['queue.systemNotice']
+    if (origine === 'risposta-piano') return consegnata ? frasi['queue.latePlanDelivered'] : frasi['queue.latePlanWaiting']
+    if (origine === 'risposta-permesso') return consegnata ? frasi['queue.latePermissionDelivered'] : frasi['queue.latePermissionWaiting']
+    return consegnata ? frasi['queue.lateAnswerDelivered'] : frasi['queue.lateAnswerWaiting']
+}
+
+/**
+ * Per l'esportazione: la frase da scrivere al posto del testo per il modello, o `null` se il testo si scrive com'è (persona e origini
+ * già note, `obiettivo` compresa: un giro partito da un obiettivo si esporta come sempre).
+ */
+export function fraseDellaConsegnaR4(consegna: { origine?: unknown; bolla?: unknown }, lingua: string): string | null {
+    const origine = consegna.origine === 'obiettivo' ? null : origineDi(consegna.origine)
+    return eRiservata(origine) ? fraseRiservata(origine, testoLeggibile((consegna.bolla as Record<string, unknown> | null | undefined)?.testo), lingua, true) : null
+}
+
 export interface VoceCodaR4 {
     id: string | null
     testo: string
     immagini: number
     mostra?: string
-    origine?: 'delega' | 'agent-dialogue' | 'workflow' | 'sfondo'
+    origine?: OrigineCodaR4
     childId?: string | null
     runId?: string | null
     toolCallId?: string | null
     sfondo?: Record<string, unknown> | null
 }
-export interface StatoCodaR4 { voci: VoceCodaR4[]; inPausa: boolean }
+/**
+ * `revisione` (riga 316): la manda solo il nucleo che sa modificare una voce sul posto; assente = PC di prima. `aspettaLaCarta`: un messaggio
+ * è pronto, ma un permesso lo trattiene (gli altri valori del nucleo non hanno ancora una frase per il telefono: valgono come assente).
+ */
+export interface StatoCodaR4 { voci: VoceCodaR4[]; inPausa: boolean; revisione?: number; aspettaLaCarta?: 'permesso' }
+
+/** Le parole della coda che il telefono ha di suo (`carte-del-telefono.json`). */
+export function parolaDellaCodaR4(chiave: keyof typeof delTelefono.en, lingua: string): string {
+    return (italiano(lingua) ? delTelefono.it : delTelefono.en)[chiave]
+}
 
 /** `normalizzaStatoCoda`: voci con un testo, pausa solo se c'è qualcosa da mettere in pausa. */
 export function statoCodaR4(valore: unknown): StatoCodaR4 {
@@ -44,17 +92,27 @@ export function statoCodaR4(valore: unknown): StatoCodaR4 {
         if (typeof x === 'string') return { id: null, testo: x, immagini: 0 }
         const o = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>
         const bolla = o.bolla as Record<string, unknown> | undefined
+        const origine = origineDi(o.origine)
+        // la striscia rilegge uno stato già normalizzato: per queste origini e per la persona (allegati) la bolla, ormai `mostra`, non si perde
+        const giaMostrata = (!origine || eRiservata(origine)) && !testoLeggibile(bolla?.testo) ? testoLeggibile(o.mostra) : null
         return {
             id: typeof o.id === 'string' ? o.id : null,
             testo: typeof o.testo === 'string' ? o.testo : '',
             immagini: Number.isFinite(o.immagini) ? o.immagini as number : 0,
             ...(typeof bolla?.testo === 'string' && bolla.testo.trim() !== '' ? { mostra: bolla.testo } : {}),
+            ...(giaMostrata ? { mostra: giaMostrata } : {}),
+            ...(eRiservata(origine) ? { origine } : {}),
             ...(o.origine === 'delega' || o.origine === 'agent-dialogue' ? { origine: o.origine, childId: typeof o.childId === 'string' ? o.childId : null } : {}),
             ...(o.origine === 'workflow' ? { origine: 'workflow' as const, runId: typeof o.runId === 'string' ? o.runId : null } : {}),
             ...(o.origine === 'sfondo' ? { origine: 'sfondo' as const, toolCallId: typeof o.toolCallId === 'string' ? o.toolCallId : null, sfondo: o.sfondo && typeof o.sfondo === 'object' ? o.sfondo as Record<string, unknown> : null } : {}),
         }
-    }).filter((x) => x.testo.trim() !== '')
-    return { voci, inPausa: Boolean(v.inPausa) && voci.length > 0 }
+    }).filter((x) => x.testo.trim() !== '' || eInRitardo(x.origine))
+    return {
+        voci,
+        inPausa: Boolean(v.inPausa) && voci.length > 0,
+        ...(Number.isSafeInteger(v.revisione) ? { revisione: v.revisione as number } : {}),
+        ...(v.aspettaLaCarta === 'permesso' ? { aspettaLaCarta: 'permesso' as const } : {}),
+    }
 }
 
 const LUNGHEZZA_TITOLO = 1000
@@ -141,6 +199,8 @@ export function testoVoceCodaR4(voce: unknown, opzioni: { sessioneId: string | n
 
 function testoDellaVoce(v: VoceCodaR4, { sessioneId, lingua }: { sessioneId: string | null; lingua: string }): string {
     if (!v.origine) return v.mostra ?? v.testo
+    // di una risposta in ritardo si legge solo di che cosa è: la scelta sta già sulla sua carta
+    if (eRiservata(v.origine)) return fraseRiservata(v.origine, eInRitardo(v.origine) ? null : v.mostra, lingua, false)
     const delega = v.origine === 'delega' ? descriviRisultatoDelegaR4(v.testo, v.childId, lingua) : null
     const workflow = v.origine === 'workflow' ? esitoWorkflow(v.testo, v.runId, lingua) : null
     const dialogo = v.origine === 'agent-dialogue' ? dialogoAgente(v.testo, sessioneId, lingua) : null
@@ -157,11 +217,16 @@ function testoDellaVoce(v: VoceCodaR4, { sessioneId, lingua }: { sessioneId: str
 
 /**
  * Le voci per `TalosMobileCodaDelGiro`: con l'id (un'azione su una voce senza id non avrebbe a chi rivolgersi), il testo detto,
- * e `modificabile` solo per la persona (un risultato di un agente non si riscrive).
+ * e `modificabile` solo per la persona (un risultato di un agente non si riscrive). Una risposta in ritardo parte da sé e a coda in moto non
+ * si vede; in pausa (dopo un riavvio) la fa partire solo la persona: allora c'è, col solo «Invia ora».
  */
 export function vociDellaStrisciaR4(stato: unknown, { sessioneId, lingua, ora }: { sessioneId: string | null; lingua: string; ora: string }): TalosCodaVoce[] {
-    return statoCodaR4(stato).voci.filter((v): v is VoceCodaR4 & { id: string } => typeof v.id === 'string' && v.id !== '')
-        .map((v) => ({ id: v.id, testo: testoDellaVoce(v, { sessioneId, lingua }), creataAlle: ora, modificabile: !v.origine }))
+    const { voci, inPausa } = statoCodaR4(stato)
+    return voci.filter((v): v is VoceCodaR4 & { id: string } => typeof v.id === 'string' && v.id !== '' && (inPausa || !eInRitardo(v.origine)))
+        .map((v) => ({
+            id: v.id, testo: testoDellaVoce(v, { sessioneId, lingua }), creataAlle: ora, modificabile: !v.origine,
+            ...(eInRitardo(v.origine) ? { toglibile: false } : {}),
+        }))
 }
 
 /** L'azione della striscia (`descriviCoda`): a giro vivo la voce INDIRIZZA il giro (r4 la fa entrare come correzione), a giro fermo parte. */

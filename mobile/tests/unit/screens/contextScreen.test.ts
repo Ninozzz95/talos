@@ -40,6 +40,9 @@ vi.mock('@/services/openVaultFile', async (importOriginal) => ({
 }))
 
 import ContextScreen from '@/screens/ContextScreen.vue'
+import { routerKey } from 'vue-router'
+import { TALOS_TEMPORARY_EXIT } from '@/composables/useTalosTemporaryExit'
+import TalosMobileLibraryDocumentViewer from '@/components/talos/library/TalosMobileLibraryDocumentViewer.vue'
 import TalosMobileLibraryFileRow from '@/components/talos/library/TalosMobileLibraryFileRow.vue'
 import { TALOS_SHEET_CONTEXT_KEY } from '@/lib/sheetContext'
 import { __resetToastsForTests, useTalosMobileToasts } from '@/stores/toasts'
@@ -103,6 +106,7 @@ beforeEach(() => {
     artifactBridge.open.mockReset().mockResolvedValue({ opened: true })
     artifactBridge.read.mockReset().mockResolvedValue({ html: '<p>read</p>' })
     __resetToastsForTests()
+    localStorage.clear() // il disco di Preferences nel browser: ogni scrittura lo rilegge, e qui restavano le scelte del caso prima
     __resetSettingsStoreForTests()
 })
 afterEach(() => { document.body.innerHTML = '' })
@@ -114,6 +118,8 @@ afterEach(() => { document.body.innerHTML = '' })
  */
 describe('LIBRERIA-LISTE la Libreria come le Chat', () => {
     const SCHEDA_DELLE_CHAT = 'talos-pressable talos-wave-host relative inline-flex min-h-touch shrink-0 items-center gap-[var(--talos-space-inline)] whitespace-nowrap rounded-[var(--talos-radius-control)] px-[var(--talos-space-control)] text-xs'
+    // what the shared filter adds to every option: touch width, keyboard focus, disabled look
+    const DEL_FILTRO = 'min-w-touch focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--talos-ring)] disabled:cursor-not-allowed disabled:opacity-50'
 
     it('LIBRERIA-LISTE-01 le schede di tipo portano i loro numeri e la classe delle schede delle Chat', async () => {
         const wrapper = mount(ContextScreen)
@@ -122,8 +128,10 @@ describe('LIBRERIA-LISTE la Libreria come le Chat', () => {
         expect(testi).toEqual(['All2', 'Files1', 'Images1', 'Links0'])
         expect(wrapper.get('[data-testid="talos-library-type-images"] small').classes()).toEqual(['text-2xs', 'tabular-nums'])
         const tutto = wrapper.get('[data-testid="talos-library-type-all"]')
-        expect([...tutto.classes()].sort()).toEqual([...SCHEDA_DELLE_CHAT.split(' '), 'text-[var(--talos-text)]'].sort())
-        expect([...wrapper.get('[data-testid="talos-library-type-files"]').classes()].sort()).toEqual([...SCHEDA_DELLE_CHAT.split(' '), 'text-[var(--talos-muted)]'].sort())
+        expect([...tutto.classes()].sort()).toEqual([...SCHEDA_DELLE_CHAT.split(' '), ...DEL_FILTRO.split(' '), 'text-[var(--talos-text)]'].sort())
+        // the pill look comes from the same group class as Chats and Code
+        expect(tutto.element.closest('[role="radiogroup"]')?.classList.contains('talos-elenco-schede')).toBe(true)
+        expect([...wrapper.get('[data-testid="talos-library-type-files"]').classes()].sort()).toEqual([...SCHEDA_DELLE_CHAT.split(' '), ...DEL_FILTRO.split(' '), 'text-[var(--talos-muted)]'].sort())
         // i numeri contano i file, non la ricerca (come le Chat: le schede contano il foglio)
         await wrapper.get('[data-testid="talos-library-search"]').setValue('architecture')
         expect(wrapper.get('[data-testid="talos-library-type-all"]').text()).toBe('All2')
@@ -224,6 +232,10 @@ describe('ContextScreen Library gallery', () => {
         await flushPromises()
         expect(wrapper.findAll('[data-vault-file-id]')).toHaveLength(1)
         expect(wrapper.find('[data-vault-file-id="file-0"]').exists()).toBe(true)
+        // Pad tour of 31/12: «96 files» above 6 results. The count is what the list holds, as in Chats.
+        expect(wrapper.get('[data-testid="talos-library-count"]').text()).toBe('1 file')
+        await wrapper.get('[data-testid="talos-library-search"]').setValue('')
+        expect(wrapper.get('[data-testid="talos-library-count"]').text()).toBe('80 files')
     })
 
     it('LIB-INFINITE-03 sorts before paging and resets the page after search changes', async () => {
@@ -582,6 +594,131 @@ describe('ContextScreen Library gallery', () => {
         expect(wrapper.findAll('[data-testid="talos-library-add"]')).toHaveLength(1)
         const row = wrapper.get('[data-testid="talos-library-search"]').element.closest('label')!.parentElement!
         expect(row.querySelector('[data-testid="talos-library-add"]')).toBeNull()
+    })
+
+    it('B14-VIEW keeps a single tab stop and follows keyboard selection between grid and list', async () => {
+        const wrapper = mount(ContextScreen, { attachTo: document.body })
+        await flushPromises()
+        const grid = wrapper.get('[data-testid="talos-library-view-grid"]')
+        const list = wrapper.get('[data-testid="talos-library-view-list"]')
+        await grid.trigger('click')
+        await grid.trigger('keydown', { key: 'ArrowRight' })
+        await flushPromises()
+        expect(list.attributes('aria-checked')).toBe('true')
+        expect(list.attributes('tabindex')).toBe('0')
+        expect(grid.attributes('tabindex')).toBe('-1')
+        expect(document.activeElement).toBe(list.element)
+        await list.trigger('keydown', { key: 'Home' })
+        await flushPromises()
+        expect(grid.attributes('aria-checked')).toBe('true')
+        expect(document.activeElement).toBe(grid.element)
+    })
+
+    it('B14-LINK-01 lists the complete local copy even when search shows only one of its links', async () => {
+        const controller = makeController()
+        const source = (id: string, links: string[]) => ({
+            ...file(id), display_name: 'Notes.md', media_type: 'text/markdown',
+            metadata: {
+                origin: 'generated', kind: 'web_source',
+                source_links: links.map((path) => ({ url: 'https://example.org/' + path, title: 'Page ' + path })),
+            },
+        })
+        controller.attachments.vaultFiles.push(source('copy', ['alpha', 'beta', 'gamma']), source('other', ['delta']))
+        mockState.controller = controller
+        const wrapper = mount(ContextScreen, { attachTo: document.body })
+        await flushPromises()
+        await wrapper.get('[data-testid="talos-library-type-links"]').trigger('click')
+        await wrapper.get('[data-testid="talos-library-view-list"]').trigger('click')
+        await wrapper.get('[data-testid="talos-library-search"]').setValue('alpha')
+        expect(wrapper.findAll('[data-talos-saved-link-row]')).toHaveLength(1)
+
+        async function openConfirmation() {
+            await wrapper.get('[data-testid="talos-library-link-actions-copy"]').trigger('click')
+            await flushPromises()
+            document.querySelector<HTMLButtonElement>('[data-testid="talos-library-link-action-delete-copy"]')!.click()
+            await vi.waitFor(() => expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1))
+            return document.querySelector<HTMLElement>('[role="dialog"]')!
+        }
+        const dialog = await openConfirmation()
+        expect(dialog.textContent).toContain('Notes.md')
+        expect(Array.from(dialog.querySelectorAll('li'), (item) => item.textContent))
+            .toEqual(['alpha', 'beta', 'gamma'].map((path) => expect.stringContaining('https://example.org/' + path)))
+        expect(dialog.textContent).toContain('Page beta')
+        expect(dialog.textContent).not.toContain('delta')
+        expect(dialog.querySelector('a')).toBeNull()
+        const buttons = Array.from(dialog.querySelectorAll('button'))
+        expect(buttons).toHaveLength(2)
+        buttons[0]!.click()
+        await flushPromises()
+        expect(controller.attachments.deleteVaultFile).not.toHaveBeenCalled()
+        expect(document.activeElement).toBe(wrapper.get('[data-testid="talos-library-link-actions-copy"]').element)
+        const reopened = await openConfirmation()
+        reopened.querySelectorAll('button')[1]!.click()
+        await flushPromises()
+        expect(controller.attachments.deleteVaultFile).toHaveBeenCalledExactlyOnceWith('copy')
+        await wrapper.get('[data-testid="talos-library-search"]').setValue('')
+        expect(wrapper.findAll('[data-talos-saved-link-row]')).toHaveLength(1)
+        expect(wrapper.get('[data-talos-saved-link-row]').text()).toContain('Page delta')
+        wrapper.unmount()
+    })
+
+    it('B14-DOC moves focus into a document and returns to the opener on Escape', async () => {
+        const controller = makeController()
+        controller.attachments.vaultFiles.push({ ...file('notes'), display_name: 'Notes.txt', media_type: 'text/plain' })
+        mockState.controller = controller
+        const wrapper = mount(ContextScreen, { attachTo: document.body })
+        await flushPromises()
+        await wrapper.get('[data-testid="talos-library-view-list"]').trigger('click')
+        const opener = wrapper.get<HTMLButtonElement>('[aria-label="Open Notes.txt"]')
+        opener.element.focus()
+        await opener.trigger('click')
+        await flushPromises()
+        const dialog = document.querySelector<HTMLElement>('[data-testid="talos-library-doc"]')!
+        expect(dialog).not.toBeNull()
+        expect(document.activeElement).toBe(dialog)
+        dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+        await flushPromises()
+        expect(document.activeElement).toBe(opener.element)
+    })
+
+    it('B14-DOC-TAB keeps Tab inside the open document, both ways', async () => {
+        const controller = makeController()
+        controller.attachments.vaultFiles.push({ ...file('notes'), display_name: 'Notes.txt', media_type: 'text/plain' })
+        mockState.controller = controller
+        const wrapper = mount(ContextScreen, { attachTo: document.body })
+        await flushPromises()
+        await wrapper.get('[data-testid="talos-library-view-list"]').trigger('click')
+        await wrapper.get('[aria-label="Open Notes.txt"]').trigger('click')
+        await flushPromises()
+        const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-testid="talos-library-doc"] button'))
+        const first = buttons[0]!
+        const last = buttons.at(-1)!
+        expect(first.getAttribute('aria-label')).toBe('Close')
+        expect(last.getAttribute('aria-label')).toBe('Delete Notes.txt')
+        last.focus()
+        last.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+        expect(document.activeElement).toBe(first)
+        first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }))
+        expect(document.activeElement).toBe(last)
+        wrapper.unmount()
+    })
+
+    it('B14-BULK-01 names each selected file before any deletion and allows cancellation', async () => {
+        const controller = makeController()
+        mockState.controller = controller
+        const wrapper = mount(ContextScreen, { attachTo: document.body })
+        await flushPromises()
+        await wrapper.get('[data-vault-file-id="vault-ready"]').trigger('contextmenu')
+        await wrapper.get('[data-vault-file-id="vault-image"]').trigger('contextmenu')
+        await wrapper.get('[data-testid="talos-library-bulk-delete"]').trigger('click')
+        const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+        expect(dialog.textContent).toContain('architecture.pdf')
+        expect(dialog.textContent).toContain('diagram.png')
+        dialog.querySelector('button')!.click()
+        await flushPromises()
+        expect(controller.attachments.deleteVaultFile).not.toHaveBeenCalled()
+        expect(wrapper.find('[data-testid="talos-library-selection-bar"]').exists()).toBe(true)
+        wrapper.unmount()
     })
 
     it('LIB-MENU-07 still requires explicit confirmation after selecting Delete from More', async () => {
@@ -1299,6 +1436,30 @@ describe('ContextScreen Library gallery', () => {
         expect(wrapper.text().split('Bollette')).toHaveLength(2)
     })
 
+    /** Review of 31/12/2026: from a temporary chat, a file's «open its chat» left without the question, and the draft was lost unasked. */
+    it('LIB-ORIGIN-TMP the way back to a file’s chat goes through the exit question', async () => {
+        const selectSession = vi.fn(async () => undefined)
+        const controller = Object.assign(makeController(), { sessionLifecycle: { selectSession } })
+        controller.chat.sessions.push({ id: 'session-gas', title: 'Bollette' } as never)
+        controller.attachments.vaultFiles.push({ ...file('vault-md'), display_name: 'piano.md', media_type: 'text/markdown', extracted_text: '# Piano' })
+        mockState.controller = controller
+        const push = vi.fn(async () => undefined)
+        const chiedi = vi.fn((_meta: unknown, _esce: () => void) => undefined)
+        const wrapper = mount(ContextScreen, { global: { provide: { [TALOS_TEMPORARY_EXIT as symbol]: chiedi, [routerKey as symbol]: { push } } } })
+        await flushPromises()
+        await wrapper.get('[aria-label="Open piano.md"]').trigger('click')
+        await flushPromises()
+        wrapper.getComponent(TalosMobileLibraryDocumentViewer).vm.$emit('openOriginChat', 'session-gas')
+        await flushPromises()
+        expect(chiedi).toHaveBeenCalledWith({ kind: 'open', id: 'session-gas', title: 'Bollette' }, expect.any(Function))
+        expect([selectSession.mock.calls.length, push.mock.calls.length]).toEqual([0, 0])
+        chiedi.mock.calls[0]![1]()
+        await flushPromises()
+        expect(selectSession).toHaveBeenCalledWith('session-gas')
+        expect(push).toHaveBeenCalledWith({ name: 'chat' })
+        wrapper.unmount()
+    })
+
     /**
      * ⛔ OSS-70B-1 (30/09/2026 notte, owner «Codice · titolo della sessione»): sul Pad una pagina salvata dal Codice
      * diceva di venire dalla chat aperta nell'app. Un file del Codice non ha chat: la riga dice «Code · <sessione>».
@@ -1481,5 +1642,58 @@ describe('LIB-OPEN-WITH the Library opens a file with an app, not with the share
             .find((candidate) => candidate.attributes('data-vault-file-id') === 'vault-broken')!.vm.$emit('open')
         await flushPromises()
         expect(useTalosMobileToasts().items.value).toHaveLength(0)
+    })
+
+    /*
+     * Phone 0.2.11 (tablet): «ready in the composer» and «was deleted» reached the screen reader only. They are the
+     * same toast now, whose region is already a live one: no second live copy may stay in the page.
+     */
+    const messages = () => useTalosMobileToasts().items.value.map((toast) => toast.message)
+    const button = (label: string) => Array.from(document.body.querySelectorAll('button'))
+        .find((candidate) => candidate.textContent?.trim() === label) as HTMLButtonElement
+
+    it('a file attached to the message says so on screen, once', async () => {
+        const wrapper = mount(ContextScreen)
+        await flushPromises()
+        await wrapper.get('[data-testid="talos-library-view-list"]').trigger('click')
+        await wrapper.get('[data-testid="talos-library-actions-vault-ready"]').trigger('click')
+        await flushPromises()
+        ;(document.body.querySelector('[data-testid="talos-library-action-attach-vault-ready"]') as HTMLButtonElement).click()
+        await flushPromises()
+        expect(messages()).toEqual(['architecture.pdf is ready in the composer.'])
+        expect(useTalosMobileToasts().items.value[0]!.durationMs).toBeGreaterThan(0)
+        expect(wrapper.text()).not.toContain('is ready in the composer.')
+    })
+
+    it('a deleted file says so on screen, once', async () => {
+        const wrapper = mount(ContextScreen)
+        await flushPromises()
+        await wrapper.get('[data-testid="talos-library-view-list"]').trigger('click')
+        await wrapper.get('[data-testid="talos-library-actions-vault-ready"]').trigger('click')
+        await flushPromises()
+        ;(document.body.querySelector('[data-testid="talos-library-action-delete-vault-ready"]') as HTMLButtonElement).click()
+        await vi.waitFor(() => expect(button('Delete file')).toBeTruthy())
+        button('Delete file').click()
+        await vi.waitFor(() => expect(messages()).toEqual(['architecture.pdf was deleted.']))
+        expect(wrapper.text()).not.toContain('architecture.pdf was deleted.')
+    })
+
+    it.each([
+        ['done', [] as string[], '1 file was deleted.', true],
+        ['refused', ['vault-ready'], '0 deleted, 1 could not be removed. file in use', false],
+    ])('deleting a selection (%s) says how it went; a refusal stays until dismissed', async (_how, failed, sentence, leaves) => {
+        const controller = mockState.controller as ReturnType<typeof makeController>
+        Object.assign(controller.attachments, {
+            deleteVaultFiles: vi.fn(async () => failed),
+            takeDeleteFailure: vi.fn(() => (failed.length ? 'file in use' : null)),
+        })
+        const wrapper = mount(ContextScreen)
+        await flushPromises()
+        await wrapper.get('[data-vault-file-id="vault-ready"]').trigger('contextmenu')
+        await wrapper.get('[data-testid="talos-library-bulk-delete"]').trigger('click')
+        await flushPromises()
+        ;(document.body.querySelector('[data-testid="talos-library-bulk-delete-confirm"]') as HTMLButtonElement).click()
+        await vi.waitFor(() => expect(messages()).toEqual([sentence]))
+        expect(Boolean(useTalosMobileToasts().items.value[0]!.durationMs)).toBe(leaves)
     })
 })

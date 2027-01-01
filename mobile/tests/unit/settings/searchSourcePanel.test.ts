@@ -74,9 +74,18 @@ describe('search source panel', () => {
     it('offers every source, in the decided order', () => {
         const wrapper = mount(TalosMobileSearchSourcePanel)
         // R-03: DuckDuckGo is the fifth, keyless source.
-        for (const id of ['tavily', 'brave', 'searxng', 'custom', 'duckduckgo']) {
+        for (const id of ['provider', 'tavily', 'brave', 'searxng', 'custom', 'duckduckgo']) {
             expect(wrapper.find(`[data-testid="talos-search-source-${id}"]`).exists()).toBe(true)
         }
+    })
+
+    it('PROVIDER-PANEL-01 the model provider’s own search is ready with no key, and says who receives the query and that it is paid', () => {
+        settings.state.search.source = 'provider'
+        const wrapper = mount(TalosMobileSearchSourcePanel)
+        expect(wrapper.find('[data-testid="talos-search-key"]').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="talos-search-endpoint"]').exists()).toBe(false)
+        expect(wrapper.get('[data-testid="talos-search-readiness"]').text()).toMatch(/ready/i)
+        expect(wrapper.text()).toMatch(/only the search query, never the chat, and the search is paid/)
     })
 
     it('DDG-PANEL-01 DuckDuckGo asks for neither a key nor an endpoint, and reads as ready', () => {

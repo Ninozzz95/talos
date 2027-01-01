@@ -2,6 +2,7 @@ package ai.talos.aggiornamenti
 
 import ai.talos.MainActivity
 import ai.talos.R
+import ai.talos.TalosNotificaAspetto
 import ai.talos.TalosNotificationIds
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -66,7 +67,7 @@ object TalosNotificaAggiornamento {
             .setContentTitle(titolo)
             .setContentText(testo)
             .setStyle(NotificationCompat.BigTextStyle().bigText(testo))
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(TalosNotificaAspetto.ICONA)
             .setContentIntent(attesa)
             .setAutoCancel(true)
             .build())

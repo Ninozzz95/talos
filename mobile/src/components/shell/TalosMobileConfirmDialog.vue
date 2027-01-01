@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, useId } from 'vue'
 import { useTalosModalSurface } from '@/composables/useTalosModalSurface'
 import { useTalosOverlayBack } from '@/composables/useTalosOverlayBack'
 import { useTalosConfirmMotion } from '@/composables/useTalosConfirmMotion'
@@ -17,6 +17,8 @@ defineProps<{
 
 const emit = defineEmits<{ close: [] }>()
 
+const titleId = useId()
+const descriptionId = useId()
 const root = ref<HTMLElement | null>(null)
 const veil = ref<HTMLElement | null>(null)
 useTalosConfirmMotion(root, veil)
@@ -40,24 +42,26 @@ useTalosOverlayBack(() => emit('close'))
     <!-- R1-SF-B2: pointer-events-auto — an open vaul drawer sets
          body{pointer-events:none}; without this the dialog was hit-test
          transparent and taps landed BLIND on drawer rows underneath. -->
-    <div class="pointer-events-auto fixed inset-0 z-[85] flex items-center justify-center px-6" data-testid="talos-confirm-dialog">
+    <div class="pointer-events-auto fixed inset-0 z-[85] flex items-center justify-center px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]" data-testid="talos-confirm-dialog">
         <div ref="veil" class="absolute inset-0 bg-black/40 backdrop-blur-[2px]" aria-hidden="true" @click="emit('close')" />
         <div
             ref="root"
             role="dialog"
             aria-modal="true"
             :aria-label="title"
+            :aria-labelledby="titleId"
+            :aria-describedby="description ? descriptionId : undefined"
             tabindex="-1"
-            class="relative z-10 w-full max-w-sm rounded-2xl border border-[var(--talos-border)] bg-[var(--talos-window-bg,var(--talos-background))] p-4 text-[var(--talos-text)] shadow-[0_12px_40px_rgba(0,0,0,0.25)] outline-none"
+            class="relative z-10 max-h-full min-w-0 w-full max-w-sm overflow-y-auto overscroll-y-contain rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-window-bg,var(--talos-background))] p-[var(--talos-space-section)] wrap-anywhere text-[var(--talos-text)] shadow-[0_12px_40px_rgba(0,0,0,0.25)] outline-none"
             @keydown.escape="emit('close')"
             @keydown="trapTab"
         >
-            <h2 class="text-base font-semibold">{{ title }}</h2>
-            <p v-if="description" class="mt-1 text-sm leading-5 text-[var(--talos-muted)]">{{ description }}</p>
-            <div class="mt-3 flex flex-col gap-2">
+            <h2 :id="titleId" class="text-lg font-semibold leading-tight tracking-tight">{{ title }}</h2>
+            <p v-if="description" :id="descriptionId" class="mt-2 text-sm leading-normal text-[var(--talos-muted)]">{{ description }}</p>
+            <div v-if="$slots.default" class="mt-3 flex flex-col gap-2">
                 <slot />
             </div>
-            <div class="mt-4 flex justify-end gap-2">
+            <div class="mt-4 flex flex-wrap justify-end gap-2">
                 <slot name="footer" />
             </div>
         </div>

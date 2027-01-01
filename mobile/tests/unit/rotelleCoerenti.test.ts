@@ -27,15 +27,17 @@ const arancione = (tag: string) => tag.includes('text-[var(--talos-accent')
  * ⛔ Il blocco del telefono è un pulsante PIENO d'arancione: una rotella arancione lì sopra sparirebbe (resta del colore del testo).
  */
 const GRIGIE_PERMESSE: Record<string, { quante: number; perche: string }> = {
-    'components/chat/TalosMobileComposerModelPicker.vue': { quante: 1, perche: 'RefreshCw del pulsante «aggiorna i modelli»' },
+    'components/chat/TalosMobileComposerModelPicker.vue': { quante: 2, perche: 'RefreshCw del pulsante «aggiorna i modelli», uno per ogni forma del foglio' },
     'components/codice/TalosCodiceR4Processi.vue': { quante: 1, perche: 'icona di stato della riga di un processo' },
-    'components/security/TalosMobileLockScreen.vue': { quante: 1, perche: 'pulsante «Sblocca» busy, pieno d\'arancione' },
+    'components/security/TalosMobileLockScreen.vue': { quante: 2, perche: 'pulsanti «Sblocca» e «Riprova» busy, pieni d\'arancione' },
     'components/shell/TalosMobileDeleteChatDialog.vue': { quante: 1, perche: 'pulsante «Elimina» busy' },
     'components/talos/models/TalosMobileDeviceCapacityCard.vue': { quante: 1, perche: 'RefreshCw del pulsante «misura»' },
     'components/talos/settings/TalosMobileSearchSourcePanel.vue': { quante: 1, perche: 'pulsante «Salva chiave» busy' },
     'components/talos/settings/TalosMobileSettingsUpdatesPanel.vue': { quante: 1, perche: 'RefreshCw del pulsante «controlla»' },
     'screens/ChatsScreen.vue': { quante: 1, perche: 'pulsante d\'azione busy del dialogo' },
     'screens/ContextScreen.vue': { quante: 1, perche: 'pulsante d\'azione busy del dialogo' },
+    'screens/HarnessScreen.vue': { quante: 1, perche: 'icona di stato della riga di una sessione' },
+    'screens/ResearchReportScreen.vue': { quante: 1, perche: 'pulsante primario «invia la domanda» busy: resta del colore del testo del pulsante' },
 }
 
 describe('ROTELLE una sola rotella, quella della Chat', () => {
